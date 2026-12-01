@@ -15,6 +15,7 @@ pub mod fileintel;
 pub mod id;
 pub mod model;
 pub mod project;
+pub mod provenance;
 pub mod research;
 pub mod schema;
 pub mod search;
@@ -36,6 +37,13 @@ pub use model::{
 pub use project::{
     ActivityEntry, CreateProject, DeleteProject, DeletedProjectBackup, ProjectActivity, ProjectStatus,
     ProjectSummary, RenameProject, RestoreProject,
+};
+pub use provenance::{
+    ActivityKind, ConceptInput, ConceptView, Heartbeat, KindTime, LearningEntryView, LearningKind,
+    LearningView, MarkMilestone, MilestoneKind, MilestoneView, PauseRecording, PauseView,
+    PositionSuggestionView, QuestionStatus, QuestionView, RecordLearning, RenderedReport, ResearchActivity,
+    SetIdleThreshold, SetQuestionStatus, SourceUse, Strand, Timeline, TimelineEntry, Trace, TraceEdge,
+    TraceNode, WorkSessionView, WorkSummary,
 };
 pub use research::{
     AddObservation, Author, Basis, CaptureEvidence, ClaimKind, ClaimLinkView, ClaimRelation, ClaimStanding,

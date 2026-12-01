@@ -163,6 +163,7 @@ kinds! {
     AiSession = "ais", AiSuggestion = "sug",
     Task = "tsk", TaskAttempt = "tka", Event = "evt",
     ModelProfile = "mdl", HardwareProfile = "hwp", AuditEvent = "aud", Command = "cmd",
+    Session = "wss", Reflection = "rfl", Milestone = "mst",
 }
 
 #[cfg(test)]

@@ -127,6 +127,8 @@ impl CoreHost {
         models::grant(&mut policy);
         research::grant(&mut policy);
         domain::claims::grant(&mut policy);
+        domain::provenance::grant(&mut policy);
+        domain::learning::grant(&mut policy);
         let mut core = Core::new(db, policy).with_data_root(&dirs.data);
         settings::register(&mut core);
         project::register(&mut core);
@@ -135,6 +137,8 @@ impl CoreHost {
         models::register(&mut core);
         research::register(&mut core);
         domain::claims::register(&mut core);
+        domain::provenance::register(&mut core);
+        domain::learning::register(&mut core);
         // Tidy anything a crash left half-made (never touches registered projects).
         match project::reconcile(core.app_db().conn(), &dirs.data) {
             Ok(r) if r != project::Reconciled::default() => tracing::warn!(
@@ -666,6 +670,68 @@ impl CoreHost {
             "claims.list" => {
                 let db = core.project_db().ok_or_else(no_project)?;
                 encode(domain::claims::list(db.conn()).map_err(|_| internal("Could not read the claims."))?)
+            }
+            // The process record (ADR provenance): work sessions, milestones, research use,
+            // timeline, traces, learning, and the deterministic reports. All read-only.
+            "provenance.work" => {
+                let db = core.project_db().ok_or_else(no_project)?;
+                encode(
+                    domain::provenance::work_summary(db.conn(), csm::now_ms())
+                        .map_err(|_| internal("Could not read the work record."))?,
+                )
+            }
+            "provenance.milestones" => {
+                let db = core.project_db().ok_or_else(no_project)?;
+                encode(
+                    domain::provenance::milestones(db.conn())
+                        .map_err(|_| internal("Could not read the milestones."))?,
+                )
+            }
+            "provenance.sources" => {
+                let db = core.project_db().ok_or_else(no_project)?;
+                encode(
+                    domain::provenance::source_use(db.conn())
+                        .map_err(|_| internal("Could not read source use."))?,
+                )
+            }
+            "provenance.timeline" => {
+                let db = core.project_db().ok_or_else(no_project)?;
+                let after = args["after"].as_i64().unwrap_or(0);
+                let limit = args["limit"].as_u64().unwrap_or(500).min(2000) as u32;
+                encode(domain::provenance::timeline(db.conn(), after, limit)?)
+            }
+            "provenance.trace" => {
+                let db = core.project_db().ok_or_else(no_project)?;
+                let id = args["id"].as_str().ok_or_else(|| {
+                    ErrorEnvelope::new(ErrorCode::ValidationPayload, "What should be traced?", "query")
+                })?;
+                encode(domain::provenance::trace(db.conn(), id)?)
+            }
+            "learning.view" => {
+                let db = core.project_db().ok_or_else(no_project)?;
+                encode(
+                    domain::learning::view(db.conn())
+                        .map_err(|_| internal("Could not read the learning record."))?,
+                )
+            }
+            "provenance.ai_statement" | "provenance.report" => {
+                let db = core.project_db().ok_or_else(no_project)?;
+                let title = core
+                    .open_project_id()
+                    .and_then(|id| {
+                        project::list(core.app_db().conn(), core.data_root())
+                            .ok()?
+                            .into_iter()
+                            .find(|p| p.id == id)
+                            .map(|p| p.name)
+                    })
+                    .unwrap_or_else(|| "this project".into());
+                let r = if name == "provenance.ai_statement" {
+                    domain::provreport::ai_statement(db.conn(), &title, csm::now_ms())
+                } else {
+                    domain::provreport::project_report(db.conn(), &title, csm::now_ms())
+                };
+                encode(r.map_err(|_| internal("Could not write the report."))?)
             }
             // Recompute the project's record (hash chain) and say where it breaks, if anywhere.
             "record.verify" => {

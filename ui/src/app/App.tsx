@@ -12,6 +12,8 @@ import { CLAIM_KINDS, claimLabel, placeOf, type ResearchApi } from "../data/rese
 import type { ClaimKind } from "../contracts/ClaimKind";
 import type { ClaimView } from "../contracts/ClaimView";
 import type { SourcesApi } from "../data/sources.ts";
+import type { ProvenanceApi } from "../data/provenance.ts";
+import { Insights, RecordingControl, useHeartbeat } from "./Insights.tsx";
 import { failureText } from "../data/transport.ts";
 import "./app.css";
 
@@ -19,6 +21,7 @@ export interface AppProps {
   projects?: ProjectsApi;
   sources?: SourcesApi | null;
   research?: ResearchApi | null;
+  provenance?: ProvenanceApi | null;
   /** Why there is no core (browser preview). */
   unavailable?: string;
 }
@@ -30,7 +33,7 @@ const KIND_WORD: Record<EvidenceKind, string> = {
   quote: "Quote", paraphrase: "Paraphrase", statistic: "Statistic", figure: "Figure", observation: "Your observation",
 };
 
-export function App({ projects, sources, research, unavailable }: AppProps) {
+export function App({ projects, sources, research, provenance, unavailable }: AppProps) {
   const [list, setList] = useState<ProjectSummary[]>([]);
   const [openId, setOpenId] = useState<string | null>(null);
   const [assets, setAssets] = useState<AssetSummary[]>([]);
@@ -42,9 +45,11 @@ export function App({ projects, sources, research, unavailable }: AppProps) {
   const [newName, setNewName] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [insights, setInsights] = useState(false);
 
   const fail = useCallback((e: unknown) => setProblem(failureText(e)), []);
   const open = list.find((p) => p.id === openId) ?? null;
+  useHeartbeat(provenance, openId);
 
   const loadProjects = useCallback(async () => {
     if (!projects) return;
@@ -102,7 +107,11 @@ export function App({ projects, sources, research, unavailable }: AppProps) {
   const read = async (a: AssetSummary) => {
     if (!sources) return;
     setPicked(null);
-    try { setReading(await sources.text(a.id)); } catch (e) { fail(e); }
+    try {
+      setReading(await sources.text(a.id));
+      setInsights(false);
+      if (provenance && openId) void provenance.research(openId, { type: "source_opened", asset_id: a.id }).catch(() => {});
+    } catch (e) { fail(e); }
   };
   const save = async (kind: EvidenceKind) => {
     if (!research || !openId || !picked) return;
@@ -136,6 +145,7 @@ export function App({ projects, sources, research, unavailable }: AppProps) {
               <div className="fo-project-head">
                 <div className="fo-project-title">{open.name}</div>
                 <button className="fo-link" onClick={() => void close()}>All projects</button>
+                {provenance ? <> · <button className="fo-link" aria-pressed={insights} onClick={() => setInsights((v) => !v)}>Project insights</button></> : null}
               </div>
               <div className="fo-label">Sources</div>
               {assets.length === 0 ? <p className="fo-muted">No files yet. Import a PDF, Word export, text, Markdown or JSON file.</p> : null}
@@ -168,7 +178,8 @@ export function App({ projects, sources, research, unavailable }: AppProps) {
         </nav>
 
         <main className="fo-center">
-          {!open ? <div className="fo-empty"><p>Open a project or start a new one. Each project keeps its own sources, evidence and record.</p></div>
+          {open && insights && provenance ? <Insights api={provenance} projectId={open.id} onClose={() => setInsights(false)} />
+            : !open ? <div className="fo-empty"><p>Open a project or start a new one. Each project keeps its own sources, evidence and record.</p></div>
             : !reading ? <div className="fo-empty"><p>Choose a source to read it. Select a passage to save it as evidence, with its exact place.</p></div>
             : <Reader text={reading} onPick={setPicked} picked={picked} onSave={save} />}
         </main>
@@ -204,6 +215,7 @@ export function App({ projects, sources, research, unavailable }: AppProps) {
         {record ? (
           <span data-testid="record">{record.broken_at == null ? `Record intact · ${record.events} events` : `Record altered at event ${record.broken_at}`}</span>
         ) : null}
+        {open && provenance ? <RecordingControl api={provenance} projectId={open.id} /> : null}
         <span>Saved on this computer</span>
       </footer>
     </div>

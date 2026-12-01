@@ -55,6 +55,8 @@ pub const PROJECT: &[Migration] = &[
     crate::project::VISITS_V1,
     crate::research::RESEARCH_V1,
     crate::claims::CLAIMS_V1,
+    crate::provenance::PROVENANCE_V1,
+    crate::learning::LEARNING_V1,
 ];
 
 /// Schema version of a fully migrated app database.
