@@ -45,6 +45,7 @@ pub mod retrieval;
 pub mod scheduler;
 pub mod search;
 pub mod settings;
+pub mod sourcedetails;
 pub mod tasks;
 pub mod vision;
 

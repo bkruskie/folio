@@ -1,0 +1,29 @@
+/* Source details (ADR-0043): one file's bibliographic record above its reader. */
+.fo-sd { background: var(--fo-panel); border: 1px solid var(--fo-line); border-radius: var(--fo-radius-lg); padding: 12px 16px; margin: 0 0 14px; display: flex; flex-direction: column; gap: 8px; }
+.fo-sd-head { display: flex; align-items: baseline; gap: 10px; }
+.fo-sd-head h2 { margin: 0; font-size: var(--fo-type-heading-size); }
+.fo-sd-found { border: 1px dashed var(--fo-field-line); border-radius: var(--fo-radius-md); padding: 6px 10px; }
+.fo-sd-found .fo-label { padding: 0 0 4px; }
+.fo-sd-found ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.fo-sd-found li { display: flex; gap: 10px; align-items: center; justify-content: space-between; font-size: 13px; }
+.fo-sd-found p { margin: 4px 0 0; font-size: 12px; }
+.fo-sd-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 16px; align-items: start; }
+.fo-sd-form > .fo-field:first-child, .fo-sd-authors, .fo-sd-missing, .fo-sd-preview, .fo-sd-form > .fo-dialog-actions, .fo-sd-form > [role="alert"], .fo-sd-form > [role="status"] { grid-column: 1 / -1; }
+.fo-sd-row { display: flex; flex-direction: column; gap: 2px; }
+.fo-sd-status { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 12px; font-weight: 400; }
+.fo-sd-authors { border: 1px solid var(--fo-line); border-radius: var(--fo-radius-md); padding: 6px 10px; margin: 0; display: flex; flex-direction: column; gap: 6px; }
+.fo-sd-authors legend { font-size: 13px; padding: 0 4px; display: flex; gap: 8px; align-items: center; }
+.fo-sd-author { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 8px; align-items: end; }
+.fo-sd-author .fo-link { align-self: center; }
+.fo-sd-authors > .fo-link { align-self: flex-start; }
+.fo-sd-missing { background: var(--fo-warn-bg); color: var(--fo-warn); border-radius: var(--fo-radius-md); padding: 6px 10px; font-size: 12.5px; }
+.fo-sd-missing p { margin: 0; }
+.fo-sd-preview { border-top: 1px solid var(--fo-line); padding-top: 6px; }
+.fo-sd-preview p { margin: 4px 0; }
+.fo-sd-preview-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.fo-sd-preview-head .fo-label { padding: 0; }
+.fo-sd-style { display: inline-flex; gap: 6px; align-items: center; font-size: 12px; }
+.fo-sd-style select { font: inherit; padding: 2px 6px; border: 1px solid var(--fo-field-line); border-radius: var(--fo-radius-md); background: var(--fo-paper); color: var(--fo-ink); }
+.fo-sd-entry { font: 14px/1.6 var(--fo-font-serif); padding-left: 2em; text-indent: -2em; color: var(--fo-ink); }
+.fo-sd-problem { color: var(--fo-danger); font-size: 12.5px; margin: 0; }
+.fo-nav-details { margin: 0 0 4px 8px; font-size: 11.5px; }

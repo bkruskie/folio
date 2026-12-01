@@ -8,8 +8,7 @@ import type { EvidenceKind } from "../contracts/EvidenceKind";
 import type { EvidenceView } from "../contracts/EvidenceView";
 import type { ProjectSummary } from "../contracts/ProjectSummary";
 import type { ProjectsApi } from "../data/projects.ts";
-import { CLAIM_KINDS, claimLabel, placeOf, type ResearchApi } from "../data/research.ts";
-import type { ClaimKind } from "../contracts/ClaimKind";
+import { placeOf, type ResearchApi } from "../data/research.ts";
 import type { ClaimView } from "../contracts/ClaimView";
 import type { SourcesApi } from "../data/sources.ts";
 import type { ProvenanceApi } from "../data/provenance.ts";
@@ -35,6 +34,9 @@ import { PanelHandle, WritingModeToggle } from "./WorkspaceLayout.tsx";
 import { AppearanceMenu } from "./AppearanceMenu.tsx";
 import type { AnnotationsApi } from "../data/annotations.ts";
 import { SourceViewer } from "./SourceViewer.tsx";
+import { ClaimsPanel } from "./ClaimsPanel.tsx";
+import { SourceDetails, citationStyleOf } from "./SourceDetails.tsx";
+import type { CitationStyle } from "../contracts/CitationStyle";
 import "./app.css";
 
 export interface AppProps {
@@ -81,6 +83,8 @@ export function App({ projects, sources, research, provenance, capture, packages
   const [citeView, setCiteView] = useState(false);
   const [mapsView, setMapsView] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [sourceDetails, setSourceDetails] = useState<string | null>(null);
+  const [projectStyle, setProjectStyle] = useState<CitationStyle | undefined>(undefined);
 
   const fail = useCallback((e: unknown) => setProblem(failureText(e)), []);
   const open = list.find((p) => p.id === openId) ?? null;
@@ -191,9 +195,11 @@ export function App({ projects, sources, research, provenance, capture, packages
                 {assets.map((a) => (
                   <li key={a.id}>
                     <button className="fo-nav" aria-current={reading?.asset.id === a.id ? "true" : undefined} onClick={() => void read(a)}>
-                      <span>{a.name}</span>
+                      <span id={`fo-asset-${a.id}`}>{a.name}</span>
                       <span className="fo-muted">{stateWord(a)}</span>
                     </button>
+                    {research ? <button className="fo-link fo-nav-details" aria-describedby={`fo-asset-${a.id}`} aria-pressed={sourceDetails === a.id}
+                      onClick={() => { setSourceDetails(sourceDetails === a.id ? null : a.id); documents?.assignment().then((v) => setProjectStyle(citationStyleOf(v.details.citation_style)), () => {}); if (reading?.asset.id !== a.id || centerTab !== "source") void read(a); }}>Source details</button> : null}
                   </li>
                 ))}
               </ul>
@@ -236,6 +242,8 @@ export function App({ projects, sources, research, provenance, capture, packages
             : documents && centerTab === "paper" ? <Paper api={documents} projectId={open.id} evidence={evidence} claims={claims} onProblem={fail} />
             : !reading ? <div className="fo-empty"><p>Choose a source to read it. Select a passage to save it as evidence, with its exact place.</p></div>
             : <>
+              {research && sourceDetails === reading.asset.id ? <SourceDetails api={research} projectId={open.id} asset={reading.asset} style={projectStyle}
+                onClose={() => setSourceDetails(null)} onProblem={fail} /> : null}
               {vision && open && isVisual(reading.asset.media_type) ? <GlassScreen api={vision} projectId={open.id} asset={reading.asset} onNotice={setNotice} /> : null}
               {sources ? <SourceViewer projectId={open.id} reading={reading} assets={assets} sources={sources} research={research}
                 provenance={provenance} annotations={annotations} vision={vision} onNotice={setNotice} onProblem={fail} onSaved={() => void loadProject()} /> : null}
@@ -270,7 +278,7 @@ export function App({ projects, sources, research, provenance, capture, packages
                 </li>
               ))}
             </ul>
-            <ClaimsPanel claims={claims} evidence={evidence} onCreate={async (text, kind, ev) => {
+            <ClaimsPanel claims={claims} evidence={evidence} api={research} projectId={openId} onProblem={fail} onChanged={() => void loadProject()} onCreate={async (text, kind, ev) => {
               if (!research || !openId) return false;
               try { await research.createClaim(openId, text, kind, ev); await loadProject(); return true; } catch (e) { fail(e); return false; }
             }} />
@@ -314,68 +322,5 @@ function TopBar({ project, onImport, capture, packages }: { project: ProjectSumm
       <OfflineIndicator api={packages} />
       {capture ? <CaptureBadge api={capture} /> : null}
     </header>
-  );
-}
-
-/** Claims: what kind of statement each one is (the student's call), what it rests on, whether it
- *  is contested, and what it still needs. Standing is the core's, computed by stated rules. */
-function ClaimsPanel({ claims, evidence, onCreate }: {
-  claims: ClaimView[]; evidence: EvidenceView[];
-  onCreate: (text: string, kind: ClaimKind, evidence: string[]) => Promise<boolean>;
-}) {
-  const [text, setText] = useState("");
-  const [kind, setKind] = useState<ClaimKind>("paraphrase");
-  const [picked, setPicked] = useState<string[]>([]);
-  const usable = evidence.filter((e) => e.state === "accepted");
-  const words = (id: string) => evidence.find((e) => e.id === id)?.text ?? "";
-  const submit = async () => {
-    if (await onCreate(text.trim(), kind, picked)) { setText(""); setPicked([]); }
-  };
-  return (
-    <section className="fo-claims" aria-label="Claims">
-      <div className="fo-label">Claims</div>
-      <ul className="fo-evidence">
-        {claims.filter((c) => !c.withdrawn).map((c) => (
-          <li key={c.id} id={`fo-claim-${c.id}`} tabIndex={-1} className="fo-ev">
-            <div className="fo-ev-words">{c.text}</div>
-            <div className="fo-ev-meta">
-              <span className="fo-tag" data-tone="info">{claimLabel(c.kind)}</span>
-              {c.kind_basis === "suggested" ? <span className="fo-tag" data-tone="warn">Kind suggested, not confirmed</span> : null}
-              {c.suggested_kind ? <span className="fo-tag">Assistant suggests: {claimLabel(c.suggested_kind)}</span> : null}
-              {c.kind === "quotation" && c.standing.found_word_for_word > 0 ? <span className="fo-tag" data-tone="ok">Found word for word</span> : null}
-              {c.standing.contested ? <span className="fo-tag" data-tone="danger">Contested</span> : null}
-              {c.standing.tentative ? <span className="fo-tag" data-tone="warn">Tentative</span> : null}
-            </div>
-            <div className="fo-muted">
-              {c.standing.evidence === 0 ? "Rests on no evidence" : `Rests on ${c.standing.evidence} evidence from ${c.standing.sources} ${c.standing.sources === 1 ? "source" : "sources"}`}
-            </div>
-            {c.standing.gaps.length ? (
-              <ul className="fo-gaps">{c.standing.gaps.map((g) => <li key={g}>{g}</li>)}</ul>
-            ) : null}
-          </li>
-        ))}
-      </ul>
-      <form className="fo-claim-form" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-        <label htmlFor="fo-claim-text" className="fo-label">New claim</label>
-        <textarea id="fo-claim-text" value={text} onChange={(e) => setText(e.target.value)} rows={3} maxLength={4000} placeholder="What does your paper assert?" />
-        <label htmlFor="fo-claim-kind" className="fo-muted">What kind of statement is it?</label>
-        <select id="fo-claim-kind" value={kind} onChange={(e) => setKind(e.target.value as ClaimKind)}>
-          {CLAIM_KINDS.map((k) => <option key={k.kind} value={k.kind}>{k.label} — {k.hint}</option>)}
-        </select>
-        {usable.length ? (
-          <fieldset className="fo-rests">
-            <legend className="fo-muted">It rests on</legend>
-            {usable.map((e) => (
-              <label key={e.id}>
-                <input type="checkbox" checked={picked.includes(e.id)}
-                  onChange={(ev) => setPicked((p) => ev.target.checked ? [...p, e.id] : p.filter((x) => x !== e.id))} />
-                <span>{words(e.id).length > 70 ? words(e.id).slice(0, 70) + "…" : words(e.id)}</span>
-              </label>
-            ))}
-          </fieldset>
-        ) : null}
-        <button type="submit" className="fo-primary" disabled={!text.trim()}>Add claim</button>
-      </form>
-    </section>
   );
 }

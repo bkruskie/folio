@@ -5,4 +5,9 @@ import type { SourceKind } from "./SourceKind";
 /**
  * `source.create` (student): a new source, typed in or for an imported file.
  */
-export type CreateSource = { kind: SourceKind, fields: SourceFields, asset_id: string | null, };
+export type CreateSource = { kind: SourceKind, fields: SourceFields, asset_id: string | null, 
+/**
+ * Fields whose values the student took from Folio's detection in the file (`source.detect`).
+ * The core detects them again and records them as from the file only if they match exactly.
+ */
+from_file?: Array<string>, };

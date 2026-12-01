@@ -720,3 +720,50 @@ fn an_empty_project_has_empty_maps_with_plain_notes() {
     let t = maps::timeline(fx.conn(), csm::now_ms(), 10).expect("t");
     assert!(t.items.iter().all(|i| i.lane == MapLane::Milestones) || t.items.is_empty());
 }
+
+#[test]
+fn a_figure_credit_counts_as_a_use_of_its_source_on_the_source_map() {
+    let mut fx = Fx::new();
+    let p = build(&mut fx);
+    let g = maps::source_map(fx.conn()).expect("map");
+    assert!(node(&g, &p.uncited).flags.contains(&MapFlag::NotCited));
+    // A section with two figures: one credits a source directly, one only through its evidence.
+    let doc: Id<kinds::Document> = p.doc.parse().expect("doc");
+    let view = documents::get(fx.conn(), doc).expect("read").expect("doc");
+    let mut body = view.body.clone();
+    let figs = seg();
+    body["content"].as_array_mut().expect("content").extend([
+        json!({ "type": "heading", "attrs": { "segmentId": figs, "level": 1 }, "content": [{ "type": "text", "text": "Figures" }] }),
+        json!({ "type": "image", "attrs": { "segmentId": seg(), "assetId": p.article, "alt": "A page", "figure": true, "figureTitle": "Credited", "sourceId": p.uncited } }),
+        json!({ "type": "image", "attrs": { "segmentId": seg(), "assetId": p.survey, "alt": "A table", "figure": true, "figureTitle": "From evidence", "evidenceId": p.e_survey } }),
+    ]);
+    fx.run(
+        &user(),
+        documents::SAVE,
+        json!({ "body": body }),
+        Some((p.doc.clone(), view.summary.revision.0)),
+    );
+    let g = maps::source_map(fx.conn()).expect("map");
+    nothing_invented(&g, &stored_ids(fx.conn()));
+    assert!(
+        !node(&g, &p.uncited).flags.contains(&MapFlag::NotCited),
+        "a figure credit is a use, as in the citation check"
+    );
+    let direct = edge(&g, &figs, &p.uncited).expect("credited directly");
+    assert_eq!(
+        (direct.basis, direct.via.as_deref(), direct.count),
+        (Basis::Observed, Some("direct"), 1)
+    );
+    let via_ev = edge(&g, &figs, &p.survey).expect("credited through its evidence");
+    assert_eq!(
+        (via_ev.basis, via_ev.via.as_deref()),
+        (Basis::Observed, Some("evidence"))
+    );
+    assert_eq!(
+        node(&g, &figs).detail.as_deref(),
+        Some("No citations · 2 figures credited")
+    );
+    // The citation check agrees for the directly credited source.
+    let refs = domain::citecheck::references(fx.conn(), csm::CitationStyle::Apa7, true).expect("refs");
+    assert!(refs.iter().any(|r| r.source_id.to_string() == p.uncited));
+}

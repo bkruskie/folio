@@ -1244,6 +1244,39 @@ impl CoreHost {
                         .map_err(|_| internal("Could not read the assignment details."))?,
                 )
             }
+            // What a file says about its own source (document properties, a DOI or ISBN in its
+            // text), offered as suggestions; nothing is written.
+            "source.detect" => {
+                let db = core.project_db().ok_or_else(no_project)?;
+                let id: Id<kinds::SourceAsset> = args["asset_id"]
+                    .as_str()
+                    .and_then(|s| s.parse().ok())
+                    .ok_or_else(|| {
+                        ErrorEnvelope::new(ErrorCode::ValidationPayload, "Which file?", "query")
+                    })?;
+                encode(
+                    domain::sourcedetails::detect(db.conn(), id)
+                        .map_err(|_| internal("Could not read the file's details."))?
+                        .ok_or_else(|| {
+                            ErrorEnvelope::new(
+                                ErrorCode::NotFoundRecord,
+                                "That file is not in this project.",
+                                "query",
+                            )
+                        })?,
+                )
+            }
+            // How a source would read in a reference list, as typed; nothing is stored.
+            "reference.preview" => {
+                let kind: csm::SourceKind = serde_json::from_value(args["kind"].clone()).map_err(|_| {
+                    ErrorEnvelope::new(ErrorCode::ValidationPayload, "Which kind of source?", "query")
+                })?;
+                let fields: csm::SourceFields =
+                    serde_json::from_value(args["fields"].clone()).map_err(|_| {
+                        ErrorEnvelope::new(ErrorCode::ValidationPayload, "Which details?", "query")
+                    })?;
+                encode(domain::sourcedetails::preview(style_arg(args)?, kind, &fields))
+            }
             // A figure's label and credit as the paper shows them now (numbered by its place).
             "figure.caption" => {
                 let db = core.project_db().ok_or_else(no_project)?;
@@ -2316,6 +2349,51 @@ mod tests {
         )
         .expect("w");
         assert!(h.query("model.label_image", &json!({"model_id": id})).is_err());
+    }
+
+    #[test]
+    fn a_reference_is_previewed_as_typed_and_a_file_is_asked_what_it_says() {
+        let (_d, h) = host();
+        let p = h
+            .query(
+                "reference.preview",
+                &json!({"style": "apa7", "kind": "book", "fields": {"title": "Machines and blame",
+                    "authors": [{"family": "Abbott", "given": "Bea"}], "issued": "2019"}}),
+            )
+            .expect("preview");
+        assert_eq!(p["text"], json!("Abbott, B. (2019). Machines and blame."));
+        assert_eq!(p["in_text"], json!("(Abbott, 2019)"));
+        assert_eq!(p["required_missing"], json!(["publisher"]));
+        let bad = h
+            .query(
+                "reference.preview",
+                &json!({"style": "mla9", "kind": "book", "fields": {"doi": "not a doi"}}),
+            )
+            .expect("preview");
+        assert!(bad["problem"].as_str().expect("problem").contains("DOI"));
+        assert!(h
+            .query("reference.preview", &json!({"kind": "scroll", "fields": {}}))
+            .is_err());
+        // Detection needs an open project and a real file of it.
+        assert!(h
+            .query(
+                "source.detect",
+                &json!({"asset_id": Id::<kinds::SourceAsset>::new().to_string()})
+            )
+            .is_err());
+        let (created, _) = h
+            .execute(command("project.create", json!({"name": "Essay"}), None, 1))
+            .expect("create");
+        let id = created["id"].as_str().expect("id").to_string();
+        h.execute(command("project.open", json!({}), Some((&id, None)), 2))
+            .expect("open");
+        let e = h
+            .query(
+                "source.detect",
+                &json!({"asset_id": Id::<kinds::SourceAsset>::new().to_string()}),
+            )
+            .expect_err("no such file");
+        assert_eq!(e.code, ErrorCode::NotFoundRecord);
     }
 
     #[test]

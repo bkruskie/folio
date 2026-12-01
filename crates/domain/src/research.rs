@@ -211,6 +211,15 @@ fn required(kind: SourceKind) -> &'static [&'static str] {
     }
 }
 
+/// The fields a reference of this kind needs that `fields` lacks, in words.
+pub fn missing_for(kind: SourceKind, fields: &SourceFields) -> Vec<String> {
+    required(kind)
+        .iter()
+        .filter(|n| field_value(fields, n).is_none())
+        .map(|n| label(n).to_string())
+        .collect()
+}
+
 /// Trim every value, drop empties, and check the formats that have one. Returns the cleaned
 /// fields or the problem in words.
 pub fn clean(f: &SourceFields) -> Result<SourceFields, String> {
@@ -355,11 +364,7 @@ fn view_of(
     created_at: i64,
     updated_at: i64,
 ) -> SourceView {
-    let missing = required(kind)
-        .iter()
-        .filter(|n| field_value(&fields, n).is_none())
-        .map(|n| label(n).to_string())
-        .collect();
+    let missing = missing_for(kind, &fields);
     let unverified = states
         .iter()
         .filter(|s| !s.verified)
@@ -643,6 +648,45 @@ fn current_source(
     Ok(s)
 }
 
+/// Fields the student took from Folio's detection in the file: the core detects them again and
+/// records them as from the file (unverified) only when the value is exactly what the file
+/// gives. A value the student kept unchanged keeps its earlier origin and check.
+fn from_file(
+    ctx: &HandlerCtx<'_>,
+    asset: Option<Id<kinds::SourceAsset>>,
+    names: &[String],
+    fields: &SourceFields,
+    before: &SourceFields,
+    states: &mut [FieldState],
+) -> Result<(), ErrorEnvelope> {
+    if names.is_empty() {
+        return Ok(());
+    }
+    let asset = asset.ok_or_else(|| invalid(ctx, "This source has no file to take details from."))?;
+    let found = crate::sourcedetails::detect(ctx.tx(), asset)
+        .map_err(|e| storage(ctx, e))?
+        .ok_or_else(|| invalid(ctx, "That file is not in this project."))?;
+    for n in names {
+        if !crate::sourcedetails::matches_detected(&found, n, fields) {
+            return Err(invalid(
+                ctx,
+                &format!(
+                    "The {} given is not what Folio found in the file. Save it as typed instead.",
+                    label(n)
+                ),
+            ));
+        }
+        if field_value(before, n) == field_value(fields, n) {
+            continue;
+        }
+        if let Some(s) = states.iter_mut().find(|s| &s.field == n) {
+            s.origin = FieldOrigin::File;
+            s.verified = false;
+        }
+    }
+    Ok(())
+}
+
 fn source_create(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvelope> {
     let p: CreateSource = decode(ctx, payload, "The new source")?;
     let fields = clean(&p.fields).map_err(|w| invalid(ctx, &w))?;
@@ -651,7 +695,15 @@ fn source_create(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, Err
     }
     let now = csm::now_ms();
     // What the student types is recorded as typed; Folio's own detections arrive separately.
-    let states = next_states(&SourceFields::default(), &[], &fields, FieldOrigin::Typed);
+    let mut states = next_states(&SourceFields::default(), &[], &fields, FieldOrigin::Typed);
+    from_file(
+        ctx,
+        p.asset_id,
+        &p.from_file,
+        &fields,
+        &SourceFields::default(),
+        &mut states,
+    )?;
     let v = view_of(Id::new(), p.kind, fields, states, p.asset_id, 1, now, now);
     write_source(ctx, &v, true)?;
     emit_source(ctx, "source.created", &v)
@@ -662,7 +714,8 @@ fn source_update(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, Err
     let fields = clean(&p.fields).map_err(|w| invalid(ctx, &w))?;
     let (id, seen) = target::<kinds::Source>(ctx)?;
     let cur = current_source(ctx, id, seen)?;
-    let states = next_states(&cur.fields, &cur.field_states, &fields, FieldOrigin::Typed);
+    let mut states = next_states(&cur.fields, &cur.field_states, &fields, FieldOrigin::Typed);
+    from_file(ctx, cur.asset_id, &p.from_file, &fields, &cur.fields, &mut states)?;
     let v = view_of(
         id,
         p.kind,

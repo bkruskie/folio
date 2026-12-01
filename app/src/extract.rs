@@ -185,6 +185,7 @@ pub fn extractor_with(
                 figures,
                 pages,
                 page_texts,
+                doc_meta,
                 ..
             } => {
                 extractor::verify(&text, &segments)?;
@@ -203,6 +204,10 @@ pub fn extractor_with(
                     segments: segments.into_iter().map(|s| (s.text, s.locator)).collect(),
                     figures,
                     pages,
+                    doc_meta: doc_meta.map(|m| domain::sourcedetails::DocMeta {
+                        title: m.title,
+                        author: m.author,
+                    }),
                     ..Default::default()
                 };
                 // A mixed PDF: pages without a text layer are drawn and read by OCR, page by

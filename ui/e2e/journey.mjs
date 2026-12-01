@@ -85,8 +85,6 @@ async function dragOver(words) {
   await page.mouse.move(r.x1, r.y1); await page.mouse.down();
   await page.mouse.move(r.x2, r.y2, { steps: 14 }); await page.mouse.up();
 }
-const v7 = () => { const t = Date.now().toString(16).padStart(12, "0"); const r = [...crypto.getRandomValues(new Uint8Array(10))].map((b) => b.toString(16).padStart(2, "0")).join(""); return t + "7" + r.slice(0, 3) + ((parseInt(r[3], 16) & 3) | 8).toString(16) + r.slice(4, 19); };
-const command = (type, project, payload, target = null) => ({ contract_version: "1.0", command_id: "cmd_" + v7(), command_type: type, project_id: project, target, idempotency_key: null, correlation_id: v7(), payload });
 const pickbar = () => page.getByRole("toolbar", { name: "Save the selected passage" });
 
 // ---------------------------------------------------------------------------------------------
@@ -101,20 +99,58 @@ step("import");
 // Same trusted import path as the native file picker (paths never come from the window).
 await invoke("journey_import", { names: ["lindqvist-2024.pdf", "attribution-chart.png", "field-notes.md"] });
 await page.waitForFunction(() => document.querySelectorAll(".fo-nav").length >= 3 && !document.body.innerText.includes("Reading…"), null, { timeout: 60000 });
-// Each file's bibliographic details, as the student would type them. The window has no form for
-// this yet, so they go through the same command the data layer sends (source.create); the
-// core records them as typed by the student. Details not given stay missing and are listed.
-const projectId = await invoke("query", { name: "project.current", args: null });
-const assetsNow = await invoke("query", { name: "assets.list", args: null });
-const assetOf = (n) => assetsNow.find((a) => a.name === n).id;
-await invoke("execute_command", { command: command("source.create", projectId, { kind: "journal_article", asset_id: assetOf("lindqvist-2024.pdf"),
-  fields: { title: "Designing responsibility", authors: [{ family: "Lindqvist", given: "A." }], issued: "2024", container_title: "Journal of Illustrative Cyber Ethics", volume: "3", issue: "2", pages: "1-2" } }) });
-await invoke("execute_command", { command: command("source.create", projectId, { kind: "image", asset_id: assetOf("attribution-chart.png"),
-  fields: { title: "Days to attribute an incident", authors: [{ family: "Hale", given: "M." }], issued: "2025", publisher: "Illustrative Analyst Survey" } }) });
-await invoke("execute_command", { command: command("source.create", projectId, { kind: "personal", asset_id: assetOf("field-notes.md"),
-  fields: { title: "Interview notes", authors: [{ family: "Rivera", given: "S." }], issued: "2026-11-12" } }) });
 await shot("70-three-sources-imported");
 await contrast("sources imported");
+
+// Each file's bibliographic details, in the Source details panel. For the PDF, Folio offers the
+// title and author its document properties state; the student uses them (recorded as from the
+// file, unverified), types the rest from the article's first page, and checks the title.
+const details = () => page.getByRole("region", { name: "Source details" });
+const openDetails = async (file) => {
+  await page.getByRole("button", { name: "Source details", description: file }).click();
+  await details().getByText(/No source details yet|What a reference to this file needs/).waitFor();
+};
+const saveDetails = async () => {
+  await details().getByRole("button", { name: "Save source details" }).click();
+  await details().getByText(/^Saved\./).waitFor();
+};
+await openDetails("lindqvist-2024.pdf");
+const foundInFile = details().getByRole("group", { name: "Found in the file" });
+await foundInFile.getByText("read as Lindqvist, A.", { exact: false }).waitFor();
+await foundInFile.getByRole("button", { name: "Use the title found in the file" }).click();
+await foundInFile.getByRole("button", { name: "Use the authors found in the file" }).click();
+await details().getByLabel("Publication date").fill("2024");
+await details().getByLabel("Journal", { exact: true }).fill("Journal of Illustrative Cyber Ethics");
+await details().getByLabel("Volume").fill("3");
+await details().getByLabel("Issue").fill("2");
+await details().getByLabel("Pages").fill("1-2");
+await details().getByTestId("reference-preview").getByText("Journal of Illustrative Cyber Ethics").waitFor();
+await saveDetails();
+await details().getByRole("button", { name: "Mark title verified" }).click();
+await details().getByText("Verified by you").waitFor();
+await page.locator(".fo-center").evaluate((e) => { e.scrollTop = 0; });
+await shot("70a-source-details-from-the-file");
+await contrast("source details");
+
+await openDetails("attribution-chart.png");
+await details().getByLabel("What kind of work is it?").selectOption("image");
+await details().getByRole("button", { name: "Add an author" }).click();
+await details().getByLabel("Family name or organisation (1)").fill("Hale");
+await details().getByLabel("Given names (1)").fill("M.");
+await details().getByLabel("Publication date").fill("2025");
+await details().getByLabel("Title", { exact: true }).fill("Days to attribute an incident");
+await details().getByLabel("Published by").fill("Illustrative Analyst Survey");
+await saveDetails();
+
+await openDetails("field-notes.md");
+await details().getByLabel("What kind of work is it?").selectOption("personal");
+await details().getByRole("button", { name: "Add an author" }).click();
+await details().getByLabel("Family name or organisation (1)").fill("Rivera");
+await details().getByLabel("Given names (1)").fill("S.");
+await details().getByLabel("Date", { exact: true }).fill("2026-11-12");
+await details().getByLabel("What it is").fill("Interview notes");
+await saveDetails();
+await details().getByRole("button", { name: "Close" }).click();
 
 // ---------------------------------------------------------------------------------------------
 step("read the PDF");
@@ -181,11 +217,21 @@ await addClaim(QUOTE, "quotation", ["The engineer"]);
 await addClaim("Responsibility is fixed when thresholds are set, yet attribution still takes days: the people who set thresholds answer for responses no one reviewed in time.", "synthesis", ["The engineer", "Figure from attribution-chart"]);
 await addClaim("Faster attribution will not by itself bring a human back into the decision.", "hypothesis", []);
 await addClaim("Thresholds cannot anticipate every adversary, so no one can answer in advance for what they trigger.", "argument", []);
-// Linking claims has no button yet: the same command the window would send, through the core.
-const claimsNow = await invoke("query", { name: "claims.list", args: null });
-const synthesis = claimsNow.find((c) => c.kind === "synthesis");
-const objection = claimsNow.find((c) => c.text.startsWith("Thresholds cannot"));
-await invoke("execute_command", { command: command("claim.link", projectId, { relation: "challenges", to: { type: "claim", id: objection.id } }, { record_id: synthesis.id, expected_revision: synthesis.revision }) });
+// Link the objection to the synthesis: "the objection challenges the synthesis".
+// A claim's card by its own words (another card's link sentences may quote them too).
+const claimCard = (words) => page.locator(".fo-claims li.fo-ev").filter({ has: page.locator(":scope > .fo-ev-words", { hasText: words }) });
+const linkClaims = async (on, relation, other) => {
+  const card = claimCard(on);
+  await card.getByRole("button", { name: "Link…" }).click();
+  const form = card.getByRole("form", { name: "Link this claim" });
+  const value = await form.getByLabel("What bears on it").locator("option", { hasText: other }).first().getAttribute("value");
+  await form.getByLabel("What bears on it").selectOption(value);
+  await form.getByLabel("How it bears on this claim").selectOption(relation);
+  await form.getByText(/^Reads:/).waitFor();
+  await form.getByRole("button", { name: "Add link" }).click();
+  await form.waitFor({ state: "detached" });
+};
+await linkClaims("Responsibility is fixed when thresholds are set", "challenges", "Thresholds cannot");
 await page.getByText("Contested").waitFor();
 await page.locator(".fo-right").evaluate((el) => { el.scrollTop = el.querySelector(".fo-claims").offsetTop - 10; });
 await shot("73-claims-kinds-and-an-unanswered-challenge");
@@ -193,9 +239,7 @@ await contrast("claims");
 
 // The student answers the objection with a claim of their own, which challenges it.
 await addClaim("A threshold can be reviewed after every incident; whoever reviews it answers for the next response.", "argument", []);
-const answer = (await invoke("query", { name: "claims.list", args: null })).find((c) => c.text.startsWith("A threshold can be reviewed"));
-const obj2 = (await invoke("query", { name: "claims.list", args: null })).find((c) => c.id === objection.id);
-await invoke("execute_command", { command: command("claim.link", projectId, { relation: "challenges", to: { type: "claim", id: answer.id } }, { record_id: obj2.id, expected_revision: obj2.revision }) });
+await linkClaims("Thresholds cannot anticipate every adversary", "challenges", "A threshold can be reviewed");
 await page.waitForFunction(() => !document.body.innerText.includes("Answer or acknowledge the challenge from “Thresholds cannot"));
 await page.locator(".fo-right").evaluate((el) => { el.scrollTop = el.querySelector(".fo-claims").offsetTop - 10; });
 await shot("74-claims-challenge-answered");
@@ -247,7 +291,7 @@ await saved();
 await page.getByRole("button", { name: "Place a figure" }).click();
 const fp = page.getByRole("dialog", { name: "Place a figure" });
 await fp.getByRole("button", { name: "Choose" }).first().click();
-await fp.getByLabel("Title").fill("Days to Attribute an Incident, 2021–2024");
+await fp.getByLabel("Title", { exact: true }).fill("Days to Attribute an Incident, 2021–2024");
 await fp.locator(".fo-figure-preview").waitFor();
 await fp.getByRole("button", { name: "Insert figure" }).click();
 await fp.waitFor({ state: "detached" });

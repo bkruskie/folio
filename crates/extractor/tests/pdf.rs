@@ -184,3 +184,63 @@ fn damaged_pdfs_never_crash_the_parent() {
     eprintln!("damaged PDFs: {extracted} extracted, {refused} refused, {stopped} stopped");
     assert_eq!(extracted + refused + stopped, 150);
 }
+
+/// A PDF's document properties (title, author) are read as the file states them; a PDF without
+/// them has none (nothing is made up from its text).
+#[test]
+fn pdf_document_properties_are_read_as_written() {
+    let base = make_pdf(&[&["Designing Responsibility", "A. Lindqvist (illustrative sample)"]]);
+    let x = extractor::extract_full("application/pdf", &base, Some(&pdfium())).expect("extract");
+    assert_eq!(x.doc_meta, None, "no properties, none invented");
+    // An incremental update adds an /Info dictionary, as word processors write it.
+    let s = String::from_utf8_lossy(&base).to_string();
+    let size: usize = s
+        .split("/Size ")
+        .nth(1)
+        .and_then(|r| r.split_whitespace().next())
+        .and_then(|n| n.parse().ok())
+        .expect("size");
+    let prev: usize = s
+        .rsplit("startxref\n")
+        .next()
+        .and_then(|r| r.lines().next())
+        .and_then(|n| n.trim().parse().ok())
+        .expect("startxref");
+    let mut pdf = base.clone();
+    let at = pdf.len();
+    pdf.extend_from_slice(
+        format!("{size} 0 obj\n<< /Title (Designing Responsibility) /Author (A. Lindqvist) >>\nendobj\n")
+            .as_bytes(),
+    );
+    let xref = pdf.len();
+    pdf.extend_from_slice(
+        format!(
+            "xref\n{size} 1\n{at:010} 00000 n \ntrailer\n<< /Size {} /Root 1 0 R /Info {size} 0 R /Prev {prev} >>\nstartxref\n{xref}\n%%EOF\n",
+            size + 1
+        )
+        .as_bytes(),
+    );
+    let x = extractor::extract_full("application/pdf", &pdf, Some(&pdfium())).expect("extract");
+    assert_eq!(
+        x.doc_meta,
+        Some(extractor::DocMeta {
+            title: Some("Designing Responsibility".into()),
+            author: Some("A. Lindqvist".into()),
+        })
+    );
+    // And it crosses the child's protocol.
+    let out = run_limited(
+        &exe(),
+        &[],
+        &request_bytes_with("application/pdf", &pdf, Some(&pdfium())),
+        &Limits::default(),
+    )
+    .expect("run");
+    let r = parse_response(&out).expect("answer");
+    match r {
+        Response::Extracted { doc_meta, .. } => {
+            assert_eq!(doc_meta.and_then(|m| m.author).as_deref(), Some("A. Lindqvist"))
+        }
+        other => panic!("{other:?}"),
+    }
+}

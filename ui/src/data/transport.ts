@@ -133,6 +133,9 @@ export interface Queries {
   "maps.timeline": import("../contracts/MapTimeline").MapTimeline;
   // Source viewer: highlights and notes in one source.
   "annotations.list": import("../contracts/SourceAnnotations").SourceAnnotations;
+  // Source details: what a file says about its source, and a reference previewed as typed.
+  "source.detect": import("../contracts/FileDetection").FileDetection;
+  "reference.preview": import("../contracts/ReferencePreview").ReferencePreview;
 }
 
 /** Queries that take arguments. */
@@ -169,6 +172,8 @@ export interface QueryArgs {
   "figure.readings": { evidence_id: string };
   "maps.timeline": { writing_limit?: number };
   "annotations.list": { asset_id: string };
+  "source.detect": { asset_id: string };
+  "reference.preview": { style: CitationStyle; kind: import("../contracts/SourceKind").SourceKind; fields: import("../contracts/SourceFields").SourceFields };
 }
 type ArgsFor<Q extends keyof Queries> = Q extends keyof QueryArgs ? [args: QueryArgs[Q]] : [];
 

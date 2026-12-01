@@ -1,0 +1,13 @@
+/* Claims panel: links in words, assistant suggestions to decide, kind and withdraw (ADR-0043). */
+.fo-claim-links { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--fo-line); padding-top: 6px; }
+.fo-claim-link { display: flex; flex-direction: column; gap: 3px; font-size: 12.5px; }
+.fo-claim-link[data-basis="suggested"] { border-left: 2px dashed var(--fo-warn); padding-left: 6px; }
+.fo-claim-small { font-size: 11.5px; }
+.fo-claim-decide { display: flex; gap: 10px; align-items: center; }
+.fo-claim-actions { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+.fo-claim-inline { display: flex; flex-direction: column; gap: 6px; border: 1px solid var(--fo-line); border-radius: var(--fo-radius-md); padding: 8px 10px; background: var(--fo-panel); font-size: 12.5px; }
+.fo-claim-inline p { margin: 0; }
+.fo-claim-inline select, .fo-claim-inline input { min-width: 0; width: 100%; }
+.fo-claim-reads { font-style: italic; color: var(--fo-ink-soft); }
+.fo-claims-withdrawn { font-size: 12px; margin: 6px 0; }
+.fo-claims-withdrawn ul { margin: 4px 0 0; padding-left: 16px; }

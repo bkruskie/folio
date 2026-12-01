@@ -525,6 +525,32 @@ fn citations_in(v: &Value, out: &mut Vec<Value>) {
     }
 }
 
+/// Figures placed in the paper (`image` nodes with `figure` or a credited source or evidence).
+fn figure_credits_in(v: &Value, out: &mut Vec<Value>) {
+    if v["type"] == "image" && (v["attrs"]["sourceId"].is_string() || v["attrs"]["evidenceId"].is_string()) {
+        out.push(v["attrs"].clone());
+    }
+    for c in v["content"].as_array().into_iter().flatten() {
+        figure_credits_in(c, out);
+    }
+}
+
+/// The source a figure credits: its `sourceId` (direct), else its evidence's source.
+fn figure_reach(
+    attrs: &Value,
+    lib: &Library,
+    evidence: &HashMap<String, EvidenceView>,
+) -> Option<(String, usize)> {
+    if let Some(s) = attrs["sourceId"].as_str().filter(|s| lib.node(s).is_some()) {
+        return Some((s.to_string(), 0));
+    }
+    attrs["evidenceId"]
+        .as_str()
+        .and_then(|e| evidence.get(e))
+        .and_then(|e| lib.key_of(e))
+        .map(|k| (k, 1))
+}
+
 /// How directly a citation reaches a source: 0 direct, 1 through evidence, 2 through a claim.
 const VIA: [&str; 3] = ["direct", "evidence", "claim"];
 
@@ -571,9 +597,9 @@ fn reach(
     out
 }
 
-/// A section being collected: its node, the sources its citations reach (count, most direct
-/// way) and how many citations it holds.
-type Section = (MapNode, BTreeMap<String, (u32, usize)>, u32);
+/// A section being collected: its node, the sources its citations and figure credits reach
+/// (count, most direct way), how many citations it holds and how many figures it credits.
+type Section = (MapNode, BTreeMap<String, (u32, usize)>, u32, u32);
 
 /// The paper's sections (its headings, in order) and the sources their citations reach.
 pub fn source_map(conn: &Connection) -> rusqlite::Result<MapGraph> {
@@ -626,7 +652,7 @@ pub fn source_map(conn: &Connection) -> rusqlite::Result<MapGraph> {
                     .as_u64()
                     .map(|l| l.clamp(1, 3) as u8)
                     .or(Some(1));
-                sections.push((n, BTreeMap::new(), 0));
+                sections.push((n, BTreeMap::new(), 0, 0));
                 continue;
             }
             if sections.is_empty() {
@@ -638,11 +664,13 @@ pub fn source_map(conn: &Connection) -> rusqlite::Result<MapGraph> {
                 n.document_id = Some(doc_id.clone());
                 n.segment_id = seg;
                 n.level = Some(0);
-                sections.push((n, BTreeMap::new(), 0));
+                sections.push((n, BTreeMap::new(), 0, 0));
             }
             let mut found = Vec::new();
             citations_in(block, &mut found);
-            let (_, reached, count) = sections.last_mut().expect("a section");
+            let mut credits = Vec::new();
+            figure_credits_in(block, &mut credits);
+            let (_, reached, count, figures) = sections.last_mut().expect("a section");
             for c in found {
                 *count += 1;
                 for (k, via) in reach(&c, &lib, &evidence, &claims) {
@@ -651,12 +679,26 @@ pub fn source_map(conn: &Connection) -> rusqlite::Result<MapGraph> {
                     e.1 = e.1.min(via);
                 }
             }
+            // A figure credits its source (as the citation check counts it): a use of it here.
+            for f in credits {
+                *figures += 1;
+                if let Some((k, via)) = figure_reach(&f, &lib, &evidence) {
+                    let e = reached.entry(k).or_insert((0, via));
+                    e.0 += 1;
+                    e.1 = e.1.min(via);
+                }
+            }
         }
-        for (mut n, reached, count) in sections {
-            n.detail = Some(match count {
-                0 => "No citations".into(),
+        for (mut n, reached, count, figures) in sections {
+            let cites = match count {
+                0 => "No citations".to_string(),
                 1 => "1 citation".into(),
                 c => format!("{c} citations"),
+            };
+            n.detail = Some(match figures {
+                0 => cites,
+                1 => format!("{cites} · 1 figure credited"),
+                f => format!("{cites} · {f} figures credited"),
             });
             let sid = n.id.clone();
             edges.push(MapEdge {

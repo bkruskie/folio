@@ -38,9 +38,18 @@ fn line_extractor() -> Extractor {
             }
             offset += len + 1;
         }
+        // Stand-in for a PDF's document properties: "Title: …" and "Author: …" first lines.
+        let prop = |k: &str| text.lines().find_map(|l| l.strip_prefix(k)).map(str::to_string);
+        let doc_meta = (prop("Title: ").is_some() || prop("Author: ").is_some()).then(|| {
+            domain::sourcedetails::DocMeta {
+                title: prop("Title: "),
+                author: prop("Author: "),
+            }
+        });
         Ok(Extracted {
             text,
             segments,
+            doc_meta,
             ..Default::default()
         })
     })
@@ -913,4 +922,135 @@ fn the_assistant_only_suggests_kinds_and_links_and_the_student_decides() {
             "claim.withdrawn"
         ]
     );
+}
+
+#[test]
+fn details_found_in_the_file_are_suggestions_until_the_student_uses_them() {
+    let mut fx = Fx::new();
+    let body = "Title: Designing Responsibility\nAuthor: A. Lindqvist\n\
+The engineer who sets the threshold has made the decision.\n\
+Published version: https://doi.org/10.1080/01402390.2024.1234567.\n";
+    let a = fx.import("props.txt", body);
+    let found = domain::sourcedetails::detect(fx.conn(), a)
+        .expect("read")
+        .expect("file");
+    let f = |n: &str| found.values.iter().find(|v| v.field == n).cloned();
+    assert_eq!(f("title").expect("title").value, "Designing Responsibility");
+    let au = f("authors").expect("authors");
+    assert_eq!(
+        (
+            au.value.as_str(),
+            au.authors[0].family.as_str(),
+            au.authors[0].given.as_deref()
+        ),
+        ("A. Lindqvist", "Lindqvist", Some("A."))
+    );
+    let doi = f("doi").expect("doi");
+    assert_eq!(doi.value, "10.1080/01402390.2024.1234567");
+    assert_eq!(doi.found_in, "page 4 of the file's text");
+    assert!(f("isbn").is_none(), "nothing invented");
+    // Detecting wrote nothing.
+    assert!(research::sources(fx.conn()).expect("list").is_empty());
+
+    // The student uses the title and DOI as found, types the date, and changes the author.
+    let made = fx
+        .run(
+            &user(),
+            research::SOURCE_CREATE,
+            json!({ "kind": "journal_article", "asset_id": a.to_string(), "from_file": ["title", "doi"], "fields": {
+                "title": "Designing Responsibility", "doi": "10.1080/01402390.2024.1234567", "issued": "2024",
+                "authors": [{ "family": "Lindqvist", "given": "Ada" }] } }),
+            None,
+        )
+        .expect("created");
+    let s = source_of(&made);
+    let st = |n: &str| {
+        s.field_states
+            .iter()
+            .find(|x| x.field == n)
+            .map(|x| (x.origin, x.verified))
+    };
+    assert_eq!(st("title"), Some((FieldOrigin::File, false)));
+    assert_eq!(st("doi"), Some((FieldOrigin::File, false)));
+    assert_eq!(st("issued"), Some((FieldOrigin::Typed, false)));
+    assert_eq!(st("authors"), Some((FieldOrigin::Typed, false)));
+    assert!(s.missing.contains(&"journal, book or site name".to_string()));
+
+    // A value the file does not give cannot be recorded as from the file.
+    let refused = fx
+        .run(
+            &user(),
+            research::SOURCE_UPDATE,
+            json!({ "kind": "journal_article", "from_file": ["authors"], "fields": {
+                "title": "Designing Responsibility", "doi": "10.1080/01402390.2024.1234567", "issued": "2024",
+                "authors": [{ "family": "Lindqvist", "given": "Ada" }] } }),
+            Some((s.id.to_string(), s.revision.0)),
+        )
+        .expect_err("not what the file says");
+    assert_eq!(refused.code, ErrorCode::ValidationPayload);
+    assert!(
+        refused.summary.contains("not what Folio found in the file"),
+        "{}",
+        refused.summary
+    );
+    // A source with no file has nothing to take from a file.
+    let refused = fx
+        .run(
+            &user(),
+            research::SOURCE_CREATE,
+            json!({ "kind": "book", "from_file": ["title"], "fields": { "title": "Designing Responsibility" } }),
+            None,
+        )
+        .expect_err("no file");
+    assert!(refused.summary.contains("no file"), "{}", refused.summary);
+
+    // Taking the author as the file reads it makes it from the file; the student then verifies.
+    let v = fx
+        .run(
+            &user(),
+            research::SOURCE_UPDATE,
+            json!({ "kind": "journal_article", "from_file": ["authors"], "fields": {
+                "title": "Designing Responsibility", "doi": "10.1080/01402390.2024.1234567", "issued": "2024",
+                "authors": [{ "family": "Lindqvist", "given": "A." }] } }),
+            Some((s.id.to_string(), s.revision.0)),
+        )
+        .expect("updated");
+    let s = source_of(&v);
+    let st = |n: &str| {
+        s.field_states
+            .iter()
+            .find(|x| x.field == n)
+            .map(|x| (x.origin, x.verified))
+    };
+    assert_eq!(st("authors"), Some((FieldOrigin::File, false)));
+    assert_eq!(
+        st("title"),
+        Some((FieldOrigin::File, false)),
+        "unchanged keeps its origin"
+    );
+    let v = fx
+        .run(
+            &user(),
+            research::SOURCE_VERIFY,
+            json!({ "fields": ["authors"], "verified": true }),
+            Some((s.id.to_string(), s.revision.0)),
+        )
+        .expect("verified");
+    let s = source_of(&v);
+    assert_eq!(
+        s.field_states
+            .iter()
+            .find(|x| x.field == "authors")
+            .map(|x| (x.origin, x.verified)),
+        Some((FieldOrigin::File, true))
+    );
+    // The assistant cannot create sources at all.
+    assert!(fx
+        .run(
+            &assistant(),
+            research::SOURCE_CREATE,
+            json!({ "kind": "book", "fields": {} }),
+            None
+        )
+        .is_err());
 }

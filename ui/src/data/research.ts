@@ -8,6 +8,11 @@ import type { EvidenceView } from "../contracts/EvidenceView";
 import type { SourceFields } from "../contracts/SourceFields";
 import type { SourceKind } from "../contracts/SourceKind";
 import type { SourceView } from "../contracts/SourceView";
+import type { ClaimRelation } from "../contracts/ClaimRelation";
+import type { LinkTarget } from "../contracts/LinkTarget";
+import type { FileDetection } from "../contracts/FileDetection";
+import type { ReferencePreview } from "../contracts/ReferencePreview";
+import type { CitationStyle } from "../contracts/CitationStyle";
 import { makeCommand } from "./contractCheck.ts";
 import { EventClient } from "./eventClient.ts";
 import { subscription, type CoreTransport, type Subscription } from "./transport.ts";
@@ -15,7 +20,17 @@ import { subscription, type CoreTransport, type Subscription } from "./transport
 export interface ResearchApi {
   sources(): Promise<SourceView[]>;
   evidence(): Promise<EvidenceView[]>;
-  createSource(projectId: string, kind: SourceKind, fields: SourceFields, assetId?: string): Promise<SourceView>;
+  /** `fromFile` names fields whose values the student took, unchanged, from `detect`: the core
+   *  checks them against the file again and records them as from the file (unverified). */
+  createSource(projectId: string, kind: SourceKind, fields: SourceFields, assetId?: string, fromFile?: string[]): Promise<SourceView>;
+  /** Replace a source's details; a changed value becomes typed (or from the file) and unverified. */
+  updateSource(projectId: string, s: SourceView, kind: SourceKind, fields: SourceFields, fromFile?: string[]): Promise<SourceView>;
+  /** Mark fields checked against the original (or not checked again). Only the student does. */
+  verifySource(projectId: string, s: SourceView, fields: string[], verified: boolean): Promise<SourceView>;
+  /** What the file itself says about its source, as suggestions; nothing is written. */
+  detect(assetId: string): Promise<FileDetection>;
+  /** How these details would read in a reference list, as typed; nothing is stored. */
+  previewReference(style: CitationStyle, kind: SourceKind, fields: SourceFields): Promise<ReferencePreview>;
   /** Save the passage `char_start..char_end` of a file's extracted text. The core cuts the words
    *  from the stored text itself, so what is saved is exactly what the source says. */
   capture(projectId: string, assetId: string, charStart: number, charEnd: number, kind: EvidenceKind, note?: string): Promise<EvidenceView>;
@@ -25,6 +40,14 @@ export interface ResearchApi {
   /** A claim, what kind of statement it is (your call), and the evidence it rests on. The core
    *  refuses a quotation that is not word for word, or a source kind with no evidence. */
   createClaim(projectId: string, text: string, kind: ClaimKind, evidence: string[]): Promise<ClaimView>;
+  /** A link on claim `c` to `to`: "to supports/challenges/qualifies c", or "c rests on to". */
+  linkClaim(projectId: string, c: ClaimView, relation: ClaimRelation, to: LinkTarget, reason?: string): Promise<ClaimView>;
+  /** Accept or reject a link the assistant proposed (rejecting needs a reason). */
+  decideLink(projectId: string, linkId: string, accept: boolean, reason?: string): Promise<ClaimView>;
+  /** Declare or confirm what kind of statement a claim is. */
+  setClaimKind(projectId: string, c: ClaimView, kind: ClaimKind): Promise<ClaimView>;
+  /** Withdraw a claim: it stays in the record, marked withdrawn. */
+  withdrawClaim(projectId: string, c: ClaimView): Promise<ClaimView>;
   /** The project's record recomputed from its hash chain. */
   verifyRecord(): Promise<{ events: number; fingerprint: string; broken_at: number | null }>;
   /** Called when sources or evidence may have changed (or events were missed). */
@@ -43,8 +66,14 @@ export function researchFrom(t: CoreTransport): ResearchApi {
   return {
     sources: () => t.query("sources.list"),
     evidence: () => t.query("evidence.list", {}),
-    createSource: (p, kind, fields, assetId) =>
-      run("source.create", p, assetId ? { kind, fields, asset_id: assetId } : { kind, fields }),
+    createSource: (p, kind, fields, assetId, fromFile) =>
+      run("source.create", p, { kind, fields, ...(assetId ? { asset_id: assetId } : {}), ...(fromFile?.length ? { from_file: fromFile } : {}) }),
+    updateSource: (p, s, kind, fields, fromFile) =>
+      run("source.update", p, { kind, fields, ...(fromFile?.length ? { from_file: fromFile } : {}) }, { record_id: s.id, expected_revision: s.revision }),
+    verifySource: (p, s, fields, verified) =>
+      run("source.verify", p, { fields, verified }, { record_id: s.id, expected_revision: s.revision }),
+    detect: (assetId) => t.query("source.detect", { asset_id: assetId }),
+    previewReference: (style, kind, fields) => t.query("reference.preview", { style, kind, fields }),
     capture: (p, asset_id, char_start, char_end, kind, note) =>
       run("evidence.capture", p, note ? { asset_id, char_start, char_end, kind, note } : { asset_id, char_start, char_end, kind }),
     observe: (p, text) => run("evidence.observe", p, { text }),
@@ -52,6 +81,12 @@ export function researchFrom(t: CoreTransport): ResearchApi {
       run("evidence.decide", p, reason ? { accept, reason } : { accept }, { record_id: e.id, expected_revision: e.revision }),
     claims: () => t.query("claims.list"),
     createClaim: (p, text, kind, evidence) => run("claim.create", p, { text, kind, evidence }),
+    linkClaim: (p, c, relation, to, reason) =>
+      run("claim.link", p, reason ? { relation, to, reason } : { relation, to }, { record_id: c.id, expected_revision: c.revision }),
+    decideLink: (p, linkId, accept, reason) =>
+      run("claim.decide_link", p, reason ? { accept, reason } : { accept }, { record_id: linkId, expected_revision: null }),
+    setClaimKind: (p, c, kind) => run("claim.set_kind", p, { kind }, { record_id: c.id, expected_revision: c.revision }),
+    withdrawClaim: (p, c) => run("claim.withdraw", p, {}, { record_id: c.id, expected_revision: c.revision }),
     verifyRecord: () => t.query("record.verify"),
     watch: (onChanged) => {
       if (!t.subscribe) return subscription(() => {});

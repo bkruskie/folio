@@ -61,6 +61,9 @@ function fakeCore() {
         case "evidence.list": return evidence;
         case "claims.list": return claims;
         case "record.verify": return { events: 3 + evidence.length, fingerprint: "f".repeat(64), broken_at: null };
+        case "sources.list": return [];
+        case "source.detect": return { asset_id: AID, values: [], notes: ["This PDF's document properties name no title or author."] };
+        case "reference.preview": return { runs: [], text: "", in_text: "", missing: [], required_missing: ["author"], listed: true, problem: null };
         case "asset.text": return {
           asset, text: TEXT,
           segments: [
@@ -176,5 +179,21 @@ describe("Folio workspace", () => {
       await emit(type);
       await waitFor(() => expect(screen.getByTestId("record")).toHaveTextContent(`Record intact · ${total} events`));
     }
+  });
+
+  test("a file's source details open above its reader, from the Sources list", async () => {
+    const { t } = fakeCore();
+    const projects = projectsFrom(t) as { kind: "core" } & ProjectsApi;
+    const user = userEvent.setup();
+    render(<App projects={projects} sources={sourcesFrom(t)} research={researchFrom(t)} />);
+    await user.click(await screen.findByRole("button", { name: "Autonomous Cyber Defense" }));
+    const details = await screen.findByRole("button", { name: "Source details", description: "lindqvist.pdf" });
+    await user.click(details);
+    const panel = await screen.findByRole("region", { name: "Source details" });
+    expect(await within(panel).findByText(/No source details yet/)).toBeInTheDocument();
+    expect(within(panel).getByText("This PDF's document properties name no title or author.")).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Page 2" })).toBeInTheDocument();
+    await user.click(within(panel).getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("region", { name: "Source details" })).toBeNull();
   });
 });

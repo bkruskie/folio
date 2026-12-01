@@ -80,10 +80,10 @@ pub use provenance::{
 };
 pub use research::{
     AddObservation, Author, Basis, CaptureEvidence, ClaimKind, ClaimLinkView, ClaimRelation, ClaimStanding,
-    ClaimView, CreateClaim, CreateSource, DecideEvidence, DecideLink, DetectedFields, EvidenceAuthor,
-    EvidenceKind, EvidenceState, EvidenceView, FieldOrigin, FieldState, LinkClaim, LinkTarget,
-    ProposeEvidence, QuoteCheck, SetKind, SourceFields, SourceKind, SourceView, SuggestKind, UpdateSource,
-    VerifyFields,
+    ClaimView, CreateClaim, CreateSource, DecideEvidence, DecideLink, DetectedFields, DetectedValue,
+    EvidenceAuthor, EvidenceKind, EvidenceState, EvidenceView, FieldOrigin, FieldState, FileDetection,
+    LinkClaim, LinkTarget, ProposeEvidence, QuoteCheck, ReferencePreview, SetKind, SourceFields, SourceKind,
+    SourceView, SuggestKind, UpdateSource, VerifyFields,
 };
 pub use search::{SearchHit, SearchResults, MATCH_END, MATCH_START};
 pub use settings::{AppearanceSettings, MotionPreference, SetAppearance, ThemePreference};

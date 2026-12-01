@@ -162,6 +162,11 @@ pub struct CreateSource {
     #[serde(default)]
     #[ts(type = "string | null")]
     pub asset_id: Option<crate::Id<crate::kinds::SourceAsset>>,
+    /// Fields whose values the student took from Folio's detection in the file (`source.detect`).
+    /// The core detects them again and records them as from the file only if they match exactly.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<String>>", optional)]
+    pub from_file: Vec<String>,
 }
 
 /// `source.update` (student; target: the source and the revision you saw). The fields given
@@ -173,6 +178,55 @@ pub struct CreateSource {
 pub struct UpdateSource {
     pub kind: SourceKind,
     pub fields: SourceFields,
+    /// As in [`CreateSource::from_file`], for the source's own file.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<String>>", optional)]
+    pub from_file: Vec<String>,
+}
+
+/// One value Folio found in a file, offered to the student as a suggestion. It is not part of
+/// the source until the student uses it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct DetectedValue {
+    /// The source field (`title`, `authors`, `doi`, `isbn`).
+    pub field: String,
+    /// The value as the file gives it (for authors, the file's own words).
+    pub value: String,
+    /// For `authors`: the names as Folio reads them (family, given), which the student checks.
+    pub authors: Vec<Author>,
+    /// Where it was found, in words ("the PDF's document properties", "page 1 of the text").
+    pub found_in: String,
+}
+
+/// `source.detect {asset_id}`: what Folio can read about a file's source from the file itself.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct FileDetection {
+    #[ts(type = "string")]
+    pub asset_id: crate::Id<crate::kinds::SourceAsset>,
+    pub values: Vec<DetectedValue>,
+    /// Why there is less than one might expect (file read before properties were kept…).
+    pub notes: Vec<String>,
+}
+
+/// `reference.preview {style, kind, fields}`: how a source would read in a reference list,
+/// without saving anything.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ReferencePreview {
+    pub runs: Vec<crate::TextRun>,
+    pub text: String,
+    /// The in-text citation (or short note), without a locator.
+    pub in_text: String,
+    /// What this style needs that is missing, in words.
+    pub missing: Vec<String>,
+    /// What a source of this kind needs (Folio's core elements), missing, in words.
+    pub required_missing: Vec<String>,
+    /// False when the style keeps this kind out of the list (APA personal communications).
+    pub listed: bool,
+    /// A value that would be refused on saving, in words (no preview is drawn then).
+    pub problem: Option<String>,
 }
 
 /// `source.detected` (Folio itself, never the window): values read from a file or fetched

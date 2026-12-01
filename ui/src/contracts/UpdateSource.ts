@@ -7,4 +7,8 @@ import type { SourceKind } from "./SourceKind";
  * replace the current ones. A field whose value changes becomes "typed" and unverified; a field
  * left as it was keeps its origin and its check.
  */
-export type UpdateSource = { kind: SourceKind, fields: SourceFields, };
+export type UpdateSource = { kind: SourceKind, fields: SourceFields, 
+/**
+ * As in [`CreateSource::from_file`], for the source's own file.
+ */
+from_file?: Array<string>, };

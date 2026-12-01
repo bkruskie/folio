@@ -95,6 +95,18 @@ pub struct Extraction {
     /// A PDF's text per page, given only when some pages have no text layer (scanned pages in a
     /// mixed PDF), so the parent can read those pages by OCR and rebuild the text page by page.
     pub page_texts: Vec<String>,
+    /// What a PDF's document properties say (title, author), as written in the file.
+    pub doc_meta: Option<DocMeta>,
+}
+
+/// A PDF's own document properties, as the file states them. Folio offers them to the student
+/// as suggestions only; they are often missing or wrong (a word processor's file name).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct DocMeta {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author: Option<String>,
 }
 
 /// Why nothing was extracted: a sentence for the student, and a code the parent can act on
@@ -142,6 +154,9 @@ pub enum Response {
         /// A PDF's text per page, when some pages have no text layer (see [`Extraction`]).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         page_texts: Vec<String>,
+        /// A PDF's document properties (title, author), when it has any.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        doc_meta: Option<DocMeta>,
     },
     /// The file was read, but text could not be extracted (user-facing reason).
     Refused {
@@ -237,6 +252,7 @@ fn pdf(bytes: &[u8], lib: &std::path::Path) -> Result<Extraction, Refusal> {
     let doc = pdfium.load_pdf_from_byte_slice(bytes, None).map_err(|_| {
         Refusal::from("This PDF could not be read. It may be damaged or password-protected.".to_string())
     })?;
+    let doc_meta = pdf_meta(&doc);
     let pages = doc.pages();
     if pages.len() as usize > MAX_PDF_PAGES {
         return Err(Refusal::from(format!(
@@ -278,7 +294,28 @@ fn pdf(bytes: &[u8], lib: &std::path::Path) -> Result<Extraction, Refusal> {
         figures,
         pages,
         page_texts,
+        doc_meta,
     })
+}
+
+/// Longest document property kept (characters).
+const MAX_META: usize = 500;
+
+/// The title and author a PDF's document properties state, trimmed; blank or overlong values
+/// and control characters are left out rather than repaired.
+fn pdf_meta(doc: &pdfium_render::prelude::PdfDocument<'_>) -> Option<DocMeta> {
+    use pdfium_render::prelude::*;
+    let m = doc.metadata();
+    let read = |t| {
+        m.get(t)
+            .map(|v| v.value().trim().to_string())
+            .filter(|v| !v.is_empty() && v.chars().count() <= MAX_META && !v.chars().any(char::is_control))
+    };
+    let meta = DocMeta {
+        title: read(PdfDocumentMetadataTagType::Title),
+        author: read(PdfDocumentMetadataTagType::Author),
+    };
+    (meta.title.is_some() || meta.author.is_some()).then_some(meta)
 }
 
 /// Join page texts with a blank line so no segment spans two pages; each segment gets its page.
@@ -636,6 +673,7 @@ pub fn serve(mut input: impl Read, mut output: impl Write) -> i32 {
             figures: x.figures,
             pages: x.pages,
             page_texts: x.page_texts,
+            doc_meta: x.doc_meta,
         },
         Err(r) => Response::Refused {
             version: PROTOCOL_VERSION,
