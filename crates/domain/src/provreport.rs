@@ -175,17 +175,65 @@ pub struct AiFacts {
     pub sessions: i64,
     /// (model, version or "version not reported", backend or "backend not reported", sessions).
     pub models: Vec<(String, String, String, i64)>,
+    /// Inference time Folio measured around every request (always known for recorded exchanges).
     pub inference_ms: Option<i64>,
+    /// Exchanges with a model (one question and its answer, or one figure reading).
+    pub exchanges: i64,
+    /// Totals of what runtimes reported; `None` when no exchange reported that figure. Exchanges
+    /// that did not report are not counted — see the `*_unreported` counts — so these are never
+    /// estimates, and "not reported" never becomes 0.
     pub tokens_in: Option<i64>,
     pub tokens_out: Option<i64>,
+    pub tokens_in_unreported: i64,
+    pub tokens_out_unreported: i64,
+    /// Sessions with at least one exchange that did not report its tokens.
+    pub sessions_tokens_unreported: i64,
     /// Kind of help (session mode, or the kind of proposal) → count.
     pub help: BTreeMap<String, i64>,
+    /// Suggestion steps as recorded in the audit log (`ai.suggestion.<step>` → events).
     pub suggestions: BTreeMap<String, i64>,
+    /// What became of each suggestion, from the assistant's own table.
+    pub outcomes: SuggestionOutcomes,
+    /// Glass Screen: every model reading of a figure, oldest first.
+    pub figure_readings: Vec<FigureReadingFact>,
     pub incorporated_segments: i64,
     pub revised_after_incorporation: i64,
     pub deleted_sessions: i64,
     /// Whether the assistant's own session table exists in this project.
     pub session_table: bool,
+}
+
+/// What became of the assistant's suggestions (one suggestion may count in several rows: it can
+/// be accepted, then modified, then incorporated).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SuggestionOutcomes {
+    pub made: i64,
+    pub accepted: i64,
+    pub partly_accepted: i64,
+    pub modified: i64,
+    pub rejected: i64,
+    pub incorporated: i64,
+    pub undecided: i64,
+}
+
+/// One Glass Screen reading of a figure.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FigureReadingFact {
+    pub at: TimestampMs,
+    pub model: String,
+    /// The figure's label ("Figure from x.pdf, page 3") and evidence id.
+    pub figure: String,
+    pub evidence_id: String,
+    pub session_id: String,
+    pub tokens_in: Option<i64>,
+    pub tokens_out: Option<i64>,
+}
+
+fn mode_word(m: &str) -> String {
+    match m {
+        "vision" => "Glass Screen figure reading".into(),
+        m => m.to_string(),
+    }
 }
 
 /// Count AI use from the assistant's tables when present and from the record otherwise.
@@ -198,10 +246,16 @@ pub fn ai_facts(conn: &Connection) -> rusqlite::Result<AiFacts> {
         )?,
         models: Vec::new(),
         inference_ms: None,
+        exchanges: 0,
         tokens_in: None,
         tokens_out: None,
+        tokens_in_unreported: 0,
+        tokens_out_unreported: 0,
+        sessions_tokens_unreported: 0,
         help: BTreeMap::new(),
         suggestions: BTreeMap::new(),
+        outcomes: SuggestionOutcomes::default(),
+        figure_readings: Vec::new(),
         incorporated_segments: 0,
         revised_after_incorporation: 0,
         deleted_sessions: count(
@@ -219,45 +273,23 @@ pub fn ai_facts(conn: &Connection) -> rusqlite::Result<AiFacts> {
             let v = version.unwrap_or("NULL");
             let b = backend.unwrap_or("NULL");
             let mut st = conn.prepare(&format!(
-                "SELECT {m}, {v}, {b}, COUNT(*) FROM ai_sessions GROUP BY {m}, {v}, {b} ORDER BY COUNT(*) DESC"
+                "SELECT {m}, {v}, {b}, COUNT(*) FROM ai_sessions GROUP BY {m}, {v}, {b} ORDER BY COUNT(*) DESC, {m}"
             ))?;
             f.models = st
                 .query_map([], |r| {
                     Ok((
                         r.get::<_, Option<String>>(0)?
+                            .filter(|s| !s.is_empty())
                             .unwrap_or_else(|| "model not reported".into()),
                         r.get::<_, Option<String>>(1)?
                             .unwrap_or_else(|| "version not reported".into()),
                         r.get::<_, Option<String>>(2)?
+                            .filter(|s| !s.is_empty())
                             .unwrap_or_else(|| "backend not reported".into()),
                         r.get(3)?,
                     ))
                 })?
                 .collect::<Result<_, _>>()?;
-        }
-        if let (Some(s), Some(e)) = (
-            column(conn, "ai_sessions", &["started_at"]),
-            column(conn, "ai_sessions", &["ended_at"]),
-        ) {
-            f.inference_ms = conn.query_row(
-                &format!("SELECT SUM({e} - {s}) FROM ai_sessions WHERE {e} IS NOT NULL"),
-                [],
-                |r| r.get(0),
-            )?;
-        }
-        // Token figures only where the runtime reported them (SUM of NULLs stays NULL).
-        let tok_table = if has_table(conn, "ai_messages")
-            && column(conn, "ai_messages", &["input_tokens", "tokens_in"]).is_some()
-        {
-            "ai_messages"
-        } else {
-            "ai_sessions"
-        };
-        if let Some(c) = column(conn, tok_table, &["input_tokens", "tokens_in"]) {
-            f.tokens_in = conn.query_row(&format!("SELECT SUM({c}) FROM {tok_table}"), [], |r| r.get(0))?;
-        }
-        if let Some(c) = column(conn, tok_table, &["output_tokens", "tokens_out"]) {
-            f.tokens_out = conn.query_row(&format!("SELECT SUM({c}) FROM {tok_table}"), [], |r| r.get(0))?;
         }
         if let Some(mode) = column(conn, "ai_sessions", &["mode", "purpose"]) {
             let mut st = conn.prepare(&format!(
@@ -266,10 +298,81 @@ pub fn ai_facts(conn: &Connection) -> rusqlite::Result<AiFacts> {
             for row in st.query_map([], |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, i64>(1)?)))? {
                 let (m, n) = row?;
                 *f.help
-                    .entry(m.unwrap_or_else(|| "unspecified".into()))
+                    .entry(m.map(|m| mode_word(&m)).unwrap_or_else(|| "unspecified".into()))
                     .or_default() += n;
             }
         }
+    }
+    // Exchanges, time and tokens, per exchange: a total is only ever a sum of reported figures,
+    // and the exchanges that reported nothing are counted and named, never taken as zero.
+    if has_table(conn, "ai_messages") {
+        let (ex, ms, tin, tout, uin, uout, us): (i64, Option<i64>, Option<i64>, Option<i64>, i64, i64, i64) =
+            conn.query_row(
+                "SELECT COUNT(*), SUM(elapsed_ms), SUM(prompt_tokens), SUM(completion_tokens),
+                        COUNT(*) - COUNT(prompt_tokens), COUNT(*) - COUNT(completion_tokens),
+                        COUNT(DISTINCT CASE WHEN prompt_tokens IS NULL OR completion_tokens IS NULL THEN session_id END)
+                 FROM ai_messages WHERE role = 'assistant'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?)),
+            )?;
+        f.exchanges = ex;
+        f.inference_ms = ms;
+        f.tokens_in = tin;
+        f.tokens_out = tout;
+        f.tokens_in_unreported = uin;
+        f.tokens_out_unreported = uout;
+        f.sessions_tokens_unreported = us;
+    }
+    if has_table(conn, "ai_suggestions") {
+        f.outcomes = conn.query_row(
+            "SELECT COUNT(*),
+                    COUNT(CASE WHEN span_start IS NULL AND state IN ('accepted','modified','incorporated') THEN 1 END),
+                    COUNT(span_start),
+                    COUNT(CASE WHEN EXISTS (SELECT 1 FROM audit a WHERE a.record_id = s.id
+                                            AND a.event_type = 'ai.suggestion.modified') THEN 1 END),
+                    COUNT(CASE WHEN state = 'rejected' THEN 1 END),
+                    COUNT(CASE WHEN state = 'incorporated' THEN 1 END),
+                    COUNT(CASE WHEN state IN ('generated','viewed') THEN 1 END)
+             FROM ai_suggestions s",
+            [],
+            |r| {
+                Ok(SuggestionOutcomes {
+                    made: r.get(0)?,
+                    accepted: r.get(1)?,
+                    partly_accepted: r.get(2)?,
+                    modified: r.get(3)?,
+                    rejected: r.get(4)?,
+                    incorporated: r.get(5)?,
+                    undecided: r.get(6)?,
+                })
+            },
+        )?;
+    }
+    if has_table(conn, "figure_readings") {
+        let tokens = has_table(conn, "ai_messages");
+        let mut st = conn.prepare(&format!(
+            "SELECT r.at, r.model, COALESCE(e.text, 'figure'), r.evidence_id, r.session_id, {}
+             FROM figure_readings r LEFT JOIN evidence e ON e.id = r.evidence_id ORDER BY r.seq",
+            if tokens {
+                "(SELECT prompt_tokens FROM ai_messages m WHERE m.session_id = r.session_id AND m.role = 'assistant' ORDER BY seq DESC LIMIT 1),
+                 (SELECT completion_tokens FROM ai_messages m WHERE m.session_id = r.session_id AND m.role = 'assistant' ORDER BY seq DESC LIMIT 1)"
+            } else {
+                "NULL, NULL"
+            }
+        ))?;
+        f.figure_readings = st
+            .query_map([], |r| {
+                Ok(FigureReadingFact {
+                    at: r.get(0)?,
+                    model: r.get(1)?,
+                    figure: r.get(2)?,
+                    evidence_id: r.get(3)?,
+                    session_id: r.get(4)?,
+                    tokens_in: r.get(5)?,
+                    tokens_out: r.get(6)?,
+                })
+            })?
+            .collect::<Result<_, _>>()?;
     }
     // What the assistant proposed, from the record (actor = assistant).
     let mut st = conn.prepare(
@@ -314,6 +417,30 @@ pub fn ai_facts(conn: &Connection) -> rusqlite::Result<AiFacts> {
         }
     }
     Ok(f)
+}
+
+/// The token lines of the statement: totals of what was reported, and plainly how much was not.
+fn token_lines(f: &AiFacts) -> Vec<String> {
+    let line = |what: &str, total: Option<i64>, missing: i64| match total {
+        None => format!("{what}: not reported"),
+        Some(t) if missing == 0 => format!("{what}: {t} (reported for every exchange)"),
+        Some(t) => format!(
+            "{what}: {t} reported by {} of {} exchange(s); the other {missing} did not report it",
+            f.exchanges - missing,
+            f.exchanges
+        ),
+    };
+    let mut out = vec![
+        line("Tokens in", f.tokens_in, f.tokens_in_unreported),
+        line("Tokens out", f.tokens_out, f.tokens_out_unreported),
+    ];
+    if f.sessions_tokens_unreported > 0 {
+        out.push(format!(
+            "{} session(s) include exchanges whose runtime reported no token counts. Those tokens are not reported, not zero: the totals above count only what was reported and are not estimates.",
+            f.sessions_tokens_unreported
+        ));
+    }
+    out
 }
 
 fn record_footer(conn: &Connection) -> rusqlite::Result<(Block, String, bool)> {
@@ -416,43 +543,69 @@ pub fn ai_statement(conn: &Connection, project: &str, now: TimestampMs) -> rusql
                     .collect(),
             ));
         }
-        b.push(Block::Bullets(vec![
+        let mut usage = vec![
             format!("Sessions: {}", f.sessions),
+            format!("Exchanges with a model: {}", f.exchanges),
             format!(
-                "Inference time: {}",
+                "Inference time (measured by Folio around each request): {}",
                 f.inference_ms
                     .map(duration)
                     .unwrap_or_else(|| "not reported".into())
             ),
-            format!(
-                "Tokens in / out: {} / {}",
-                f.tokens_in
-                    .map(|t| t.to_string())
-                    .unwrap_or_else(|| "not reported".into()),
-                f.tokens_out
-                    .map(|t| t.to_string())
-                    .unwrap_or_else(|| "not reported".into())
-            ),
-        ]));
+        ];
+        usage.extend(token_lines(&f));
+        b.push(Block::Bullets(usage));
         b.push(Block::H(2, "Kinds of help".into()));
         b.push(if f.help.is_empty() {
             Block::P("Not recorded.".into())
         } else {
             Block::Bullets(f.help.iter().map(|(k, n)| format!("{k}: {n}")).collect())
         });
+        b.push(Block::H(2, "Glass Screen: model readings of figures".into()));
+        if f.figure_readings.is_empty() {
+            b.push(Block::P("No figure was read by a vision model.".into()));
+        } else {
+            b.push(Block::Table(
+                vec![
+                    "When".into(),
+                    "Figure".into(),
+                    "Model".into(),
+                    "Tokens in / out".into(),
+                ],
+                f.figure_readings
+                    .iter()
+                    .map(|r| {
+                        let t = |v: Option<i64>| {
+                            v.map(|n| n.to_string()).unwrap_or_else(|| "not reported".into())
+                        };
+                        vec![
+                            when(r.at),
+                            format!("{} ({})", r.figure, r.evidence_id),
+                            r.model.clone(),
+                            format!("{} / {}", t(r.tokens_in), t(r.tokens_out)),
+                        ]
+                    })
+                    .collect(),
+            ));
+            b.push(Block::P("A model's reading of a figure is kept as a suggestion beside what Folio read in the figure and the student's own description. It is never used as a fact, and it can never become a statistic.".into()));
+        }
         b.push(Block::H(
             2,
             "Suggestions and what the student did with them".into(),
         ));
-        b.push(if f.suggestions.is_empty() {
+        let o = &f.outcomes;
+        b.push(if o.made == 0 {
             Block::P("No text suggestions recorded.".into())
         } else {
-            Block::Bullets(
-                f.suggestions
-                    .iter()
-                    .map(|(k, n)| format!("{}: {n}", k.replace('_', " ")))
-                    .collect(),
-            )
+            Block::Bullets(vec![
+                format!("Suggestions made by the assistant: {}", o.made),
+                format!("Accepted in full: {}", o.accepted),
+                format!("Partly accepted (the student kept part): {}", o.partly_accepted),
+                format!("Changed by the student after accepting: {}", o.modified),
+                format!("Rejected: {}", o.rejected),
+                format!("Put into the paper: {}", o.incorporated),
+                format!("No decision recorded: {}", o.undecided),
+            ])
         });
         b.push(Block::P(if f.incorporated_segments == 0 {
             "No AI-suggested text was recorded as incorporated into the paper.".into()

@@ -29,7 +29,13 @@ export interface ResearchApi {
   verifyRecord(): Promise<{ events: number; fingerprint: string; broken_at: number | null }>;
   /** Called when sources or evidence may have changed (or events were missed). */
   watch(onChanged: () => void): Subscription;
+  /** Called when the record grew through anything else: the paper, the assistant, Glass Screen,
+   *  the work record… (every audited event adds to it). */
+  watchRecord(onChanged: () => void): Subscription;
 }
+
+/** Events that reload the research lists (and with them the record). */
+const RESEARCH_EVENT = /^(source|evidence|asset|claim)\./;
 
 export function researchFrom(t: CoreTransport): ResearchApi {
   const run = <T,>(type: string, projectId: string, payload: unknown, target: { record_id: string; expected_revision: number | null } | null = null) =>
@@ -50,7 +56,15 @@ export function researchFrom(t: CoreTransport): ResearchApi {
     watch: (onChanged) => {
       if (!t.subscribe) return subscription(() => {});
       const client = new EventClient({
-        onEvent: (d) => { if (/^(source|evidence|asset|claim)\./.test(d.event.event_type)) onChanged(); },
+        onEvent: (d) => { if (RESEARCH_EVENT.test(d.event.event_type)) onChanged(); },
+        onGap: () => onChanged(),
+      });
+      return t.subscribe((d) => client.receive(d));
+    },
+    watchRecord: (onChanged) => {
+      if (!t.subscribe) return subscription(() => {});
+      const client = new EventClient({
+        onEvent: (d) => { if (!RESEARCH_EVENT.test(d.event.event_type)) onChanged(); },
         onGap: () => onChanged(),
       });
       return t.subscribe((d) => client.receive(d));

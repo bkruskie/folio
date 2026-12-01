@@ -218,6 +218,7 @@ fn a_capture_becomes_a_sealed_source_with_detected_details_and_a_proposed_passag
         tasks::grant,
         research::grant,
         capture::grant,
+        domain::documents::grant,
     ] {
         g(&mut policy);
     }
@@ -228,6 +229,7 @@ fn a_capture_becomes_a_sealed_source_with_detected_details_and_a_proposed_passag
         tasks::register,
         research::register,
         capture::register,
+        domain::documents::register,
     ] {
         r(&mut core);
     }
@@ -360,10 +362,65 @@ fn a_capture_becomes_a_sealed_source_with_detected_details_and_a_proposed_passag
         "HTTPS://journal.example.org/articles/designing-responsibility/",
     )
     .expect("q");
-    assert_eq!(found.map(|f| f.to_string()), Some(sid));
+    assert_eq!(found.map(|f| f.to_string()), Some(sid.clone()));
     assert_eq!(
         capture::source_for_url(conn(&core), "https://elsewhere.example.org/").expect("q"),
         None
+    );
+
+    // Pasting into the paper: text whose clipboard names that page is recorded as pasted from
+    // outside Folio, naming the matching source; another address names none; a source the window
+    // names itself is not taken on its word.
+    use domain::documents;
+    let d = run(
+        &mut core,
+        &user(),
+        documents::CREATE,
+        json!({ "name": "Paper" }),
+        None,
+    )
+    .expect("doc");
+    let doc_id = d["summary"]["id"].as_str().expect("id").to_string();
+    let (a, b) = (
+        Id::<kinds::Segment>::new().to_string(),
+        Id::<kinds::Segment>::new().to_string(),
+    );
+    let para = |id: &str, t: &str| json!({ "type": "paragraph", "attrs": { "segmentId": id }, "content": [{ "type": "text", "text": t }] });
+    run(
+        &mut core,
+        &user(),
+        documents::SAVE,
+        json!({ "body": { "type": "doc", "content": [para(&a, "The engineer has made the decision."), para(&b, "Elsewhere.")] },
+                "origins": [
+                    { "segment_id": a, "origin": { "type": "pasted_external",
+                        "url": "https://Journal.example.org/articles/designing-responsibility#s2" } },
+                    { "segment_id": b, "origin": { "type": "pasted_external",
+                        "url": "https://elsewhere.example.org/", "source_id": sid } },
+                ] }),
+        Some((doc_id.clone(), 1)),
+    )
+    .expect("saved");
+    let origin = |seg: &str| {
+        documents::segment_history(conn(&core), doc_id.parse().expect("id"), seg)
+            .expect("history")
+            .versions[0]
+            .origins
+            .clone()
+    };
+    assert_eq!(
+        origin(&a),
+        vec![csm::ChangeOrigin::PastedExternal {
+            url: Some("https://Journal.example.org/articles/designing-responsibility#s2".into()),
+            source_id: Some(sid.clone()),
+        }]
+    );
+    assert_eq!(
+        origin(&b),
+        vec![csm::ChangeOrigin::PastedExternal {
+            url: Some("https://elsewhere.example.org/".into()),
+            source_id: None,
+        }],
+        "only Folio's match names a source"
     );
     drop(sched);
 }

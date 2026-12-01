@@ -66,10 +66,19 @@ impl CoreHost {
         Ok(r)
     }
 
-    /// The shell says whether the receiver is listening (shown in the network status).
-    pub fn set_capture_listening(&self, on: bool) {
+    /// The shell says whether the receiver is listening, and on which port (shown in the
+    /// network status). `None`: not listening.
+    pub fn set_capture_listening(&self, port: Option<u16>) {
         self.capture_listening
-            .store(on, std::sync::atomic::Ordering::SeqCst);
+            .store(port.map_or(0, u32::from), std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// The port the capture receiver is listening on now, if it is.
+    pub fn capture_port(&self) -> Option<u16> {
+        match self.capture_listening.load(std::sync::atomic::Ordering::SeqCst) {
+            0 => None,
+            p => u16::try_from(p).ok(),
+        }
     }
 
     /// Show a new one-time pairing code (replaces any earlier one). Only while capture is on.

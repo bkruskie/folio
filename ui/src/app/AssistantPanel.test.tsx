@@ -2,10 +2,11 @@
 // answer (labels, passages, Folio's checks), says "Not found in your sources" plainly, reports
 // tokens only when reported, and every suggestion step is a command the student sends.
 import { describe, expect, test } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
 import { AssistantPanel } from "./AssistantPanel.tsx";
+import { setPaperTarget } from "./paper/paperTarget.ts";
 import { assistantFrom } from "../data/assistant.ts";
 import type { AiSessionView } from "../contracts/AiSessionView";
 import type { CommandEnvelope } from "../contracts/CommandEnvelope";
@@ -154,6 +155,34 @@ describe("Assistant panel", () => {
     expect(part.target).toEqual({ record_id: GID, expected_revision: 2 });
     expect(await screen.findByText("You kept: “fixed — when”")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Reject" })).not.toBeInTheDocument();
+  });
+
+  test("an accepted suggestion goes into the open paper only when the student clicks", async () => {
+    const { t, sent } = fakeCore();
+    const user = userEvent.setup();
+    render(<AssistantPanel api={assistantFrom(t)} projectId={PID} assets={assets} />);
+    await user.click(screen.getByRole("tab", { name: "Writing" }));
+    await user.type(screen.getByLabelText("Ask about your sources"), "Suggest a topic sentence");
+    await user.click(screen.getByRole("button", { name: "Ask" }));
+    await screen.findByLabelText("Suggested wording");
+    // Not accepted yet: nothing to insert.
+    expect(screen.queryByRole("button", { name: "Insert into paper" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Accept" }));
+    const insert = await screen.findByRole("button", { name: "Insert into paper" });
+    // No paper open: the button says why it cannot.
+    expect(insert).toBeDisabled();
+    expect(screen.getByText("Open your paper in the Paper tab to insert these words.")).toBeInTheDocument();
+
+    const calls: [string, string][] = [];
+    act(() => setPaperTarget({ name: "Paper", insert: (text, id) => { calls.push([text, id]); return ["seg_01a232ba910774afa1d223b5757c9fff"]; } }));
+    expect(calls).toEqual([]);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Insert into paper" })).toBeEnabled());
+    await user.click(screen.getByRole("button", { name: "Insert into paper" }));
+    expect(calls).toEqual([[SUGGESTED, GID]]);
+    expect(screen.getByRole("status")).toHaveTextContent("Inserted into “Paper”");
+    // The panel sends no "incorporated" step itself: the core records it from the paper's save.
+    expect(sent.some((c) => c.command_type === "ai.suggestion.incorporated")).toBe(false);
+    act(() => setPaperTarget(null));
   });
 
   test("models: connection tests and role assignment are the student's", async () => {

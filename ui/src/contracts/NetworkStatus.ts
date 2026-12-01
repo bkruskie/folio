@@ -15,6 +15,10 @@ outbound_requests: number,
  */
 loopback_services: Array<string>, 
 /**
+ * Whether Folio Capture's receiver is listening now (127.0.0.1 only), and on which port.
+ */
+capture_listening: boolean, capture_port: number | null, 
+/**
  * One plain sentence for the indicator.
  */
 summary: string, revision: Revision, };

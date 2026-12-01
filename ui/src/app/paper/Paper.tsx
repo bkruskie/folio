@@ -23,6 +23,7 @@ import {
   Citation, FindHighlight, Footnote, ORIGIN_META, OriginTracker, PageBreak, SegmentIds,
   findKey, findMatches, forgetOrigins, pendingOrigins, type CitationAttrs, type CitationStorage,
 } from "./extensions.ts";
+import { insertSuggestion, setPaperTarget, type PaperTarget } from "./paperTarget.ts";
 import "./paper.css";
 
 export interface PaperProps {
@@ -186,6 +187,14 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
     },
   });
   editorRef.current = editor;
+
+  // While this paper is open, the Assistant panel may put an accepted suggestion into it — only
+  // when the student clicks "Insert into paper" there.
+  useEffect(() => {
+    const target: PaperTarget = { name: view.summary.name, insert: (text, id) => insertSuggestion(editor, text, id) };
+    setPaperTarget(target);
+    return () => setPaperTarget(null);
+  }, [editor, view.summary.name]);
 
   useEffect(() => {
     flushRef.current = () => saver.flush();
@@ -400,6 +409,7 @@ export function originWords(o: ChangeOrigin): string {
     case "pasted_external": {
       let host = "";
       try { host = o.url ? new URL(o.url).host : ""; } catch { host = ""; }
+      if (o.source_id) return `Pasted from a page you captured${host ? ` (${host})` : ""}`;
       return host ? `Pasted from outside Folio (${host})` : "Pasted from outside Folio";
     }
     case "ai_inserted": return "Inserted from an assistant suggestion you accepted";

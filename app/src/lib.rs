@@ -108,7 +108,7 @@ fn capture_listen(app: &tauri::AppHandle, on: bool) {
         }
     }
     if let Some(h) = app.try_state::<CoreHost>() {
-        h.set_capture_listening(slot.is_some());
+        h.set_capture_listening(slot.as_ref().map(|s| s.port()));
     }
 }
 

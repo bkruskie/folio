@@ -286,10 +286,14 @@ impl CoreHost {
         ) {
             services.push("Model server on 127.0.0.1".to_string());
         }
+        let capture_port = self.capture_port();
+        if let Some(port) = capture_port {
+            services.push(format!("Folio Capture receiver on 127.0.0.1:{port}"));
+        }
         let summary = match (strict, services.is_empty()) {
             (true, true) => "Offline. Strict isolation is on; nothing is running on the network.",
             (true, false) => {
-                "Offline. Strict isolation is on; the model server listens on this computer only."
+                "Offline. Strict isolation is on; what is listening accepts connections from this computer only."
             }
             (false, _) => "Offline. Folio has no way to reach the internet; strict isolation is off.",
         }
@@ -298,6 +302,8 @@ impl CoreHost {
             strict_isolation: strict,
             outbound_requests: 0,
             loopback_services: services,
+            capture_listening: capture_port.is_some(),
+            capture_port,
             summary,
             revision,
         })

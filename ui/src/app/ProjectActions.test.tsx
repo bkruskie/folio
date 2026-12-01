@@ -25,7 +25,7 @@ function fake() {
   let exported: ((r: PackageExported) => void) | null = null;
   let imported: ((r: PackageImported) => void) | null = null;
   let backup: ((r: BackupDone) => void) | null = null;
-  let net: NetworkStatus = { strict_isolation: true, outbound_requests: 0, loopback_services: [], summary: "Offline. Strict isolation is on; nothing is running on the network.", revision: 0 };
+  let net: NetworkStatus = { strict_isolation: true, outbound_requests: 0, loopback_services: [], capture_listening: false, capture_port: null, summary: "Offline. Strict isolation is on; nothing is running on the network.", revision: 0 };
   const backups = [
     { file: "1700000000000.folio", project_id: PID, created_at: 1_700_000_000_000, bytes: 52_000 },
     { file: "1690000000000.folio", project_id: PID, created_at: 1_690_000_000_000, bytes: 2_400_000 },
@@ -60,6 +60,7 @@ function fake() {
     emitExported: (r: PackageExported) => act(() => exported?.(r)),
     emitImported: (r: PackageImported) => act(() => imported?.(r)),
     emitBackup: (r: BackupDone) => act(() => backup?.(r)),
+    setNet: (n: Partial<NetworkStatus>) => { net = { ...net, ...n }; },
   };
 }
 
@@ -189,6 +190,25 @@ describe("offline indicator", () => {
     expect(f.sent.at(-1)!.payload).toEqual({ strict_isolation: false });
     expect(f.sent.at(-1)!.target).toEqual({ record_id: "network", expected_revision: 0 });
     expect(await screen.findByRole("button", { name: "Offline · Local only" })).toBeTruthy();
+  });
+
+  test("shows whether Folio Capture's receiver is listening, and on which port", async () => {
+    const f = fake();
+    render(<OfflineIndicator api={f.api} />);
+    const button = await screen.findByRole("button", { name: "Offline · Strict isolation" });
+    await userEvent.click(button);
+    expect(within(screen.getByRole("dialog", { name: "Network" })).getByTestId("net-capture").textContent)
+      .toBe("Folio Capture receiver: off.");
+    await userEvent.click(button);
+    f.setNet({
+      capture_listening: true, capture_port: 47615, loopback_services: ["Folio Capture receiver on 127.0.0.1:47615"],
+      summary: "Offline. Strict isolation is on; what is listening accepts connections from this computer only.",
+    });
+    await userEvent.click(button);
+    const dialog = screen.getByRole("dialog", { name: "Network" });
+    await waitFor(() => expect(within(dialog).getByTestId("net-capture").textContent)
+      .toBe("Folio Capture receiver: listening on 127.0.0.1:47615, for this computer only."));
+    expect(within(dialog).getByText("Running on this computer only: Folio Capture receiver on 127.0.0.1:47615")).toBeTruthy();
   });
 
   test("without a core it states the fact and offers nothing to change", () => {
