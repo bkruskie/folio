@@ -176,6 +176,7 @@ impl CoreHost {
         domain::documents::grant(&mut policy);
         assistant::grant(&mut policy);
         domain::vision::grant(&mut policy);
+        domain::annotations::grant(&mut policy);
         let mut core = Core::new(db, policy).with_data_root(&dirs.data);
         settings::register(&mut core);
         project::register(&mut core);
@@ -191,6 +192,7 @@ impl CoreHost {
         domain::documents::register(&mut core);
         assistant::register(&mut core);
         domain::vision::register(&mut core);
+        domain::annotations::register(&mut core);
         // Tidy anything a crash left half-made (never touches registered projects).
         match project::reconcile(core.app_db().conn(), &dirs.data) {
             Ok(r) if r != project::Reconciled::default() => tracing::warn!(
@@ -1136,6 +1138,19 @@ impl CoreHost {
                 encode(
                     domain::provenance::source_use(db.conn())
                         .map_err(|_| internal("Could not read source use."))?,
+                )
+            }
+            "annotations.list" => {
+                let db = core.project_db().ok_or_else(no_project)?;
+                let id: Id<kinds::SourceAsset> = args["asset_id"]
+                    .as_str()
+                    .and_then(|s| s.parse().ok())
+                    .ok_or_else(|| {
+                        ErrorEnvelope::new(ErrorCode::ValidationPayload, "Which source?", "query")
+                    })?;
+                encode(
+                    domain::annotations::annotations(db.conn(), id)
+                        .map_err(|_| internal("Could not read the highlights and notes."))?,
                 )
             }
             "provenance.timeline" => {

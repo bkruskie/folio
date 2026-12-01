@@ -854,7 +854,7 @@ fn asset_text(
     Ok((t.text, t.segments))
 }
 
-fn evidence_capture(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvelope> {
+pub(crate) fn evidence_capture(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvelope> {
     let p: CaptureEvidence = decode(ctx, payload, "The passage to save")?;
     if p.kind == EvidenceKind::Observation {
         return Err(invalid(

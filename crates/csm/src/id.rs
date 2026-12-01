@@ -165,6 +165,7 @@ kinds! {
     ModelProfile = "mdl", HardwareProfile = "hwp", AuditEvent = "aud", Command = "cmd",
     Session = "wss", Reflection = "rfl", Milestone = "mst",
     Segment = "seg",
+    Highlight = "hlt",
 }
 
 #[cfg(test)]

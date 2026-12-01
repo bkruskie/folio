@@ -96,6 +96,10 @@
   --fo-info: #24496F;
   --fo-info-bg: #E8EEF5;
   --fo-highlight: #F2C98F;
+  --fo-mark-gold: #F5DF9E;
+  --fo-mark-sage: #CFE5C3;
+  --fo-mark-sky: #CDE0F3;
+  --fo-mark-rose: #F3D2DC;
   --fo-inverse-bg: #2A2724;
   --fo-inverse-ink: #F6F1E7;
   --fo-inverse-muted: #D9D2C6;
@@ -138,6 +142,10 @@
   --fo-info: #AFC6E0;
   --fo-info-bg: #22303E;
   --fo-highlight: #6B4A1E;
+  --fo-mark-gold: #5A4719;
+  --fo-mark-sage: #2F4A2A;
+  --fo-mark-sky: #263D57;
+  --fo-mark-rose: #55303F;
   --fo-inverse-bg: #E9E4DB;
   --fo-inverse-ink: #232220;
   --fo-inverse-muted: #4A443D;
@@ -182,6 +190,10 @@
     --fo-info: #AFC6E0;
     --fo-info-bg: #22303E;
     --fo-highlight: #6B4A1E;
+    --fo-mark-gold: #5A4719;
+    --fo-mark-sage: #2F4A2A;
+    --fo-mark-sky: #263D57;
+    --fo-mark-rose: #55303F;
     --fo-inverse-bg: #E9E4DB;
     --fo-inverse-ink: #232220;
     --fo-inverse-muted: #4A443D;
@@ -225,6 +237,10 @@
   --fo-info: #24496F;
   --fo-info-bg: #E8EEF5;
   --fo-highlight: #F2C98F;
+  --fo-mark-gold: #F5DF9E;
+  --fo-mark-sage: #CFE5C3;
+  --fo-mark-sky: #CDE0F3;
+  --fo-mark-rose: #F3D2DC;
   --fo-inverse-bg: #2A2724;
   --fo-inverse-ink: #F6F1E7;
   --fo-inverse-muted: #D9D2C6;
@@ -265,6 +281,10 @@
     --fo-info: #24496F;
     --fo-info-bg: #E8EEF5;
     --fo-highlight: #F2C98F;
+    --fo-mark-gold: #F5DF9E;
+    --fo-mark-sage: #CFE5C3;
+    --fo-mark-sky: #CDE0F3;
+    --fo-mark-rose: #F3D2DC;
     --fo-inverse-bg: #2A2724;
     --fo-inverse-ink: #F6F1E7;
     --fo-inverse-muted: #D9D2C6;

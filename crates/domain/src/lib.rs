@@ -15,6 +15,7 @@
 //!
 //! No handler can skip a step, because handlers never see the raw envelope.
 
+pub mod annotations;
 pub mod archive;
 pub mod assets;
 pub mod assistant;

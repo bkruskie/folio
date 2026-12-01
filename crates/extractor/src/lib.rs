@@ -92,6 +92,9 @@ pub struct Extraction {
     pub figures: Vec<FigureRegion>,
     /// A PDF's page count.
     pub pages: Option<u32>,
+    /// A PDF's text per page, given only when some pages have no text layer (scanned pages in a
+    /// mixed PDF), so the parent can read those pages by OCR and rebuild the text page by page.
+    pub page_texts: Vec<String>,
 }
 
 /// Why nothing was extracted: a sentence for the student, and a code the parent can act on
@@ -136,6 +139,9 @@ pub enum Response {
         /// A PDF's page count.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pages: Option<u32>,
+        /// A PDF's text per page, when some pages have no text layer (see [`Extraction`]).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        page_texts: Vec<String>,
     },
     /// The file was read, but text could not be extracted (user-facing reason).
     Refused {
@@ -259,12 +265,19 @@ fn pdf(bytes: &[u8], lib: &std::path::Path) -> Result<Extraction, Refusal> {
     }
     let (text, segments) = join_pages(&page_texts)?;
     let pages = Some(page_texts.len() as u32);
+    // Some pages without a text layer: hand the pages over so the parent can OCR those pages.
+    let page_texts = if page_texts.iter().any(|t| t.trim().is_empty()) {
+        page_texts
+    } else {
+        Vec::new()
+    };
     Ok(Extraction {
         text,
         segments,
         image: None,
         figures,
         pages,
+        page_texts,
     })
 }
 
@@ -622,6 +635,7 @@ pub fn serve(mut input: impl Read, mut output: impl Write) -> i32 {
             image: x.image,
             figures: x.figures,
             pages: x.pages,
+            page_texts: x.page_texts,
         },
         Err(r) => Response::Refused {
             version: PROTOCOL_VERSION,
@@ -835,6 +849,73 @@ pub fn sample_pdf_with_image(lines: &[&str], rect: (f32, f32, f32, f32)) -> Vec<
     img.extend_from_slice(&pixels);
     img.extend_from_slice(b"\nendstream");
     parts.push(img);
+    let mut out = b"%PDF-1.7\n".to_vec();
+    let mut offsets = Vec::new();
+    for (i, o) in parts.iter().enumerate() {
+        offsets.push(out.len());
+        out.extend_from_slice(format!("{} 0 obj\n", i + 1).as_bytes());
+        out.extend_from_slice(o);
+        out.extend_from_slice(b"\nendobj\n");
+    }
+    let xref = out.len();
+    out.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", parts.len() + 1).as_bytes());
+    for off in offsets {
+        out.extend_from_slice(format!("{off:010} 00000 n \n").as_bytes());
+    }
+    out.extend_from_slice(
+        format!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+            parts.len() + 1
+        )
+        .as_bytes(),
+    );
+    out
+}
+
+/// A PDF mixing text pages and scanned pages, for tests and self-tests: a page given text lines
+/// gets a text layer; a page given no lines is only a full-page picture (like a scan), with no
+/// text layer.
+#[doc(hidden)]
+pub fn sample_mixed_pdf(pages: &[&[&str]]) -> Vec<u8> {
+    let n = pages.len();
+    // 1 catalog, 2 pages, 3 font, 4 picture, then (page, content) pairs.
+    let mut parts: Vec<Vec<u8>> = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        format!(
+            "<< /Type /Pages /Kids [{}] /Count {n} >>",
+            (0..n)
+                .map(|i| format!("{} 0 R", 5 + i * 2))
+                .collect::<Vec<_>>()
+                .join(" ")
+        )
+        .into_bytes(),
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_vec(),
+    ];
+    let pixels: [u8; 12] = [255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255];
+    let mut img = b"<< /Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Length 12 >>\nstream\n".to_vec();
+    img.extend_from_slice(&pixels);
+    img.extend_from_slice(b"\nendstream");
+    parts.push(img);
+    for (i, lines) in pages.iter().enumerate() {
+        let content_id = 6 + i * 2;
+        parts.push(format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> /XObject << /Im1 4 0 R >> >> /Contents {content_id} 0 R >>"
+        ).into_bytes());
+        let mut stream = String::new();
+        if lines.is_empty() {
+            stream.push_str("q 612 0 0 792 0 0 cm /Im1 Do Q");
+        } else {
+            stream.push_str("BT /F1 12 Tf 72 720 Td 16 TL\n");
+            for l in lines.iter() {
+                stream.push_str(&format!(
+                    "({}) Tj T*\n",
+                    l.replace('\\', "\\\\").replace('(', "\\(").replace(')', "\\)")
+                ));
+            }
+            stream.push_str("ET");
+        }
+        parts.push(format!("<< /Length {} >>\nstream\n{}\nendstream", stream.len(), stream).into_bytes());
+    }
     let mut out = b"%PDF-1.7\n".to_vec();
     let mut offsets = Vec::new();
     for (i, o) in parts.iter().enumerate() {

@@ -184,6 +184,7 @@ pub fn extractor_with(
                 image,
                 figures,
                 pages,
+                page_texts,
                 ..
             } => {
                 extractor::verify(&text, &segments)?;
@@ -204,6 +205,17 @@ pub fn extractor_with(
                     pages,
                     ..Default::default()
                 };
+                // A mixed PDF: pages without a text layer are drawn and read by OCR, page by
+                // page; pages with a text layer keep their own text.
+                if let (false, Some(lib)) = (page_texts.is_empty(), pdf_lib.as_deref()) {
+                    if let Ok(tess) = ocr() {
+                        let (text, segments, ocr_pages) =
+                            read_scanned_pages(&child, &bytes, lib, &tess, page_texts)?;
+                        x.text = text;
+                        x.segments = segments;
+                        x.ocr_pages = ocr_pages;
+                    }
+                }
                 if let Some(info) = image {
                     use base64::Engine;
                     x.image = Some(domain::vision::ImageMeta {
@@ -264,6 +276,9 @@ pub fn extractor_with(
                         "This PDF has no text layer, and text recognition found no words in it.".into(),
                     );
                 }
+                let ocr_pages = (1..=n)
+                    .filter(|p| !texts[*p as usize - 1].trim().is_empty())
+                    .collect();
                 let (text, segs) = extractor::join_pages(&texts)?;
                 extractor::verify(&text, &segs)?;
                 Ok(Extracted {
@@ -271,10 +286,48 @@ pub fn extractor_with(
                     segments: segs.into_iter().map(|s| (s.text, s.locator)).collect(),
                     text_origin: csm::TextOrigin::Ocr,
                     pages: Some(n),
+                    ocr_pages,
                     ..Default::default()
                 })
             }
             extractor::Response::Rendered { .. } => Err("The extractor answered the wrong question.".into()),
         }
     })
+}
+
+/// Text, segments and the pages read by OCR.
+type PageRead = (String, Vec<(String, csm::TextLocator)>, Vec<u32>);
+
+/// Read a PDF whose pages are partly scanned: each page without a text layer is drawn in the
+/// child and read by Tesseract (up to [`MAX_OCR_PAGES`] of them); every other page keeps its text
+/// layer. Pages stay in order, so every locator names its true page.
+fn read_scanned_pages(
+    child: &Child,
+    bytes: &[u8],
+    lib: &Path,
+    tess: &Path,
+    mut page_texts: Vec<String>,
+) -> Result<PageRead, String> {
+    let mut ocr_pages = Vec::new();
+    let mut tried = 0u32;
+    for (i, t) in page_texts.iter_mut().enumerate() {
+        if !t.trim().is_empty() || tried >= MAX_OCR_PAGES {
+            continue;
+        }
+        tried += 1;
+        let page = i as u32 + 1;
+        let png = child.page_png(bytes, lib, page, 2400)?;
+        let read = crate::ocr::read_png(tess, &png)?;
+        if !read.trim().is_empty() {
+            *t = read;
+            ocr_pages.push(page);
+        }
+    }
+    let (text, segs) = extractor::join_pages(&page_texts)?;
+    extractor::verify(&text, &segs)?;
+    Ok((
+        text,
+        segs.into_iter().map(|s| (s.text, s.locator)).collect(),
+        ocr_pages,
+    ))
 }

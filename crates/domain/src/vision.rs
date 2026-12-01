@@ -441,6 +441,7 @@ pub fn visual(conn: &Connection, id: Id<kinds::SourceAsset>) -> rusqlite::Result
         image,
         figures,
         pages,
+        ocr_pages: crate::annotations::ocr_pages(conn, id)?,
     }))
 }
 

@@ -96,6 +96,10 @@ pub struct AssetVisual {
     pub figures: Vec<FigureArea>,
     /// The PDF's page count, when known.
     pub pages: Option<u32>,
+    /// PDF pages whose words were read by OCR because the page had no text layer (a scanned page
+    /// in a mixed PDF, or every page of a scanned one). OCR is less certain than a text layer.
+    #[serde(default)]
+    pub ocr_pages: Vec<u32>,
 }
 
 /// A vision model's reading of a figure: a suggestion, never a fact.

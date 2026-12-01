@@ -8,6 +8,7 @@
 //! (ADR-0018, Stage 1 CSM proposal). TypeScript equivalents are generated from these types,
 //! so the UI cannot drift from the core.
 
+pub mod annotations;
 pub mod asset;
 pub mod assistant;
 pub mod citations;
@@ -28,6 +29,10 @@ pub mod settings;
 pub mod task;
 pub mod vision;
 
+pub use annotations::{
+    AddHighlight, AddSourceNote, HighlightColour, HighlightToEvidence, HighlightView, RecolourHighlight,
+    RemoveAnnotation, SourceAnnotations, SourceNoteView,
+};
 pub use asset::{AssetSummary, AssetText, ExtractionState, Retention, TextLocator, TextSegment};
 pub use assistant::{
     AiMessageView, AiSessionView, AskAssist, AssistMode, BackendKind, CheckedAnswer, CheckedStatement,

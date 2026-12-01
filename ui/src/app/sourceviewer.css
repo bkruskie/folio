@@ -1,0 +1,50 @@
+/* Source viewer: highlights by colour role (each its own token), notes, set aside, and two
+   sources side by side. Colours only through Folio tokens. */
+.fo-reader-tools { width: 100%; max-width: 680px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; }
+.fo-aside-form { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.fo-aside-form select, .fo-compare-pick select, .fo-note-form select, .fo-note-form textarea {
+  border: 1px solid var(--fo-field-line); border-radius: var(--fo-radius-md); padding: 4px 6px; background: var(--fo-paper); color: var(--fo-ink); font: inherit;
+}
+.fo-compare-pick { display: flex; align-items: center; gap: 6px; }
+.fo-ocr-note { width: 100%; max-width: 680px; margin: 0; }
+.fo-ocr-mark { text-transform: none; letter-spacing: 0; color: var(--fo-warn); }
+
+/* Highlights in the text. */
+.fo-mark { color: inherit; border-radius: 2px; cursor: pointer; padding: 0 1px; }
+.fo-mark[data-colour="gold"], .fo-swatch[data-colour="gold"] { background: var(--fo-mark-gold); }
+.fo-mark[data-colour="sage"], .fo-swatch[data-colour="sage"] { background: var(--fo-mark-sage); }
+.fo-mark[data-colour="sky"], .fo-swatch[data-colour="sky"] { background: var(--fo-mark-sky); }
+.fo-mark[data-colour="rose"], .fo-swatch[data-colour="rose"] { background: var(--fo-mark-rose); }
+.fo-mark[data-evidence="true"] { border-bottom: 2px solid var(--fo-accent); }
+.fo-mark[data-chosen="true"] { outline: 2px solid var(--fo-focus); outline-offset: 1px; }
+
+.fo-swatch { display: inline-block; width: 14px; height: 14px; border-radius: var(--fo-radius-sm); border: 1px solid var(--fo-line-strong); vertical-align: middle; }
+.fo-swatch-button { background: none; border: 0; padding: 3px; border-radius: var(--fo-radius-sm); line-height: 0; }
+.fo-swatch-button[aria-pressed="true"] { outline: 2px solid var(--fo-focus); }
+
+/* The chosen highlight. */
+.fo-hlbar { width: 100%; max-width: 680px; box-sizing: border-box; background: var(--fo-panel); border: 1px solid var(--fo-line); border-radius: var(--fo-radius-lg); padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; position: sticky; top: 8px; z-index: 1; box-shadow: var(--fo-elev-popover); }
+.fo-hlbar-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.fo-hlbar-words { font: 13.5px/1.4 var(--fo-font-serif); }
+.fo-chip { background: var(--fo-tag-bg); color: var(--fo-ink); border: 1px solid var(--fo-line); border-radius: var(--fo-radius-pill); padding: 2px 10px; font-size: 12px; }
+.fo-chip:disabled { opacity: .55; cursor: not-allowed; }
+
+/* The list of highlights and notes. */
+.fo-marks { width: 100%; max-width: 680px; box-sizing: border-box; background: var(--fo-panel); border: 1px solid var(--fo-line); border-radius: var(--fo-radius-lg); padding: 6px 10px; }
+.fo-marks summary { cursor: pointer; font-weight: 600; font-size: 12px; color: var(--fo-ink-soft); padding: 2px 0; }
+.fo-marks-list { list-style: none; margin: 6px 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.fo-marks-list > li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.fo-mark-item { display: flex; align-items: center; gap: 8px; background: none; border: 0; padding: 3px 4px; border-radius: var(--fo-radius-sm); color: var(--fo-ink); text-align: left; font: 13px/1.4 var(--fo-font-serif); }
+.fo-mark-item:hover { background: var(--fo-sunken); }
+.fo-notes { list-style: none; margin: 0 0 0 22px; padding: 0; display: flex; flex-direction: column; gap: 2px; width: 100%; }
+.fo-note { display: flex; gap: 8px; align-items: baseline; font-size: 12px; color: var(--fo-ink-soft); }
+.fo-note-form { display: flex; align-items: flex-start; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+.fo-note-form textarea { flex: 1 1 220px; min-height: 2.4em; }
+.fo-visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* Two sources side by side. */
+.fo-compare { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+.fo-compare > .fo-reader { padding: 16px 12px 32px; border-right: 1px solid var(--fo-line); min-width: 0; }
+.fo-compare > .fo-reader:last-child { border-right: 0; }
+.fo-compare .fo-page { padding: 28px 26px; }
+@media (max-width: 900px) { .fo-compare { grid-template-columns: 1fr; } }

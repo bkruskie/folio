@@ -18,4 +18,9 @@ figures: Array<FigureArea>,
 /**
  * The PDF's page count, when known.
  */
-pages: number | null, };
+pages: number | null, 
+/**
+ * PDF pages whose words were read by OCR because the page had no text layer (a scanned page
+ * in a mixed PDF, or every page of a scanned one). OCR is less certain than a text layer.
+ */
+ocr_pages: Array<number>, };

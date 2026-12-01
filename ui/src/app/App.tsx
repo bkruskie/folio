@@ -1,7 +1,7 @@
 // Folio's workspace: projects on the left, the source you are reading in the middle, the evidence
 // you have taken from your sources on the right. Everything shown comes from the core; in a
 // plain browser there is no core and the window says so instead of inventing anything.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { AssetSummary } from "../contracts/AssetSummary";
 import type { AssetText } from "../contracts/AssetText";
 import type { EvidenceKind } from "../contracts/EvidenceKind";
@@ -32,6 +32,8 @@ import type { MapsApi } from "../data/maps.ts";
 import { Maps, scrollToPassage, scrollToSegment } from "./Maps.tsx";
 import { PanelHandle, WritingModeToggle } from "./WorkspaceLayout.tsx";
 import { AppearanceMenu } from "./AppearanceMenu.tsx";
+import type { AnnotationsApi } from "../data/annotations.ts";
+import { SourceViewer } from "./SourceViewer.tsx";
 import "./app.css";
 
 export interface AppProps {
@@ -51,18 +53,17 @@ export interface AppProps {
   vision?: VisionApi | null;
   /** Research maps: evidence, argument, source maps and the contribution timeline. */
   maps?: MapsApi | null;
+  /** Source viewer: highlights and notes in a source. */
+  annotations?: AnnotationsApi | null;
   /** Why there is no core (browser preview). */
   unavailable?: string;
 }
-
-/** A selection inside one passage, as character offsets in the source's extracted text. */
-interface Picked { assetId: string; start: number; end: number; words: string }
 
 const KIND_WORD: Record<EvidenceKind, string> = {
   quote: "Quote", paraphrase: "Paraphrase", statistic: "Statistic", figure: "Figure", observation: "Your observation",
 };
 
-export function App({ projects, sources, research, provenance, capture, packages, documents, citations, assistant, vision, maps, unavailable }: AppProps) {
+export function App({ projects, sources, research, provenance, capture, packages, documents, citations, assistant, vision, maps, annotations, unavailable }: AppProps) {
   const [centerTab, setCenterTab] = useState<"paper" | "source">("paper");
   const [rightTab, setRightTab] = useState<"evidence" | "assistant">("evidence");
   const [list, setList] = useState<ProjectSummary[]>([]);
@@ -72,7 +73,6 @@ export function App({ projects, sources, research, provenance, capture, packages
   const [evidence, setEvidence] = useState<EvidenceView[]>([]);
   const [claims, setClaims] = useState<ClaimView[]>([]);
   const [record, setRecord] = useState<{ events: number; broken_at: number | null } | null>(null);
-  const [picked, setPicked] = useState<Picked | null>(null);
   const [newName, setNewName] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -149,7 +149,6 @@ export function App({ projects, sources, research, provenance, capture, packages
   };
   const read = async (a: AssetSummary) => {
     if (!sources) return;
-    setPicked(null);
     setCenterTab("source");
     try {
       setReading(await sources.text(a.id));
@@ -157,17 +156,6 @@ export function App({ projects, sources, research, provenance, capture, packages
       if (provenance && openId) void provenance.research(openId, { type: "source_opened", asset_id: a.id }).catch(() => {});
     } catch (e) { fail(e); }
   };
-  const save = async (kind: EvidenceKind) => {
-    if (!research || !openId || !picked) return;
-    try {
-      const e = await research.capture(openId, picked.assetId, picked.start, picked.end, kind);
-      setPicked(null);
-      window.getSelection()?.removeAllRanges();
-      setNotice(`Saved as ${KIND_WORD[e.kind].toLowerCase()}: ${placeOf(e)}.`);
-      await loadProject();
-    } catch (e) { fail(e); }
-  };
-
   if (unavailable || !projects) {
     return (
       <div className="shell fo-app">
@@ -245,7 +233,8 @@ export function App({ projects, sources, research, provenance, capture, packages
             : !reading ? <div className="fo-empty"><p>Choose a source to read it. Select a passage to save it as evidence, with its exact place.</p></div>
             : <>
               {vision && open && isVisual(reading.asset.media_type) ? <GlassScreen api={vision} projectId={open.id} asset={reading.asset} onNotice={setNotice} /> : null}
-              <Reader text={reading} onPick={setPicked} picked={picked} onSave={save} />
+              {sources ? <SourceViewer projectId={open.id} reading={reading} assets={assets} sources={sources} research={research}
+                provenance={provenance} annotations={annotations} vision={vision} onNotice={setNotice} onProblem={fail} onSaved={() => void loadProject()} /> : null}
             </>}
         </main>
 
@@ -321,66 +310,6 @@ function TopBar({ project, onImport, capture, packages }: { project: ProjectSumm
       <OfflineIndicator api={packages} />
       {capture ? <CaptureBadge api={capture} /> : null}
     </header>
-  );
-}
-
-/** The source's text, passage by passage, under its page headings. Each passage is one text node
- *  whose first character is `char_start`, so a selection maps straight to positions in the
- *  original; a selection that runs across passages is not offered for saving. */
-function Reader({ text, picked, onPick, onSave }: {
-  text: AssetText; picked: Picked | null; onPick: (p: Picked | null) => void; onSave: (k: EvidenceKind) => void;
-}) {
-  const box = useRef<HTMLDivElement>(null);
-  const pages = useMemo(() => {
-    const out: { page: number | null; segs: AssetText["segments"] }[] = [];
-    for (const s of text.segments) {
-      const last = out[out.length - 1];
-      if (last && last.page === s.locator.page) last.segs.push(s);
-      else out.push({ page: s.locator.page, segs: [s] });
-    }
-    return out;
-  }, [text]);
-
-  const onSelect = () => {
-    const sel = window.getSelection();
-    if (!sel || sel.rangeCount === 0 || sel.isCollapsed) { onPick(null); return; }
-    const r = sel.getRangeAt(0);
-    const para = (n: Node | null) => (n instanceof Element ? n : n?.parentElement)?.closest<HTMLElement>("[data-start]") ?? null;
-    const a = para(r.startContainer), b = para(r.endContainer);
-    if (!a || a !== b || !box.current?.contains(a)) { onPick(null); return; }
-    const base = Number(a.dataset.start);
-    // Offsets in a text node count UTF-16 units; the core counts characters.
-    const chars = (s: string) => Array.from(s).length;
-    const own = a.textContent ?? "";
-    const start = base + chars(own.slice(0, r.startOffset));
-    const end = base + chars(own.slice(0, r.endOffset));
-    if (end <= start) { onPick(null); return; }
-    onPick({ assetId: text.asset.id, start, end, words: own.slice(r.startOffset, r.endOffset) });
-  };
-
-  return (
-    <div className="fo-reader">
-      <div className="fo-reader-head">
-        <strong>{text.asset.name}</strong>
-        <span className="fo-muted">Original kept · {text.asset.sha256.slice(0, 12)}</span>
-      </div>
-      {picked ? (
-        <div className="fo-pickbar" role="toolbar" aria-label="Save the selected passage">
-          <span className="fo-muted">Save “{picked.words.length > 60 ? picked.words.slice(0, 60) + "…" : picked.words}” as</span>
-          <button onClick={() => onSave("quote")}>Quote</button>
-          <button onClick={() => onSave("paraphrase")}>Paraphrase</button>
-          <button onClick={() => onSave("statistic")}>Statistic</button>
-        </div>
-      ) : null}
-      <div className="fo-page" ref={box} onMouseUp={onSelect} onKeyUp={onSelect}>
-        {pages.map((p, i) => (
-          <section key={i} aria-label={p.page != null ? `Page ${p.page}` : "Text"}>
-            {p.page != null ? <div className="fo-pageno">Page {p.page}</div> : null}
-            {p.segs.map((s) => <p key={s.seq} data-start={s.locator.char_start}>{s.text}</p>)}
-          </section>
-        ))}
-      </div>
-    </div>
   );
 }
 
