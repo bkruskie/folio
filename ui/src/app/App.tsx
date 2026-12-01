@@ -13,12 +13,15 @@ import type { ClaimKind } from "../contracts/ClaimKind";
 import type { ClaimView } from "../contracts/ClaimView";
 import type { SourcesApi } from "../data/sources.ts";
 import { failureText } from "../data/transport.ts";
+import type { DocumentsApi } from "../data/documents.ts";
+import { Paper } from "./paper/Paper.tsx";
 import "./app.css";
 
 export interface AppProps {
   projects?: ProjectsApi;
   sources?: SourcesApi | null;
   research?: ResearchApi | null;
+  documents?: DocumentsApi | null;
   /** Why there is no core (browser preview). */
   unavailable?: string;
 }
@@ -30,7 +33,8 @@ const KIND_WORD: Record<EvidenceKind, string> = {
   quote: "Quote", paraphrase: "Paraphrase", statistic: "Statistic", figure: "Figure", observation: "Your observation",
 };
 
-export function App({ projects, sources, research, unavailable }: AppProps) {
+export function App({ projects, sources, research, documents, unavailable }: AppProps) {
+  const [centerTab, setCenterTab] = useState<"paper" | "source">("paper");
   const [list, setList] = useState<ProjectSummary[]>([]);
   const [openId, setOpenId] = useState<string | null>(null);
   const [assets, setAssets] = useState<AssetSummary[]>([]);
@@ -102,6 +106,7 @@ export function App({ projects, sources, research, unavailable }: AppProps) {
   const read = async (a: AssetSummary) => {
     if (!sources) return;
     setPicked(null);
+    setCenterTab("source");
     try { setReading(await sources.text(a.id)); } catch (e) { fail(e); }
   };
   const save = async (kind: EvidenceKind) => {
@@ -168,7 +173,14 @@ export function App({ projects, sources, research, unavailable }: AppProps) {
         </nav>
 
         <main className="fo-center">
+          {open && documents ? (
+            <div className="fo-center-tabs" role="tablist" aria-label="Workspace">
+              <button role="tab" aria-selected={centerTab === "paper"} onClick={() => setCenterTab("paper")}>Paper</button>
+              <button role="tab" aria-selected={centerTab === "source"} onClick={() => setCenterTab("source")}>Source</button>
+            </div>
+          ) : null}
           {!open ? <div className="fo-empty"><p>Open a project or start a new one. Each project keeps its own sources, evidence and record.</p></div>
+            : documents && centerTab === "paper" ? <Paper api={documents} projectId={open.id} evidence={evidence} claims={claims} onProblem={fail} />
             : !reading ? <div className="fo-empty"><p>Choose a source to read it. Select a passage to save it as evidence, with its exact place.</p></div>
             : <Reader text={reading} onPick={setPicked} picked={picked} onSave={save} />}
         </main>
@@ -180,7 +192,7 @@ export function App({ projects, sources, research, unavailable }: AppProps) {
             <ul className="fo-evidence">
               {evidence.map((e) => (
                 <li key={e.id} className="fo-ev" data-state={e.state}>
-                  <div className="fo-ev-words">{e.kind === "observation" ? e.text : `“${e.text}”`}</div>
+                  <div className="fo-ev-words" data-folio-source={`evidence:${e.id}`}>{e.kind === "observation" ? e.text : `“${e.text}”`}</div>
                   <div className="fo-ev-meta">
                     <span className="fo-tag" data-tone="info">{KIND_WORD[e.kind]}</span>
                     {e.quote_check === "found" ? <span className="fo-tag" data-tone="ok">Found word for word</span> : null}

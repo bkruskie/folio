@@ -8,4 +8,4 @@ export type ChangeOrigin = { "type": "typed" } | { "type": "pasted_internal", fr
 /**
  * The evidence or segment it came from, when known.
  */
-ref_id: string | null, } | { "type": "pasted_external", url: string | null, } | { "type": "ai_inserted", suggestion_id: string, } | { "type": "restored", from_revision: bigint, };
+ref_id: string | null, } | { "type": "pasted_external", url: string | null, } | { "type": "ai_inserted", suggestion_id: string, } | { "type": "restored", from_revision: number, };

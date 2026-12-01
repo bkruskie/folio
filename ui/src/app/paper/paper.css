@@ -1,0 +1,57 @@
+/* The paper: a white page with a serif face and double spacing, in Folio's warm frame.
+   Text colours pass 4.5:1 on the surfaces they sit on (ink #2a2724 on white 14.9:1, muted
+   #6b645b on #faf7f1 5.6:1 and on white 5.9:1, accent #2e5a88 on white 7.0:1). */
+.fo-paper-wrap { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.fo-center-tabs { display: flex; gap: 2px; padding: 6px 12px 0; background: #e9e2d5; border-bottom: 1px solid var(--fo-line); }
+.fo-center-tabs button, .fo-tab { background: none; border: 0; border-bottom: 2px solid transparent; padding: 6px 12px; color: var(--fo-ink); }
+.fo-center-tabs button[aria-selected="true"], .fo-tab[aria-selected="true"] { border-bottom-color: var(--fo-accent); font-weight: 600; }
+.fo-tabs { display: flex; align-items: center; gap: 4px; padding: 4px 12px; background: #f8f4ec; border-bottom: 1px solid var(--fo-line); flex-wrap: wrap; }
+.fo-tab-new { color: var(--fo-accent); }
+.fo-tab-rename { font: inherit; padding: 4px 8px; border: 1px solid var(--fo-accent); border-radius: 6px; }
+.fo-tabs .fo-link { margin-left: 10px; }
+.fo-paper-main { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.fo-toolbar { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; padding: 6px 12px; background: var(--fo-panel); border-bottom: 1px solid var(--fo-line); }
+.fo-toolbar button, .fo-findbar button, .fo-citelist button { background: #fff; border: 1px solid #d9d0c1; border-radius: 6px; padding: 3px 9px; color: var(--fo-ink); min-width: 28px; }
+.fo-toolbar button[aria-pressed="true"] { background: var(--fo-info-bg); border-color: var(--fo-accent); color: var(--fo-info); }
+.fo-toolbar button:disabled, .fo-findbar button:disabled { opacity: .5; cursor: not-allowed; }
+.fo-toolbar select { font: inherit; padding: 3px 6px; border: 1px solid #d9d0c1; border-radius: 6px; background: #fff; color: var(--fo-ink); }
+.fo-sep { width: 1px; height: 20px; background: var(--fo-line); margin: 0 4px; }
+.fo-findbar { display: flex; align-items: center; gap: 6px; padding: 6px 12px; background: #fff; border-bottom: 1px solid var(--fo-line); }
+.fo-findbar input { flex: 0 1 320px; font: inherit; padding: 4px 8px; border: 1px solid #d9d0c1; border-radius: 6px; }
+.fo-citepick { padding: 10px 14px; background: #fff; border-bottom: 1px solid var(--fo-line); max-height: 260px; overflow: auto; }
+.fo-citepick-head { display: flex; gap: 10px; align-items: baseline; }
+.fo-citelist { list-style: none; margin: 0; padding: 0; }
+.fo-citelist li { display: flex; gap: 8px; align-items: center; padding: 4px 0; border-bottom: 1px solid #f0ebe2; }
+.fo-citelist li > span { flex: 1; }
+.fo-paper-row { display: flex; flex: 1; min-height: 0; }
+.fo-paper-scroll { flex: 1; overflow: auto; padding: 28px 20px 60px; }
+.fo-sheet { background: var(--fo-paper, #fff); max-width: 8.5in; min-height: 11in; margin: 0 auto; box-sizing: border-box; padding: clamp(28px, 9%, 1in); box-shadow: 0 1px 3px rgba(42, 39, 36, .15); color: #2a2724; }
+.fo-prose { font: 12pt/2 "Times New Roman", "Source Serif 4", Georgia, serif; outline: none; min-height: 9in; counter-reset: fo-fn; }
+.fo-prose p { margin: 0; text-indent: .5in; }
+.fo-prose li p, .fo-prose td p, .fo-prose th p, .fo-prose blockquote p { text-indent: 0; }
+.fo-prose h1, .fo-prose h2, .fo-prose h3 { font-size: 12pt; line-height: 2; margin: 0; }
+.fo-prose h1 { text-align: center; }
+.fo-prose h3 { font-style: italic; }
+.fo-prose blockquote { margin: 0 0 0 .5in; }
+.fo-prose ul, .fo-prose ol { margin: 0; padding-left: .5in; }
+.fo-prose table { border-collapse: collapse; width: 100%; line-height: 1.5; margin: 12pt 0; }
+.fo-prose td, .fo-prose th { border: 1px solid #8a8279; padding: 4px 6px; vertical-align: top; }
+.fo-prose th { font-weight: 700; text-align: left; }
+.fo-prose .fo-cite { color: #24496f; background: #e8eef5; border-radius: 3px; padding: 0 2px; }
+.fo-prose .fo-cite::before { content: "("; } .fo-prose .fo-cite::after { content: ")"; }
+.fo-prose .fo-fn { counter-increment: fo-fn; color: #24496f; cursor: help; }
+.fo-prose .fo-fn::after { content: counter(fo-fn); }
+.fo-prose .fo-pagebreak { border-top: 1px dashed #8a8279; margin: 12pt 0; height: 0; position: relative; }
+.fo-prose .fo-pagebreak::after { content: "Page break"; position: absolute; top: -9px; left: 50%; transform: translateX(-50%); background: #fff; padding: 0 6px; font: 11px/1 "IBM Plex Sans", system-ui, sans-serif; color: #6b645b; }
+.fo-prose .ProseMirror-selectednode { outline: 2px solid #2e5a88; }
+.fo-prose p.is-editor-empty:first-child::before { content: attr(data-placeholder); color: #6b645b; float: left; height: 0; pointer-events: none; }
+.fo-find-hit { background: #fbebd5; } .fo-find-current { background: #f2c98f; }
+.fo-side { flex: 0 0 300px; overflow: auto; padding: 12px; background: var(--fo-panel); border-left: 1px solid var(--fo-line); }
+.fo-hist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.fo-hist li { background: #fff; border: 1px solid var(--fo-line); border-radius: 8px; padding: 8px 10px; }
+.fo-hist-head { display: flex; justify-content: space-between; gap: 8px; }
+.fo-hist-text { font: 13px/1.5 "Source Serif 4", Georgia, serif; margin: 4px 0 6px; white-space: pre-wrap; }
+.fo-paper-status { display: flex; gap: 10px; align-items: center; padding: 4px 14px; font-size: 12px; background: #f8f4ec; border-top: 1px solid var(--fo-line); color: var(--fo-ink); }
+.fo-paper-status [data-save="failed"] { color: #7a2418; font-weight: 600; }
+.fo-center:has(.fo-paper-wrap) { display: flex; flex-direction: column; overflow: hidden; }
+.fo-center .fo-paper-wrap { flex: 1; height: auto; }

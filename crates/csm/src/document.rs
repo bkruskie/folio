@@ -128,7 +128,10 @@ pub enum ChangeOrigin {
     /// Inserted from an AI suggestion the student accepted.
     AiInserted { suggestion_id: String },
     /// Brought back by restoring an earlier version (recorded by the core, never the window).
-    Restored { from_revision: u64 },
+    Restored {
+        #[ts(type = "number")]
+        from_revision: u64,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]

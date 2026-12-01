@@ -19,3 +19,10 @@ software provided the copyright notice and licence accompany them; the packages'
 files are kept with the dependencies, and this file records them for the repository.
 
 The rail icons in `src/app/railIcons.tsx` are original drawings made for Folio.
+
+## Editor libraries
+
+The paper editor uses TipTap (3.35.1: `@tiptap/core`, `@tiptap/react`, `@tiptap/pm`,
+`@tiptap/starter-kit`, `@tiptap/extension-table`, `@tiptap/extensions`) and the ProseMirror
+packages they depend on. All are MIT-licensed (one transitive helper is BSD-2-Clause); no TipTap
+Pro or paid extension is used. Each package's `LICENSE` file carries the full text.

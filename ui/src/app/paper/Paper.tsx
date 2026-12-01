@@ -1,0 +1,470 @@
+// The paper: a page-like rich-text editor over the core's document contract, with tabs for the
+// project's papers, autosave that says truthfully whether the core has the latest words, and
+// each passage's history (when, what it said, where the words came from).
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { EditorContent, useEditor, useEditorState, type Editor, type JSONContent } from "@tiptap/react";
+import StarterKit from "@tiptap/starter-kit";
+import { TableKit } from "@tiptap/extension-table";
+import { Placeholder } from "@tiptap/extensions";
+import type { ChangeOrigin } from "../../contracts/ChangeOrigin";
+import type { ClaimView } from "../../contracts/ClaimView";
+import type { DocumentSummary } from "../../contracts/DocumentSummary";
+import type { DocumentVersionSummary } from "../../contracts/DocumentVersionSummary";
+import type { DocumentView } from "../../contracts/DocumentView";
+import type { EvidenceView } from "../../contracts/EvidenceView";
+import type { SegmentChange } from "../../contracts/SegmentChange";
+import type { SegmentHistory } from "../../contracts/SegmentHistory";
+import type { DocumentsApi } from "../../data/documents.ts";
+import { newId } from "../../data/ids.ts";
+import { placeOf } from "../../data/research.ts";
+import { failureText } from "../../data/transport.ts";
+import { Autosaver, saveLabel, type SaveState } from "./autosave.ts";
+import {
+  Citation, FindHighlight, Footnote, ORIGIN_META, OriginTracker, PageBreak, SegmentIds,
+  findKey, findMatches, forgetOrigins, pendingOrigins, type CitationAttrs, type CitationStorage,
+} from "./extensions.ts";
+import "./paper.css";
+
+export interface PaperProps {
+  api: DocumentsApi;
+  projectId: string;
+  evidence: EvidenceView[];
+  claims: ClaimView[];
+  onProblem: (e: unknown) => void;
+}
+
+/** Editor extensions: the core's contract and nothing else (no code, strike, links or rules). */
+export function paperExtensions() {
+  return [
+    StarterKit.configure({
+      code: false, codeBlock: false, strike: false, horizontalRule: false, link: false, trailingNode: false,
+      heading: { levels: [1, 2, 3] },
+    }),
+    TableKit.configure({ table: { resizable: false } }),
+    Placeholder.configure({ placeholder: "Start writing…" }),
+    SegmentIds, OriginTracker, Citation, Footnote, PageBreak, FindHighlight,
+  ];
+}
+
+export function Paper({ api, projectId, evidence, claims, onProblem }: PaperProps) {
+  const [docs, setDocs] = useState<DocumentSummary[]>([]);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [view, setView] = useState<DocumentView | null>(null);
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  const flushRef = useRef<() => Promise<void>>(async () => {});
+
+  const load = useCallback(async () => {
+    try {
+      const all = (await api.list()).filter((d) => d.status === "active");
+      setDocs(all);
+      setActiveId((cur) => (cur && all.some((d) => d.id === cur) ? cur : all[0]?.id ?? null));
+      setLoaded(true);
+    } catch (e) { onProblem(e); }
+  }, [api, onProblem]);
+  useEffect(() => { void load(); }, [load, projectId]);
+
+  useEffect(() => {
+    if (!activeId) { setView(null); return; }
+    let live = true;
+    api.get(activeId).then((v) => { if (live) setView(v); }, onProblem);
+    return () => { live = false; };
+  }, [api, activeId, onProblem]);
+
+  const switchTo = async (id: string) => {
+    if (id === activeId) return;
+    await flushRef.current();
+    setView(null);
+    setActiveId(id);
+  };
+  const create = async () => {
+    try {
+      await flushRef.current();
+      const v = await api.create(projectId, docs.length ? `Untitled paper ${docs.length + 1}` : "Paper");
+      setDocs((d) => [...d, v.summary]);
+      setView(v);
+      setActiveId(v.summary.id);
+    } catch (e) { onProblem(e); }
+  };
+  const saved = useCallback((s: DocumentSummary) => {
+    setDocs((d) => d.map((x) => (x.id === s.id ? s : x)));
+  }, []);
+  const rename = async (d: DocumentSummary, name: string) => {
+    setRenaming(null);
+    if (!name.trim() || name.trim() === d.name) return;
+    try {
+      await flushRef.current();
+      const current = docs.find((x) => x.id === d.id) ?? d;
+      const v = await api.rename(projectId, current, name.trim());
+      saved(v.summary);
+      if (view?.summary.id === d.id) setView(v);
+    } catch (e) { onProblem(e); }
+  };
+  const archive = async (d: DocumentSummary) => {
+    try {
+      await flushRef.current();
+      await api.archive(projectId, docs.find((x) => x.id === d.id) ?? d);
+      setView(null);
+      setActiveId(null);
+      await load();
+    } catch (e) { onProblem(e); }
+  };
+
+  if (!loaded) return <div className="fo-empty"><p>Opening your papers…</p></div>;
+  return (
+    <div className="fo-paper-wrap">
+      <div className="fo-tabs" role="tablist" aria-label="Papers in this project">
+        {docs.map((d) => renaming === d.id ? (
+          <input key={d.id} className="fo-tab-rename" aria-label="Paper name" defaultValue={d.name} autoFocus maxLength={200}
+            onBlur={(e) => void rename(d, e.currentTarget.value)}
+            onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") setRenaming(null); }} />
+        ) : (
+          <button key={d.id} role="tab" className="fo-tab" aria-selected={d.id === activeId}
+            onClick={() => void switchTo(d.id)} onDoubleClick={() => setRenaming(d.id)} title="Double-click to rename">
+            {d.name}
+          </button>
+        ))}
+        <button className="fo-tab fo-tab-new" onClick={() => void create()}>+ New paper</button>
+        <span className="fo-grow" />
+        {view ? <>
+          <button className="fo-link" onClick={() => setRenaming(view.summary.id)}>Rename</button>
+          <button className="fo-link" onClick={() => void archive(view.summary)}>Archive</button>
+        </> : null}
+      </div>
+      {!docs.length ? (
+        <div className="fo-empty"><p>No paper yet. <button className="fo-primary" onClick={() => void create()}>Start a paper</button></p></div>
+      ) : !view ? <div className="fo-empty"><p>Opening…</p></div> : (
+        <PaperEditor key={`${view.summary.id}:${view.summary.revision}`}
+          api={api} projectId={projectId} view={view} evidence={evidence} claims={claims}
+          onSaved={saved} onProblem={onProblem} flushRef={flushRef}
+          onReplaced={(v) => { saved(v.summary); setView(v); }} />
+      )}
+    </div>
+  );
+}
+
+function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProblem, flushRef, onReplaced }: {
+  api: DocumentsApi; projectId: string; view: DocumentView; evidence: EvidenceView[]; claims: ClaimView[];
+  onSaved: (s: DocumentSummary) => void; onProblem: (e: unknown) => void;
+  flushRef: React.MutableRefObject<() => Promise<void>>; onReplaced: (v: DocumentView) => void;
+}) {
+  const summary = useRef(view.summary);
+  const editorRef = useRef<Editor | null>(null);
+  const [state, setState] = useState<SaveState>({ kind: "saved" });
+  const [words, setWords] = useState(view.summary.words);
+  const [revision, setRevision] = useState(view.summary.revision);
+  const [panel, setPanel] = useState<"history" | "versions" | null>("history");
+  const [segment, setSegment] = useState<string | null>(null);
+  const [finding, setFinding] = useState(false);
+  const [citing, setCiting] = useState(false);
+  const [noting, setNoting] = useState(false);
+
+  const saver = useMemo(() => new Autosaver(async () => {
+    const ed = editorRef.current;
+    if (!ed) return;
+    const body = ed.getJSON();
+    const origins = pendingOrigins(ed);
+    const v = await api.save(projectId, summary.current, body, origins);
+    summary.current = v.summary;
+    forgetOrigins(ed, origins);
+    setWords(v.summary.words);
+    setRevision(v.summary.revision);
+    onSaved(v.summary);
+  }, setState), [api, projectId, onSaved]);
+
+  const editor = useEditor({
+    extensions: paperExtensions(),
+    content: (view.body as { content?: unknown[] }).content?.length ? (view.body as JSONContent) : null,
+    editorProps: { attributes: { class: "fo-prose", "aria-label": `${view.summary.name}, paper text`, spellcheck: "true" } },
+    onUpdate: ({ transaction }) => { if (!transaction.getMeta("folioIds")) saver.changed(); },
+    onSelectionUpdate: ({ editor: ed }) => {
+      const $f = ed.state.selection.$from;
+      for (let d = $f.depth; d > 0; d -= 1) {
+        const n = $f.node(d);
+        if (n.isTextblock && n.attrs.segmentId) { setSegment(n.attrs.segmentId as string); return; }
+      }
+    },
+  });
+  editorRef.current = editor;
+
+  useEffect(() => {
+    flushRef.current = () => saver.flush();
+    return () => { void saver.flush(); saver.dispose(); };
+  }, [saver, flushRef]);
+
+  // Citations read as the place they point to; formatting to a style comes from the citation engine.
+  useEffect(() => {
+    const s = editor.storage as unknown as { citation: CitationStorage };
+    s.citation.label = (a: CitationAttrs) => citationLabel(a, evidence, claims);
+  }, [editor, evidence, claims]);
+
+  const restore = async (rev: number) => {
+    try {
+      await saver.flush();
+      if (saver.current.kind === "failed") return;
+      onReplaced(await api.restore(projectId, summary.current, rev));
+    } catch (e) { onProblem(e); }
+  };
+  const reload = async () => {
+    try { onReplaced(await api.get(view.summary.id)); } catch (e) { onProblem(e); }
+  };
+
+  return (
+    <div className="fo-paper-main">
+      <Toolbar editor={editor} onFind={() => setFinding((f) => !f)} onCite={() => setCiting((c) => !c)} onNote={() => setNoting((n) => !n)}
+        panel={panel} setPanel={setPanel} />
+      {finding ? <FindBar editor={editor} onClose={() => setFinding(false)} /> : null}
+      {citing ? <CitePicker editor={editor} evidence={evidence} claims={claims} onDone={() => setCiting(false)} /> : null}
+      {noting ? <FootnoteBar editor={editor} onDone={() => setNoting(false)} /> : null}
+      <div className="fo-paper-row">
+        <div className="fo-paper-scroll">
+          <div className="fo-sheet"><EditorContent editor={editor} /></div>
+        </div>
+        {panel === "history" ? <PassageHistory api={api} documentId={view.summary.id} segment={segment} revision={revision} /> : null}
+        {panel === "versions" ? <Versions api={api} documentId={view.summary.id} revision={revision} onRestore={restore} /> : null}
+      </div>
+      <div className="fo-paper-status">
+        <span>{words === 1 ? "1 word" : `${words} words`} at the last save</span>
+        <span className="fo-grow" />
+        <span role="status" aria-live="polite" data-save={state.kind}>{saveLabel(state)}</span>
+        {state.kind === "failed" && state.conflict ? <button className="fo-link" onClick={() => void reload()}>Open the saved version</button> : null}
+        {state.kind === "failed" && !state.conflict ? <button className="fo-link" onClick={() => void saver.flush()}>Try again</button> : null}
+      </div>
+    </div>
+  );
+}
+
+export function citationLabel(a: CitationAttrs, evidence: EvidenceView[], claims: ClaimView[]): string {
+  const ev = a.evidenceIds.map((id) => evidence.find((e) => e.id === id)).filter((e): e is EvidenceView => !!e);
+  if (ev[0]) return ev[0].kind === "observation" ? "your observation" : placeOf(ev[0]).replace(/^Page/, "p.").replace(/^Lines?/, (m) => m.toLowerCase());
+  if (a.claimId) return claims.some((c) => c.id === a.claimId) ? "claim" : "missing claim";
+  return a.sourceIds.length ? "source" : "cite";
+}
+
+function Toolbar({ editor, onFind, onCite, onNote, panel, setPanel }: {
+  editor: Editor; onFind: () => void; onCite: () => void; onNote: () => void;
+  panel: "history" | "versions" | null; setPanel: (p: "history" | "versions" | null) => void;
+}) {
+  const s = useEditorState({
+    editor,
+    selector: ({ editor: e }) => ({
+      style: e.isActive("heading", { level: 1 }) ? "h1" : e.isActive("heading", { level: 2 }) ? "h2" : e.isActive("heading", { level: 3 }) ? "h3" : e.isActive("blockquote") ? "quote" : "p",
+      bold: e.isActive("bold"), italic: e.isActive("italic"), underline: e.isActive("underline"),
+      bullet: e.isActive("bulletList"), ordered: e.isActive("orderedList"),
+      undo: e.can().undo(), redo: e.can().redo(), inTable: e.isActive("table"),
+    }),
+  });
+  const setStyle = (v: string) => {
+    const c = editor.chain().focus();
+    if (v === "p") c.setParagraph().run();
+    else if (v === "quote") c.setParagraph().setBlockquote().run();
+    else c.setHeading({ level: Number(v.slice(1)) as 1 | 2 | 3 }).run();
+  };
+  const btn = (label: string, on: boolean | undefined, run: () => void, text: React.ReactNode, disabled = false) => (
+    <button type="button" aria-label={label} title={label} aria-pressed={on} disabled={disabled}
+      onMouseDown={(e) => e.preventDefault()} onClick={run}>{text}</button>
+  );
+  return (
+    <div className="fo-toolbar" role="toolbar" aria-label="Formatting">
+      <select aria-label="Paragraph style" value={s.style} onChange={(e) => setStyle(e.target.value)}>
+        <option value="p">Body text</option>
+        <option value="h1">Heading 1</option>
+        <option value="h2">Heading 2</option>
+        <option value="h3">Heading 3</option>
+        <option value="quote">Block quotation</option>
+      </select>
+      {btn("Bold", s.bold, () => editor.chain().focus().toggleBold().run(), <b>B</b>)}
+      {btn("Italic", s.italic, () => editor.chain().focus().toggleItalic().run(), <i>I</i>)}
+      {btn("Underline", s.underline, () => editor.chain().focus().toggleUnderline().run(), <u>U</u>)}
+      <span className="fo-sep" />
+      {btn("Bulleted list", s.bullet, () => editor.chain().focus().toggleBulletList().run(), "• List")}
+      {btn("Numbered list", s.ordered, () => editor.chain().focus().toggleOrderedList().run(), "1. List")}
+      {btn("Insert table", undefined, () => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(), "Table", s.inTable)}
+      {s.inTable ? <>
+        {btn("Add row", undefined, () => editor.chain().focus().addRowAfter().run(), "+ Row")}
+        {btn("Add column", undefined, () => editor.chain().focus().addColumnAfter().run(), "+ Col")}
+        {btn("Delete table", undefined, () => editor.chain().focus().deleteTable().run(), "Delete table")}
+      </> : null}
+      {btn("Page break", undefined, () => editor.chain().focus().insertContent({ type: "pageBreak" }).run(), "Page break")}
+      <span className="fo-sep" />
+      {btn("Cite a claim or evidence", undefined, onCite, "Cite…")}
+      {btn("Add a footnote", undefined, onNote, "Footnote…")}
+      <span className="fo-sep" />
+      {btn("Undo", undefined, () => editor.chain().focus().undo().run(), "Undo", !s.undo)}
+      {btn("Redo", undefined, () => editor.chain().focus().redo().run(), "Redo", !s.redo)}
+      {btn("Find", undefined, onFind, "Find")}
+      <span className="fo-grow" />
+      {btn("Passage history", panel === "history", () => setPanel(panel === "history" ? null : "history"), "History")}
+      {btn("Versions", panel === "versions", () => setPanel(panel === "versions" ? null : "versions"), "Versions")}
+    </div>
+  );
+}
+
+function FindBar({ editor, onClose }: { editor: Editor; onClose: () => void }) {
+  const [query, setQuery] = useState("");
+  const [current, setCurrent] = useState(-1);
+  const matches = useMemo(() => findMatches(editor.state.doc, query), [editor, query]);
+  useEffect(() => {
+    editor.view.dispatch(editor.state.tr.setMeta(findKey, { query, current }).setMeta("addToHistory", false));
+  }, [editor, query, current]);
+  useEffect(() => () => { if (!editor.isDestroyed) editor.view.dispatch(editor.state.tr.setMeta(findKey, { query: "", current: -1 })); }, [editor]);
+  const go = (step: number) => {
+    if (!matches.length) return;
+    const i = (current + step + matches.length) % matches.length;
+    setCurrent(i);
+    const m = matches[i]!;
+    editor.commands.setTextSelection({ from: m.from, to: m.to });
+    editor.view.domAtPos(m.from).node.parentElement?.scrollIntoView?.({ block: "center" });
+  };
+  return (
+    <div className="fo-findbar" role="search">
+      <input aria-label="Find in paper" autoFocus value={query} placeholder="Find in paper"
+        onChange={(e) => { setQuery(e.target.value); setCurrent(-1); }}
+        onKeyDown={(e) => { if (e.key === "Enter") go(e.shiftKey ? -1 : 1); if (e.key === "Escape") onClose(); }} />
+      <span className="fo-muted" aria-live="polite">{query ? (matches.length ? `${current >= 0 ? current + 1 : 0} of ${matches.length}` : "No matches") : ""}</span>
+      <button onClick={() => go(-1)} disabled={!matches.length}>Previous</button>
+      <button onClick={() => go(1)} disabled={!matches.length}>Next</button>
+      <button className="fo-link" onClick={onClose}>Close</button>
+    </div>
+  );
+}
+
+function CitePicker({ editor, evidence, claims, onDone }: { editor: Editor; evidence: EvidenceView[]; claims: ClaimView[]; onDone: () => void }) {
+  const usable = evidence.filter((e) => e.state === "accepted");
+  const live = claims.filter((c) => !c.withdrawn);
+  const cite = (attrs: Omit<CitationAttrs, "citationId">, quote?: EvidenceView) => {
+    const node = { type: "citation", attrs: { ...attrs, citationId: newId("cit") } };
+    const c = editor.chain().focus();
+    if (quote) {
+      // The quotation's words come from the saved evidence, and the passage records that.
+      const origin: ChangeOrigin = { type: "pasted_internal", from: "evidence", ref_id: quote.id };
+      c.command(({ tr }) => { tr.setMeta(ORIGIN_META, origin); return true; })
+        .insertContent([{ type: "text", text: `“${quote.text}” ` }, node]).run();
+    } else c.insertContent(node).run();
+    onDone();
+  };
+  const short = (t: string) => (t.length > 90 ? `${t.slice(0, 90)}…` : t);
+  return (
+    <div className="fo-citepick" role="dialog" aria-label="Cite">
+      <div className="fo-citepick-head"><strong>Cite</strong><span className="fo-muted">Citations point at your claims and evidence; nothing is made up.</span>
+        <span className="fo-grow" /><button className="fo-link" onClick={onDone}>Close</button></div>
+      {!usable.length && !live.length ? <p className="fo-muted">Save evidence or add a claim first; a citation must point at something in this project.</p> : null}
+      {live.length ? <div className="fo-label">Claims</div> : null}
+      <ul className="fo-citelist">
+        {live.map((c) => (
+          <li key={c.id}><span>{short(c.text)}</span>
+            <button onClick={() => cite({ claimId: c.id, evidenceIds: [], sourceIds: [], locator: null })}>Cite</button></li>
+        ))}
+      </ul>
+      {usable.length ? <div className="fo-label">Evidence</div> : null}
+      <ul className="fo-citelist">
+        {usable.map((e) => {
+          const attrs = { claimId: null, evidenceIds: [e.id], sourceIds: e.source_id ? [e.source_id] : [], locator: null };
+          return (
+            <li key={e.id}><span>{e.kind === "quote" ? `“${short(e.text)}”` : short(e.text)} <span className="fo-muted">{e.kind === "observation" ? "" : placeOf(e)}</span></span>
+              <button onClick={() => cite(attrs)}>Cite</button>
+              {e.kind === "quote" ? <button onClick={() => cite(attrs, e)}>Quote and cite</button> : null}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+function FootnoteBar({ editor, onDone }: { editor: Editor; onDone: () => void }) {
+  const [text, setText] = useState("");
+  const add = () => {
+    if (!text.trim()) return;
+    editor.chain().focus().insertContent({ type: "footnote", attrs: { id: newId("fn"), text: text.trim() } }).run();
+    onDone();
+  };
+  return (
+    <form className="fo-findbar" onSubmit={(e) => { e.preventDefault(); add(); }}>
+      <input aria-label="Footnote text" autoFocus value={text} maxLength={4000} placeholder="Footnote text" onChange={(e) => setText(e.target.value)} />
+      <button type="submit" disabled={!text.trim()}>Add footnote</button>
+      <button type="button" className="fo-link" onClick={onDone}>Cancel</button>
+    </form>
+  );
+}
+
+const CHANGE_WORD: Record<SegmentChange, string> = {
+  created: "Written", edited: "Edited", moved: "Moved", split: "Split from another passage",
+  merged: "Joined into the passage before it", deleted: "Deleted",
+};
+
+export function originWords(o: ChangeOrigin): string {
+  switch (o.type) {
+    case "typed": return "Typed in Folio";
+    case "pasted_internal": return o.from === "evidence" ? "From your saved evidence" : "Pasted from a Folio paper";
+    case "pasted_external": {
+      let host = "";
+      try { host = o.url ? new URL(o.url).host : ""; } catch { host = ""; }
+      return host ? `Pasted from outside Folio (${host})` : "Pasted from outside Folio";
+    }
+    case "ai_inserted": return "Inserted from an assistant suggestion you accepted";
+    case "restored": return `Restored from version ${o.from_revision}`;
+  }
+}
+
+const when = (ms: number) => new Date(ms).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+
+function PassageHistory({ api, documentId, segment, revision }: { api: DocumentsApi; documentId: string; segment: string | null; revision: number }) {
+  const [h, setH] = useState<SegmentHistory | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!segment) { setH(null); return; }
+    let live = true;
+    api.history(documentId, segment).then((x) => { if (live) { setH(x); setError(null); } }, (e) => { if (live) setError(failureText(e)); });
+    return () => { live = false; };
+  }, [api, documentId, segment, revision]);
+  return (
+    <aside className="fo-side" aria-label="Passage history">
+      <div className="fo-label">Passage history</div>
+      {!segment ? <p className="fo-muted">Click a paragraph to see its versions.</p>
+        : error ? <p className="fo-muted">{error}</p>
+        : !h || !h.versions.length ? <p className="fo-muted">Not saved yet. Its history starts at the first save.</p> : (
+          <ol className="fo-hist">
+            {[...h.versions].reverse().map((v) => (
+              <li key={`${v.revision}:${v.change}`}>
+                <div className="fo-hist-head"><strong>{CHANGE_WORD[v.change]}</strong><span className="fo-muted">v{v.revision} · {when(v.at)}</span></div>
+                <div className="fo-hist-text">{v.text || <span className="fo-muted">(empty)</span>}</div>
+                <div className="fo-ev-meta">
+                  {v.change === "deleted" || v.change === "merged" ? null
+                    : v.origins.length ? v.origins.map((o, i) => <span key={i} className="fo-tag" data-tone="info">{originWords(o)}</span>)
+                    : <span className="fo-tag">Origin not reported</span>}
+                </div>
+              </li>
+            ))}
+          </ol>
+        )}
+    </aside>
+  );
+}
+
+function Versions({ api, documentId, revision, onRestore }: { api: DocumentsApi; documentId: string; revision: number; onRestore: (r: number) => void }) {
+  const [list, setList] = useState<DocumentVersionSummary[]>([]);
+  useEffect(() => {
+    let live = true;
+    api.versions(documentId).then((v) => { if (live) setList(v); }, () => {});
+    return () => { live = false; };
+  }, [api, documentId, revision]);
+  return (
+    <aside className="fo-side" aria-label="Versions">
+      <div className="fo-label">Versions</div>
+      <p className="fo-muted">Every save is kept. Restoring adds a new version; nothing is deleted.</p>
+      <ol className="fo-hist">
+        {list.map((v) => (
+          <li key={v.revision}>
+            <div className="fo-hist-head"><strong>Version {v.revision}</strong><span className="fo-muted">{when(v.at)}</span></div>
+            <div className="fo-muted">
+              {v.words} words{v.created ? ` · ${v.created} new` : ""}{v.edited ? ` · ${v.edited} edited` : ""}{v.moved ? ` · ${v.moved} moved` : ""}{v.deleted ? ` · ${v.deleted} removed` : ""}
+              {v.restored_from != null ? ` · restored from version ${v.restored_from}` : ""}
+            </div>
+            {v.revision !== revision ? <button className="fo-link" onClick={() => onRestore(v.revision)}>Restore this version</button> : <span className="fo-muted">Current</span>}
+          </li>
+        ))}
+      </ol>
+    </aside>
+  );
+}
