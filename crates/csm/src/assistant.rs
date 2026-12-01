@@ -23,6 +23,9 @@ pub enum AssistMode {
     Citation,
     Learning,
     Review,
+    /// Glass Screen reading a figure with a local vision model. Opened by Folio itself, one
+    /// session per reading; never started from the Assistant panel.
+    Vision,
 }
 
 impl AssistMode {
@@ -34,6 +37,7 @@ impl AssistMode {
             Self::Citation => "citation",
             Self::Learning => "learning",
             Self::Review => "review",
+            Self::Vision => "vision",
         }
     }
     pub fn parse(s: &str) -> Option<Self> {
@@ -44,6 +48,7 @@ impl AssistMode {
             "citation" => Self::Citation,
             "learning" => Self::Learning,
             "review" => Self::Review,
+            "vision" => Self::Vision,
             _ => return None,
         })
     }

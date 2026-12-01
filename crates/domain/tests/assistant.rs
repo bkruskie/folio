@@ -13,7 +13,7 @@ use csm::{
 use domain::assets::{self, Extracted, Extractor};
 use domain::migrations::APP;
 use domain::scheduler::{Scheduler, SchedulerConfig};
-use domain::{assistant, claims, project, research, tasks, Core, Policy, Session};
+use domain::{assistant, claims, documents, project, research, tasks, Core, Policy, Session};
 use serde_json::{json, Value};
 use storage::Database;
 
@@ -78,6 +78,7 @@ impl Fx {
         research::grant(&mut policy);
         claims::grant(&mut policy);
         assistant::grant(&mut policy);
+        documents::grant(&mut policy);
         let mut core = Core::new(db, policy).with_data_root(dir.path());
         project::register(&mut core);
         assets::register(&mut core);
@@ -85,6 +86,7 @@ impl Fx {
         research::register(&mut core);
         claims::register(&mut core);
         assistant::register(&mut core);
+        documents::register(&mut core);
         let r = core
             .execute(
                 &user(),
@@ -584,4 +586,210 @@ fn the_ai_statement_reads_the_assistants_record() {
     assert_eq!(f.help.get("writing"), Some(&1));
     assert_eq!(f.suggestions.get("accepted"), Some(&1));
     assert_eq!(f.incorporated_segments, 1);
+}
+
+/// A paragraph of the paper with a segment id.
+fn para(id: &str, text: &str) -> Value {
+    json!({ "type": "paragraph", "attrs": { "segmentId": id }, "content": [{ "type": "text", "text": text }] })
+}
+fn seg_id() -> String {
+    Id::<kinds::Segment>::new().to_string()
+}
+
+#[test]
+fn an_accepted_suggestion_put_into_the_paper_is_incorporated_when_the_save_is_accepted() {
+    let mut fx = Fx::new();
+    let s = start(&mut fx, "writing");
+    let raw = json!({ "statements": [], "not_found": true, "suggestion": "Responsibility is fixed when thresholds are set." });
+    let out = record(&mut fx, s, "Suggest a sentence", &[], raw, usage()).expect("ok");
+    let sug = out["suggestion_id"].as_str().expect("id").to_string();
+    let d = fx
+        .run(&user(), documents::CREATE, json!({ "name": "Paper" }), None)
+        .expect("doc");
+    let doc_id = d["summary"]["id"].as_str().expect("id").to_string();
+    let (a, b) = (seg_id(), seg_id());
+    let save = |fx: &mut Fx, rev: u64, blocks: Vec<Value>, origins: Value| {
+        fx.run(
+            &user(),
+            documents::SAVE,
+            json!({ "body": { "type": "doc", "content": blocks }, "origins": origins }),
+            Some((doc_id.clone(), rev)),
+        )
+    };
+    save(
+        &mut fx,
+        1,
+        vec![para(&a, "Speed removes the human.")],
+        json!([{ "segment_id": a, "origin": { "type": "typed" } }]),
+    )
+    .expect("typed");
+    let inserted = json!([{ "segment_id": b, "origin": { "type": "ai_inserted", "suggestion_id": sug } }]);
+    let body = vec![
+        para(&a, "Speed removes the human."),
+        para(&b, "Responsibility is fixed when thresholds are set."),
+    ];
+    // Not accepted yet: the paper cannot take it in, and nothing is saved.
+    let e = save(&mut fx, 2, body.clone(), inserted.clone()).expect_err("refused");
+    assert!(
+        e.summary.contains("Accept the assistant's suggestion"),
+        "{}",
+        e.summary
+    );
+    // A suggestion that does not exist is refused too.
+    assert!(save(
+        &mut fx,
+        2,
+        body.clone(),
+        json!([{ "segment_id": b, "origin": { "type": "ai_inserted", "suggestion_id": "sug_01a232ba910774afa1d223b5757c9fff" } }])
+    )
+    .is_err());
+    assert_eq!(
+        documents::get(fx.conn(), doc_id.parse().expect("id"))
+            .expect("read")
+            .expect("doc")
+            .summary
+            .revision,
+        Revision(2),
+        "refused saves change nothing"
+    );
+
+    // The student accepts, clicks "Insert into paper", and the save is accepted.
+    let id: Id<kinds::AiSuggestion> = sug.parse().expect("id");
+    fx.run(
+        &user(),
+        assistant::SUGGESTION_VIEWED,
+        json!({}),
+        Some((sug.clone(), 1)),
+    )
+    .expect("viewed");
+    fx.run(
+        &user(),
+        assistant::SUGGESTION_ACCEPTED,
+        json!({}),
+        Some((sug.clone(), 2)),
+    )
+    .expect("accepted");
+    save(&mut fx, 2, body.clone(), inserted.clone()).expect("saved");
+    let g = assistant::suggestion(fx.conn(), id)
+        .expect("read")
+        .expect("exists");
+    assert_eq!(g.state, SuggestionState::Incorporated);
+    assert_eq!(g.segment_id.as_deref(), Some(b.as_str()), "the real segment id");
+    let payload: String = fx
+        .conn()
+        .query_row(
+            "SELECT payload FROM audit WHERE event_type = 'ai.suggestion.incorporated'",
+            [],
+            |r| r.get(0),
+        )
+        .expect("audited");
+    let payload: Value = serde_json::from_str(&payload).expect("json");
+    assert_eq!(payload["segment_id"], json!(b));
+    assert_eq!(payload["document_id"], json!(doc_id));
+    assert_eq!(payload["words_as_accepted"], json!(true));
+    // Segment history shows where the words came from.
+    let h = documents::segment_history(fx.conn(), doc_id.parse().expect("id"), &b).expect("history");
+    assert_eq!(
+        h.versions[0].origins,
+        vec![csm::ChangeOrigin::AiInserted {
+            suggestion_id: sug.clone()
+        }]
+    );
+
+    // Saving again with the same origin does not record it twice; later edits by the student
+    // count as revision in the statement.
+    save(
+        &mut fx,
+        3,
+        vec![
+            para(&a, "Speed removes the human."),
+            para(
+                &b,
+                "Responsibility is fixed, and can be audited, when thresholds are set.",
+            ),
+        ],
+        json!([{ "segment_id": b, "origin": { "type": "typed" } }]),
+    )
+    .expect("edited");
+    let f = domain::provreport::ai_facts(fx.conn()).expect("facts");
+    assert_eq!(f.incorporated_segments, 1);
+    assert_eq!(f.revised_after_incorporation, 1);
+    assert_eq!(f.outcomes.incorporated, 1);
+    assert_eq!(f.outcomes.accepted, 1);
+}
+
+#[test]
+fn token_totals_count_only_what_was_reported_and_say_what_was_not() {
+    let mut fx = Fx::new();
+    let raw = json!({ "statements": [], "not_found": true, "suggestion": "" });
+    let full = |p, c| Usage {
+        prompt_tokens: Some(p),
+        completion_tokens: Some(c),
+        elapsed_ms: 1_000,
+    };
+    // Session 1: both exchanges reported. Session 2: one did, one did not.
+    let s1 = start(&mut fx, "research");
+    record(&mut fx, s1, "One", &[], raw.clone(), full(100, 10)).expect("1");
+    record(&mut fx, s1, "Two", &[], raw.clone(), full(200, 20)).expect("2");
+    let s2 = start(&mut fx, "reasoning");
+    record(&mut fx, s2, "Three", &[], raw.clone(), full(300, 30)).expect("3");
+    record(
+        &mut fx,
+        s2,
+        "Four",
+        &[],
+        raw.clone(),
+        Usage {
+            prompt_tokens: None,
+            completion_tokens: None,
+            elapsed_ms: 500,
+        },
+    )
+    .expect("4");
+    assert_eq!(
+        session(&fx, s2).prompt_tokens,
+        None,
+        "the session's own total stays not reported"
+    );
+    let f = domain::provreport::ai_facts(fx.conn()).expect("facts");
+    assert_eq!(f.exchanges, 4);
+    assert_eq!(
+        (f.tokens_in, f.tokens_out),
+        (Some(600), Some(60)),
+        "session 2's reported exchange is not lost"
+    );
+    assert_eq!((f.tokens_in_unreported, f.tokens_out_unreported), (1, 1));
+    assert_eq!(f.sessions_tokens_unreported, 1);
+    assert_eq!(f.inference_ms, Some(3_500));
+    let st = domain::provreport::ai_statement(fx.conn(), "Paper", csm::now_ms()).expect("statement");
+    assert!(
+        st.markdown
+            .contains("Tokens in: 600 reported by 3 of 4 exchange(s); the other 1 did not report it"),
+        "{}",
+        st.markdown
+    );
+    assert!(st
+        .markdown
+        .contains("1 session(s) include exchanges whose runtime reported no token counts"));
+    assert!(!st.markdown.contains("Tokens in: 0"));
+
+    // Nothing reported anywhere: "not reported", never 0.
+    let mut fx = Fx::new();
+    let s = start(&mut fx, "research");
+    record(
+        &mut fx,
+        s,
+        "Q",
+        &[],
+        raw,
+        Usage {
+            prompt_tokens: None,
+            completion_tokens: None,
+            elapsed_ms: 10,
+        },
+    )
+    .expect("q");
+    let st = domain::provreport::ai_statement(fx.conn(), "Paper", csm::now_ms()).expect("statement");
+    assert!(st.markdown.contains("Tokens in: not reported"), "{}", st.markdown);
+    assert!(st.markdown.contains("Tokens out: not reported"));
 }

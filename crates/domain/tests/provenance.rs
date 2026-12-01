@@ -516,12 +516,15 @@ fn the_ai_statement_says_unknown_when_the_record_does_not_know() {
     assert!(s.markdown.contains("qwen2.5-7b-instruct"));
     assert!(s.markdown.contains("version not reported"));
     assert!(
-        s.markdown
-            .contains("Tokens in / out: not reported / not reported"),
+        s.markdown.contains("Tokens in: not reported") && s.markdown.contains("Tokens out: not reported"),
         "{}",
         s.markdown
     );
-    assert!(s.markdown.contains("Inference time: 1 min"));
+    // A session's open time is not inference time: with no recorded exchange it is not reported.
+    assert!(s.markdown.contains("Exchanges with a model: 0"));
+    assert!(s
+        .markdown
+        .contains("Inference time (measured by Folio around each request): not reported"));
     assert!(s.markdown.contains("explain: 1"));
 
     // Proposals by the assistant are counted from the record.

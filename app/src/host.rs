@@ -55,6 +55,7 @@ const HOST_ONLY: &[&str] = &[
     models::SET_IMAGE,
     assistant::SESSION_START,
     assistant::EXCHANGE_RECORD,
+    assistant::VISION_RECORD,
     domain::capture::ENABLE,
     project::IMPORT_UNPACKED,
     project::PACKAGE_WRITTEN,
@@ -110,8 +111,8 @@ pub struct CoreHost {
     models: Arc<ModelRuntime>,
     /// Folio Capture's one-time pairing code and when it expires (memory only).
     capture_pairing: Mutex<Option<(String, std::time::Instant)>>,
-    /// Whether the capture receiver is listening (set by the shell).
-    capture_listening: std::sync::atomic::AtomicBool,
+    /// The port the capture receiver listens on, 0 when it is not listening (set by the shell).
+    capture_listening: std::sync::atomic::AtomicU32,
     /// Dropping this stops the automatic backup thread.
     backup_stop: Mutex<Option<std::sync::mpsc::Sender<()>>>,
     /// A fixed assistant backend (tests and demos); `None` uses the assigned models.
@@ -209,7 +210,7 @@ impl CoreHost {
             dirs: dirs.clone(),
             models: Arc::new(ModelRuntime::new(None, None, dirs.logs.clone())),
             capture_pairing: Mutex::new(None),
-            capture_listening: std::sync::atomic::AtomicBool::new(false),
+            capture_listening: std::sync::atomic::AtomicU32::new(0),
             backup_stop: Mutex::new(None),
             assist_backend: Mutex::new(None),
         })
@@ -1281,8 +1282,8 @@ impl CoreHost {
                 Ok(json!({
                     "enabled": enabled,
                     "paired": paired,
-                    "listening": self.capture_listening.load(std::sync::atomic::Ordering::SeqCst),
-                    "port": crate::capture_server::PORT,
+                    "listening": self.capture_port().is_some(),
+                    "port": self.capture_port().unwrap_or(crate::capture_server::PORT),
                 }))
             }
             "captures.list" => {
@@ -2406,7 +2407,11 @@ mod tests {
         settle(&h);
 
         // The window can neither forge a model's identity nor its answer.
-        for t in [assistant::SESSION_START, assistant::EXCHANGE_RECORD] {
+        for t in [
+            assistant::SESSION_START,
+            assistant::EXCHANGE_RECORD,
+            assistant::VISION_RECORD,
+        ] {
             let e = h
                 .execute(in_project(command(t, json!({}), None, 3), &id))
                 .expect_err("host-only");

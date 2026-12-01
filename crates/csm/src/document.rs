@@ -124,6 +124,11 @@ pub enum ChangeOrigin {
     PastedExternal {
         #[serde(default)]
         url: Option<String>,
+        /// The project source captured from that address, as Folio matched it when the save was
+        /// recorded (`capture::source_for_url`). Set by the core only; absent when none matches.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        source_id: Option<String>,
     },
     /// Inserted from an AI suggestion the student accepted.
     AiInserted { suggestion_id: String },

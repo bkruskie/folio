@@ -13,7 +13,7 @@ use domain::assets::{self, Extracted, Extractor};
 use domain::migrations::APP;
 use domain::scheduler::{Scheduler, SchedulerConfig};
 use domain::vision::{self, ImageMeta};
-use domain::{claims, project, research, tasks, Core, Policy, Session};
+use domain::{assistant as ai, claims, project, research, tasks, Core, Policy, Session};
 use serde_json::{json, Value};
 use storage::Database;
 
@@ -106,6 +106,7 @@ impl Fx {
         research::grant(&mut policy);
         claims::grant(&mut policy);
         vision::grant(&mut policy);
+        ai::grant(&mut policy);
         let mut core = Core::new(db, policy).with_data_root(dir.path());
         project::register(&mut core);
         assets::register(&mut core);
@@ -113,6 +114,7 @@ impl Fx {
         research::register(&mut core);
         claims::register(&mut core);
         vision::register(&mut core);
+        ai::register(&mut core);
         let r = core
             .execute(
                 &user(),
@@ -218,6 +220,23 @@ impl Fx {
             .expect("read")
             .expect("exists")
     }
+    /// Glass Screen as the host runs it: the model's answer recorded by Folio as a session of its
+    /// own (mode "vision"), then the assistant inside that session. Returns the reader's session.
+    fn vision_session(&mut self, f: &FigureView, text: &str, model: &str, tokens: Option<u64>) -> Session {
+        let used = ai::model_used(csm::BackendKind::BuiltIn, model, 0.1, 400, Some(4096), None);
+        let v = self
+            .run(
+                &system(),
+                ai::VISION_RECORD,
+                json!({ "model": used, "evidence_id": f.evidence_id, "prompt": "Describe this figure.",
+                        "raw": text, "usage": { "prompt_tokens": tokens, "completion_tokens": tokens, "elapsed_ms": 1200 } }),
+                None,
+            )
+            .expect("recorded");
+        Session::new(Actor::Assistant {
+            session_id: v["session_id"].as_str().expect("id").parse().expect("id"),
+        })
+    }
     fn claim(&mut self, text: &str, evidence: Vec<String>) -> Result<Value, csm::ErrorEnvelope> {
         self.run(
             &user(),
@@ -307,7 +326,38 @@ fn the_three_layers_of_a_figure_stay_apart() {
             .code,
         ErrorCode::AuthDenied
     );
-    let reader = assistant();
+    // Not inside a recorded Glass Screen session: refused.
+    assert!(fx
+        .on(
+            &assistant(),
+            vision::READ,
+            &f,
+            json!({ "text": "x", "model": "m" })
+        )
+        .is_err());
+    let reader = fx.vision_session(
+        &f,
+        "A bar chart; incidents fell about 42%.",
+        "qwen2.5-vl-3b",
+        Some(310),
+    );
+    // The reading must be the session's recorded answer, by the session's model.
+    assert!(fx
+        .on(
+            &reader,
+            vision::READ,
+            &f,
+            json!({ "text": "Something else.", "model": "qwen2.5-vl-3b" })
+        )
+        .is_err());
+    assert!(fx
+        .on(
+            &reader,
+            vision::READ,
+            &f,
+            json!({ "text": "A bar chart; incidents fell about 42%.", "model": "other" })
+        )
+        .is_err());
     let f = fx
         .on(
             &reader,
@@ -316,6 +366,16 @@ fn the_three_layers_of_a_figure_stay_apart() {
             json!({ "text": "A bar chart; incidents fell about 42%.", "model": "qwen2.5-vl-3b" }),
         )
         .expect("read");
+    assert!(
+        fx.on(
+            &reader,
+            vision::READ,
+            &f,
+            json!({ "text": "A bar chart; incidents fell about 42%.", "model": "qwen2.5-vl-3b" })
+        )
+        .is_err(),
+        "one reading per session"
+    );
     let r = f.model_reading.clone().expect("reading");
     assert_eq!(r.model, "qwen2.5-vl-3b");
     let Actor::Assistant { session_id } = reader.actor().clone() else {
@@ -361,8 +421,9 @@ fn the_three_layers_of_a_figure_stay_apart() {
     );
 
     // A second reading is added, the first kept; neither can be edited or deleted.
+    let again = fx.vision_session(&f, "Second look.", "m2", None);
     fx.on(
-        &assistant(),
+        &again,
         vision::READ,
         &f,
         json!({ "text": "Second look.", "model": "m2" }),
@@ -394,9 +455,10 @@ fn a_model_reading_can_never_become_a_statistic() {
     let id = f.evidence_id.to_string();
 
     // Nothing visible yet: no number can be confirmed, and no statistic may cite the figure.
+    let reader = fx.vision_session(&f, "Incidents fell 42%.", "m", Some(100));
     let f = fx
         .on(
-            &assistant(),
+            &reader,
             vision::READ,
             &f,
             json!({ "text": "Incidents fell 42%.", "model": "m" }),
@@ -555,4 +617,110 @@ fn a_project_from_before_pictures_keeps_its_files_and_evidence() {
         .query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| r.get(0))
         .expect("check");
     assert_eq!(fk, 0, "every reference to a file still holds");
+}
+
+#[test]
+fn a_figure_reading_is_an_assistant_session_and_is_in_the_ai_statement() {
+    let mut fx = Fx::new();
+    let a = fx.import("chart.png", &png_bytes());
+    let f = fx.capture(a);
+    // The window cannot record a model's reading, nor open a vision session itself.
+    assert_eq!(
+        fx.run(
+            &user(),
+            ai::VISION_RECORD,
+            json!({ "model": ai::model_used(csm::BackendKind::BuiltIn, "m", 0.1, 400, None, None),
+                    "evidence_id": f.evidence_id, "prompt": "p", "raw": "r",
+                    "usage": { "prompt_tokens": null, "completion_tokens": null, "elapsed_ms": 1 } }),
+            None,
+        )
+        .expect_err("refused")
+        .code,
+        ErrorCode::AuthDenied
+    );
+    assert!(fx
+        .run(
+            &user(),
+            ai::SESSION_START,
+            json!({ "mode": "vision", "model": ai::model_used(csm::BackendKind::BuiltIn, "m", 0.1, 400, None, None) }),
+            None,
+        )
+        .is_err());
+
+    let reader = fx.vision_session(
+        &f,
+        "A bar chart of incidents by year.",
+        "qwen2.5-vl-3b",
+        Some(250),
+    );
+    fx.on(
+        &reader,
+        vision::READ,
+        &f,
+        json!({ "text": "A bar chart of incidents by year.", "model": "qwen2.5-vl-3b" }),
+    )
+    .expect("read");
+    let Actor::Assistant { session_id } = reader.actor().clone() else {
+        unreachable!()
+    };
+    // The session lists it, with its model and the tokens as reported, and it is closed.
+    let sessions = ai::sessions(fx.conn()).expect("sessions");
+    assert_eq!(sessions.len(), 1);
+    let s = &sessions[0];
+    assert_eq!(
+        (s.id, s.mode, s.model.model.as_str()),
+        (session_id, csm::AssistMode::Vision, "qwen2.5-vl-3b")
+    );
+    assert!(s.ended_at.is_some());
+    assert_eq!(
+        (s.exchanges, s.prompt_tokens, s.completion_tokens),
+        (1, Some(250), Some(250))
+    );
+    assert!(s.messages[0]
+        .content
+        .as_deref()
+        .is_some_and(|q| q.contains(&f.evidence_id.to_string()) && q.contains("Figure from chart.png")));
+    assert_eq!(
+        s.messages[1].content.as_deref(),
+        Some("A bar chart of incidents by year.")
+    );
+    // A second reading whose runtime reported no tokens.
+    let again = fx.vision_session(&f, "Bars for 2019-2021.", "qwen2.5-vl-3b", None);
+    fx.on(
+        &again,
+        vision::READ,
+        &fx.latest(&f),
+        json!({ "text": "Bars for 2019-2021.", "model": "qwen2.5-vl-3b" }),
+    )
+    .expect("read again");
+
+    // The AI statement counts both as AI use, names model, time and figure, and says plainly
+    // that one did not report its tokens.
+    let facts = domain::provreport::ai_facts(fx.conn()).expect("facts");
+    assert_eq!(facts.sessions, 2);
+    assert_eq!(facts.help.get("Glass Screen figure reading"), Some(&2));
+    assert_eq!(facts.figure_readings.len(), 2);
+    assert_eq!(facts.figure_readings[0].figure, "Figure from chart.png");
+    assert_eq!(facts.figure_readings[0].tokens_in, Some(250));
+    assert_eq!(facts.figure_readings[1].tokens_in, None);
+    assert_eq!((facts.tokens_in, facts.tokens_in_unreported), (Some(250), 1));
+    let st = domain::provreport::ai_statement(fx.conn(), "Paper", csm::now_ms()).expect("statement");
+    assert!(
+        st.markdown.contains("Glass Screen: model readings of figures"),
+        "{}",
+        st.markdown
+    );
+    assert!(st.markdown.contains("qwen2.5-vl-3b"));
+    assert!(
+        st.html.contains(&f.evidence_id.to_string()),
+        "the figure is named"
+    );
+    assert!(st.markdown.contains("never used as a fact"));
+    assert!(
+        st.markdown
+            .contains("Tokens in: 250 reported by 1 of 2 exchange(s); the other 1 did not report it"),
+        "{}",
+        st.markdown
+    );
+    assert!(st.markdown.contains("not reported, not zero"));
 }

@@ -89,6 +89,9 @@ pub struct NetworkStatus {
     pub outbound_requests: u64,
     /// Local-only services running now, all bound to 127.0.0.1 (e.g. "model server").
     pub loopback_services: Vec<String>,
+    /// Whether Folio Capture's receiver is listening now (127.0.0.1 only), and on which port.
+    pub capture_listening: bool,
+    pub capture_port: Option<u16>,
     /// One plain sentence for the indicator.
     pub summary: String,
     pub revision: Revision,

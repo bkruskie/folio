@@ -44,6 +44,10 @@ const PROMPT: &str = "Describe this figure from a research source for a student.
 then what is visibly written or drawn in it: titles, axis labels, legends, and any numbers exactly as printed. \
 Do not guess values that are not printed. If something is unclear, say it is unclear.";
 
+const SYSTEM: &str = "You read figures for a student. Report only what is visible.";
+const MAX_TOKENS: u32 = 400;
+const TEMPERATURE: f32 = 0.1;
+
 fn refuse(why: &str) -> ErrorEnvelope {
     ErrorEnvelope::new(ErrorCode::ValidationPayload, why, "vision")
 }
@@ -223,33 +227,82 @@ impl CoreHost {
             .and_then(|s| s.endpoint())
             .ok_or_else(|| refuse("The vision model is still starting. Try again in a moment."))?;
         let png = self.figure_png(&f, 1280)?;
+        let (project, context) = {
+            let core = self.core.lock().map_err(|_| stopped())?;
+            (
+                core.open_project_id().ok_or_else(no_project)?,
+                self.models.status().context,
+            )
+        };
         let mut req = inference::adapter::ChatRequest::new(vec![
-            inference::adapter::Message::system(
-                "You read figures for a student. Report only what is visible.",
-            ),
+            inference::adapter::Message::system(SYSTEM),
             inference::adapter::Message::user(PROMPT),
         ]);
         req.images = vec![png];
-        req.max_tokens = 400;
-        req.temperature = 0.1;
-        let done = inference::adapter::chat(&ep, &req, &inference::http::Cancel::new(), |_| {})
-            .map_err(|e| refuse(&format!("Glass Screen could not read the figure: {e}")))?;
-        let text = done.text.trim();
-        if text.is_empty() {
+        req.max_tokens = MAX_TOKENS;
+        req.temperature = TEMPERATURE;
+        let started = std::time::Instant::now();
+        let outcome = inference::adapter::chat(&ep, &req, &inference::http::Cancel::new(), |_| {});
+        let elapsed_ms = started.elapsed().as_millis() as u64;
+        let (raw, usage, error) = match &outcome {
+            Ok(done) => (
+                done.text.trim().to_string(),
+                csm::Usage {
+                    prompt_tokens: done.timings.as_ref().map(|t| t.prompt_tokens),
+                    completion_tokens: done.timings.as_ref().map(|t| t.predicted_tokens),
+                    elapsed_ms: (done.elapsed.as_millis() as u64).max(elapsed_ms),
+                },
+                None,
+            ),
+            Err(e) => (
+                String::new(),
+                csm::Usage {
+                    prompt_tokens: None,
+                    completion_tokens: None,
+                    elapsed_ms,
+                },
+                Some(format!("Glass Screen could not read the figure: {e}")),
+            ),
+        };
+        // The exchange is an assistant session of its own (mode "vision"), recorded by Folio
+        // with the model and the tokens as the runtime reported them — failures included.
+        let used = domain::assistant::model_used(
+            csm::BackendKind::BuiltIn,
+            &model,
+            TEMPERATURE,
+            MAX_TOKENS,
+            context,
+            None,
+        );
+        let record = CommandEnvelope::new(
+            domain::assistant::VISION_RECORD,
+            Some(project),
+            json!({ "model": used, "evidence_id": id, "prompt": format!("{SYSTEM}\n{PROMPT}"),
+                    "raw": raw, "usage": usage, "error": error }),
+        );
+        let (recorded, mut events) = self.run_as(&Session::new(Actor::System), &record)?;
+        if let Some(e) = error {
+            return Err(refuse(&e));
+        }
+        if raw.is_empty() {
             return Err(refuse("The vision model returned nothing for this figure."));
         }
-        // Recorded for the assistant, in a session of its own: a suggestion with model and session.
-        let session = Session::new(Actor::Assistant {
-            session_id: Id::new(),
-        });
+        let session_id: Id<kinds::AiSession> =
+            recorded["session_id"]
+                .as_str()
+                .and_then(|s| s.parse().ok())
+                .ok_or_else(|| internal("The reading's session was not recorded."))?;
+        // The reading itself goes to the figure's own layer, as the assistant inside that session.
         let latest = self.figure(id)?;
         let c = self.figure_cmd(
             vision::READ,
             &latest,
-            json!({ "text": text, "model": model }),
+            json!({ "text": raw, "model": model }),
             false,
         );
-        self.run_as(&session, &c)
+        let (r, more) = self.run_as(&Session::new(Actor::Assistant { session_id }), &c)?;
+        events.extend(more);
+        Ok((r, events))
     }
 
     /// Read-only Glass Screen queries. None: not ours.

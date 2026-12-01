@@ -386,6 +386,9 @@ pub fn store_visual(
     Ok(())
 }
 
+/// A vision session's mode, model, deletion time, recorded answer and question.
+type SessionFacts = (String, String, Option<i64>, Option<String>, Option<String>);
+
 /// format, width, height, pages
 type VisualRow = (Option<String>, Option<u32>, Option<u32>, Option<u32>);
 
@@ -852,6 +855,52 @@ fn read(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvelop
     let f = current(ctx, false)?;
     let text = clean(&p.text, MAX_TEXT).ok_or_else(|| invalid(ctx, "The reading is empty or too long."))?;
     let model = clean(&p.model, MAX_MODEL).ok_or_else(|| invalid(ctx, "Name the model that read it."))?;
+    // The reading belongs to a recorded Glass Screen session (ADR-0033): one that exists, was
+    // opened for this figure, names this model, and whose recorded answer is these very words.
+    // The session's record (model, tokens, prompt) stays in the assistant's tables; the reading
+    // stays here, in its own layer.
+    let row: Option<SessionFacts> = ctx
+        .tx()
+        .query_row(
+            "SELECT s.mode, s.model_name, s.deleted_at,
+                    (SELECT content FROM ai_messages m WHERE m.session_id = s.id AND m.role = 'assistant' ORDER BY seq DESC LIMIT 1),
+                    (SELECT content FROM ai_messages m WHERE m.session_id = s.id AND m.role = 'student' ORDER BY seq LIMIT 1)
+             FROM ai_sessions s WHERE s.id = ?1",
+            [session_id.to_string()],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+        )
+        .optional()
+        .map_err(|e| storage(ctx, e))?;
+    let Some((mode, session_model, deleted, answer, asked)) = row else {
+        return Err(invalid(
+            ctx,
+            "A model's reading is recorded only inside a Glass Screen session.",
+        ));
+    };
+    let for_this_figure = asked.is_some_and(|q| q.contains(&f.evidence_id.to_string()));
+    if mode != "vision" || deleted.is_some() || !for_this_figure {
+        return Err(invalid(ctx, "That session did not read this figure."));
+    }
+    if session_model != model {
+        return Err(invalid(ctx, "The reading must name the model the session used."));
+    }
+    if answer.as_deref().map(str::trim) != Some(text.as_str()) {
+        return Err(invalid(
+            ctx,
+            "The reading must be exactly what the session recorded.",
+        ));
+    }
+    let used: bool = ctx
+        .tx()
+        .query_row(
+            "SELECT EXISTS (SELECT 1 FROM figure_readings WHERE session_id = ?1)",
+            [session_id.to_string()],
+            |r| r.get(0),
+        )
+        .map_err(|e| storage(ctx, e))?;
+    if used {
+        return Err(invalid(ctx, "That session's reading is already recorded."));
+    }
     ctx.tx()
         .execute(
             "INSERT INTO figure_readings (evidence_id, text, model, session_id, at) VALUES (?1, ?2, ?3, ?4, ?5)",

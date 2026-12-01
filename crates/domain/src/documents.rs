@@ -1033,7 +1033,7 @@ fn origins_of(
     for r in reports {
         match &r.origin {
             ChangeOrigin::Restored { .. } => return Err(invalid(ctx, "Only Folio records a restore.")),
-            ChangeOrigin::PastedExternal { url: Some(u) }
+            ChangeOrigin::PastedExternal { url: Some(u), .. }
                 if u.len() > 2_000 || !(u.starts_with("https://") || u.starts_with("http://")) =>
             {
                 return Err(invalid(
@@ -1055,9 +1055,23 @@ fn origins_of(
         if !present.contains(&r.segment_id) {
             continue;
         }
+        // Text pasted from a web address names the project's source captured from that address,
+        // as Folio matches it now (ADR-0029); the window cannot name one itself.
+        let origin = match &r.origin {
+            ChangeOrigin::PastedExternal { url, .. } => ChangeOrigin::PastedExternal {
+                url: url.clone(),
+                source_id: match url {
+                    Some(u) => crate::capture::source_for_url(ctx.tx(), u)
+                        .map_err(|e| storage(ctx, e))?
+                        .map(|id| id.to_string()),
+                    None => None,
+                },
+            },
+            o => o.clone(),
+        };
         let list = out.entry(r.segment_id.clone()).or_default();
-        if !list.contains(&r.origin) {
-            list.push(r.origin.clone());
+        if !list.contains(&origin) {
+            list.push(origin);
         }
     }
     Ok(out)
@@ -1148,10 +1162,11 @@ fn save(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvelop
     }
     body_ok(ctx, &p.body)?;
     let origins = origins_of(ctx, &p.origins, &p.body)?;
-    write_version(
+    let revision = d.summary.revision.0 + 1;
+    let view = write_version(
         ctx,
         d.summary.id,
-        d.summary.revision.0 + 1,
+        revision,
         NewVersion {
             kind: "saved",
             body: &p.body,
@@ -1162,7 +1177,48 @@ fn save(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvelop
             settings: None,
             status: None,
         },
-    )
+    )?;
+    incorporate_suggestions(ctx, d.summary.id, revision)?;
+    Ok(view)
+}
+
+/// Passages this save recorded as taking in an accepted AI suggestion: the suggestion is now
+/// incorporated, with the real segment id (in the same transaction, so a refusal changes nothing).
+fn incorporate_suggestions(
+    ctx: &mut HandlerCtx<'_>,
+    id: Id<kinds::Document>,
+    revision: u64,
+) -> Result<(), ErrorEnvelope> {
+    let rows: Vec<(String, String, String)> = {
+        let mut st = ctx
+            .tx()
+            .prepare(
+                "SELECT segment_id, text, origins FROM segment_history
+                 WHERE document_id = ?1 AND revision = ?2 AND origins LIKE '%ai_inserted%' ORDER BY rowid",
+            )
+            .map_err(|e| storage(ctx, e))?;
+        let rows = st
+            .query_map(params![id.to_string(), revision], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            })
+            .and_then(|r| r.collect::<rusqlite::Result<Vec<_>>>());
+        rows.map_err(|e| storage(ctx, e))?
+    };
+    for (segment, text, origins) in rows {
+        let origins: Vec<ChangeOrigin> = serde_json::from_str(&origins).unwrap_or_default();
+        for o in origins {
+            if let ChangeOrigin::AiInserted { suggestion_id } = o {
+                crate::assistant::incorporate_from_save(
+                    ctx,
+                    &suggestion_id,
+                    &segment,
+                    &id.to_string(),
+                    &text,
+                )?;
+            }
+        }
+    }
+    Ok(())
 }
 
 fn restore(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvelope> {

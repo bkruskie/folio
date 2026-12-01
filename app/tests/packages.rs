@@ -228,6 +228,30 @@ fn the_offline_indicator_reads_the_strict_isolation_setting() {
         (json!(true), json!(0))
     );
     assert_eq!(s["loopback_services"], json!([]), "no model is loaded");
+    assert_eq!(
+        (s["capture_listening"].clone(), s["capture_port"].clone()),
+        (json!(false), json!(null)),
+        "Folio Capture's receiver is off by default"
+    );
+    // The shell reports the receiver listening: the indicator names it and its port.
+    h.set_capture_listening(Some(47615));
+    let s = h.query("network.status", &Value::Null).expect("status");
+    assert_eq!(
+        (s["capture_listening"].clone(), s["capture_port"].clone()),
+        (json!(true), json!(47615))
+    );
+    assert_eq!(
+        s["loopback_services"],
+        json!(["Folio Capture receiver on 127.0.0.1:47615"])
+    );
+    assert!(s["summary"]
+        .as_str()
+        .expect("summary")
+        .contains("this computer only"));
+    h.set_capture_listening(None);
+    let s = h.query("network.status", &Value::Null).expect("status");
+    assert_eq!(s["capture_listening"], json!(false));
+    assert_eq!(s["loopback_services"], json!([]));
     h.execute(cmd(
         "settings.network.set",
         json!({ "strict_isolation": false }),

@@ -3,4 +3,4 @@
 /**
  * What the student is using the assistant for in this session.
  */
-export type AssistMode = "research" | "reasoning" | "writing" | "citation" | "learning" | "review";
+export type AssistMode = "research" | "reasoning" | "writing" | "citation" | "learning" | "review" | "vision";

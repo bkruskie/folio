@@ -36,10 +36,14 @@ pub const SUGGESTION_PARTIALLY_ACCEPTED: &str = "ai.suggestion.partially_accepte
 pub const SUGGESTION_MODIFIED: &str = "ai.suggestion.modified";
 pub const SUGGESTION_REJECTED: &str = "ai.suggestion.rejected";
 pub const SUGGESTION_INCORPORATED: &str = "ai.suggestion.incorporated";
+/// Glass Screen asked a vision model to read a figure: Folio records the whole exchange as one
+/// session of its own (mode `vision`), with the model and the tokens as the runtime reported them.
+/// Trusted code only. The reading itself is then recorded by `figure.read` inside that session.
+pub const VISION_RECORD: &str = "ai.vision.record";
 
 /// Commands only trusted code may send (the host refuses them from the window): they carry the
 /// model's identity and the model's answer, which the window must never be able to forge.
-pub const HOST_ONLY: &[&str] = &[SESSION_START, EXCHANGE_RECORD];
+pub const HOST_ONLY: &[&str] = &[SESSION_START, EXCHANGE_RECORD, VISION_RECORD];
 
 const MAX_QUESTION: usize = 4_000;
 const MAX_PASSAGES: usize = 24;
@@ -112,6 +116,7 @@ pub fn grant(policy: &mut Policy) {
     policy.grant(SESSION_START, &[ActorClass::User]);
     // What was sent and what came back is recorded by Folio itself, never by the model.
     policy.grant(EXCHANGE_RECORD, &[ActorClass::System]);
+    policy.grant(VISION_RECORD, &[ActorClass::System]);
     for c in [
         SESSION_END,
         SESSION_DELETE,
@@ -127,9 +132,10 @@ pub fn grant(policy: &mut Policy) {
 }
 
 pub fn register(core: &mut Core) {
-    let handlers: [(&'static str, crate::Handler); 10] = [
+    let handlers: [(&'static str, crate::Handler); 11] = [
         (SESSION_START, session_start),
         (EXCHANGE_RECORD, exchange_record),
+        (VISION_RECORD, vision_record),
         (SESSION_END, session_end),
         (SESSION_DELETE, session_delete),
         (SUGGESTION_VIEWED, |c, p| {
@@ -291,6 +297,7 @@ fn mode_rule(mode: AssistMode) -> &'static str {
         AssistMode::Citation => "Say which passages support or fail to support the student's statement, and what is missing.",
         AssistMode::Learning => "Explain the concept simply, then ask the student one question that checks their understanding.",
         AssistMode::Review => "Review for logical consistency and evidence quality; list problems, do not rewrite.",
+        AssistMode::Vision => "Say only what is visibly in the figure; never guess values that are not printed.",
     }
 }
 
@@ -610,36 +617,147 @@ struct Start {
 fn session_start(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvelope> {
     let p: Start = serde_json::from_value(payload.clone())
         .map_err(|_| invalid(ctx, "The session was not understood."))?;
-    if p.model.model.trim().is_empty() || p.model.model.chars().count() > 300 {
+    if p.mode == AssistMode::Vision {
+        return Err(invalid(
+            ctx,
+            "Glass Screen opens its own session for each figure it reads.",
+        ));
+    }
+    let id = insert_session(ctx, p.mode, &p.model, csm::now_ms())?;
+    let v = open_session(ctx, id)?;
+    encode(ctx, &v)
+}
+
+/// Write a new session row and its `ai.session.started` event.
+fn insert_session(
+    ctx: &mut HandlerCtx<'_>,
+    mode: AssistMode,
+    used: &ModelUsed,
+    at: csm::TimestampMs,
+) -> Result<Id<kinds::AiSession>, ErrorEnvelope> {
+    if used.model.trim().is_empty() || used.model.chars().count() > 300 {
         return Err(invalid(ctx, "The model has no name."));
     }
     let id: Id<kinds::AiSession> = Id::new();
-    let model =
-        serde_json::to_string(&p.model).map_err(|_| ctx.error(ErrorCode::InternalInvariant, "encode"))?;
+    let model = serde_json::to_string(used).map_err(|_| ctx.error(ErrorCode::InternalInvariant, "encode"))?;
     ctx.tx()
         .execute(
             "INSERT INTO ai_sessions (id, mode, model, backend, model_name, model_version, started_at, revision)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 1)",
             params![
                 id.to_string(),
-                p.mode.as_str(),
+                mode.as_str(),
                 model,
-                serde_json::to_value(p.model.backend).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default(),
-                p.model.model,
-                p.model.version,
-                csm::now_ms()
+                serde_json::to_value(used.backend).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default(),
+                used.model,
+                used.version,
+                at
             ],
         )
         .map_err(|e| storage(ctx, e))?;
-    let v = open_session(ctx, id)?;
-    let body = encode(ctx, &v)?;
     ctx.emit(
         "ai.session.started",
         Some(id.to_string()),
-        Some(v.revision),
-        json!({ "mode": p.mode, "model": p.model }),
+        Some(Revision(1)),
+        json!({ "mode": mode, "model": used }),
     );
-    Ok(body)
+    Ok(id)
+}
+
+/// Payload of `ai.vision.record` (trusted code only: Glass Screen in the host).
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VisionExchange {
+    pub model: ModelUsed,
+    /// The figure that was read.
+    pub evidence_id: Id<kinds::Evidence>,
+    /// Exactly what the model was asked.
+    pub prompt: String,
+    /// Exactly what the model wrote (empty on failure).
+    pub raw: String,
+    pub usage: Usage,
+    #[serde(default)]
+    pub error: Option<String>,
+}
+
+/// One figure reading as one session: started, the question and the answer, ended. The answer
+/// is kept as written and is never checked or shown as fact; Glass Screen records it as a
+/// suggestion (`figure.read`) inside this session.
+fn vision_record(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvelope> {
+    let p: VisionExchange = serde_json::from_value(payload.clone())
+        .map_err(|_| invalid(ctx, "The figure reading was not understood."))?;
+    let label: Option<String> = ctx
+        .tx()
+        .query_row(
+            "SELECT e.text FROM evidence e JOIN figures f ON f.evidence_id = e.id WHERE e.id = ?1",
+            [p.evidence_id.to_string()],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(|e| storage(ctx, e))?;
+    let Some(label) = label else {
+        return Err(ctx.error(
+            ErrorCode::NotFoundRecord,
+            "That figure is not in this project. Nothing was changed.",
+        ));
+    };
+    let prompt = p.prompt.trim();
+    if prompt.is_empty() || prompt.chars().count() > MAX_QUESTION || p.raw.len() > MAX_RAW {
+        return Err(invalid(ctx, "The question or the answer is empty or too long."));
+    }
+    let now = csm::now_ms();
+    let started = now.saturating_sub(p.usage.elapsed_ms as i64);
+    let id = insert_session(ctx, AssistMode::Vision, &p.model, started)?;
+    let asked: Id<kinds::Message> = Id::new();
+    let answered: Id<kinds::Message> = Id::new();
+    let question = format!("{label} ({}): {prompt}", p.evidence_id);
+    ctx.tx()
+        .execute(
+            "INSERT INTO ai_messages (id, session_id, seq, role, content, created_at) VALUES (?1, ?2, 1, 'student', ?3, ?4)",
+            params![asked.to_string(), id.to_string(), question, started],
+        )
+        .map_err(|e| storage(ctx, e))?;
+    ctx.tx()
+        .execute(
+            "INSERT INTO ai_messages (id, session_id, seq, role, content, raw, prompt_tokens, completion_tokens,
+                 elapsed_ms, error, created_at)
+             VALUES (?1, ?2, 2, 'assistant', ?3, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![
+                answered.to_string(),
+                id.to_string(),
+                p.raw,
+                p.usage.prompt_tokens,
+                p.usage.completion_tokens,
+                p.usage.elapsed_ms,
+                p.error,
+                now
+            ],
+        )
+        .map_err(|e| storage(ctx, e))?;
+    ctx.tx()
+        .execute(
+            "UPDATE ai_sessions SET input_tokens = ?2, output_tokens = ?3, ended_at = ?4, revision = revision + 1
+             WHERE id = ?1",
+            params![id.to_string(), p.usage.prompt_tokens, p.usage.completion_tokens, now],
+        )
+        .map_err(|e| storage(ctx, e))?;
+    ctx.emit(
+        "ai.exchange.recorded",
+        Some(id.to_string()),
+        None,
+        json!({
+            "message_id": answered, "figure": p.evidence_id, "error": p.error.is_some(),
+            "prompt_tokens": p.usage.prompt_tokens, "completion_tokens": p.usage.completion_tokens,
+            "elapsed_ms": p.usage.elapsed_ms,
+        }),
+    );
+    ctx.emit(
+        "ai.session.ended",
+        Some(id.to_string()),
+        None,
+        json!({ "exchanges": 1 }),
+    );
+    Ok(json!({ "session_id": id, "message_id": answered }))
 }
 
 /// Payload of `ai.exchange.record` (trusted code only).
@@ -955,6 +1073,77 @@ fn suggestion_step(
         json!({ "session_id": v.session_id, "from": cur.state, "span": span, "segment_id": v.segment_id, "modified": modified.is_some() }),
     );
     encode(ctx, &v)
+}
+
+/// A save of the paper declared that `segment` took in the words of AI suggestion `id`
+/// (`ai_inserted`). Called by the editor's save handler inside the same transaction, as the
+/// student: records `ai.suggestion.incorporated` with the real segment id. A suggestion that does
+/// not exist is refused; one the student has not accepted is refused (it cannot be in the paper
+/// by the student's choice); one already recorded as incorporated is left as it is.
+pub fn incorporate_from_save(
+    ctx: &mut HandlerCtx<'_>,
+    id: &str,
+    segment: &str,
+    document: &str,
+    segment_text: &str,
+) -> Result<bool, ErrorEnvelope> {
+    let cur = id
+        .parse::<Id<kinds::AiSuggestion>>()
+        .ok()
+        .map(|i| suggestion(ctx.tx(), i))
+        .transpose()
+        .map_err(|e| storage(ctx, e))?
+        .flatten()
+        .ok_or_else(|| {
+            invalid(
+                ctx,
+                "The paper names an AI suggestion that is not in this project.",
+            )
+        })?;
+    if cur.state == SuggestionState::Incorporated {
+        return Ok(false);
+    }
+    if !allowed(cur.state, SuggestionState::Incorporated) {
+        return Err(invalid(
+            ctx,
+            "Accept the assistant's suggestion before putting it in your paper.",
+        ));
+    }
+    // What the student kept, compared with what the passage says at this save (a fact for the
+    // record, not a judgement): exact, or changed before it was first saved.
+    let kept: Option<String> = match (&cur.modified_text, cur.accepted_span, &cur.text) {
+        (Some(m), _, _) => Some(m.clone()),
+        (None, Some((a, b)), Some(t)) => Some(t.chars().skip(a as usize).take((b - a) as usize).collect()),
+        (None, None, Some(t)) => Some(t.clone()),
+        _ => None,
+    };
+    let squash = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
+    let unchanged = kept.map(|k| squash(segment_text).contains(&squash(&k)));
+    let n = ctx
+        .tx()
+        .execute(
+            "UPDATE ai_suggestions SET state = 'incorporated', segment_id = ?2, revision = revision + 1, updated_at = ?3
+             WHERE id = ?1 AND revision = ?4",
+            params![cur.id.to_string(), segment, csm::now_ms(), cur.revision.0],
+        )
+        .map_err(|e| storage(ctx, e))?;
+    if n != 1 {
+        return Err(ctx.error(
+            ErrorCode::ConflictStaleRevision,
+            "The suggestion changed while the paper was saved. Nothing was changed.",
+        ));
+    }
+    ctx.emit(
+        SUGGESTION_INCORPORATED,
+        Some(cur.id.to_string()),
+        Some(Revision(cur.revision.0 + 1)),
+        json!({
+            "session_id": cur.session_id, "from": cur.state, "span": cur.accepted_span,
+            "segment_id": segment, "document_id": document, "modified": cur.modified_text.is_some(),
+            "words_as_accepted": unchanged,
+        }),
+    );
+    Ok(true)
 }
 
 /// The model it used, for callers that only know the runtime.

@@ -148,7 +148,7 @@ fn every_save_is_diffed_into_segment_history_with_declared_origins() {
                 para(&x, "fixes responsibility."),
             ]),
             json!([{ "segment_id": a, "origin": { "type": "typed" } },
-                   { "segment_id": a, "origin": { "type": "ai_inserted", "suggestion_id": "sug_demo" } },
+                   { "segment_id": a, "origin": { "type": "pasted_internal", "from": "document", "ref_id": null } },
                    { "segment_id": "seg_gone", "origin": { "type": "typed" } }]),
         )
         .expect("save 3");
@@ -175,8 +175,9 @@ fn every_save_is_diffed_into_segment_history_with_declared_origins() {
         ha.versions[1].origins,
         vec![
             ChangeOrigin::Typed,
-            ChangeOrigin::AiInserted {
-                suggestion_id: "sug_demo".into()
+            ChangeOrigin::PastedInternal {
+                from: csm::InternalPasteSource::Document,
+                ref_id: None
             }
         ],
         "both declared origins kept, the report for a missing segment ignored"
@@ -185,8 +186,10 @@ fn every_save_is_diffed_into_segment_history_with_declared_origins() {
     assert_eq!(
         hb.versions[0].origins,
         vec![ChangeOrigin::PastedExternal {
-            url: Some("https://example.org/article".into())
-        }]
+            url: Some("https://example.org/article".into()),
+            source_id: None
+        }],
+        "no captured source has that address"
     );
     assert!(
         documents::segment_history(fx.conn(), d.summary.id, &c)
