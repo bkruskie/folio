@@ -1,0 +1,34 @@
+[workspace]
+resolver = "2"
+members = ["crates/csm", "crates/storage", "crates/obs", "crates/runtime", "crates/extractor", "crates/inference", "crates/domain", "app"]
+exclude = ["spikes"]
+
+[workspace.package]
+edition = "2021"
+license = "MIT"
+rust-version = "1.90"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["v7", "serde"] }
+thiserror = "2"
+rusqlite = { version = "=0.41.1", features = ["bundled", "backup", "fallible_uint"] }
+sha2 = "0.10"
+hex = "0.4"
+regex = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["json", "env-filter"] }
+ts-rs = { version = "11", features = ["serde-json-impl", "no-serde-warnings"] }
+tempfile = "3"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+unwrap_used = "warn"
+
+# SQLite (C) is compiled with optimisations even in debug builds, so tests and development measure
+# realistic search performance.
+[profile.dev.package.libsqlite3-sys]
+opt-level = 3

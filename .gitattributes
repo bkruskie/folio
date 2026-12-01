@@ -1,0 +1,9 @@
+# Keep LF everywhere. Migration SQL is checksummed and generated files are compared byte-for-byte,
+# so a CRLF checkout on Windows would otherwise look like schema drift or stale tokens.
+* text=auto eol=lf
+*.png binary
+*.woff binary
+*.woff2 binary
+*.pdf binary
+*.zip binary
+*.ico binary

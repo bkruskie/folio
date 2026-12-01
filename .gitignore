@@ -1,0 +1,13 @@
+target/
+__pycache__/
+spikes/pdf/corpus/
+spikes/pdf/fuzz/
+spikes/inference/results/
+*.pyc
+target/
+node_modules/
+ui/dist/
+ui/e2e/screenshots/
+app/gen/
+app/resources/pdfium/
+app/resources/llama/

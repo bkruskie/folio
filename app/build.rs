@@ -1,0 +1,34 @@
+fn main() {
+    // The local model server's manifest (tools/build_llama_server.py) is compiled in, so the app
+    // verifies the server's files against what this build was made with, never against a file
+    // that could be replaced next to them (ADR-0022).
+    let manifest = std::path::Path::new("resources/llama/manifest.json");
+    println!("cargo:rerun-if-changed=resources/llama/manifest.json");
+    if let Ok(text) = std::fs::read_to_string(manifest) {
+        let v: serde_json::Value = serde_json::from_str(&text).expect("llama manifest is JSON");
+        println!(
+            "cargo:rustc-env=FOLIO_LLAMA_MANIFEST={}",
+            serde_json::to_string(&v).expect("json")
+        );
+    } else {
+        println!("cargo:warning=app/resources/llama is missing: this build has no local model server (run tools/build_llama_server.py)");
+    }
+    // Only these app commands exist; each must also be granted in capabilities/main.json.
+    tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
+        tauri_build::AppManifest::new().commands(&[
+            "execute_command",
+            "query",
+            "import_dialog",
+            "add_model_dialog",
+            "open_models_folder",
+            "export_source_json_dialog",
+            "identify_file_dialog",
+            "pick_label_image",
+            "smoke_import_fixture",
+            "journey_import",
+            "app_ready",
+            "smoke_report",
+        ]),
+    ))
+    .expect("tauri build script");
+}

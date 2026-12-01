@@ -1,0 +1,131 @@
+// The workspace against a fake core: it shows only what the core answers, opens a project, reads
+// a source page by page, and saves a selected passage by its exact character positions.
+import { describe, expect, test } from "vitest";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import axe from "axe-core";
+import { App } from "./App.tsx";
+import { projectsFrom, type ProjectsApi } from "../data/projects.ts";
+import { sourcesFrom } from "../data/sources.ts";
+import { researchFrom } from "../data/research.ts";
+import type { CommandEnvelope } from "../contracts/CommandEnvelope";
+import type { CoreTransport } from "../data/transport.ts";
+import type { EvidenceView } from "../contracts/EvidenceView";
+
+const PID = "prj_01a232ba910774afa1d223b5757c9fff";
+const AID = "ast_01a232ba910774afa1d223b5757c9fff";
+const LINE1 = "Debates over autonomous systems inherited a vocabulary.";
+const LINE2 = "The engineer who sets the threshold has made the decision ✓.";
+const TEXT = `${LINE1}\n${LINE2}`;
+
+function fakeCore() {
+  const sent: CommandEnvelope[] = [];
+  let open: string | null = null;
+  const evidence: EvidenceView[] = [];
+  const project = { id: PID, name: "Autonomous Cyber Defense", status: "active", revision: 1, created_at: 0, updated_at: 0, last_opened_at: null, folder_present: true };
+  const asset = { id: AID, name: "lindqvist.pdf", media_type: "application/pdf", size: 10, sha256: "ab".repeat(32), retention: "kept", extraction: "extracted", extraction_error: null, segments: 2, revision: 1, created_at: 0 };
+  const t: CoreTransport = {
+    execute: async (cmd) => {
+      sent.push(cmd);
+      if (cmd.command_type === "project.open") { open = cmd.target!.record_id; return project; }
+      if (cmd.command_type === "evidence.capture") {
+        const p = cmd.payload as { char_start: number; char_end: number; kind: EvidenceView["kind"] };
+        const e: EvidenceView = {
+          id: "evd_01a232ba910774afa1d223b5757c9fff", kind: p.kind, text: Array.from(TEXT).slice(p.char_start, p.char_end).join(""),
+          asset_id: AID, source_id: null, locator: { line_start: 2, line_end: 2, char_start: p.char_start, char_end: p.char_end, page: 2 },
+          quote_check: "found", note: null, author: { type: "student" }, state: "accepted", reason: null, revision: 1, created_at: 0,
+        };
+        evidence.push(e);
+        return e;
+      }
+      return {};
+    },
+    query: (async (name: string) => {
+      switch (name) {
+        case "projects.list": return [project];
+        case "project.current": return open;
+        case "assets.list": return [asset];
+        case "evidence.list": return evidence;
+        case "record.verify": return { events: 3 + evidence.length, fingerprint: "f".repeat(64), broken_at: null };
+        case "asset.text": return {
+          asset, text: TEXT,
+          segments: [
+            { seq: 0, text: LINE1, locator: { line_start: 1, line_end: 1, char_start: 0, char_end: LINE1.length, page: 1 } },
+            { seq: 1, text: LINE2, locator: { line_start: 2, line_end: 2, char_start: LINE1.length + 1, char_end: TEXT.length, page: 2 } },
+          ],
+        };
+        default: throw { code: "VALIDATION_UNKNOWN_COMMAND", summary: `Unknown query ${name}.`, correlation_id: "x" };
+      }
+    }) as CoreTransport["query"],
+  };
+  return { t, sent };
+}
+
+function selectIn(el: Element, from: number, to: number) {
+  const node = el.firstChild!;
+  const r = document.createRange();
+  r.setStart(node, from);
+  r.setEnd(node, to);
+  const sel = window.getSelection()!;
+  sel.removeAllRanges();
+  sel.addRange(r);
+}
+
+describe("Folio workspace", () => {
+  test("without a core it says so and shows nothing invented", () => {
+    render(<App unavailable="Browser preview: the Folio core is not running here." />);
+    expect(screen.getByText(/Browser preview/)).toBeInTheDocument();
+    expect(screen.getByText("Offline · Local only")).toBeInTheDocument();
+  });
+
+  test("open a project, read a source by page, and save a selected passage by its exact place", async () => {
+    const { t, sent } = fakeCore();
+    const projects = projectsFrom(t) as { kind: "core" } & ProjectsApi;
+    const user = userEvent.setup();
+    const { container } = render(<App projects={projects} sources={sourcesFrom(t)} research={researchFrom(t)} />);
+
+    await user.click(await screen.findByRole("button", { name: "Autonomous Cyber Defense" }));
+    await user.click(await screen.findByRole("button", { name: /lindqvist\.pdf/ }));
+    expect(await screen.findByRole("region", { name: "Page 2" })).toBeInTheDocument();
+    expect(screen.getByTestId("record")).toHaveTextContent("Record intact · 3 events");
+
+    // Select "threshold" in passage 2 (it starts at character LINE1.length + 1).
+    const para = within(screen.getByRole("region", { name: "Page 2" })).getByText(LINE2);
+    const at = LINE2.indexOf("threshold");
+    selectIn(para, at, at + "threshold".length);
+    await user.pointer({ target: para, keys: "[MouseLeft>]" });
+    await user.pointer({ target: para, keys: "[/MouseLeft]" });
+    selectIn(para, at, at + "threshold".length); // the pointer may move the selection in jsdom
+    para.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+    const bar = await screen.findByRole("toolbar", { name: "Save the selected passage" });
+    await user.click(within(bar).getByRole("button", { name: "Quote" }));
+
+    const capture = sent.find((c) => c.command_type === "evidence.capture")!;
+    expect(capture.project_id).toBe(PID);
+    expect(capture.payload).toEqual({ asset_id: AID, char_start: LINE1.length + 1 + at, char_end: LINE1.length + 1 + at + 9, kind: "quote" });
+    expect(await screen.findByText("“threshold”")).toBeInTheDocument();
+    expect(screen.getByText("Found word for word")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Saved as quote: Page 2, line 2.");
+
+    const results = await axe.run(container, { rules: { "color-contrast": { enabled: false } } });
+    expect(results.violations.filter((v) => v.impact === "serious" || v.impact === "critical")).toEqual([]);
+  });
+
+  test("a selection that runs across two passages is not offered for saving", async () => {
+    const { t } = fakeCore();
+    const projects = projectsFrom(t) as { kind: "core" } & ProjectsApi;
+    const user = userEvent.setup();
+    render(<App projects={projects} sources={sourcesFrom(t)} research={researchFrom(t)} />);
+    await user.click(await screen.findByRole("button", { name: "Autonomous Cyber Defense" }));
+    await user.click(await screen.findByRole("button", { name: /lindqvist\.pdf/ }));
+    const p1 = await screen.findByText(LINE1);
+    const p2 = screen.getByText(LINE2);
+    const r = document.createRange();
+    r.setStart(p1.firstChild!, 5);
+    r.setEnd(p2.firstChild!, 5);
+    window.getSelection()!.removeAllRanges();
+    window.getSelection()!.addRange(r);
+    p2.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+    await waitFor(() => expect(screen.queryByRole("toolbar")).toBeNull());
+  });
+});

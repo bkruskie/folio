@@ -1,0 +1,28 @@
+[package]
+name = "runtime"
+version = "0.1.0"
+publish = false
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Child-process supervision with resource limits (Windows Job Objects). ADR-0012."
+
+[dependencies]
+csm = { path = "../csm" }
+thiserror.workspace = true
+sysinfo = { version = "=0.39.6", default-features = false, features = ["system", "disk"] }
+tracing.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading"] }
+
+# Like the workspace, except `unsafe_code` is "deny" rather than "forbid": the Windows Job Object
+# module (src/job.rs) is the single, documented place allowed to use it.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+unwrap_used = "warn"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "=0.2.191"

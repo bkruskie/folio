@@ -1,0 +1,22 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "The main window: Folio's own commands and core events. No file system, shell, HTTP or other plugins.",
+  "windows": ["main"],
+  "permissions": [
+    "allow-execute-command",
+    "allow-query",
+    "allow-import-dialog",
+    "allow-add-model-dialog",
+    "allow-open-models-folder",
+    "allow-export-source-json-dialog",
+    "allow-identify-file-dialog",
+    "allow-pick-label-image",
+    "allow-app-ready",
+    "allow-smoke-report",
+    "allow-smoke-import-fixture",
+    "allow-journey-import",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten"
+  ]
+}

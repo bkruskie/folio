@@ -1,0 +1,55 @@
+// The desktop transport: the UI's only route to the trusted core inside the Tauri window.
+// Each call maps to one command granted in app/capabilities/main.json.
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import type { EventDelivery } from "../contracts/EventDelivery";
+import { subscription, type CoreTransport } from "./transport.ts";
+
+export const CORE_EVENT = "core://event";
+
+export const tauriTransport: CoreTransport = {
+  execute: (command) => invoke("execute_command", { command }),
+  query: (name, ...args) => invoke("query", { name, args: args[0] ?? null }),
+  importDialog: () => invoke<void>("import_dialog"),
+  onDropHover: (cb) => listenTo<{ active: boolean; count?: number }>("import://hover", cb),
+  onImportRefused: (cb) => listenTo<import("../contracts/ErrorEnvelope").ErrorEnvelope>("import://refused", cb),
+  addModelDialog: () => invoke<void>("add_model_dialog"),
+  identifyFileDialog: () => invoke<void>("identify_file_dialog"),
+  onFileIdentified: (cb) => listenTo<{ ok: true; identity: import("../contracts/FileIdentity").FileIdentity } | { ok: false; summary: string }>("intake://identified", cb),
+  exportSourceJsonDialog: (assetId) => invoke<void>("export_source_json_dialog", { assetId }),
+  onSourceExported: (cb) => listenTo<{ ok: true; file_name: string; bytes: number } | { ok: false; summary: string }>("source://exported", cb),
+  openModelsFolder: () => invoke<void>("open_models_folder"),
+  pickLabelImage: (modelId) => invoke<void>("pick_label_image", { modelId }),
+  onModelDropped: (cb) => listenTo<{ ids: string[] }>("model://dropped", cb),
+  onModelRefused: (cb) => listenTo<import("../contracts/ErrorEnvelope").ErrorEnvelope>("model://refused", cb),
+  onModelCopy: (cb) => listenTo<import("./transport.ts").ModelCopy>("model://copy", cb),
+  onRuntimeStatus: (cb) => listenTo<import("../contracts/RuntimeStatus").RuntimeStatus>("runtime://status", cb),
+  subscribe: (onDelivery) => {
+    let stop: (() => void) | null = null;
+    let cancelled = false;
+    const ready = listen<EventDelivery>(CORE_EVENT, (e) => onDelivery(e.payload)).then((unlisten) => {
+      if (cancelled) unlisten();
+      else stop = unlisten;
+    });
+    return subscription(() => { cancelled = true; stop?.(); }, ready);
+  },
+};
+
+function listenTo<T>(event: string, cb: (payload: T) => void) {
+  let stop: (() => void) | null = null;
+  let cancelled = false;
+  const ready = listen<T>(event, (e) => cb(e.payload)).then((unlisten) => {
+    if (cancelled) unlisten();
+    else stop = unlisten;
+  });
+  return subscription(() => { cancelled = true; stop?.(); }, ready);
+}
+
+/** Tell the shell the UI has rendered, so it shows the window. */
+export const appReady = () => invoke<{ smoke: boolean }>("app_ready");
+
+/** Self-test only: the shell imports a fixture file it wrote itself (refused outside self-test). */
+export const smokeImportFixture = () => invoke<void>("smoke_import_fixture");
+
+/** The UI half of the start-up self-test. */
+export const smokeReport = (ui: unknown) => invoke<void>("smoke_report", { ui });

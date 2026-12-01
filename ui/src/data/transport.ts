@@ -1,0 +1,116 @@
+// How the UI reaches the trusted core. Implemented by the desktop shell's IPC bridge (tauri.ts);
+// in a plain browser there is no transport and every feature says so instead of pretending.
+import type { AppearanceSettings } from "../contracts/AppearanceSettings";
+import type { CommandEnvelope } from "../contracts/CommandEnvelope";
+import type { DeletedProjectBackup } from "../contracts/DeletedProjectBackup";
+import type { ErrorEnvelope } from "../contracts/ErrorEnvelope";
+import type { EventDelivery } from "../contracts/EventDelivery";
+import type { ProjectActivity } from "../contracts/ProjectActivity";
+import type { ProjectSummary } from "../contracts/ProjectSummary";
+import type { AssetSummary } from "../contracts/AssetSummary";
+import type { AssetText } from "../contracts/AssetText";
+import type { SearchResults } from "../contracts/SearchResults";
+import type { TaskSummary } from "../contracts/TaskSummary";
+import type { HardwareProfile } from "../contracts/HardwareProfile";
+import type { Admission } from "../contracts/Admission";
+import type { ModelListing } from "../contracts/ModelListing";
+import type { RuntimeStatus } from "../contracts/RuntimeStatus";
+import type { SourceView } from "../contracts/SourceView";
+import type { EvidenceView } from "../contracts/EvidenceView";
+import type { EvidenceState } from "../contracts/EvidenceState";
+
+/** Every read-only query the core answers, and what it returns. */
+export interface Queries {
+  "settings.appearance": AppearanceSettings;
+  "projects.list": ProjectSummary[];
+  "projects.deleted": DeletedProjectBackup[];
+  "project.current": string | null;
+  "project.activity": ProjectActivity;
+  "assets.list": AssetSummary[];
+  "asset.text": AssetText;
+  /** A source's extracted content as structured JSON (format `folio.source/1`). */
+  "asset.json": { format: string; text: string; passages: { seq: number; page: number | null; line_start: number; line_end: number; char_start: number; char_end: number; text: string }[] };
+  "tasks.list": TaskSummary[];
+  "tasks.active": TaskSummary[];
+  "search.query": SearchResults;
+  "hardware.profile": HardwareProfile;
+  "models.list": ModelListing[];
+  "model.admission": Admission;
+  "runtime.status": RuntimeStatus;
+  "models.folder": string;
+  "model.label_image": string | null;
+  /** What a stored source is, from its own bytes, with graded facts. Read-only. */
+  "file.identify": import("../contracts/FileIdentity").FileIdentity;
+  /** The project's source registry. */
+  "sources.list": SourceView[];
+  /** Evidence, oldest first; `state` narrows it. */
+  "evidence.list": EvidenceView[];
+  /** The project's record recomputed: how many events, its fingerprint, and where it breaks. */
+  "record.verify": { events: number; fingerprint: string; broken_at: number | null };
+}
+
+/** Queries that take arguments. */
+export interface QueryArgs {
+  "asset.text": { asset_id: string };
+  "asset.json": { asset_id: string };
+  "search.query": { text: string };
+  "file.identify": { asset_id: string };
+  "model.admission": { model_id: string; context: number };
+  "model.label_image": { model_id: string };
+  "evidence.list": { state?: EvidenceState };
+}
+type ArgsFor<Q extends keyof Queries> = Q extends keyof QueryArgs ? [args: QueryArgs[Q]] : [];
+
+export interface ModelCopy { name: string; done?: number; total?: number; finished?: boolean }
+
+export interface CoreTransport {
+  execute(cmd: CommandEnvelope): Promise<unknown>; // rejects with an ErrorEnvelope
+  query<Q extends keyof Queries>(name: Q, ...args: ArgsFor<Q>): Promise<Queries[Q]>;
+  /** Open the native file picker; chosen files go straight to the core (desktop only). */
+  importDialog?(): Promise<void>;
+  /** Drag-over feedback from the desktop window (no paths). */
+  onDropHover?(cb: (hover: { active: boolean; count?: number }) => void): Subscription;
+  /** Imports the core refused before queueing (e.g. no project open). */
+  onImportRefused?(cb: (e: ErrorEnvelope) => void): Subscription;
+  /** Open the native picker for a GGUF model; the path goes straight to the core (desktop only). */
+  addModelDialog?(): Promise<void>;
+  /** Model files the core refused to register (not a model, damaged…). */
+  onModelRefused?(cb: (e: ErrorEnvelope) => void): Subscription;
+  /** A model being copied into the models folder: progress, then `finished`. */
+  onModelCopy?(cb: (c: ModelCopy) => void): Subscription;
+  /** Open the system's open dialog and say what the chosen file is (desktop only). The file is
+   *  only read: not imported, opened, unpacked or run. The window never learns where it is. */
+  identifyFileDialog?(): Promise<void>;
+  onFileIdentified?(cb: (r: { ok: true; identity: import("../contracts/FileIdentity").FileIdentity } | { ok: false; summary: string }) => void): Subscription;
+  /** Open the system's save dialog and write a source's content there as structured JSON
+   *  (desktop only). The window never names a folder; closing the dialog saves nothing. */
+  exportSourceJsonDialog?(assetId: string): Promise<void>;
+  /** How an export ended. Carries the file's name, never its folder. */
+  onSourceExported?(cb: (r: { ok: true; file_name: string; bytes: number } | { ok: false; summary: string }) => void): Subscription;
+  /** Open Folio's models folder in the system file manager (desktop only). */
+  openModelsFolder?(): Promise<void>;
+  /** Choose a label picture for a model in the native picker (desktop only). */
+  pickLabelImage?(modelId: string): Promise<void>;
+  /** GGUF files dropped on the window were registered (their IDs). */
+  onModelDropped?(cb: (d: { ids: string[] }) => void): Subscription;
+  /** Model runtime state, pushed when it changes (loading, ready, restarting, gave up…). */
+  onRuntimeStatus?(cb: (s: RuntimeStatus) => void): Subscription;
+  /** Core events (at-least-once, per-stream sequence). Call the result to unsubscribe. */
+  subscribe?(onDelivery: (d: EventDelivery) => void): Subscription;
+}
+
+/** Unsubscribe function that also says when the subscription is live. */
+export type Subscription = (() => void) & { ready: Promise<void> };
+
+export function subscription(stop: () => void, ready: Promise<void> = Promise.resolve()): Subscription {
+  return Object.assign(() => stop(), { ready });
+}
+
+export function isErrorEnvelope(e: unknown): e is ErrorEnvelope {
+  return typeof e === "object" && e !== null && "code" in e && "summary" in e;
+}
+
+/** A user-facing sentence for any failure. */
+export function failureText(e: unknown): string {
+  return isErrorEnvelope(e) ? e.summary : "Something went wrong. Nothing was changed.";
+}

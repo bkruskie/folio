@@ -1,0 +1,50 @@
+import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
+import "./tokens/tokens.css";
+import { App } from "./app/App.tsx";
+import { detectCore } from "./data/core.ts";
+import { settingsFrom, type SettingsSource } from "./data/settings.ts";
+import { projectsFrom, type ProjectsSource } from "./data/projects.ts";
+import { sourcesFrom, type SourcesApi } from "./data/sources.ts";
+import { researchFrom, type ResearchApi } from "./data/research.ts";
+import { watchStateMotion } from "./motion/watch.ts";
+
+const root = document.getElementById("root");
+if (!root) throw new Error("missing #root");
+
+// Inside the desktop window the core is reachable over IPC; in a plain browser it is not, and
+// the window says so instead of pretending (browser preview).
+const core = detectCore();
+let settings: SettingsSource | undefined;
+let projects: ProjectsSource | undefined;
+let sources: SourcesApi | null = null;
+let research: ResearchApi | null = null;
+if (core.kind === "connected") {
+  const { tauriTransport } = await import("./data/tauri.ts");
+  settings = settingsFrom(tauriTransport);
+  projects = projectsFrom(tauriTransport);
+  sources = sourcesFrom(tauriTransport);
+  research = researchFrom(tauriTransport);
+}
+
+watchStateMotion(document.body);
+
+createRoot(root).render(
+  <StrictMode>
+    {projects?.kind === "core"
+      ? <App projects={projects} sources={sources} research={research} />
+      : <App unavailable={core.kind === "unavailable" ? core.reason : "The Folio core is not connected."} />}
+  </StrictMode>,
+);
+
+if (core.kind === "connected" && settings && projects) {
+  const { appReady } = await import("./data/tauri.ts");
+  // Show the window once React has committed the first render, so it never appears blank.
+  // (Not requestAnimationFrame: a hidden window never paints, so that would wait forever.)
+  await new Promise((r) => setTimeout(r, 0));
+  const { smoke } = await appReady();
+  if (smoke) {
+    const { runSmoke } = await import("./app/smoke.ts");
+    await runSmoke(settings, projects, sources);
+  }
+}

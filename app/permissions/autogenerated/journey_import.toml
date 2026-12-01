@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-journey-import"
+description = "Enables the journey_import command without any pre-configured scope."
+commands.allow = ["journey_import"]
+
+[[permission]]
+identifier = "deny-journey-import"
+description = "Denies the journey_import command without any pre-configured scope."
+commands.deny = ["journey_import"]

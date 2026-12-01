@@ -1,0 +1,1622 @@
+//! The trusted host: owns the core, the session, the scheduler and the search projection, and is
+//! the only thing the window's IPC commands talk to. Kept free of Tauri types so it is tested
+//! without a window.
+//!
+//! * The actor is fixed here (the local user). Nothing sent from the window can change it.
+//! * Commands arrive as untrusted JSON and are decoded here; malformed input becomes an
+//!   `ErrorEnvelope`, never a panic.
+//! * Some commands are host-only: the window can never send them (e.g. `asset.import`, which
+//!   takes file paths; paths come only from the native file dialog and drag-drop, in Rust).
+//! * After every change the outbox is drained to the window and to the search projection.
+//!   Events are hints; the UI re-queries on gaps (ADR-0008).
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use serde_json::{json, Value};
+
+use csm::{kinds, Actor, AppearanceSettings, CommandEnvelope, ErrorCode, ErrorEnvelope, EventDelivery, Id};
+use domain::assets::{self, Extractor};
+use domain::migrations::{APP, APP_DB_VERSION};
+use domain::models;
+use domain::scheduler::{Scheduler, SchedulerConfig};
+use domain::search::{self, SearchProjection};
+use domain::{project, research, settings, tasks, Core, Policy, Session, Subscriber};
+use storage::Database;
+
+use crate::models::ModelRuntime;
+
+/// Event stream name for the app database. A project's stream is named by its project ID.
+pub const APP_STREAM: &str = "app";
+
+/// Closes the open project. A session action, not a record change: it is handled by the host,
+/// writes nothing and is therefore not audited.
+pub const CLOSE_PROJECT: &str = "session.close_project";
+/// Rebuild the open project's search index from its records (a projection, not audited).
+pub const REBUILD_SEARCH: &str = "search.rebuild";
+
+/// Load a registered model into the local server (a session action: which model runs is the
+/// user's choice, not a record). Payload: `LoadModel`.
+pub const RUNTIME_LOAD: &str = "runtime.load";
+/// Stop the local server.
+pub const RUNTIME_UNLOAD: &str = "runtime.unload";
+
+/// Commands only trusted code may run. Refused when they come from the window.
+const HOST_ONLY: &[&str] = &[assets::IMPORT, models::REGISTER, models::SET_IMAGE];
+
+/// Re-read the models folder and register any GGUF file found there (a session action).
+pub const SCAN_MODELS: &str = "models.scan";
+
+/// Largest label picture accepted.
+pub const MAX_LABEL_IMAGE: u64 = 1024 * 1024;
+
+/// Where the app keeps its data. Created on first start.
+#[derive(Debug, Clone)]
+pub struct DataDirs {
+    pub data: PathBuf,
+    pub backups: PathBuf,
+    pub logs: PathBuf,
+}
+
+impl DataDirs {
+    pub fn under(root: &Path) -> Self {
+        Self {
+            data: root.to_path_buf(),
+            backups: root.join("backups"),
+            logs: root.join("logs"),
+        }
+    }
+}
+
+pub struct CoreHost {
+    core: Mutex<Core>,
+    projection: Mutex<Option<Projections>>,
+    scheduler: Mutex<Option<Scheduler>>,
+    session: Session,
+    dirs: DataDirs,
+    models: Arc<ModelRuntime>,
+}
+
+/// The open project's projections: the search index follows its events.
+struct Projections {
+    search: SearchProjection,
+}
+impl Subscriber for Projections {
+    fn deliver(&mut self, d: &EventDelivery) -> Result<(), String> {
+        self.search.deliver(d)
+    }
+    fn flush(&mut self) -> Result<(), String> {
+        self.search.flush()
+    }
+}
+
+struct Collect(Vec<EventDelivery>);
+impl Subscriber for Collect {
+    fn deliver(&mut self, d: &EventDelivery) -> Result<(), String> {
+        self.0.push(d.clone());
+        Ok(())
+    }
+}
+
+fn internal(summary: &str) -> ErrorEnvelope {
+    ErrorEnvelope::new(ErrorCode::InternalInvariant, summary, "host")
+}
+
+fn encode<T: serde::Serialize>(v: T) -> Result<Value, ErrorEnvelope> {
+    serde_json::to_value(v).map_err(|_| internal("Could not encode the answer."))
+}
+
+fn stopped() -> ErrorEnvelope {
+    internal("The core stopped after an earlier error. Restart Folio.")
+}
+
+fn no_project() -> ErrorEnvelope {
+    ErrorEnvelope::new(ErrorCode::NotFoundProject, "Open a project first.", "host")
+}
+
+impl CoreHost {
+    /// Open (and if needed create or upgrade, with a backup first) the app database.
+    pub fn open(dirs: &DataDirs) -> Result<Self, storage::StorageError> {
+        std::fs::create_dir_all(&dirs.data)?;
+        let db = Database::open(&dirs.data.join("app.sqlite"), APP, &dirs.backups)?;
+        let mut policy = Policy::new();
+        settings::grant(&mut policy);
+        project::grant(&mut policy);
+        tasks::grant(&mut policy);
+        assets::grant(&mut policy);
+        models::grant(&mut policy);
+        research::grant(&mut policy);
+        let mut core = Core::new(db, policy).with_data_root(&dirs.data);
+        settings::register(&mut core);
+        project::register(&mut core);
+        tasks::register(&mut core);
+        assets::register(&mut core);
+        models::register(&mut core);
+        research::register(&mut core);
+        // Tidy anything a crash left half-made (never touches registered projects).
+        match project::reconcile(core.app_db().conn(), &dirs.data) {
+            Ok(r) if r != project::Reconciled::default() => tracing::warn!(
+                staging = r.staging_removed,
+                trash = r.trash_removed,
+                orphans = r.orphans_moved.len(),
+                "tidied project folders left by an interrupted operation"
+            ),
+            Ok(_) => {}
+            Err(e) => tracing::error!(error = %e.summary, "could not check project folders"),
+        }
+        Ok(Self {
+            core: Mutex::new(core),
+            projection: Mutex::new(None),
+            scheduler: Mutex::new(None),
+            session: Session::new(Actor::User),
+            dirs: dirs.clone(),
+            models: Arc::new(ModelRuntime::new(None, None, dirs.logs.clone())),
+        })
+    }
+
+    /// Use this model runtime (the shell passes the located server and the built-in manifest).
+    pub fn with_runtime(mut self, rt: ModelRuntime) -> Self {
+        self.models = Arc::new(rt);
+        self
+    }
+
+    pub fn runtime(&self) -> &ModelRuntime {
+        &self.models
+    }
+
+    /// Register a model file chosen in the native dialog (trusted callers only): read its header
+    /// here, in bounded safe code, then record it through the pipeline.
+    pub fn register_model_path(&self, path: &Path) -> Result<(Value, Vec<EventDelivery>), ErrorEnvelope> {
+        let bad = |s: String| ErrorEnvelope::new(ErrorCode::ValidationPayload, &s, "model");
+        let info = inference::gguf::read(path).map_err(|e| bad(format!("{e}. Nothing was registered.")))?;
+        let meta = std::fs::metadata(path).map_err(|e| bad(format!("Could not read the file: {e}.")))?;
+        let file_name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let payload = csm::RegisterModel {
+            path: path.to_string_lossy().into_owned(),
+            organization: info.organization.clone(),
+            size_label: info.size_label.clone(),
+            name: info
+                .name
+                .clone()
+                .filter(|n| !n.trim().is_empty())
+                .unwrap_or(file_name),
+            file_size: meta.len(),
+            file_mtime_ms: models::mtime_ms(&meta),
+            architecture: info.architecture,
+            quantization: info.file_type,
+            parameters: info.parameters,
+            trained_context: info.trained_context,
+            layers: info.layers,
+            embedding: info.embedding,
+            heads: info.heads,
+            heads_kv: info.heads_kv,
+            key_length: info.key_length,
+            value_length: info.value_length,
+            has_chat_template: info.has_chat_template,
+        };
+        let payload = serde_json::to_value(payload).map_err(|_| internal("Could not encode the model."))?;
+        self.run(&CommandEnvelope::new(models::REGISTER, None, payload))
+    }
+
+    /// Folio's own models folder: GGUF files put here appear in the library.
+    pub fn models_folder(&self) -> PathBuf {
+        self.dirs.data.join("models")
+    }
+
+    /// Bring a model file you chose (or dropped) into the models folder, so the folder and the
+    /// library always agree. The file is checked to be a model before anything is copied; a file
+    /// already in the folder is used where it is; the copy is written beside its final name and
+    /// renamed only when complete, so a cut-short copy never looks like a model. `progress` gets
+    /// (bytes copied, total). Your original is left untouched.
+    pub fn adopt_model_file(
+        &self,
+        path: &Path,
+        progress: &mut dyn FnMut(u64, u64),
+    ) -> Result<PathBuf, ErrorEnvelope> {
+        use std::io::{Read, Write};
+        let bad = |s: String| ErrorEnvelope::new(ErrorCode::ValidationPayload, &s, "model");
+        inference::gguf::read(path).map_err(|e| bad(format!("{e}. Nothing was copied.")))?;
+        let dir = self.models_folder();
+        std::fs::create_dir_all(&dir).map_err(|e| bad(format!("Could not make the models folder: {e}.")))?;
+        let canon = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+        if canon(path).parent() == Some(canon(&dir).as_path()) {
+            return Ok(path.to_path_buf());
+        }
+        let total = std::fs::metadata(path)
+            .map_err(|e| bad(format!("Could not read the file: {e}.")))?
+            .len();
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "model.gguf".into());
+        let stem = Path::new(&name)
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        // A copy that was cut short (a crash, a full disk) leaves a part file; day-old ones go.
+        if let Ok(entries) = std::fs::read_dir(&dir) {
+            for e in entries.flatten() {
+                let old = e
+                    .metadata()
+                    .and_then(|m| m.modified())
+                    .ok()
+                    .and_then(|t| t.elapsed().ok())
+                    .is_some_and(|age| age > std::time::Duration::from_secs(24 * 3600));
+                if old && e.file_name().to_string_lossy().ends_with(".part") {
+                    let _ = std::fs::remove_file(e.path());
+                }
+            }
+        }
+        // The same name already there: the same file (same bytes, not just the same size: two
+        // fine-tunes of one model are the same size) is reused; another gets "(2)", "(3)"…
+        let mut dest = dir.join(&name);
+        let mut n = 2;
+        while dest.exists() {
+            if std::fs::metadata(&dest).is_ok_and(|m| m.len() == total) && same_bytes(path, &dest) {
+                progress(total, total);
+                return Ok(dest);
+            }
+            dest = dir.join(format!("{stem} ({n}).gguf"));
+            n += 1;
+        }
+        // Its own part name, so two adds of one file at once never write the same part.
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or_default();
+        let part = dest.with_extension(format!("gguf.{}-{stamp}.part", std::process::id()));
+        let copy = || -> std::io::Result<()> {
+            let mut src = std::fs::File::open(path)?;
+            let mut out = std::fs::File::create(&part)?;
+            let mut buf = vec![0u8; 8 << 20];
+            let mut done = 0u64;
+            loop {
+                let k = src.read(&mut buf)?;
+                if k == 0 {
+                    break;
+                }
+                out.write_all(&buf[..k])?;
+                done += k as u64;
+                progress(done, total);
+            }
+            out.sync_all()?;
+            drop(out);
+            std::fs::rename(&part, &dest)
+        };
+        let mut copy = copy;
+        copy().map_err(|e| {
+            let _ = std::fs::remove_file(&part);
+            bad(format!(
+                "Could not copy the model into the models folder: {e}. Nothing was registered."
+            ))
+        })?;
+        Ok(dest)
+    }
+
+    /// Register every GGUF file in the models folder that is new or changed. Files that are not
+    /// models are skipped (their reasons are returned, not raised). Returns (registered, skipped).
+    pub fn scan_models_folder(&self) -> (Vec<String>, Vec<(String, String)>) {
+        let dir = self.models_folder();
+        let _ = std::fs::create_dir_all(&dir);
+        let known: std::collections::HashMap<String, (u64, i64)> = match self.core.lock() {
+            Ok(core) => models::list(core.app_db().conn())
+                .unwrap_or_default()
+                .into_iter()
+                .map(|m| (m.summary.path.clone(), (m.summary.file_size, m.file_mtime_ms)))
+                .collect(),
+            Err(_) => return (Vec::new(), Vec::new()),
+        };
+        let mut added = Vec::new();
+        let mut skipped = Vec::new();
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            return (added, skipped);
+        };
+        for e in entries.flatten() {
+            let path = e.path();
+            if !path.extension().is_some_and(|x| x.eq_ignore_ascii_case("gguf")) || !path.is_file() {
+                continue;
+            }
+            let key = path.to_string_lossy().into_owned();
+            let unchanged = std::fs::metadata(&path).ok().is_some_and(|m| {
+                known
+                    .get(&key)
+                    .is_some_and(|(size, mtime)| *size == m.len() && *mtime == models::mtime_ms(&m))
+            });
+            if unchanged {
+                continue;
+            }
+            match self.register_model_path(&path) {
+                Ok(_) => added.push(key),
+                Err(e) => skipped.push((key, e.summary)),
+            }
+        }
+        (added, skipped)
+    }
+
+    /// Set a model's label picture from a file the user chose in the native dialog (trusted
+    /// path). Only PNG, JPEG or WebP up to 1 MB, checked by content; stored by its SHA-256.
+    pub fn set_label_image(
+        &self,
+        model: &str,
+        path: &Path,
+    ) -> Result<(Value, Vec<EventDelivery>), ErrorEnvelope> {
+        let bad = |s: &str| ErrorEnvelope::new(ErrorCode::ValidationPayload, s, "model");
+        let meta = std::fs::metadata(path).map_err(|_| bad("That picture could not be read."))?;
+        if meta.len() > MAX_LABEL_IMAGE {
+            return Err(bad("Choose a picture under 1 MB."));
+        }
+        let bytes = std::fs::read(path).map_err(|_| bad("That picture could not be read."))?;
+        let media_type = image_type(&bytes).ok_or_else(|| bad("Choose a PNG, JPEG or WebP picture."))?;
+        let sha = hex::encode(<sha2::Sha256 as sha2::Digest>::digest(&bytes));
+        let dir = self.dirs.data.join("model-labels");
+        std::fs::create_dir_all(&dir).map_err(|_| internal("Could not store the picture."))?;
+        let dest = dir.join(&sha);
+        if !dest.exists() {
+            let tmp = dir.join(format!("{sha}.part"));
+            std::fs::write(&tmp, &bytes).map_err(|_| internal("Could not store the picture."))?;
+            std::fs::rename(&tmp, &dest).map_err(|_| internal("Could not store the picture."))?;
+        }
+        let mut cmd = CommandEnvelope::new(
+            models::SET_IMAGE,
+            None,
+            json!({ "sha256": sha, "media_type": media_type }),
+        );
+        cmd.target = Some(csm::Target {
+            record_id: model.to_string(),
+            expected_revision: None,
+        });
+        self.run(&cmd)
+    }
+
+    /// Start background work: first mark anything left queued or running as interrupted (never
+    /// resumed silently), then start the scheduler. `notify` is called after every background
+    /// change so the shell can call [`CoreHost::drain`] and deliver events.
+    pub fn start_background(
+        &self,
+        notify: Arc<dyn Fn() + Send + Sync>,
+        extractor: Extractor,
+    ) -> Result<usize, String> {
+        let app_db = self.dirs.data.join("app.sqlite");
+        let mut conn = storage::connect(&app_db, APP_DB_VERSION).map_err(|e| e.to_string())?;
+        let interrupted = tasks::recover(&mut conn).map_err(|e| e.to_string())?;
+        let sched = Scheduler::start(SchedulerConfig {
+            app_db,
+            app_db_version: APP_DB_VERSION,
+            data_root: self.dirs.data.clone(),
+            limits: SchedulerConfig::default_limits(),
+            notify,
+        });
+        for (kind, job) in assets::jobs(extractor) {
+            sched.register(kind, job);
+        }
+        for (kind, job) in models::jobs(crate::models::benchmarker(self.models.clone())) {
+            sched.register(kind, job);
+        }
+        *self.scheduler.lock().map_err(|_| "scheduler lock".to_string())? = Some(sched);
+        Ok(interrupted)
+    }
+
+    /// Stop background work (on exit). Running tasks are left for start-up recovery.
+    pub fn stop_background(&self) {
+        if let Ok(mut s) = self.scheduler.lock() {
+            s.take();
+        }
+    }
+
+    fn poke(&self) {
+        if let Ok(s) = self.scheduler.lock() {
+            if let Some(s) = s.as_ref() {
+                s.poke();
+            }
+        }
+    }
+
+    /// Execute an untrusted command from the window. Returns the result and the events to emit.
+    pub fn execute(&self, raw: Value) -> Result<(Value, Vec<EventDelivery>), ErrorEnvelope> {
+        let cmd: CommandEnvelope = serde_json::from_value(raw).map_err(|_| {
+            ErrorEnvelope::new(
+                ErrorCode::ValidationPayload,
+                "The request was not a valid command. Nothing was changed.",
+                "invalid",
+            )
+        })?;
+        if HOST_ONLY.contains(&cmd.command_type.as_str()) {
+            return Err(ErrorEnvelope::new(
+                ErrorCode::AuthDenied,
+                "This action can only be started from Folio itself. Nothing was changed.",
+                &cmd.correlation_id,
+            ));
+        }
+        self.run(&cmd)
+    }
+
+    /// Import files chosen in the native dialog or dropped on the window (trusted callers only).
+    pub fn import_paths(&self, paths: Vec<PathBuf>) -> Result<(Value, Vec<EventDelivery>), ErrorEnvelope> {
+        let list: Vec<String> = paths.iter().map(|p| p.to_string_lossy().into_owned()).collect();
+        self.run(&CommandEnvelope::new(
+            assets::IMPORT,
+            None,
+            json!({ "paths": list }),
+        ))
+    }
+
+    fn run(&self, cmd: &CommandEnvelope) -> Result<(Value, Vec<EventDelivery>), ErrorEnvelope> {
+        let mut core = self.core.lock().map_err(|_| stopped())?;
+        let result = match cmd.command_type.as_str() {
+            project::OPEN => {
+                let r = project::open(&mut core, &self.session, cmd)?.result;
+                self.attach_project(&core);
+                r
+            }
+            CLOSE_PROJECT => {
+                project::close(&mut core);
+                if let Ok(mut p) = self.projection.lock() {
+                    *p = None;
+                }
+                json!({ "open_project": null })
+            }
+            RUNTIME_LOAD => {
+                let p: csm::LoadModel = serde_json::from_value(cmd.payload.clone()).map_err(|_| {
+                    ErrorEnvelope::new(
+                        ErrorCode::ValidationPayload,
+                        "Say which model and context to load.",
+                        &cmd.correlation_id,
+                    )
+                })?;
+                let m = models::get(core.app_db().conn(), p.model_id)
+                    .map_err(|_| internal("Could not read the model list."))?
+                    .ok_or_else(|| {
+                        ErrorEnvelope::new(
+                            ErrorCode::NotFoundRecord,
+                            "That model is not registered.",
+                            &cmd.correlation_id,
+                        )
+                    })?;
+                let status = self.models.load(
+                    &m,
+                    p.context,
+                    runtime::hardware::memory_available(),
+                    runtime::hardware::inference_threads(),
+                )?;
+                encode(status)?
+            }
+            SCAN_MODELS => {
+                drop(core);
+                let (added, skipped) = self.scan_models_folder();
+                let mut core = self.core.lock().map_err(|_| stopped())?;
+                let events = self.drain_locked(&mut core);
+                let skipped: Vec<Value> = skipped
+                    .into_iter()
+                    .map(|(p, why)| json!({ "path": p, "reason": why }))
+                    .collect();
+                return Ok((json!({ "added": added, "skipped": skipped }), events));
+            }
+            RUNTIME_UNLOAD => {
+                self.models.unload();
+                encode(self.models.status())?
+            }
+            models::REMOVE
+                if self
+                    .models
+                    .loaded_model()
+                    .is_some_and(|id| cmd.target.as_ref().is_some_and(|t| t.record_id == id.to_string())) =>
+            {
+                return Err(ErrorEnvelope::new(
+                    ErrorCode::ValidationPayload,
+                    "This model is loaded. Unload it before removing it. Nothing was changed.",
+                    &cmd.correlation_id,
+                ));
+            }
+            REBUILD_SEARCH => {
+                let id = core.open_project_id().ok_or_else(no_project)?;
+                let mut conn = self.project_conn(id)?;
+                let n = search::rebuild(&mut conn)
+                    .map_err(|_| internal("Could not rebuild the search index."))?;
+                json!({ "segments": n })
+            }
+            _ => {
+                let r = core.execute(&self.session, cmd)?.result;
+                if cmd.command_type == assets::EXTRACT {
+                    self.resume_extraction(&core);
+                }
+                r
+            }
+        };
+        let events = self.drain_locked(&mut core);
+        drop(core);
+        self.poke();
+        Ok((result, events))
+    }
+
+    /// Deliver pending events (from commands or background work) to the search projection and
+    /// return them for the window.
+    pub fn drain(&self) -> Vec<EventDelivery> {
+        match self.core.lock() {
+            Ok(mut core) => self.drain_locked(&mut core),
+            Err(_) => Vec::new(),
+        }
+    }
+
+    fn drain_locked(&self, core: &mut Core) -> Vec<EventDelivery> {
+        let mut sink = Collect(Vec::new());
+        let mut projection = self.projection.lock().ok();
+        let result = match projection.as_mut().and_then(|p| p.as_mut()) {
+            Some(p) => core.dispatch(&mut [p, &mut sink]),
+            None => core.dispatch(&mut [&mut sink]),
+        };
+        // A failed drain only delays events: they stay in the outbox and go out next time.
+        if let Err(e) = result {
+            tracing::warn!(error = %e, "outbox dispatch failed; events will be retried");
+        }
+        sink.0
+    }
+
+    /// What the file at `path` is (ADR-0026). The path comes from the system's open dialog, never
+    /// from the window. The file is only read: never imported, opened, unpacked or run.
+    pub fn identify_file(&self, path: &Path) -> Result<csm::FileIdentity, ErrorEnvelope> {
+        domain::fileintel::identify_path(path)
+            .map_err(|_| internal("That file could not be read. Nothing was changed."))
+    }
+
+    /// A source's extracted content as structured JSON, written at a path the user chose in the
+    /// system's save dialog (never one the window supplies). For a PDF every passage carries its
+    /// page, lines and exact character positions. Written beside its final name, then renamed.
+    pub fn export_source_json(&self, asset: &str, path: &Path) -> Result<u64, ErrorEnvelope> {
+        let text = {
+            let core = self.core.lock().map_err(|_| stopped())?;
+            let db = core.project_db().ok_or_else(no_project)?;
+            let id: Id<kinds::SourceAsset> = asset
+                .parse()
+                .map_err(|_| ErrorEnvelope::new(ErrorCode::ValidationPayload, "Which source?", "export"))?;
+            let t = assets::text(db.conn(), id)
+                .map_err(|_| internal("Could not read the source."))?
+                .ok_or_else(|| {
+                    ErrorEnvelope::new(ErrorCode::NotFoundRecord, "That source does not exist.", "export")
+                })?;
+            serde_json::to_string_pretty(&source_json(&t))
+                .map_err(|_| internal("Could not encode the source."))?
+        };
+        let fail = |_| internal("The file could not be saved there. Nothing was changed.");
+        let part = path.with_extension(format!("json.{}.part", std::process::id()));
+        std::fs::write(&part, text.as_bytes()).map_err(fail)?;
+        if let Err(e) = std::fs::rename(&part, path) {
+            let _ = std::fs::remove_file(&part);
+            return Err(fail(e));
+        }
+        Ok(text.len() as u64)
+    }
+
+    fn project_conn(&self, id: Id<kinds::Project>) -> Result<rusqlite::Connection, ErrorEnvelope> {
+        project::connect(&self.dirs.data, id).map_err(|_| internal("Could not open the project's database."))
+    }
+
+    /// After a project opens: follow its events for search, resume interrupted extraction and
+    /// tidy temporary files abandoned by a crash.
+    fn attach_project(&self, core: &Core) {
+        let Some(id) = core.open_project_id() else {
+            if let Ok(mut p) = self.projection.lock() {
+                *p = None;
+            }
+            return;
+        };
+        match self.project_conn(id) {
+            Ok(search) => {
+                if let Ok(mut p) = self.projection.lock() {
+                    *p = Some(Projections {
+                        search: SearchProjection::new(search, id),
+                    });
+                }
+            }
+            Err(e) => tracing::error!(error = %e.summary, "search will not follow this project"),
+        }
+        self.resume_extraction(core);
+        if let Ok(blobs) = storage::BlobStore::open(&project::project_dir(&self.dirs.data, id).join("blobs"))
+        {
+            blobs.clean_tmp(std::time::Duration::from_secs(600));
+        }
+    }
+
+    fn resume_extraction(&self, core: &Core) {
+        if let (Some(id), Some(pdb)) = (core.open_project_id(), core.project_db()) {
+            if let Err(e) = assets::resume(pdb.conn(), core.app_db().conn(), id) {
+                tracing::warn!(error = %e, "could not queue interrupted extraction");
+            }
+        }
+    }
+
+    /// Read-only queries the window may make. Unknown names are refused.
+    pub fn query(&self, name: &str, args: &Value) -> Result<Value, ErrorEnvelope> {
+        let core = self.core.lock().map_err(|_| stopped())?;
+        match name {
+            "settings.appearance" => {
+                let a: AppearanceSettings = settings::appearance(core.app_db().conn())?;
+                serde_json::to_value(a).map_err(|_| internal("Could not encode settings."))
+            }
+            "projects.list" => encode(project::list(core.app_db().conn(), core.data_root())?),
+            "projects.deleted" => match core.data_root() {
+                Some(root) => encode(project::deleted_backups(root)?),
+                None => encode(Vec::<csm::DeletedProjectBackup>::new()),
+            },
+            "project.current" => encode(core.open_project_id().map(|id| id.to_string())),
+            "project.activity" => encode(project::activity(&core, 50)?),
+            // The research store: sources and evidence (read-only here; changes are commands).
+            "sources.list" => {
+                let db = core.project_db().ok_or_else(no_project)?;
+                encode(research::sources(db.conn()).map_err(|_| internal("Could not read the sources."))?)
+            }
+            "evidence.list" => {
+                let db = core.project_db().ok_or_else(no_project)?;
+                let state = match args["state"].as_str() {
+                    None => None,
+                    Some(s) => Some(csm::EvidenceState::parse(s).ok_or_else(|| {
+                        ErrorEnvelope::new(ErrorCode::ValidationPayload, "Unknown evidence state.", "query")
+                    })?),
+                };
+                encode(
+                    research::evidence(db.conn(), state)
+                        .map_err(|_| internal("Could not read the evidence."))?,
+                )
+            }
+            // Recompute the project's record (hash chain) and say where it breaks, if anywhere.
+            "record.verify" => {
+                let db = core.project_db().ok_or_else(no_project)?;
+                let c = domain::audit::verify_chain(db.conn())
+                    .map_err(|_| internal("Could not read the record."))?;
+                Ok(json!({ "events": c.rows, "fingerprint": c.head, "broken_at": c.broken_at }))
+            }
+            "asset.json" => {
+                let db = core.project_db().ok_or_else(no_project)?;
+                let id: Id<kinds::SourceAsset> = args["asset_id"]
+                    .as_str()
+                    .and_then(|s| s.parse().ok())
+                    .ok_or_else(|| {
+                        ErrorEnvelope::new(ErrorCode::ValidationPayload, "Which source?", "query")
+                    })?;
+                let t = assets::text(db.conn(), id)
+                    .map_err(|_| internal("Could not read the source."))?
+                    .ok_or_else(|| {
+                        ErrorEnvelope::new(ErrorCode::NotFoundRecord, "That source does not exist.", "query")
+                    })?;
+                Ok(source_json(&t))
+            }
+            "file.identify" => {
+                // What a stored source is, from its own bytes (ADR-0026). Read-only; the name
+                // shown is the one it was imported under.
+                let db = core.project_db().ok_or_else(no_project)?;
+                let id: Id<kinds::SourceAsset> = args["asset_id"]
+                    .as_str()
+                    .and_then(|s| s.parse().ok())
+                    .ok_or_else(|| {
+                        ErrorEnvelope::new(ErrorCode::ValidationPayload, "Which source?", "query")
+                    })?;
+                let asset = assets::get(db.conn(), id)
+                    .map_err(|_| internal("Could not read the source."))?
+                    .ok_or_else(|| {
+                        ErrorEnvelope::new(ErrorCode::NotFoundRecord, "That source does not exist.", "query")
+                    })?;
+                let missing =
+                    || internal("The stored copy of this file is missing or was changed outside Folio.");
+                let (root, id) = (
+                    core.data_root().ok_or_else(no_project)?,
+                    core.open_project_id().ok_or_else(no_project)?,
+                );
+                let path = storage::BlobStore::open(&project::project_dir(root, id).join("blobs"))
+                    .and_then(|b| b.path_for(&asset.sha256))
+                    .map_err(|_| missing())?;
+                encode(domain::fileintel::identify_path_as(&path, &asset.name).map_err(|_| missing())?)
+            }
+            "assets.list" => {
+                let db = core.project_db().ok_or_else(no_project)?;
+                encode(assets::list(db.conn()).map_err(|_| internal("Could not list sources."))?)
+            }
+            "asset.text" => {
+                let db = core.project_db().ok_or_else(no_project)?;
+                let id: Id<kinds::SourceAsset> = args["asset_id"]
+                    .as_str()
+                    .and_then(|s| s.parse().ok())
+                    .ok_or_else(|| {
+                        ErrorEnvelope::new(ErrorCode::ValidationPayload, "Which source?", "query")
+                    })?;
+                let t = assets::text(db.conn(), id)
+                    .map_err(|_| internal("Could not read the source."))?
+                    .ok_or_else(|| {
+                        ErrorEnvelope::new(ErrorCode::NotFoundRecord, "That source does not exist.", "query")
+                    })?;
+                encode(t)
+            }
+            "models.list" => {
+                let available = runtime::hardware::memory_available();
+                let list =
+                    models::list(core.app_db().conn()).map_err(|_| internal("Could not list models."))?;
+                let out: Vec<csm::ModelListing> = list
+                    .into_iter()
+                    .map(|m| {
+                        let ctx = m
+                            .summary
+                            .trained_context
+                            .map_or(models::DEFAULT_CONTEXT, |t| t.min(models::DEFAULT_CONTEXT));
+                        let benchmark = models::latest_benchmark(core.app_db().conn(), &m.summary)
+                            .ok()
+                            .flatten();
+                        let appearance = models::appearance(core.app_db().conn(), m.summary.id)
+                            .ok()
+                            .flatten()
+                            .unwrap_or(csm::ModelAppearance {
+                                display_name: None,
+                                note: String::new(),
+                                tags: vec![],
+                                color: models::PALETTE[0].1.into(),
+                                default_color: models::PALETTE[0].1.into(),
+                                favorite: false,
+                                image_sha256: None,
+                                revision: csm::Revision(1),
+                                nickname: None,
+                            });
+                        csm::ModelListing {
+                            admission: models::admission(&m, ctx, available),
+                            model: m.summary,
+                            appearance,
+                            benchmark,
+                        }
+                    })
+                    .collect();
+                encode(out)
+            }
+            "model.admission" => {
+                let id: Id<kinds::ModelProfile> = args["model_id"]
+                    .as_str()
+                    .and_then(|s| s.parse().ok())
+                    .ok_or_else(|| {
+                        ErrorEnvelope::new(ErrorCode::ValidationPayload, "Which model?", "query")
+                    })?;
+                let ctx = args["context"].as_u64().unwrap_or(models::DEFAULT_CONTEXT);
+                let m = models::get(core.app_db().conn(), id)
+                    .map_err(|_| internal("Could not read the model list."))?
+                    .ok_or_else(|| {
+                        ErrorEnvelope::new(
+                            ErrorCode::NotFoundRecord,
+                            "That model is not registered.",
+                            "query",
+                        )
+                    })?;
+                encode(models::admission(&m, ctx, runtime::hardware::memory_available()))
+            }
+            "runtime.status" => encode(self.models.status()),
+            "models.folder" => encode(self.models_folder().to_string_lossy().into_owned()),
+            "model.label_image" => {
+                let id: Id<kinds::ModelProfile> = args["model_id"]
+                    .as_str()
+                    .and_then(|s| s.parse().ok())
+                    .ok_or_else(|| {
+                        ErrorEnvelope::new(ErrorCode::ValidationPayload, "Which model?", "query")
+                    })?;
+                let Some((sha, ty)) = models::image_of(core.app_db().conn(), id)
+                    .map_err(|_| internal("Could not read the model."))?
+                else {
+                    return encode(Value::Null);
+                };
+                drop(core);
+                let bytes = std::fs::read(self.dirs.data.join("model-labels").join(&sha))
+                    .map_err(|_| internal("The picture is missing."))?;
+                // Served only if it is still what was checked and recorded.
+                if hex::encode(<sha2::Sha256 as sha2::Digest>::digest(&bytes)) != sha
+                    || image_type(&bytes) != Some(ty.as_str())
+                {
+                    return Err(internal("The picture changed on disk and was not shown."));
+                }
+                encode(format!("data:{ty};base64,{}", base64(&bytes)))
+            }
+            "hardware.profile" => {
+                drop(core); // probing can take a moment on Windows; do not hold the core
+                encode(runtime::hardware::probe(&self.dirs.data))
+            }
+            "tasks.active" => {
+                encode(tasks::active(core.app_db().conn()).map_err(|_| internal("Could not list tasks."))?)
+            }
+            "tasks.list" => {
+                let id = core.open_project_id();
+                encode(
+                    tasks::list(core.app_db().conn(), id, 100)
+                        .map_err(|_| internal("Could not list tasks."))?,
+                )
+            }
+            "search.query" => {
+                let db = core.project_db().ok_or_else(no_project)?;
+                let text = args["text"].as_str().unwrap_or("");
+                if text.chars().count() > 500 {
+                    return Err(ErrorEnvelope::new(
+                        ErrorCode::ValidationPayload,
+                        "That search is too long.",
+                        "query",
+                    ));
+                }
+                encode(search::query(db.conn(), text, 30).map_err(|_| internal("Search failed."))?)
+            }
+            _ => Err(ErrorEnvelope::new(
+                ErrorCode::ValidationUnknownCommand,
+                "Unknown query.",
+                "query",
+            )),
+        }
+    }
+}
+
+/// A source's extracted content as structured JSON: what it is, and every passage with its exact
+/// place (page, lines, characters). Locators index into `text`, which is kept exactly.
+pub fn source_json(t: &csm::AssetText) -> Value {
+    json!({
+        "format": "folio.source/1",
+        "source": {
+            "id": t.asset.id,
+            "name": t.asset.name,
+            "media_type": t.asset.media_type,
+            "sha256": t.asset.sha256,
+            "size": t.asset.size,
+        },
+        "text": t.text,
+        "passages": t.segments.iter().map(|s| json!({
+            "seq": s.seq,
+            "page": s.locator.page,
+            "line_start": s.locator.line_start,
+            "line_end": s.locator.line_end,
+            "char_start": s.locator.char_start,
+            "char_end": s.locator.char_end,
+            "text": s.text,
+        })).collect::<Vec<_>>(),
+    })
+}
+
+/// The media type of a PNG, JPEG or WebP picture, judged by its content.
+pub fn image_type(b: &[u8]) -> Option<&'static str> {
+    if b.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("image/png")
+    } else if b.starts_with(&[0xff, 0xd8, 0xff]) {
+        Some("image/jpeg")
+    } else if b.len() >= 12 && &b[..4] == b"RIFF" && &b[8..12] == b"WEBP" {
+        Some("image/webp")
+    } else {
+        None
+    }
+}
+
+/// Standard base64 (for data: URLs).
+pub fn base64(b: &[u8]) -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(b.len().div_ceil(3) * 4);
+    for c in b.chunks(3) {
+        let n = (u32::from(c[0]) << 16)
+            | (u32::from(*c.get(1).unwrap_or(&0)) << 8)
+            | u32::from(*c.get(2).unwrap_or(&0));
+        out.push(T[(n >> 18) as usize & 63] as char);
+        out.push(T[(n >> 12) as usize & 63] as char);
+        out.push(if c.len() > 1 {
+            T[(n >> 6) as usize & 63] as char
+        } else {
+            '='
+        });
+        out.push(if c.len() > 2 {
+            T[n as usize & 63] as char
+        } else {
+            '='
+        });
+    }
+    out
+}
+
+/// Whether two files hold the same bytes. Stops at the first difference; an unreadable file is
+/// "not the same", so the caller copies rather than reuses.
+fn same_bytes(a: &Path, b: &Path) -> bool {
+    use std::io::Read;
+    let (Ok(mut a), Ok(mut b)) = (std::fs::File::open(a), std::fs::File::open(b)) else {
+        return false;
+    };
+    let (mut x, mut y) = (vec![0u8; 4 << 20], vec![0u8; 4 << 20]);
+    loop {
+        let Ok(n) = a.read(&mut x) else { return false };
+        if n == 0 {
+            return matches!(b.read(&mut y), Ok(0));
+        }
+        if b.read_exact(&mut y[..n]).is_err() || x[..n] != y[..n] {
+            return false;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn host() -> (tempfile::TempDir, CoreHost) {
+        let d = tempfile::tempdir().expect("tempdir");
+        let h = CoreHost::open(&DataDirs::under(d.path())).expect("open");
+        (d, h)
+    }
+
+    fn save(expected: u64) -> Value {
+        json!({
+            "contract_version": "1.0",
+            "command_id": "cmd_01a1cdcbf7cb7a478afc86e0dc7f7ca1",
+            "command_type": "settings.appearance.set",
+            "project_id": null,
+            "target": { "record_id": "appearance", "expected_revision": expected },
+            "idempotency_key": null,
+            "correlation_id": "c1",
+            "payload": { "theme": "dark", "motion": "off" }
+        })
+    }
+
+    #[test]
+    fn a_window_command_runs_as_the_user_and_returns_its_event() {
+        let (_d, h) = host();
+        let (result, events) = h.execute(save(0)).expect("save");
+        assert_eq!(result["revision"], json!(1));
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].stream, APP_STREAM);
+        assert_eq!(events[0].event.event_type, "settings.appearance.changed");
+        assert!(events[0].event.actor.is_user());
+        assert_eq!(
+            h.query("settings.appearance", &Value::Null).expect("q")["theme"],
+            json!("dark")
+        );
+    }
+
+    #[test]
+    fn event_sequences_keep_increasing_across_commands() {
+        let (_d, h) = host();
+        let (_, a) = h.execute(save(0)).expect("1");
+        let mut second = save(1);
+        second["command_id"] = json!("cmd_01a1cdcbf7cb7a478afc86e0dc7f7ca2");
+        let (_, b) = h.execute(second).expect("2");
+        assert!(b[0].sequence > a[0].sequence);
+    }
+
+    #[test]
+    fn malformed_input_from_the_window_is_refused_not_trusted() {
+        let (_d, h) = host();
+        for bad in [
+            json!("rm -rf"),
+            json!({}),
+            json!({"command_type": "settings.appearance.set"}),
+        ] {
+            let e = h.execute(bad).expect_err("refused");
+            assert_eq!(e.code, ErrorCode::ValidationPayload);
+        }
+        // An actor smuggled into the envelope has no effect: the session decides who acts.
+        let mut sneaky = save(0);
+        sneaky["actor"] = json!({"type": "system"});
+        let (_, events) = h.execute(sneaky).expect("runs as the user");
+        assert!(events[0].event.actor.is_user());
+        assert!(h.query("../../secrets", &Value::Null).is_err());
+        assert_eq!(
+            h.query("projects.delete_all", &Value::Null)
+                .expect_err("unknown")
+                .code,
+            ErrorCode::ValidationUnknownCommand
+        );
+    }
+
+    #[test]
+    fn reopening_keeps_saved_settings() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let dirs = DataDirs::under(d.path());
+        CoreHost::open(&dirs)
+            .expect("open")
+            .execute(save(0))
+            .expect("save");
+        let again = CoreHost::open(&dirs).expect("reopen");
+        assert_eq!(
+            again.query("settings.appearance", &Value::Null).expect("q")["revision"],
+            json!(1)
+        );
+    }
+
+    fn command(t: &str, payload: Value, target: Option<(&str, Option<u64>)>, n: u8) -> Value {
+        json!({
+            "contract_version": "1.0",
+            "command_id": format!("cmd_01a1cdcbf7cb7a478afc86e0dc7f7c{n:02x}"),
+            "command_type": t,
+            "project_id": null,
+            "target": target.map(|(id, rev)| json!({ "record_id": id, "expected_revision": rev })),
+            "idempotency_key": null,
+            "correlation_id": format!("c{n}"),
+            "payload": payload
+        })
+    }
+
+    fn in_project(mut c: Value, project: &str) -> Value {
+        c["project_id"] = json!(project);
+        c
+    }
+
+    #[test]
+    fn a_project_lifecycle_through_the_window_bridge() {
+        let (_d, h) = host();
+        let (created, ev) = h
+            .execute(command("project.create", json!({"name": "Thesis"}), None, 1))
+            .expect("create");
+        let types: Vec<&str> = ev.iter().map(|e| e.event.event_type.as_str()).collect();
+        assert_eq!(types, ["project.created"]);
+        let id = created["id"].as_str().expect("id").to_string();
+        assert_eq!(
+            h.query("projects.list", &Value::Null).expect("list")[0]["name"],
+            json!("Thesis")
+        );
+        assert_eq!(
+            h.query("project.current", &Value::Null).expect("cur"),
+            Value::Null
+        );
+
+        let (_, ev) = h
+            .execute(command("project.open", json!({}), Some((&id, None)), 2))
+            .expect("open");
+        assert_eq!(ev[0].event.event_type, "project.opened");
+        assert_eq!(h.query("project.current", &Value::Null).expect("cur"), json!(id));
+        assert_eq!(
+            h.query("project.activity", &Value::Null).expect("act")["entries"],
+            json!([])
+        );
+
+        let e = h
+            .execute(command(
+                "project.delete",
+                json!({"confirm_name": "Thesis"}),
+                Some((&id, Some(1))),
+                3,
+            ))
+            .expect_err("open project");
+        assert!(e.summary.contains("Close"));
+        h.execute(command(CLOSE_PROJECT, json!({}), None, 4))
+            .expect("close");
+        assert_eq!(
+            h.query("project.current", &Value::Null).expect("cur"),
+            Value::Null
+        );
+        let (r, _) = h
+            .execute(command(
+                "project.delete",
+                json!({"confirm_name": "Thesis"}),
+                Some((&id, Some(1))),
+                5,
+            ))
+            .expect("delete");
+        assert_eq!(
+            h.query("projects.deleted", &Value::Null).expect("deleted")[0]["backup_id"],
+            r["backup_id"]
+        );
+        assert_eq!(h.query("projects.list", &Value::Null).expect("list"), json!([]));
+    }
+
+    fn inproc_extractor() -> Extractor {
+        std::sync::Arc::new(|path: &std::path::Path, media: &str| {
+            let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+            let (text, segs) = extractor::extract(media, &bytes)?;
+            Ok(assets::Extracted {
+                text,
+                segments: segs.into_iter().map(|s| (s.text, s.locator)).collect(),
+            })
+        })
+    }
+
+    /// Wait until no task is queued or running (returns as soon as that is so). The ceiling is
+    /// generous because tests that run the real model share the CPU when run together.
+    fn settle(h: &CoreHost) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+        loop {
+            let tasks = h.query("tasks.list", &Value::Null).expect("tasks");
+            let busy = tasks.as_array().is_some_and(|t| {
+                t.iter()
+                    .any(|t| t["state"] == "queued" || t["state"] == "running")
+            });
+            if !busy || std::time::Instant::now() > deadline {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        h.drain();
+    }
+
+    #[test]
+    fn the_window_cannot_import_paths_but_trusted_code_can_and_search_follows() {
+        let (d, h) = host();
+        h.start_background(std::sync::Arc::new(|| {}), inproc_extractor())
+            .expect("background");
+        let (created, _) = h
+            .execute(command("project.create", json!({"name": "Library"}), None, 1))
+            .expect("create");
+        let id = created["id"].as_str().expect("id").to_string();
+        h.execute(command("project.open", json!({}), Some((&id, None)), 2))
+            .expect("open");
+
+        // The window may not name files on disk.
+        let e = h
+            .execute(command(
+                "asset.import",
+                json!({"paths": ["/etc/passwd"]}),
+                None,
+                3,
+            ))
+            .expect_err("host-only");
+        assert_eq!(e.code, ErrorCode::AuthDenied);
+
+        // Trusted code (file dialog / drop handler) may.
+        let file = d.path().join("field-notes.md");
+        std::fs::write(
+            &file,
+            "# Field notes\n\nThe river sediment samples were taken at dawn.",
+        )
+        .expect("w");
+        h.import_paths(vec![file]).expect("import");
+        settle(&h);
+        let assets = h.query("assets.list", &Value::Null).expect("assets");
+        assert_eq!(assets[0]["extraction"], json!("extracted"));
+        let hits = h
+            .query("search.query", &json!({"text": "sedim"}))
+            .expect("search");
+        assert_eq!(hits["hits"][0]["asset_name"], json!("field-notes.md"));
+        let text = h
+            .query("asset.text", &json!({"asset_id": assets[0]["id"]}))
+            .expect("text");
+        assert!(text["text"].as_str().expect("t").contains("river sediment"));
+
+        // What a stored file is, from its bytes: the name it was imported under, the stored
+        // copy's hash, and nothing claimed beyond what Folio can do with it.
+        let asset_id = h.query("assets.list", &json!({})).expect("assets")[0]["id"].clone();
+        let what = h
+            .query("file.identify", &json!({ "asset_id": asset_id }))
+            .expect("identify");
+        assert_eq!(what["name"], json!("field-notes.md"));
+        assert_eq!(what["format_id"], json!("markdown"));
+        assert_eq!(what["family"], json!("text"));
+        assert_eq!(
+            what["sha256"],
+            h.query("assets.list", &json!({})).expect("assets")[0]["sha256"]
+        );
+        let reached: Vec<&str> = what["levels"]
+            .as_array()
+            .expect("levels")
+            .iter()
+            .filter(|l| l["reached"] == json!(true))
+            .filter_map(|l| l["level"].as_str())
+            .collect();
+        assert_eq!(reached, ["identify", "read"]);
+        assert_eq!(
+            h.query(
+                "file.identify",
+                &json!({ "asset_id": Id::<kinds::SourceAsset>::new() })
+            )
+            .expect_err("no such file")
+            .code,
+            ErrorCode::NotFoundRecord
+        );
+
+        // The research store through the window: capture a passage, read it back, export the
+        // source as JSON with exact places, and check the project's record.
+        let line = "The river sediment samples were taken at dawn.";
+        let whole = text["text"].as_str().expect("t").to_string();
+        let at = whole.find(line).expect("line");
+        let start = whole[..at].chars().count() as u32;
+        let (ev, _) = h
+            .execute(in_project(command(
+                "evidence.capture",
+                json!({ "asset_id": asset_id, "char_start": start, "char_end": start + line.chars().count() as u32, "kind": "quote" }),
+                None,
+                5,
+            ), &id))
+            .expect("capture");
+        assert_eq!(ev["text"], json!(line));
+        let listed = h.query("evidence.list", &json!({})).expect("evidence");
+        assert_eq!(listed[0]["quote_check"], json!("found"));
+        let as_json = h
+            .query("asset.json", &json!({ "asset_id": asset_id }))
+            .expect("json");
+        assert_eq!(as_json["format"], json!("folio.source/1"));
+        let p = &as_json["passages"].as_array().expect("passages")[1];
+        let (a, b) = (
+            p["char_start"].as_u64().expect("a") as usize,
+            p["char_end"].as_u64().expect("b") as usize,
+        );
+        assert_eq!(
+            whole.chars().skip(a).take(b - a).collect::<String>(),
+            p["text"].as_str().expect("text")
+        );
+        let scratch = tempfile::tempdir().expect("scratch");
+        let file = scratch.path().join("field-notes.json");
+        let bytes = h
+            .export_source_json(asset_id.as_str().expect("id"), &file)
+            .expect("export");
+        assert_eq!(
+            bytes as usize,
+            std::fs::read_to_string(&file).expect("read").len()
+        );
+        assert_eq!(
+            std::fs::read_dir(scratch.path()).expect("dir").count(),
+            1,
+            "no part file left"
+        );
+        let record = h.query("record.verify", &json!({})).expect("verify");
+        assert_eq!(record["broken_at"], Value::Null);
+        assert!(record["events"].as_u64().expect("n") >= 1);
+
+        // Rebuilding the index gives the same answer.
+        h.execute(command("search.rebuild", json!({}), None, 4))
+            .expect("rebuild");
+        assert_eq!(
+            h.query("search.query", &json!({"text": "sedim"}))
+                .expect("search"),
+            hits
+        );
+        h.stop_background();
+    }
+
+    #[test]
+    fn a_model_from_elsewhere_is_copied_into_the_models_folder_and_your_original_is_left_alone() {
+        let (dir, h) = host();
+        let elsewhere = dir.path().join("downloads");
+        std::fs::create_dir_all(&elsewhere).expect("dir");
+        let original = elsewhere.join("tiny.gguf");
+        std::fs::copy(tiny_model(), &original).expect("copy");
+        let before = std::fs::read(&original).expect("read");
+        let mut seen = Vec::new();
+        let dest = h
+            .adopt_model_file(&original, &mut |d, t| seen.push((d, t)))
+            .expect("adopt");
+        assert_eq!(dest, h.models_folder().join("tiny.gguf"));
+        assert_eq!(std::fs::read(&dest).expect("copy"), before, "byte for byte");
+        assert_eq!(
+            std::fs::read(&original).expect("original"),
+            before,
+            "the original is untouched"
+        );
+        assert_eq!(
+            seen.last(),
+            Some(&(before.len() as u64, before.len() as u64)),
+            "progress ends at the total"
+        );
+        let parts = || {
+            std::fs::read_dir(h.models_folder())
+                .expect("folder")
+                .flatten()
+                .filter(|e| e.file_name().to_string_lossy().ends_with(".part"))
+                .count()
+        };
+        assert_eq!(parts(), 0, "no half copy left");
+        // The same file again is reused, not copied twice.
+        assert_eq!(
+            h.adopt_model_file(&original, &mut |_, _| {}).expect("again"),
+            dest
+        );
+        // A file already in the folder stays where it is.
+        assert_eq!(h.adopt_model_file(&dest, &mut |_, _| {}).expect("in place"), dest);
+        // A different model with the same name gets its own name.
+        let mut other = before.clone();
+        other.extend_from_slice(&[0; 64]);
+        std::fs::write(&original, &other).expect("write");
+        let second = h.adopt_model_file(&original, &mut |_, _| {}).expect("second");
+        assert_eq!(second, h.models_folder().join("tiny (2).gguf"));
+        // Another model of the same name AND the same size (two fine-tunes of one model) is
+        // still a different model: it is copied, never mistaken for the one already there.
+        *other.last_mut().expect("bytes") = 1;
+        std::fs::write(&original, &other).expect("write");
+        let third = h.adopt_model_file(&original, &mut |_, _| {}).expect("third");
+        assert_eq!(third, h.models_folder().join("tiny (3).gguf"));
+        assert_eq!(std::fs::read(&third).expect("read"), other);
+        assert_eq!(parts(), 0);
+        // Not a model: refused before anything is copied.
+        let fake = elsewhere.join("notes.gguf");
+        std::fs::write(&fake, b"not a model").expect("write");
+        assert!(h.adopt_model_file(&fake, &mut |_, _| {}).is_err());
+        assert!(!h.models_folder().join("notes.gguf").exists());
+        // And the scan registers what was copied in.
+        let (added, _) = h.scan_models_folder();
+        assert_eq!(added.len(), 3, "{added:?}");
+    }
+
+    fn tiny_model() -> PathBuf {
+        let m = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/test-model/tiny-llama.gguf");
+        assert!(m.is_file(), "run tools/make_test_model.py");
+        m
+    }
+
+    fn cmd(command_type: &str, target: Option<(String, u64)>, payload: Value) -> Value {
+        json!({
+            "contract_version": "1.0",
+            "command_id": csm::Id::<kinds::Command>::new().to_string(),
+            "command_type": command_type,
+            "project_id": null,
+            "target": target.map(|(id, rev)| json!({"record_id": id, "expected_revision": rev})),
+            "idempotency_key": null,
+            "correlation_id": "c-model",
+            "payload": payload
+        })
+    }
+
+    #[test]
+    fn the_window_cannot_register_a_model_path() {
+        let (_d, h) = host();
+        let e = h
+            .execute(cmd(
+                models::REGISTER,
+                None,
+                json!({"path": "C:/Windows/System32/x.gguf"}),
+            ))
+            .expect_err("host only");
+        assert_eq!(e.code, ErrorCode::AuthDenied);
+    }
+
+    #[test]
+    fn a_file_that_is_not_a_model_is_refused_with_a_reason() {
+        let (d, h) = host();
+        let f = d.path().join("notes.gguf");
+        std::fs::write(&f, b"just text").expect("write");
+        let e = h.register_model_path(&f).expect_err("refused");
+        assert!(e.summary.contains("not a GGUF model file"), "{}", e.summary);
+        assert_eq!(h.query("models.list", &Value::Null).expect("q"), json!([]));
+    }
+
+    #[test]
+    fn without_the_server_in_the_build_loading_says_so() {
+        let (_d, h) = host();
+        let (out, _) = h.register_model_path(&tiny_model()).expect("register");
+        let id = out["id"].as_str().expect("id").to_string();
+        let e = h
+            .execute(cmd(RUNTIME_LOAD, None, json!({"model_id": id, "context": 512})))
+            .expect_err("no server");
+        assert!(e.summary.contains("not included in this build"), "{}", e.summary);
+        assert_eq!(
+            h.query("runtime.status", &Value::Null).expect("q")["state"],
+            json!("not_installed")
+        );
+    }
+
+    #[test]
+    fn an_oversize_load_is_refused_with_the_numbers() {
+        let (d, h) = host();
+        let rt = ModelRuntime::new(
+            crate::models::locate_server(None),
+            crate::models::built_manifest(),
+            d.path().to_path_buf(),
+        );
+        let (out, _) = h.register_model_path(&tiny_model()).expect("register");
+        let id: Id<kinds::ModelProfile> = out["id"].as_str().and_then(|s| s.parse().ok()).expect("id");
+        let core = h.core.lock().expect("core");
+        let m = models::get(core.app_db().conn(), id).expect("get").expect("some");
+        let e = rt
+            .load(&m, 4096, 100 * 1024 * 1024, 1)
+            .expect_err("too big for 100 MB free");
+        assert!(
+            e.summary
+                .starts_with("Not loaded: at 4096 tokens this model needs about"),
+            "{}",
+            e.summary
+        );
+        assert!(e.summary.contains("100 MB is free"), "{}", e.summary);
+        assert!(rt.server().is_none(), "nothing was started");
+    }
+
+    #[test]
+    fn a_registered_model_loads_reports_ready_and_unloads() {
+        let (d, h) = host();
+        let h = h.with_runtime(ModelRuntime::new(
+            crate::models::locate_server(None),
+            crate::models::built_manifest(),
+            d.path().to_path_buf(),
+        ));
+        let seen = Arc::new(Mutex::new(Vec::<csm::RuntimeState>::new()));
+        let s2 = seen.clone();
+        h.runtime().set_sink(Arc::new(move |s: &csm::RuntimeStatus| {
+            s2.lock().expect("lock").push(s.state)
+        }));
+        let (out, events) = h.register_model_path(&tiny_model()).expect("register");
+        assert_eq!(events[0].event.event_type, models::REGISTERED);
+        let id = out["id"].as_str().expect("id").to_string();
+        let list = h.query("models.list", &Value::Null).expect("list");
+        assert_eq!(list[0]["model"]["name"], json!("folio-tiny-test"));
+        assert_eq!(list[0]["admission"]["fits"], json!(true));
+        assert_eq!(
+            h.query("runtime.status", &Value::Null).expect("q")["installed"]["llama_commit"],
+            json!("0c1e57098")
+        );
+
+        let (st, _) = h
+            .execute(cmd(RUNTIME_LOAD, None, json!({"model_id": id, "context": 1024})))
+            .expect("load");
+        assert_eq!(st["model_id"], json!(id));
+        let t = std::time::Instant::now();
+        // The window is told (no polling needed): wait for the pushed "ready".
+        while !seen.lock().expect("lock").contains(&csm::RuntimeState::Ready) {
+            assert!(
+                t.elapsed() < std::time::Duration::from_secs(60),
+                "ready reported in time"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        // The loaded model cannot be removed from under the server.
+        let e = h
+            .execute(cmd(models::REMOVE, Some((id.clone(), 1)), json!({})))
+            .expect_err("loaded");
+        assert!(e.summary.contains("Unload it"), "{}", e.summary);
+        // Inference works through the runtime's server.
+        let server = h.runtime().server().expect("server");
+        let ep = server.endpoint().expect("ep");
+        let mut req = inference::adapter::ChatRequest::new(vec![inference::adapter::Message::user("hi")]);
+        req.max_tokens = 8;
+        let out = inference::adapter::chat(&ep, &req, &inference::http::Cancel::new(), |_| {}).expect("chat");
+        assert_eq!(out.pieces, 8);
+        drop(server);
+
+        let (st, _) = h.execute(cmd(RUNTIME_UNLOAD, None, json!({}))).expect("unload");
+        assert_eq!(st["state"], json!("idle"));
+        h.execute(cmd(models::REMOVE, Some((id, 1)), json!({})))
+            .expect("now it can go");
+        let seen = seen.lock().expect("lock").clone();
+        assert!(seen.contains(&csm::RuntimeState::Ready), "{seen:?}");
+        assert_eq!(seen.last(), Some(&csm::RuntimeState::Idle), "{seen:?}");
+    }
+
+    #[test]
+    fn a_benchmark_is_queued_like_any_task_and_stored_for_the_model() {
+        let (d, h) = host();
+        let h = h.with_runtime(ModelRuntime::new(
+            crate::models::locate_server(None),
+            crate::models::built_manifest(),
+            d.path().to_path_buf(),
+        ));
+        h.start_background(Arc::new(|| {}), inproc_extractor())
+            .expect("background");
+        let (out, _) = h.register_model_path(&tiny_model()).expect("register");
+        let id = out["id"].as_str().expect("id").to_string();
+
+        // Not loaded: the task runs and fails with a reason (it never loads a model by itself).
+        h.execute(cmd(models::BENCHMARK, Some((id.clone(), 1)), json!({})))
+            .expect("queue");
+        settle(&h);
+        let tasks = h.query("tasks.list", &Value::Null).expect("tasks");
+        let failed = &tasks.as_array().expect("list")[0];
+        assert_eq!(failed["state"], json!("failed"), "{failed}");
+        assert!(
+            failed["error"]
+                .as_str()
+                .unwrap_or("")
+                .contains("Load this model first"),
+            "{failed}"
+        );
+
+        h.execute(cmd(RUNTIME_LOAD, None, json!({"model_id": id, "context": 2048})))
+            .expect("load");
+        h.runtime()
+            .server()
+            .expect("server")
+            .wait_ready(std::time::Duration::from_secs(60))
+            .expect("ready");
+        let (q, _) = h
+            .execute(cmd(models::BENCHMARK, Some((id.clone(), 1)), json!({})))
+            .expect("queue");
+        assert_eq!(q["task"]["resource_class"], json!("inference"));
+        settle(&h);
+        let list = h.query("models.list", &Value::Null).expect("list");
+        let b = &list[0]["benchmark"];
+        assert_eq!(b["runs"], json!(crate::models::BENCH_RUNS), "{list}");
+        assert_eq!(b["context"], json!(2048));
+        assert_eq!(b["generated_tokens"], json!(crate::models::BENCH_TOKENS));
+        assert_eq!(b["llama_commit"], json!("0c1e57098"));
+        assert!(
+            b["prompt_tokens"].as_u64().expect("n") > 200,
+            "a real prompt: {b}"
+        );
+        assert!(b["generation_tokens_per_second"].as_f64().expect("tps") > 0.0);
+        assert!(b["prompt_tokens_per_second"].as_f64().expect("tps") > 0.0);
+        assert!(b["peak_memory_bytes"].as_u64().expect("measured") > 10 * 1024 * 1024);
+        h.runtime().unload();
+        h.stop_background();
+    }
+
+    #[test]
+    fn pictures_are_judged_by_content_and_encoded_exactly() {
+        assert_eq!(image_type(b"\x89PNG\r\n\x1a\nrest"), Some("image/png"));
+        assert_eq!(image_type(&[0xff, 0xd8, 0xff, 0xe0]), Some("image/jpeg"));
+        assert_eq!(image_type(b"RIFF\0\0\0\0WEBPVP8 "), Some("image/webp"));
+        assert_eq!(
+            image_type(b"<svg onload=alert(1)>"),
+            None,
+            "no SVG (it can carry script)"
+        );
+        assert_eq!(image_type(b"GIF89a"), None);
+        for (input, out) in [
+            ("", ""),
+            ("f", "Zg=="),
+            ("fo", "Zm8="),
+            ("foo", "Zm9v"),
+            ("foob", "Zm9vYg=="),
+            ("fooba", "Zm9vYmE="),
+            ("foobar", "Zm9vYmFy"),
+        ] {
+            assert_eq!(base64(input.as_bytes()), out);
+        }
+    }
+
+    #[test]
+    fn the_models_folder_is_scanned_and_label_pictures_are_checked() {
+        let (d, h) = host();
+        let folder = h.models_folder();
+        std::fs::create_dir_all(&folder).expect("folder");
+        std::fs::copy(tiny_model(), folder.join("tiny.gguf")).expect("copy");
+        std::fs::write(folder.join("broken.gguf"), b"not a model").expect("write");
+        std::fs::write(folder.join("notes.txt"), b"ignored").expect("write");
+        let (r, _) = h.execute(cmd(SCAN_MODELS, None, json!({}))).expect("scan");
+        assert_eq!(r["added"].as_array().map(Vec::len), Some(1), "{r}");
+        assert_eq!(
+            r["skipped"][0]["reason"]
+                .as_str()
+                .map(|s| s.contains("not a GGUF model")),
+            Some(true),
+            "{r}"
+        );
+        let (again, _) = h.execute(cmd(SCAN_MODELS, None, json!({}))).expect("rescan");
+        assert_eq!(
+            again["added"],
+            json!([]),
+            "unchanged files are not registered twice"
+        );
+        let list = h.query("models.list", &Value::Null).expect("list");
+        let id = list[0]["model"]["id"].as_str().expect("id").to_string();
+        assert_eq!(list[0]["appearance"]["revision"], json!(1));
+
+        // The window may not set a picture path directly.
+        let sneaky = cmd(
+            models::SET_IMAGE,
+            Some((id.clone(), 1)),
+            json!({"sha256": "a".repeat(64), "media_type": "image/png"}),
+        );
+        assert_eq!(
+            h.execute(sneaky).expect_err("host only").code,
+            ErrorCode::AuthDenied
+        );
+        // Oversized and non-pictures are refused; a real PNG is stored and served back.
+        let big = d.path().join("big.png");
+        let mut b = b"\x89PNG\r\n\x1a\n".to_vec();
+        b.resize(MAX_LABEL_IMAGE as usize + 1, 0);
+        std::fs::write(&big, &b).expect("w");
+        assert!(h
+            .set_label_image(&id, &big)
+            .expect_err("big")
+            .summary
+            .contains("under 1 MB"));
+        let svg = d.path().join("evil.png");
+        std::fs::write(
+            &svg,
+            b"<svg xmlns='http://www.w3.org/2000/svg' onload='alert(1)'/>",
+        )
+        .expect("w");
+        assert!(h
+            .set_label_image(&id, &svg)
+            .expect_err("svg")
+            .summary
+            .contains("PNG, JPEG or WebP"));
+        let png = d.path().join("ok.png");
+        std::fs::write(&png, b"\x89PNG\r\n\x1a\nIHDR....").expect("w");
+        h.set_label_image(&id, &png).expect("png");
+        let url = h.query("model.label_image", &json!({"model_id": id})).expect("q");
+        assert_eq!(
+            url,
+            json!(format!(
+                "data:image/png;base64,{}",
+                base64(b"\x89PNG\r\n\x1a\nIHDR....")
+            ))
+        );
+        // A picture changed on disk afterwards is not shown.
+        let sha = h.query("models.list", &Value::Null).expect("list")[0]["appearance"]["image_sha256"]
+            .as_str()
+            .expect("sha")
+            .to_string();
+        std::fs::write(
+            d.path().join("model-labels").join(&sha),
+            b"\x89PNG\r\n\x1a\nswapped",
+        )
+        .expect("w");
+        assert!(h.query("model.label_image", &json!({"model_id": id})).is_err());
+    }
+}

@@ -1,0 +1,58 @@
+//! # CSM — Canonical Semantic Model (contract crate)
+//!
+//! The single definition of what Folio's shared records *are*: how they are identified,
+//! who acted, which revision is meant, and the shapes of commands, events and errors that
+//! cross the boundary between the trusted core and the untrusted UI.
+//!
+//! This crate deliberately contains **no storage, no services and no orchestration**
+//! (ADR-0018, Stage 1 CSM proposal). TypeScript equivalents are generated from these types,
+//! so the UI cannot drift from the core.
+
+pub mod asset;
+pub mod envelope;
+pub mod error;
+pub mod fileintel;
+pub mod id;
+pub mod model;
+pub mod project;
+pub mod research;
+pub mod schema;
+pub mod search;
+pub mod settings;
+pub mod task;
+
+pub use asset::{AssetSummary, AssetText, ExtractionState, Retention, TextLocator, TextSegment};
+pub use envelope::{
+    Actor, CommandEnvelope, EventDelivery, EventEnvelope, Revision, Target, CONTRACT_VERSION,
+};
+pub use error::{ErrorCode, ErrorEnvelope, FieldError};
+pub use fileintel::{CapabilityLevel, EvidenceGrade, FileFact, FileIdentity, LevelClaim};
+pub use id::{kinds, Id, IdError, RecordKind};
+pub use model::{
+    Admission, BenchmarkResult, HardwareProfile, LoadModel, MemoryEstimate, ModelAppearance, ModelFileState,
+    ModelListing, ModelPlacement, ModelSummary, RegisterModel, RuntimeBuild, RuntimeState, RuntimeStatus,
+    SetModelAppearance,
+};
+pub use project::{
+    ActivityEntry, CreateProject, DeleteProject, DeletedProjectBackup, ProjectActivity, ProjectStatus,
+    ProjectSummary, RenameProject, RestoreProject,
+};
+pub use research::{
+    AddObservation, Author, CaptureEvidence, CreateSource, DecideEvidence, DetectedFields, EvidenceAuthor,
+    EvidenceKind, EvidenceState, EvidenceView, FieldOrigin, FieldState, ProposeEvidence, QuoteCheck,
+    SourceFields, SourceKind, SourceView, UpdateSource, VerifyFields,
+};
+pub use search::{SearchHit, SearchResults, MATCH_END, MATCH_START};
+pub use settings::{AppearanceSettings, MotionPreference, SetAppearance, ThemePreference};
+pub use task::{ResourceClass, TaskState, TaskSummary};
+
+/// Milliseconds since the Unix epoch. Used for every timestamp crossing the boundary.
+pub type TimestampMs = i64;
+
+/// Current time in milliseconds since the Unix epoch.
+pub fn now_ms() -> TimestampMs {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}

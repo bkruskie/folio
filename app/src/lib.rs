@@ -1,0 +1,620 @@
+//! # Folio desktop shell (Tauri 2)
+//!
+//! Hosts the UI in the system web view (WebView2 on Windows) and the trusted core in-process.
+//! The window can call exactly these commands (see `capabilities/main.json`):
+//!
+//! * `execute_command`: every state change, through the core's pipeline;
+//! * `query`: named read-only queries;
+//! * `import_dialog`: opens the native file picker; the chosen paths go straight to the core and
+//!   never through the window (drag-and-drop is handled the same way, in Rust);
+//! * `add_model_dialog`: the same for a GGUF model file (registered, never copied);
+//! * `app_ready`: the UI finished its first render, so the window is shown (no blank flash);
+//! * `smoke_report`: used only by the start-up self-test (`--smoke-test <report.json>`).
+//!
+//! Nothing else from Tauri (file system, shell, HTTP, …) is enabled.
+
+pub mod extract;
+pub mod host;
+pub mod models;
+
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use serde_json::{json, Value};
+use tauri::{Emitter, Manager};
+
+use csm::ErrorEnvelope;
+use host::{CoreHost, DataDirs};
+
+/// Event name the UI listens on for core events (`EventDelivery`).
+pub const CORE_EVENT: &str = "core://event";
+
+/// Present only when started with `--smoke-test <report path>`.
+/// Present only when started with `--journeys <data folder>` (the end-to-end journeys, T7.3):
+/// the app keeps its data in that folder (so a restart finds it again) and may import files
+/// from its `fixtures` subfolder by name, standing in for the file dialog a script cannot drive.
+pub struct JourneyMode {
+    pub data_root: PathBuf,
+}
+
+pub struct SmokeMode {
+    pub report: PathBuf,
+    pub data_root: PathBuf,
+    finished: AtomicBool,
+}
+
+#[tauri::command]
+fn execute_command(
+    app: tauri::AppHandle,
+    host: tauri::State<'_, CoreHost>,
+    command: Value,
+) -> Result<Value, ErrorEnvelope> {
+    let (result, events) = host.execute(command)?;
+    // Emitting is best-effort: a missed event shows up as a sequence gap in the UI, which then
+    // re-queries (ADR-0008).
+    emit_all(&app, events);
+    Ok(result)
+}
+
+#[tauri::command]
+fn query(
+    host: tauri::State<'_, CoreHost>,
+    name: String,
+    args: Option<Value>,
+) -> Result<Value, ErrorEnvelope> {
+    host.query(&name, &args.unwrap_or(Value::Null))
+}
+
+/// Event the window listens on for drag-over feedback. Carries no paths.
+pub const DROP_HOVER: &str = "import://hover";
+
+#[tauri::command]
+fn import_dialog(app: tauri::AppHandle) {
+    use tauri_plugin_dialog::DialogExt;
+    let handle = app.clone();
+    app.dialog()
+        .file()
+        .set_title("Import files into this project")
+        .add_filter("Text, Markdown and PDF", &["txt", "md", "markdown", "pdf"])
+        .pick_files(move |picked| {
+            let paths: Vec<std::path::PathBuf> = picked
+                .unwrap_or_default()
+                .into_iter()
+                .filter_map(|p| p.into_path().ok())
+                .collect();
+            if !paths.is_empty() {
+                import(&handle, paths);
+            }
+        });
+}
+
+/// Event the window listens on when a file chosen for identification has been read:
+/// `{ ok: true, identity }` (a `FileIdentity`; the name only, never the folder) or
+/// `{ ok: false, summary }`.
+pub const FILE_IDENTIFIED: &str = "intake://identified";
+
+/// Opens the system's open dialog and says what the chosen file is, from its bytes (ADR-0026).
+/// The file is read once and nothing else: it is not imported, opened, unpacked or run, and
+/// the window never learns where it is.
+#[tauri::command]
+fn identify_file_dialog(app: tauri::AppHandle) {
+    use tauri_plugin_dialog::DialogExt;
+    let handle = app.clone();
+    app.dialog()
+        .file()
+        .set_title("What is this file?")
+        .pick_file(move |picked| {
+            let Some(path) = picked.and_then(|p| p.into_path().ok()) else {
+                return;
+            };
+            std::thread::spawn(move || {
+                let Some(host) = handle.try_state::<CoreHost>() else {
+                    return;
+                };
+                let said = match host.identify_file(&path) {
+                    Ok(identity) => json!({ "ok": true, "identity": identity }),
+                    Err(e) => json!({ "ok": false, "summary": e.summary }),
+                };
+                let _ = handle.emit(FILE_IDENTIFIED, said);
+            });
+        });
+}
+
+/// Event the window listens on when a source JSON export ends: `{ ok: true, file_name, bytes }`
+/// or `{ ok: false, summary }`. Carries the file's name only, never its folder.
+pub const SOURCE_EXPORTED: &str = "source://exported";
+
+/// Opens the system's save dialog and writes one source's extracted content as structured JSON
+/// (every passage with its page, lines and exact characters) where the user chose. The window
+/// never supplies a path. Closing the dialog exports nothing and says nothing.
+#[tauri::command]
+fn export_source_json_dialog(app: tauri::AppHandle, asset_id: String) {
+    use tauri_plugin_dialog::DialogExt;
+    let handle = app.clone();
+    app.dialog()
+        .file()
+        .set_title("Save this source as JSON")
+        .set_file_name("source.json")
+        .add_filter("JSON", &["json"])
+        .save_file(move |picked| {
+            let Some(path) = picked.and_then(|p| p.into_path().ok()) else {
+                return;
+            };
+            let Some(host) = handle.try_state::<CoreHost>() else {
+                return;
+            };
+            let name = path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let said = match host.export_source_json(&asset_id, &path) {
+                Ok(bytes) => json!({ "ok": true, "file_name": name, "bytes": bytes }),
+                Err(e) => json!({ "ok": false, "summary": e.summary }),
+            };
+            let _ = handle.emit(SOURCE_EXPORTED, said);
+        });
+}
+
+/// Event the window listens on for model runtime state (`RuntimeStatus`).
+pub const RUNTIME_EVENT: &str = "runtime://status";
+
+/// Opens the native file picker for a GGUF model; the chosen path goes straight to the core.
+#[tauri::command]
+fn add_model_dialog(app: tauri::AppHandle) {
+    use tauri_plugin_dialog::DialogExt;
+    let handle = app.clone();
+    app.dialog()
+        .file()
+        .set_title("Add a model (GGUF file)")
+        .add_filter("GGUF model", &["gguf"])
+        .pick_file(move |picked| {
+            let Some(path) = picked.and_then(|p| p.into_path().ok()) else {
+                return;
+            };
+            std::thread::spawn(move || {
+                let _ = adopt_and_register(&handle, &path);
+            });
+        });
+}
+
+/// Copy a chosen or dropped model into the models folder (reporting progress to the window as
+/// `model://copy`), then register the copy. Returns the registered model's id.
+fn adopt_and_register(app: &tauri::AppHandle, path: &std::path::Path) -> Option<String> {
+    let host = app.try_state::<CoreHost>()?;
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let mut last = std::time::Instant::now() - std::time::Duration::from_secs(1);
+    let mut report = |done: u64, total: u64| {
+        if last.elapsed() >= std::time::Duration::from_millis(250) || done == total {
+            last = std::time::Instant::now();
+            let _ = app.emit(
+                "model://copy",
+                json!({ "name": name, "done": done, "total": total }),
+            );
+        }
+    };
+    let refused = |e: csm::ErrorEnvelope| {
+        let _ = app.emit("model://copy", json!({ "name": name, "finished": true }));
+        if let Err(err) = app.emit("model://refused", &e) {
+            tracing::warn!(error = %err, "could not report a refused model");
+        }
+        None
+    };
+    let dest = match host.adopt_model_file(path, &mut report) {
+        Ok(d) => d,
+        Err(e) => return refused(e),
+    };
+    let _ = app.emit("model://copy", json!({ "name": name, "finished": true }));
+    match host.register_model_path(&dest) {
+        Ok((r, events)) => {
+            emit_all(app, events);
+            r["id"].as_str().map(str::to_string)
+        }
+        Err(e) => refused(e),
+    }
+}
+
+/// Open Folio's models folder in the system file manager. The path is Folio's own; the
+/// window cannot choose what is opened.
+#[tauri::command]
+fn open_models_folder(host: tauri::State<'_, CoreHost>) -> Result<(), String> {
+    let dir = host.models_folder();
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let opener = if cfg!(windows) {
+        "explorer.exe"
+    } else if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    std::process::Command::new(opener)
+        .arg(&dir)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("Could not open the folder: {e}"))
+}
+
+/// Choose a label picture for a model in the native file picker.
+#[tauri::command]
+fn pick_label_image(app: tauri::AppHandle, model_id: String) {
+    use tauri_plugin_dialog::DialogExt;
+    let handle = app.clone();
+    app.dialog()
+        .file()
+        .set_title("Choose a label picture")
+        .add_filter("Picture (PNG, JPEG, WebP)", &["png", "jpg", "jpeg", "webp"])
+        .pick_file(move |picked| {
+            let Some(path) = picked.and_then(|p| p.into_path().ok()) else {
+                return;
+            };
+            let Some(host) = handle.try_state::<CoreHost>() else {
+                return;
+            };
+            match host.set_label_image(&model_id, &path) {
+                Ok((_, events)) => emit_all(&handle, events),
+                Err(e) => {
+                    let _ = handle.emit("model://refused", &e);
+                }
+            }
+        });
+}
+
+/// GGUF files dropped on the window are models: copy them into the models folder and register
+/// them (trusted path, from Rust), then tell the window which, so Model Center can put a single
+/// dropped model in the bay.
+fn register_dropped_models(app: &tauri::AppHandle, paths: Vec<std::path::PathBuf>) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let ids: Vec<String> = paths.iter().filter_map(|p| adopt_and_register(&app, p)).collect();
+        let _ = app.emit("model://dropped", json!({ "ids": ids }));
+    });
+}
+
+/// Hand files to the core (trusted path: dialog or drop) and tell the window what happened.
+fn import(app: &tauri::AppHandle, paths: Vec<std::path::PathBuf>) {
+    let Some(host) = app.try_state::<CoreHost>() else {
+        return;
+    };
+    match host.import_paths(paths) {
+        Ok((_, events)) => emit_all(app, events),
+        Err(e) => {
+            if let Err(err) = app.emit("import://refused", &e) {
+                tracing::warn!(error = %err, "could not report a refused import");
+            }
+        }
+    }
+}
+
+fn emit_all(app: &tauri::AppHandle, events: Vec<csm::EventDelivery>) {
+    for d in events {
+        if let Err(e) = app.emit(CORE_EVENT, &d) {
+            tracing::warn!(error = %e, "could not emit core event");
+        }
+    }
+}
+
+#[tauri::command]
+fn app_ready(app: tauri::AppHandle) -> Value {
+    if let Some(w) = app.get_webview_window("main") {
+        if let Err(e) = w.show().and_then(|_| w.set_focus()) {
+            tracing::warn!(error = %e, "could not show the main window");
+        }
+    }
+    json!({ "smoke": app.try_state::<SmokeMode>().is_some() })
+}
+
+/// Self-test only: import a fixture the shell wrote itself, through the trusted import path.
+#[tauri::command]
+fn smoke_import_fixture(app: tauri::AppHandle) -> Result<(), String> {
+    let Some(smoke) = app.try_state::<SmokeMode>() else {
+        return Err("not in self-test mode".into());
+    };
+    let fixture = smoke.data_root.join("fixture").join("field-notes.md");
+    std::fs::create_dir_all(fixture.parent().ok_or("fixture")?).map_err(|e| e.to_string())?;
+    std::fs::write(
+        &fixture,
+        "# Field notes\n\nSamples were taken at dawn.\n\nThe river sediment showed layered deposits, ünïcode ✓.\n",
+    )
+    .map_err(|e| e.to_string())?;
+    let pdf = smoke.data_root.join("fixture").join("permit.pdf");
+    std::fs::write(
+        &pdf,
+        extractor::sample_pdf(&[
+            &["Sampling permit, page one."],
+            &["Conditions: the permit allows coring at three stations."],
+        ]),
+    )
+    .map_err(|e| e.to_string())?;
+    import(&app, vec![fixture, pdf]);
+    Ok(())
+}
+
+/// Journeys only: import files by name from `<journey folder>/fixtures`, through the same trusted
+/// import path a dialog or a drop uses. Names are plain file names; nothing outside that folder.
+#[tauri::command]
+fn journey_import(app: tauri::AppHandle, names: Vec<String>) -> Result<(), String> {
+    let Some(j) = app.try_state::<JourneyMode>() else {
+        return Err("not in journey mode".into());
+    };
+    let paths = fixture_paths(&j.data_root, &names)?;
+    import(&app, paths);
+    Ok(())
+}
+
+/// `<root>/fixtures/<name>` for each plain file name; anything with a path in it is refused.
+pub fn fixture_paths(root: &std::path::Path, names: &[String]) -> Result<Vec<PathBuf>, String> {
+    names
+        .iter()
+        .map(|n| {
+            let plain = !n.is_empty()
+                && std::path::Path::new(n).file_name().and_then(|f| f.to_str()) == Some(n.as_str())
+                && !n.contains(['/', '\\', ':']);
+            if plain {
+                Ok(root.join("fixtures").join(n))
+            } else {
+                Err(format!("not a plain file name: {n}"))
+            }
+        })
+        .collect()
+}
+
+/// The UI's half of the self-test. The core re-checks what the UI claims before passing.
+#[tauri::command]
+fn smoke_report(app: tauri::AppHandle, host: tauri::State<'_, CoreHost>, ui: Value) -> Result<(), String> {
+    let Some(smoke) = app.try_state::<SmokeMode>() else {
+        return Err("not in self-test mode".into());
+    };
+    let core_view = host
+        .query("settings.appearance", &Value::Null)
+        .map_err(|e| e.summary)?;
+    let ui_ok = ui["ok"].as_bool() == Some(true);
+    let agrees =
+        ui["after"]["revision"] == core_view["revision"] && ui["after"]["theme"] == core_view["theme"];
+    // The core's own view of the project lifecycle the UI just ran.
+    let projects = host.query("projects.list", &Value::Null).map_err(|e| e.summary)?;
+    let deleted = host
+        .query("projects.deleted", &Value::Null)
+        .map_err(|e| e.summary)?;
+    let restored_present = projects.as_array().is_some_and(|l| {
+        l.iter()
+            .any(|p| p["name"] == "Self-test project" && p["folder_present"] == true)
+    });
+    let backup_kept = deleted.as_array().is_some_and(|l| l.len() == 1);
+    let passed =
+        ui_ok && agrees && core_view["revision"].as_u64() == Some(1) && restored_present && backup_kept;
+    finish(
+        &app,
+        &smoke,
+        passed,
+        json!({
+            "ui": ui,
+            "core_settings": core_view,
+            "core_agrees_with_ui": agrees,
+            "core_projects": { "restored_project_present": restored_present, "backup_kept": backup_kept },
+        }),
+    );
+    Ok(())
+}
+
+fn finish(app: &tauri::AppHandle, smoke: &SmokeMode, passed: bool, detail: Value) {
+    if smoke.finished.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    write_report(&smoke.report, passed, detail);
+    app.exit(if passed { 0 } else { 1 });
+}
+
+fn write_report(path: &PathBuf, passed: bool, detail: Value) {
+    let report = json!({
+        "passed": passed,
+        "platform": std::env::consts::OS,
+        "webview_version": tauri::webview_version().ok(),
+        "detail": detail,
+    });
+    let text = serde_json::to_string_pretty(&report).unwrap_or_default();
+    if let Err(e) = std::fs::write(path, text) {
+        eprintln!("could not write self-test report: {e}");
+    }
+}
+
+/// The app's context. In journey mode (`--journeys <dir> --debug-port <n>`) the window's WebView2
+/// gets its own data folder inside the journey folder and opens its debugging port on loopback,
+/// so the end-to-end journeys can drive it. Never in normal use.
+fn context(journey_root: Option<&std::path::Path>) -> tauri::Context<tauri::Wry> {
+    let mut ctx = tauri::generate_context!();
+    let port = arg_value("--debug-port").and_then(|p| p.to_str()?.parse::<u16>().ok());
+    if let (Some(root), Some(port)) = (journey_root, port) {
+        for w in &mut ctx.config_mut().app.windows {
+            // Wry's own defaults, which giving any arguments replaces, plus the debugging port.
+            w.additional_browser_args = Some(format!(
+                "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --remote-debugging-port={port}"
+            ));
+            w.data_directory = Some(root.join("webview"));
+        }
+    }
+    ctx
+}
+
+fn parse_smoke_args() -> Option<PathBuf> {
+    arg_value("--smoke-test")
+}
+
+fn arg_value(flag: &str) -> Option<PathBuf> {
+    let mut args = std::env::args().skip(1);
+    while let Some(a) = args.next() {
+        if a == flag {
+            return args.next().map(PathBuf::from);
+        }
+    }
+    None
+}
+
+fn init_logging(dirs: &DataDirs) {
+    match obs::RotatingFile::open(&dirs.logs, "folio", 10 * 1024 * 1024, 10) {
+        Ok(file) => {
+            if tracing::subscriber::set_global_default(obs::subscriber(file)).is_err() {
+                eprintln!("logging was already initialised");
+            }
+        }
+        Err(e) => eprintln!("could not open the log file; continuing without logs: {e}"),
+    }
+}
+
+/// Start Folio.
+pub fn run() {
+    let smoke_report_path = parse_smoke_args();
+    let journey_root = arg_value("--journeys");
+    let ctx = context(journey_root.as_deref());
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .invoke_handler(tauri::generate_handler![
+            execute_command,
+            query,
+            import_dialog,
+            add_model_dialog,
+            export_source_json_dialog,
+            identify_file_dialog,
+            open_models_folder,
+            pick_label_image,
+            smoke_import_fixture,
+            journey_import,
+            app_ready,
+            smoke_report
+        ])
+        .on_window_event(|window, event| {
+            // Files dropped on the window go to the core from here; the window only learns that
+            // a drop is happening (for feedback), never the paths.
+            if let tauri::WindowEvent::DragDrop(drop) = event {
+                let app = window.app_handle();
+                match drop {
+                    tauri::DragDropEvent::Enter { paths, .. } => {
+                        let _ = app.emit(DROP_HOVER, json!({ "active": true, "count": paths.len() }));
+                    }
+                    tauri::DragDropEvent::Leave => {
+                        let _ = app.emit(DROP_HOVER, json!({ "active": false }));
+                    }
+                    tauri::DragDropEvent::Drop { paths, .. } => {
+                        let _ = app.emit(DROP_HOVER, json!({ "active": false }));
+                        let all_models = !paths.is_empty()
+                            && paths
+                                .iter()
+                                .all(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("gguf")));
+                        if all_models {
+                            register_dropped_models(app, paths.clone());
+                        } else {
+                            import(app, paths.clone());
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        })
+        .setup(move |app| {
+            // The self-test never touches the user's real data.
+            let root = match &smoke_report_path {
+                Some(report) => {
+                    let root = std::env::temp_dir().join(format!("folio-smoke-{}", std::process::id()));
+                    let _ = std::fs::remove_dir_all(&root);
+                    app.manage(SmokeMode {
+                        report: report.clone(),
+                        data_root: root.clone(),
+                        finished: AtomicBool::new(false),
+                    });
+                    root
+                }
+                None => match &journey_root {
+                    Some(dir) => {
+                        app.manage(JourneyMode {
+                            data_root: dir.clone(),
+                        });
+                        dir.clone()
+                    }
+                    None => app.path().app_data_dir()?,
+                },
+            };
+            let dirs = DataDirs::under(&root);
+            std::fs::create_dir_all(&dirs.logs)?;
+            init_logging(&dirs);
+            tracing::info!(version = env!("CARGO_PKG_VERSION"), "Folio starting");
+            let llama_dir = models::locate_server(app.path().resource_dir().ok().as_deref());
+            let manifest = models::built_manifest();
+            if llama_dir.is_none() || manifest.is_none() {
+                tracing::warn!("the local model server is not part of this build");
+            }
+            let rt = models::ModelRuntime::new(llama_dir, manifest, dirs.logs.clone());
+            let handle = app.handle().clone();
+            rt.set_sink(std::sync::Arc::new(move |s: &csm::RuntimeStatus| {
+                if let Err(e) = handle.emit(RUNTIME_EVENT, s) {
+                    tracing::warn!(error = %e, "could not emit runtime status");
+                }
+            }));
+            let host = CoreHost::open(&dirs)
+                .map_err(|e| {
+                    tracing::error!(error = %e, "could not open the app database");
+                    Box::new(e) as Box<dyn std::error::Error>
+                })?
+                .with_runtime(rt);
+            // Journeys: a slower model, so a run can be paused or redirected part-way.
+            app.manage(host);
+            // Background work: recover interrupted tasks, then start the scheduler. Every change
+            // it makes is delivered to the window as it happens.
+            let handle = app.handle().clone();
+            let notify: std::sync::Arc<dyn Fn() + Send + Sync> = std::sync::Arc::new(move || {
+                if let Some(h) = handle.try_state::<CoreHost>() {
+                    emit_all(&handle, h.drain());
+                }
+            });
+            let pdfium = extract::locate_pdfium(app.path().resource_dir().ok().as_deref());
+            if let Err(why) = &pdfium {
+                tracing::warn!(reason = %why, "PDF text extraction is unavailable");
+            }
+            match app
+                .state::<CoreHost>()
+                .start_background(notify, extract::process_extractor(pdfium))
+            {
+                Ok(0) => {}
+                Ok(n) => tracing::warn!(
+                    interrupted = n,
+                    "tasks left running by the last session were interrupted"
+                ),
+                Err(e) => tracing::error!(error = %e, "background work could not start"),
+            }
+
+            if smoke_report_path.is_some() {
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_secs(90));
+                    if let Some(smoke) = handle.try_state::<SmokeMode>() {
+                        finish(
+                            &handle,
+                            &smoke,
+                            false,
+                            json!({ "error": "timed out waiting for the UI" }),
+                        );
+                    }
+                });
+            }
+            Ok(())
+        })
+        .build(ctx)
+        .map(|app| {
+            app.run(|handle, event| {
+                if let tauri::RunEvent::Exit = event {
+                    if let Some(host) = handle.try_state::<CoreHost>() {
+                        host.stop_background();
+                        host.runtime().unload();
+                    }
+                    if let Some(smoke) = handle.try_state::<SmokeMode>() {
+                        let _ = std::fs::remove_dir_all(&smoke.data_root);
+                    }
+                }
+            })
+        })
+        .unwrap_or_else(|e| {
+            eprintln!("Folio could not start: {e}");
+            std::process::exit(1);
+        });
+}

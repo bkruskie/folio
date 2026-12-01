@@ -1,0 +1,32 @@
+# Architecture decision records
+
+| ADR | Title | Status |
+|---|---|---|
+| [0001](0001-desktop-shell-and-platform.md) | Desktop shell and platform | approved |
+| [0002](0002-core-language.md) | Core language | approved |
+| [0003](0003-ui-stack.md) | UI stack | approved |
+| [0004](0004-process-topology.md) | Process topology | approved |
+| [0005](0005-persistence.md) | Persistence | approved |
+| [0006](0006-project-file-storage.md) | Project file storage | approved |
+| [0007](0007-identity.md) | Identity | approved |
+| [0008](0008-change-propagation.md) | Change propagation | approved |
+| [0009](0009-durable-tasks-and-scheduling.md) | Durable tasks and scheduling | approved |
+| [0010](0010-search.md) | Search | approved |
+| [0011](0011-model-runtime.md) | Model runtime | approved |
+| [0012](0012-network-policy.md) | Network policy | approved |
+| [0013](0013-untrusted-parsing-and-execution.md) | Untrusted parsing and execution | approved |
+| [0014](0014-secrets.md) | Secrets | approved |
+| [0015](0015-backup-restore-and-migrations.md) | Backup, restore and migrations | approved |
+| [0016](0016-observability.md) | Observability | approved |
+| [0017](0017-packaging-and-updates.md) | Packaging and updates | approved |
+| [0018](0018-contract-type-generation.md) | Contract type generation | approved |
+| [0019](0019-pdf-text-extraction-engine.md) | PDF text extraction engine | approved |
+| [0020](0020-evidence-locators-are-computed-by-the-app.md) | Evidence locators are computed by the app | recommended-pending-approval |
+| [0021](0021-sandboxed-extraction-trusted-file-paths-single-unsafe-module.md) | Sandboxed extraction, trusted file paths, single unsafe module | approved |
+| [0022](0022-llama-server-built-from-a-pinned-source-commit-verified-before-every-launch.md) | llama-server built from a pinned source commit, verified before every launch | recommended-pending-approval |
+| [0023](0023-one-research-store-per-project.md) | One research store per project, and nothing invented | accepted (built) |
+| [0024](0024-the-record-is-a-hash-chain.md) | The record is a hash chain | accepted (built) |
+| [0025](0025-json-sources-and-structured-export.md) | JSON sources and structured export | accepted (built) |
+| [0026](0026-file-intelligence-identify.md) | File Intelligence starts with Identify, and identification only reads bytes | inherited from Blueprint |
+
+ADRs 0001–0022 and 0026 were written for Blueprint and carry over with its code. ADR-0001 says "Windows first"; Folio targets Windows, macOS and Linux (owner decision, 1 Dec 2026) and needs an amendment.

@@ -1,0 +1,62 @@
+//! Core tables shared by the app database and every project database.
+//! Owner modules (project, assets, sources, …) append their own migrations after these.
+
+use storage::Migration;
+
+pub const CORE_V1: Migration = Migration {
+    version: 1,
+    name: "core_outbox_and_idempotency",
+    sql: "
+        CREATE TABLE outbox (
+            sequence     INTEGER PRIMARY KEY AUTOINCREMENT,
+            event_id     TEXT NOT NULL UNIQUE,
+            envelope     TEXT NOT NULL,
+            created_at   INTEGER NOT NULL,
+            delivered_at INTEGER
+        );
+        CREATE INDEX outbox_undelivered ON outbox (sequence) WHERE delivered_at IS NULL;
+
+        CREATE TABLE idempotency (
+            actor        TEXT NOT NULL,
+            command_type TEXT NOT NULL,
+            key          TEXT NOT NULL,
+            payload_hash TEXT NOT NULL,
+            result       TEXT NOT NULL,
+            created_at   INTEGER NOT NULL,
+            PRIMARY KEY (actor, command_type, key)
+        );
+    ",
+};
+
+/// Migrations every database starts with.
+pub const CORE: &[Migration] = &[CORE_V1];
+
+/// The app database: core tables, then app-level owner modules in order.
+/// Released migrations never change; new ones are appended.
+pub const APP: &[Migration] = &[
+    CORE_V1,
+    crate::settings::SETTINGS_V1,
+    crate::audit::migration(3),
+    crate::project::REGISTRY_V1,
+    crate::tasks::TASKS_V1,
+    crate::models::MODELS_V1,
+    crate::models::BENCHMARKS_V1,
+    crate::models::APPEARANCE_V1,
+    crate::models::NICKNAME_V1,
+];
+
+/// Every project database.
+pub const PROJECT: &[Migration] = &[
+    CORE_V1,
+    crate::audit::migration(2),
+    crate::assets::ASSETS_V1,
+    crate::search::SEARCH_V1,
+    crate::assets::ASSETS_V2_PAGES,
+    crate::project::VISITS_V1,
+    crate::research::RESEARCH_V1,
+];
+
+/// Schema version of a fully migrated app database.
+pub const APP_DB_VERSION: u32 = APP.len() as u32;
+/// Schema version of a fully migrated project database.
+pub const PROJECT_DB_VERSION: u32 = PROJECT.len() as u32;

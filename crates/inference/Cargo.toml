@@ -1,0 +1,25 @@
+[package]
+name = "inference"
+version = "0.1.0"
+publish = false
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "The local inference server (llama.cpp's llama-server): integrity check, supervised loopback launch, inference adapter. ADR-0011, ADR-0022, T4.2-T4.4."
+
+[dependencies]
+runtime = { path = "../runtime" }
+csm = { path = "../csm" }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+hex.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+getrandom = "=0.3.4"
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

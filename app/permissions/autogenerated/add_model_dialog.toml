@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-add-model-dialog"
+description = "Enables the add_model_dialog command without any pre-configured scope."
+commands.allow = ["add_model_dialog"]
+
+[[permission]]
+identifier = "deny-add-model-dialog"
+description = "Denies the add_model_dialog command without any pre-configured scope."
+commands.deny = ["add_model_dialog"]

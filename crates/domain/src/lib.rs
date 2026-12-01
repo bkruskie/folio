@@ -1,0 +1,35 @@
+//! # Trusted core
+//!
+//! Every state change in Folio goes through one pipeline ([`Core::execute`]):
+//!
+//! 1. **Decode**: reject unknown contract versions and unknown commands.
+//! 2. **Actor**: taken from the trusted [`Session`], never from the payload.
+//! 3. **Authorize**: deny by default. The assistant may propose and suggest; only the
+//!    student accepts, decides or changes the paper.
+//! 4. **Scope**: the core resolves the project itself; a mismatching project ID is rejected.
+//! 5. **Idempotency**: same key + same payload replays the stored result; same key + different
+//!    payload is a conflict.
+//! 6. **Handler**: runs inside one immediate SQLite transaction, emitting events.
+//! 7. **Commit**: events go into the transactional outbox in the same transaction, then the
+//!    dispatcher delivers them (at-least-once, ordered per stream).
+//!
+//! No handler can skip a step, because handlers never see the raw envelope.
+
+pub mod assets;
+pub mod audit;
+pub mod authz;
+pub mod fileintel;
+pub mod migrations;
+pub mod models;
+pub mod outbox;
+mod pipeline;
+pub mod project;
+pub mod research;
+pub mod scheduler;
+pub mod search;
+pub mod settings;
+pub mod tasks;
+
+pub use authz::{ActorClass, Policy};
+pub use outbox::{dispatch_pending, Subscriber};
+pub use pipeline::{CommandOutcome, CommandSpec, Core, Handler, HandlerCtx, Scope, Session};

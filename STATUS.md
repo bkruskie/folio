@@ -1,0 +1,47 @@
+# Status (2026-12-01)
+
+**Totals:** 269 Rust tests passing (`cargo test --workspace`, Linux), clippy clean with `-D warnings`; 36 UI tests + 4 event-client tests; UI typecheck, contrast and motion checks pass; release desktop self-test passed.
+
+Only what was actually run is marked done. "Linux" means verified in the Linux cloud workspace.
+Windows and macOS have not been run yet for Folio (Blueprint's Windows CI history does not count).
+
+## Foundation taken from Blueprint and reshaped
+
+| Part | State | Verified | Tests |
+|---|---|---|---|
+| `csm` types | **Done**: renamed; Brain, DIARREA, approval, knowledge, report and graph types removed; actors are `user`, `system`, `assistant`; Folio record kinds (source, evidence, citation, note, concept, question, AI session, suggestion) | Linux | 84 |
+| `storage`, `obs`, `runtime` | **Done**: unchanged apart from names | Linux | storage 15, obs 4, runtime 2 + 9 limits (+ Windows-only) |
+| `extractor` | **Done**: text, Markdown, PDF (pinned PDFium 7999), and **JSON** (checked, kept exactly as written) | Linux | 6 + 6 PDF |
+| `inference` | **Done**: pinned llama-server build (CPU), verification, supervision, adapter, GGUF reader | Linux, real server, tiny model | 33 (7 unit + 26 against the real server) |
+| Command pipeline, authorization, outbox, idempotency | **Done**: Brain scope and approval receipts removed; the assistant may only propose | Linux | pipeline 13 |
+| Projects, tasks, scheduler, settings, models, search, file import, File Intelligence | **Done**: one database per project (files, text and search moved from Brains into the project) | Linux | assets 13, project 14, models 11, tasks 7, settings 7, search 5, domain unit 11 |
+| Audit log | **Done + new**: hash chain (ADR-0024), `verify_chain` finds the first altered row | Linux | tamper test |
+| Desktop shell (Tauri 2) | **Done**: Folio queries (`sources.list`, `evidence.list`, `record.verify`, `asset.json`), JSON export dialog; Blueprint-only commands removed | Linux (WebKitGTK, real window) | 15 host + network + manifest |
+| Backup and restore rehearsal | **Done**: whole-folder copy and delete → restore, rewritten for Folio's content; record chain verified after the copy | Linux | 1 (end to end) |
+| Desktop self-test | **Passed**: `folio --smoke-test` in a real window (Xvfb): settings with live event, project lifecycle with typed delete and restore, a Markdown and a PDF imported through the trusted path and extracted in the sandboxed child, search hit with an exact locator | Linux | report kept in CI artifacts |
+
+## New for Folio
+
+| Part | State | Tests |
+|---|---|---|
+| Research store (ADR-0023) | **Done, first slice**: sources with per-field origin and verification, missing fields listed per kind (APA 7 core elements), DOI/ISBN/date checks; evidence captured by position (exact by construction, page and lines), observations, assistant proposals searched word for word, decisions with reasons; evidence words fixed by triggers | 8 integration + 3 unit (in the 11 above) |
+| JSON (ADR-0025) | **Done**: `.json` import; any source exported as `folio.source/1` JSON with every passage's page, lines and characters | extractor + host |
+| Workspace UI | **First slice**: projects (create, open, close), sources list, reader by page, select a passage → save as quote, paraphrase or statistic at its exact place, evidence list with checks, record status; browser preview says the core is absent | 36 UI tests incl. axe; selection → exact characters |
+
+## Not done yet (in order)
+
+1. One encrypted `.folio` file per project (today: a folder with a database and blobs).
+2. Rich editor (TipTap/ProseMirror) with citations bound to evidence; text-segment provenance events.
+3. Citation check (six steps), APA 7 formatting, reference list, DOCX/PDF export.
+4. Assistant: modes, recorded sessions with model and token figures, suggestions that need acceptance; Blueprint's prompt-injection defences return here.
+5. Glass Screen: vision model support in the bundled server (image input), figure evidence.
+6. Folio Capture browser extension (page snapshots as fixed paged documents).
+7. Provenance views, AI usage statement, argument map, learning records.
+8. Folio design tokens (the UI uses its own warm palette in `app.css`; `ui/tokens` still holds Blueprint's generator values), dark theme, macOS PDFium pin, macOS/Windows verification.
+
+## Removed from Blueprint (not needed for Folio)
+
+Brains, Cortex, offers between Brains, DIARREA requests/plans/approvals/executor, the knowledge
+graph and clusters, Blueprint's reports and claims ledger, code intelligence, the equipment-style
+UI and sound, browser journeys and screenshots, the performance baseline (to be rewritten for
+Folio's data).

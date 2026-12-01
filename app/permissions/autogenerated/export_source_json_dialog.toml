@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-export-source-json-dialog"
+description = "Enables the export_source_json_dialog command without any pre-configured scope."
+commands.allow = ["export_source_json_dialog"]
+
+[[permission]]
+identifier = "deny-export-source-json-dialog"
+description = "Denies the export_source_json_dialog command without any pre-configured scope."
+commands.deny = ["export_source_json_dialog"]

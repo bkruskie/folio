@@ -1,0 +1,184 @@
+//! PDF extraction through PDFium (ADR-0019): page locators that round-trip, honest refusals, and
+//! damaged PDFs that never crash the parent. Needs the pinned PDFium: `python3 tools/fetch_pdfium.py`.
+
+use std::path::PathBuf;
+
+use extractor::{extract_with, parse_response, request_bytes_with, verify, Response};
+use runtime::{run_limited, Limits, RunError};
+
+fn pdfium() -> PathBuf {
+    if let Some(p) = std::env::var_os("FOLIO_PDFIUM") {
+        return PathBuf::from(p);
+    }
+    let name = if cfg!(windows) {
+        "pdfium.dll"
+    } else {
+        "libpdfium.so"
+    };
+    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../app/resources/pdfium")
+        .join(name);
+    assert!(
+        p.is_file(),
+        "PDFium missing at {}: run `python3 tools/fetch_pdfium.py`",
+        p.display()
+    );
+    p
+}
+
+use extractor::sample_pdf as make_pdf;
+
+fn slice(text: &str, a: u32, b: u32) -> String {
+    text.chars().skip(a as usize).take((b - a) as usize).collect()
+}
+
+#[test]
+fn pdf_text_comes_out_with_exact_locators_and_the_right_page() {
+    let doc = make_pdf(&[
+        &["River survey, page one.", "Samples were collected at dawn."],
+        &[],
+        &[
+            "Page three mentions sediment cores.",
+            "Second line on page three.",
+        ],
+    ]);
+    let (text, segs) = extract_with("application/pdf", &doc, Some(&pdfium())).expect("extract");
+    assert!(text.contains("Samples were collected at dawn."));
+    verify(&text, &segs).expect("locators verified");
+    for s in &segs {
+        assert_eq!(slice(&text, s.locator.char_start, s.locator.char_end), s.text);
+        assert!(!s.text.contains("\n\n"), "a segment never spans pages");
+    }
+    let page_of = |needle: &str| {
+        segs.iter()
+            .find(|s| s.text.contains(needle))
+            .and_then(|s| s.locator.page)
+    };
+    assert_eq!(page_of("page one"), Some(1));
+    assert_eq!(
+        page_of("sediment cores"),
+        Some(3),
+        "the empty page 2 still counts"
+    );
+}
+
+#[test]
+fn a_pdf_without_a_text_layer_is_refused_honestly() {
+    let blank = make_pdf(&[&[], &[]]);
+    let e = extract_with("application/pdf", &blank, Some(&pdfium())).expect_err("no text");
+    assert!(e.contains("no text layer"), "{e}");
+}
+
+#[test]
+fn missing_pdf_support_is_reported_not_guessed() {
+    let doc = make_pdf(&[&["hello"]]);
+    let e = extract_with("application/pdf", &doc, None).expect_err("no library");
+    assert!(e.contains("missing"));
+    // (A wrong library path is tested across the process boundary below, where each run is fresh.)
+}
+
+fn exe() -> PathBuf {
+    PathBuf::from(env!("CARGO_BIN_EXE_folio-extractor"))
+}
+
+#[test]
+fn a_wrong_library_path_is_reported() {
+    let doc = make_pdf(&[&["hello"]]);
+    let out = run_limited(
+        &exe(),
+        &[],
+        &request_bytes_with(
+            "application/pdf",
+            &doc,
+            Some(std::path::Path::new("/nope/libpdfium.so")),
+        ),
+        &Limits::default(),
+    )
+    .expect("run");
+    assert!(
+        matches!(parse_response(&out).expect("parse"), Response::Refused { reason, .. } if reason.contains("could not be loaded"))
+    );
+}
+
+#[test]
+fn across_the_process_boundary() {
+    let doc = make_pdf(&[&["Across the boundary."]]);
+    let out = run_limited(
+        &exe(),
+        &[],
+        &request_bytes_with("application/pdf", &doc, Some(&pdfium())),
+        &Limits::default(),
+    )
+    .expect("run");
+    match parse_response(&out).expect("parse") {
+        Response::Extracted { text, segments, .. } => {
+            assert!(text.contains("Across the boundary."));
+            assert_eq!(segments[0].locator.page, Some(1));
+        }
+        r => panic!("{r:?}"),
+    }
+}
+
+#[test]
+fn damaged_pdfs_never_crash_the_parent() {
+    let good = make_pdf(&[
+        &["Damage test page one.", "More text here."],
+        &["Page two has words too."],
+    ]);
+    let lib = pdfium();
+    let limits = Limits {
+        wall_time: std::time::Duration::from_secs(20),
+        ..Limits::default()
+    };
+    let mut seed = 0x2545_f491_4f6c_dd1du64;
+    let mut next = || {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed
+    };
+    let (mut extracted, mut refused, mut stopped) = (0, 0, 0);
+    for case in 0..150 {
+        let mut bytes = good.clone();
+        match case % 3 {
+            0 => {
+                // flip random bytes
+                for _ in 0..(1 + next() % 40) {
+                    let i = (next() as usize) % bytes.len();
+                    bytes[i] ^= (next() & 0xff) as u8;
+                }
+            }
+            1 => bytes.truncate(1 + (next() as usize) % bytes.len()), // truncate
+            _ => {
+                // overwrite a random run with garbage
+                let start = (next() as usize) % bytes.len();
+                let len = (next() as usize % 200).min(bytes.len() - start);
+                for b in &mut bytes[start..start + len] {
+                    *b = (next() & 0xff) as u8;
+                }
+            }
+        }
+        match run_limited(
+            &exe(),
+            &[],
+            &request_bytes_with("application/pdf", &bytes, Some(&lib)),
+            &limits,
+        ) {
+            Ok(out) => match parse_response(&out) {
+                Ok(Response::Extracted { text, segments, .. }) => {
+                    verify(&text, &segments).expect("whatever is accepted has exact locators");
+                    extracted += 1;
+                }
+                Ok(Response::Refused { .. }) => refused += 1,
+                Err(_) => stopped += 1,
+            },
+            // A crash or limit inside the child is contained and reported.
+            Err(RunError::Failed { .. } | RunError::TimedOut(_) | RunError::OutputTooLarge(_)) => {
+                stopped += 1
+            }
+            Err(e) => panic!("unexpected: {e}"),
+        }
+    }
+    eprintln!("damaged PDFs: {extracted} extracted, {refused} refused, {stopped} stopped");
+    assert_eq!(extracted + refused + stopped, 150);
+}
