@@ -3,4 +3,4 @@
 /**
  * Who put a piece of evidence forward.
  */
-export type EvidenceAuthor = { "type": "student" } | { "type": "assistant", session_id: string, } | { "type": "capture" };
+export type EvidenceAuthor = { "type": "student" } | { "type": "assistant", session_id: string, };
