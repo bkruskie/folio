@@ -431,6 +431,8 @@ mod tests {
             .join("resources/pdfium")
             .join(if cfg!(windows) {
                 "pdfium.dll"
+            } else if cfg!(target_os = "macos") {
+                "libpdfium.dylib"
             } else {
                 "libpdfium.so"
             });
