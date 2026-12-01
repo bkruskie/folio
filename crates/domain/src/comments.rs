@@ -1,0 +1,727 @@
+//! `comments`: comments and annotations on the paper. The only writer of `paper_comments` and
+//! `paper_comment_replies`.
+//!
+//! * **Anchored by Folio.** A comment names a passage (`segmentId`) and a character range in its
+//!   text as the core reads it ([`crate::documents::plain_text`]: citations read `[citation]`,
+//!   notes `[note]`). The window sends the range and the revision it saw; the core reads the
+//!   commented words itself from the saved paper, so the quote is never the window's say-so.
+//! * **Following edits, never silently.** Where a comment sits now is worked out each time it is
+//!   read: the same words at the same place (`exact`); the same words elsewhere in the same
+//!   passage (`shifted`); the words in the passage this one was split into or joined into, as the
+//!   segment history recorded (`followed`, with the reason); otherwise `detached` — the comment
+//!   says its words were changed or its passage deleted, and shows what they were. It is never
+//!   moved to other words that merely look alike in another passage.
+//! * **Never deleted.** Comments are resolved (and can be reopened); replies are append-only.
+//!   Triggers refuse deletion and any change to a comment's words or anchor.
+//! * **The assistant only proposes.** `comment.propose` (assistant, inside a recorded session)
+//!   makes a *suggested* comment that counts for nothing until the student keeps it
+//!   (`comment.keep`) or dismisses it (`comment.dismiss`, kept on record as dismissed).
+//!
+//! Events: `comment.added`, `comment.proposed`, `comment.kept`, `comment.dismissed`,
+//! `comment.replied`, `comment.resolved`, `comment.reopened`.
+
+use std::collections::HashMap;
+
+use rusqlite::{params, Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+use csm::{kinds, DocumentStatus, ErrorCode, ErrorEnvelope, Id, Revision};
+use storage::Migration;
+
+use crate::authz::{ActorClass, Policy};
+use crate::pipeline::{CommandSpec, Core, HandlerCtx, Scope};
+
+pub const ADD: &str = "comment.add";
+pub const PROPOSE: &str = "comment.propose";
+pub const KEEP: &str = "comment.keep";
+pub const DISMISS: &str = "comment.dismiss";
+pub const REPLY: &str = "comment.reply";
+pub const RESOLVE: &str = "comment.resolve";
+pub const REOPEN: &str = "comment.reopen";
+
+const MAX_TEXT: usize = 4_000;
+
+/// Project-database migration: comments on papers and their replies.
+pub const COMMENTS_V1: Migration = Migration {
+    version: 16,
+    name: "paper_comments",
+    sql: "
+        CREATE TABLE paper_comments (
+            id                TEXT PRIMARY KEY,
+            document_id       TEXT NOT NULL REFERENCES documents (id),
+            segment_id        TEXT NOT NULL,
+            char_start        INTEGER NOT NULL CHECK (char_start >= 0),
+            char_end          INTEGER NOT NULL CHECK (char_end > char_start),
+            quote             TEXT NOT NULL,
+            anchored_revision INTEGER NOT NULL,
+            text              TEXT NOT NULL,
+            author            TEXT NOT NULL CHECK (author IN ('student','assistant')),
+            ai_session_id     TEXT,
+            status            TEXT NOT NULL CHECK (status IN ('open','resolved','suggested','dismissed')),
+            revision          INTEGER NOT NULL CHECK (revision > 0),
+            created_at        INTEGER NOT NULL,
+            updated_at        INTEGER NOT NULL,
+            CHECK ((author = 'assistant') = (ai_session_id IS NOT NULL))
+        );
+        CREATE INDEX paper_comments_document ON paper_comments (document_id);
+        CREATE TABLE paper_comment_replies (
+            comment_id TEXT NOT NULL REFERENCES paper_comments (id),
+            seq        INTEGER NOT NULL,
+            text       TEXT NOT NULL,
+            at         INTEGER NOT NULL,
+            PRIMARY KEY (comment_id, seq)
+        );
+        CREATE TRIGGER paper_comments_kept BEFORE DELETE ON paper_comments
+            BEGIN SELECT RAISE(ABORT, 'comments are resolved, never deleted'); END;
+        CREATE TRIGGER paper_comments_fixed BEFORE UPDATE OF id, document_id, segment_id, char_start, char_end,
+                quote, anchored_revision, text, author, ai_session_id, created_at ON paper_comments
+            BEGIN SELECT RAISE(ABORT, 'a comment''s words and place are never changed'); END;
+        CREATE TRIGGER paper_comment_replies_fixed BEFORE UPDATE ON paper_comment_replies
+            BEGIN SELECT RAISE(ABORT, 'replies are never changed'); END;
+        CREATE TRIGGER paper_comment_replies_kept BEFORE DELETE ON paper_comment_replies
+            BEGIN SELECT RAISE(ABORT, 'replies are never deleted'); END;
+    ",
+};
+
+pub fn grant(policy: &mut Policy) {
+    for c in [ADD, KEEP, DISMISS, REPLY, RESOLVE, REOPEN] {
+        policy.grant(c, &[ActorClass::User]);
+    }
+    policy.grant(PROPOSE, &[ActorClass::Assistant]);
+}
+
+pub fn register(core: &mut Core) {
+    let handlers: [(&'static str, crate::Handler); 7] = [
+        (ADD, add),
+        (PROPOSE, propose),
+        (KEEP, keep),
+        (DISMISS, dismiss),
+        (REPLY, reply),
+        (RESOLVE, resolve),
+        (REOPEN, reopen),
+    ];
+    for (command_type, handler) in handlers {
+        core.register(CommandSpec {
+            command_type,
+            scope: Scope::Project,
+            handler,
+        });
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Views
+
+/// Where a comment sits in the paper now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AnchorState {
+    /// The same words at the same place.
+    Exact,
+    /// The same words, elsewhere in the same passage (the passage was edited around them).
+    Shifted,
+    /// The words are in the passage this one was split into or joined into (recorded history).
+    Followed,
+    /// The words are gone; the comment shows what they were.
+    Detached,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Anchor {
+    pub state: AnchorState,
+    /// The passage and range the comment covers now (none when detached).
+    pub segment_id: Option<String>,
+    pub start: Option<u32>,
+    pub end: Option<u32>,
+    /// Why it moved or why it is detached, in words.
+    pub note: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Reply {
+    pub seq: u32,
+    pub text: String,
+    pub at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CommentView {
+    pub id: String,
+    pub document_id: String,
+    /// The passage and range as first anchored, and the words they held.
+    pub segment_id: String,
+    pub start: u32,
+    pub end: u32,
+    pub quote: String,
+    pub anchored_revision: u64,
+    pub text: String,
+    /// `student`, or `assistant` (a proposal, which the student keeps or dismisses).
+    pub author: String,
+    pub ai_session_id: Option<String>,
+    /// `open`, `resolved`, `suggested` (assistant, not yet decided) or `dismissed`.
+    pub status: String,
+    pub revision: u64,
+    pub created_at: i64,
+    pub updated_at: i64,
+    pub replies: Vec<Reply>,
+    pub anchor: Anchor,
+}
+
+struct Row {
+    id: String,
+    document_id: String,
+    segment_id: String,
+    start: u32,
+    end: u32,
+    quote: String,
+    anchored_revision: u64,
+    text: String,
+    author: String,
+    ai_session_id: Option<String>,
+    status: String,
+    revision: u64,
+    created_at: i64,
+    updated_at: i64,
+}
+
+const COLS: &str =
+    "id, document_id, segment_id, char_start, char_end, quote, anchored_revision, text, author,
+                    ai_session_id, status, revision, created_at, updated_at";
+
+fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Row> {
+    Ok(Row {
+        id: r.get(0)?,
+        document_id: r.get(1)?,
+        segment_id: r.get(2)?,
+        start: r.get(3)?,
+        end: r.get(4)?,
+        quote: r.get(5)?,
+        anchored_revision: r.get(6)?,
+        text: r.get(7)?,
+        author: r.get(8)?,
+        ai_session_id: r.get(9)?,
+        status: r.get(10)?,
+        revision: r.get(11)?,
+        created_at: r.get(12)?,
+        updated_at: r.get(13)?,
+    })
+}
+
+fn chars(s: &str, start: usize, end: usize) -> String {
+    s.chars().skip(start).take(end.saturating_sub(start)).collect()
+}
+
+/// The char offset of the occurrence of `needle` in `hay` nearest to `near`.
+fn find_near(hay: &str, needle: &str, near: usize) -> Option<usize> {
+    if needle.is_empty() {
+        return None;
+    }
+    hay.match_indices(needle)
+        .map(|(b, _)| hay[..b].chars().count())
+        .min_by_key(|c| c.abs_diff(near))
+}
+
+/// Segments split off from `seg` (newest first), as the segment history recorded.
+fn split_from(conn: &Connection, doc: &str, seg: &str) -> rusqlite::Result<Vec<String>> {
+    let mut st = conn.prepare(
+        "SELECT segment_id FROM segment_history
+         WHERE document_id = ?1 AND change = 'split' AND related = ?2 ORDER BY revision DESC",
+    )?;
+    let rows = st.query_map(params![doc, seg], |r| r.get(0))?;
+    rows.collect()
+}
+
+/// The passage `seg` was joined into, as the segment history recorded (latest).
+fn merged_into(conn: &Connection, doc: &str, seg: &str) -> rusqlite::Result<Option<String>> {
+    conn.query_row(
+        "SELECT related FROM segment_history
+         WHERE document_id = ?1 AND segment_id = ?2 AND change = 'merged' ORDER BY revision DESC LIMIT 1",
+        params![doc, seg],
+        |r| r.get(0),
+    )
+    .optional()
+    .map(Option::flatten)
+}
+
+fn at(state: AnchorState, seg: &str, start: usize, len: usize, note: Option<&str>) -> Anchor {
+    Anchor {
+        state,
+        segment_id: Some(seg.to_string()),
+        start: Some(start as u32),
+        end: Some((start + len) as u32),
+        note: note.map(str::to_string),
+    }
+}
+
+/// Where a comment is now, in a body whose text segments are `segs`.
+fn anchor(conn: &Connection, c: &Row, segs: &HashMap<String, String>) -> rusqlite::Result<Anchor> {
+    let len = c.quote.chars().count();
+    let (s, e) = (c.start as usize, c.end as usize);
+    let followed = |into: &str, why: &str| -> Option<Anchor> {
+        let t = segs.get(into)?;
+        find_near(t, &c.quote, 0).map(|p| at(AnchorState::Followed, into, p, len, Some(why)))
+    };
+    let split_children = || -> rusqlite::Result<Option<Anchor>> {
+        for child in split_from(conn, &c.document_id, &c.segment_id)? {
+            if let Some(a) = followed(
+                &child,
+                "The passage was split; the commented words are now in the passage after it.",
+            ) {
+                return Ok(Some(a));
+            }
+        }
+        Ok(None)
+    };
+    if let Some(t) = segs.get(&c.segment_id) {
+        if chars(t, s, e) == c.quote {
+            return Ok(at(AnchorState::Exact, &c.segment_id, s, len, None));
+        }
+        if let Some(p) = find_near(t, &c.quote, s) {
+            return Ok(at(
+                AnchorState::Shifted,
+                &c.segment_id,
+                p,
+                len,
+                Some("The passage was edited around the commented words."),
+            ));
+        }
+        if let Some(a) = split_children()? {
+            return Ok(a);
+        }
+        return Ok(Anchor {
+            state: AnchorState::Detached,
+            segment_id: Some(c.segment_id.clone()),
+            start: None,
+            end: None,
+            note: Some("The words this comment was on were changed or removed.".into()),
+        });
+    }
+    if let Some(into) = merged_into(conn, &c.document_id, &c.segment_id)? {
+        if let Some(a) = followed(&into, "The passage was joined into the one before it.") {
+            return Ok(a);
+        }
+    }
+    if let Some(a) = split_children()? {
+        return Ok(a);
+    }
+    Ok(Anchor {
+        state: AnchorState::Detached,
+        segment_id: None,
+        start: None,
+        end: None,
+        note: Some("The passage this comment was on was deleted.".into()),
+    })
+}
+
+fn replies(conn: &Connection, id: &str) -> rusqlite::Result<Vec<Reply>> {
+    let mut st =
+        conn.prepare("SELECT seq, text, at FROM paper_comment_replies WHERE comment_id = ?1 ORDER BY seq")?;
+    let rows = st.query_map([id], |r| {
+        Ok(Reply {
+            seq: r.get(0)?,
+            text: r.get(1)?,
+            at: r.get(2)?,
+        })
+    })?;
+    rows.collect()
+}
+
+fn view(conn: &Connection, c: Row, segs: &HashMap<String, String>) -> rusqlite::Result<CommentView> {
+    let anchor = anchor(conn, &c, segs)?;
+    let replies = replies(conn, &c.id)?;
+    Ok(CommentView {
+        id: c.id,
+        document_id: c.document_id,
+        segment_id: c.segment_id,
+        start: c.start,
+        end: c.end,
+        quote: c.quote,
+        anchored_revision: c.anchored_revision,
+        text: c.text,
+        author: c.author,
+        ai_session_id: c.ai_session_id,
+        status: c.status,
+        revision: c.revision,
+        created_at: c.created_at,
+        updated_at: c.updated_at,
+        replies,
+        anchor,
+    })
+}
+
+fn body_segments(
+    conn: &Connection,
+    doc: Id<kinds::Document>,
+) -> rusqlite::Result<(Vec<String>, HashMap<String, String>)> {
+    let body = crate::documents::get(conn, doc)?
+        .map(|d| d.body)
+        .unwrap_or_else(crate::documents::empty_body);
+    let list = crate::documents::text_segments(&body);
+    let order = list.iter().map(|(s, _)| s.clone()).collect();
+    Ok((order, list.into_iter().collect()))
+}
+
+/// Every comment on a document (resolved and dismissed ones too), in the order they appear in
+/// the paper; comments whose words are gone come last, oldest first.
+pub fn list(conn: &Connection, doc: Id<kinds::Document>) -> rusqlite::Result<Vec<CommentView>> {
+    let (order, segs) = body_segments(conn, doc)?;
+    let pos: HashMap<&str, usize> = order.iter().enumerate().map(|(i, s)| (s.as_str(), i)).collect();
+    let mut st = conn.prepare(&format!(
+        "SELECT {COLS} FROM paper_comments WHERE document_id = ?1 ORDER BY created_at, id"
+    ))?;
+    let rows: Vec<Row> = st.query_map([doc.to_string()], row)?.collect::<Result<_, _>>()?;
+    let mut out = rows
+        .into_iter()
+        .map(|r| view(conn, r, &segs))
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    out.sort_by_key(|c| match (&c.anchor.segment_id, c.anchor.start) {
+        (Some(s), Some(start)) => (
+            0,
+            pos.get(s.as_str()).copied().unwrap_or(usize::MAX),
+            start,
+            c.created_at,
+        ),
+        _ => (1, 0, 0, c.created_at),
+    });
+    Ok(out)
+}
+
+/// One comment, anchored against its document as it is now.
+pub fn get(conn: &Connection, id: &str) -> rusqlite::Result<Option<CommentView>> {
+    let Some(r) = conn
+        .query_row(
+            &format!("SELECT {COLS} FROM paper_comments WHERE id = ?1"),
+            [id],
+            row,
+        )
+        .optional()?
+    else {
+        return Ok(None);
+    };
+    let doc: Id<kinds::Document> = r.document_id.parse().map_err(|e: csm::IdError| {
+        rusqlite::Error::FromSqlConversionFailure(1, rusqlite::types::Type::Text, e.to_string().into())
+    })?;
+    let (_, segs) = body_segments(conn, doc)?;
+    view(conn, r, &segs).map(Some)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Writing
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NewComment {
+    document_id: String,
+    /// The revision of the paper the range refers to (the one the window saw saved).
+    revision: u64,
+    segment_id: String,
+    start: u32,
+    end: u32,
+    text: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReplyText {
+    text: String,
+}
+
+fn invalid(ctx: &HandlerCtx<'_>, why: &str) -> ErrorEnvelope {
+    ctx.error(
+        ErrorCode::ValidationPayload,
+        &format!("{why} Nothing was changed."),
+    )
+}
+
+fn storage(ctx: &HandlerCtx<'_>, e: rusqlite::Error) -> ErrorEnvelope {
+    tracing::error!(error = %e, "comments write failed");
+    ctx.error(
+        ErrorCode::StorageIo,
+        "Folio could not save the comment. Nothing was changed.",
+    )
+}
+
+fn clean_text(ctx: &HandlerCtx<'_>, t: &str) -> Result<String, ErrorEnvelope> {
+    let t = t.trim();
+    if t.is_empty() {
+        return Err(invalid(ctx, "Write the comment first."));
+    }
+    if t.chars().count() > MAX_TEXT {
+        return Err(invalid(ctx, "A comment can be up to 4,000 characters."));
+    }
+    Ok(t.to_string())
+}
+
+fn emit(ctx: &mut HandlerCtx<'_>, event: &str, id: &str) -> Result<Value, ErrorEnvelope> {
+    let v = get(ctx.tx(), id)
+        .map_err(|e| storage(ctx, e))?
+        .ok_or_else(|| ctx.error(ErrorCode::InternalInvariant, "comment vanished"))?;
+    let body = serde_json::to_value(&v).map_err(|_| ctx.error(ErrorCode::InternalInvariant, "encode"))?;
+    ctx.emit(
+        event,
+        Some(id.to_string()),
+        Some(Revision(v.revision)),
+        json!({
+            "comment_id": v.id,
+            "document_id": v.document_id,
+            "segment_id": v.segment_id,
+            "start": v.start,
+            "end": v.end,
+            "quote": v.quote.chars().take(2_000).collect::<String>(),
+            "text": v.text,
+            "author": v.author,
+            "ai_session_id": v.ai_session_id,
+            "status": v.status,
+            "replies": v.replies.len(),
+        }),
+    );
+    Ok(body)
+}
+
+fn create(
+    ctx: &mut HandlerCtx<'_>,
+    payload: &Value,
+    assistant: Option<String>,
+) -> Result<Value, ErrorEnvelope> {
+    let p: NewComment = serde_json::from_value(payload.clone())
+        .map_err(|_| invalid(ctx, "That comment was not understood."))?;
+    let text = clean_text(ctx, &p.text)?;
+    let doc: Id<kinds::Document> = p
+        .document_id
+        .parse()
+        .map_err(|_| invalid(ctx, "That is not a paper."))?;
+    let d = crate::documents::get(ctx.tx(), doc)
+        .map_err(|e| storage(ctx, e))?
+        .ok_or_else(|| {
+            ctx.error(
+                ErrorCode::NotFoundRecord,
+                "That paper does not exist. Nothing was changed.",
+            )
+        })?;
+    if d.summary.status == DocumentStatus::Archived {
+        return Err(invalid(ctx, "This paper is archived."));
+    }
+    if d.summary.revision.0 != p.revision {
+        return Err(ctx.error(
+            ErrorCode::ConflictStaleRevision,
+            "The paper changed since this passage was selected. Nothing was changed; select the words again.",
+        ));
+    }
+    let seg_text = crate::documents::text_segments(&d.body)
+        .into_iter()
+        .find(|(s, _)| *s == p.segment_id)
+        .map(|(_, t)| t)
+        .ok_or_else(|| invalid(ctx, "That passage is not in the saved paper."))?;
+    let len = seg_text.chars().count() as u32;
+    if p.start >= p.end || p.end > len {
+        return Err(invalid(ctx, "Select some words in the passage to comment on."));
+    }
+    // The commented words, read by Folio from the saved paper.
+    let quote = chars(&seg_text, p.start as usize, p.end as usize);
+    if quote.trim().is_empty() {
+        return Err(invalid(ctx, "Select some words, not only spaces."));
+    }
+    if let Some(session) = &assistant {
+        let live: Option<Option<i64>> = ctx
+            .tx()
+            .query_row(
+                "SELECT deleted_at FROM ai_sessions WHERE id = ?1",
+                [session],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| storage(ctx, e))?;
+        if !matches!(live, Some(None)) {
+            return Err(invalid(
+                ctx,
+                "The assistant proposes comments only inside a recorded session.",
+            ));
+        }
+    }
+    let id: Id<kinds::Comment> = Id::new();
+    let now = csm::now_ms();
+    ctx.tx()
+        .execute(
+            &format!("INSERT INTO paper_comments ({COLS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 1, ?12, ?12)"),
+            params![
+                id.to_string(),
+                doc.to_string(),
+                p.segment_id,
+                p.start,
+                p.end,
+                quote,
+                p.revision,
+                text,
+                if assistant.is_some() { "assistant" } else { "student" },
+                assistant,
+                if assistant.is_some() { "suggested" } else { "open" },
+                now
+            ],
+        )
+        .map_err(|e| storage(ctx, e))?;
+    emit(
+        ctx,
+        if assistant.is_some() {
+            "comment.proposed"
+        } else {
+            "comment.added"
+        },
+        &id.to_string(),
+    )
+}
+
+fn add(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvelope> {
+    create(ctx, payload, None)
+}
+
+fn propose(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvelope> {
+    let csm::Actor::Assistant { session_id } = ctx.actor().clone() else {
+        return Err(ctx.error(ErrorCode::AuthDenied, "Only the assistant proposes comments."));
+    };
+    create(ctx, payload, Some(session_id.to_string()))
+}
+
+/// The comment the command targets, at the revision the caller saw.
+fn current(ctx: &HandlerCtx<'_>) -> Result<CommentView, ErrorEnvelope> {
+    let t = ctx
+        .target()
+        .ok_or_else(|| invalid(ctx, "Say which comment this is for."))?;
+    if t.record_id.parse::<Id<kinds::Comment>>().is_err() {
+        return Err(invalid(ctx, "That is not a comment."));
+    }
+    let c = get(ctx.tx(), &t.record_id)
+        .map_err(|e| storage(ctx, e))?
+        .ok_or_else(|| {
+            ctx.error(
+                ErrorCode::NotFoundRecord,
+                "That comment does not exist. Nothing was changed.",
+            )
+        })?;
+    if t.expected_revision != Some(Revision(c.revision)) {
+        return Err(ctx.error(
+            ErrorCode::ConflictStaleRevision,
+            "This comment changed since you opened it. Nothing was changed; reload to see the latest.",
+        ));
+    }
+    Ok(c)
+}
+
+fn set_status(
+    ctx: &mut HandlerCtx<'_>,
+    from: &[&str],
+    to: &str,
+    event: &str,
+    refusal: &str,
+) -> Result<Value, ErrorEnvelope> {
+    let c = current(ctx)?;
+    if !from.contains(&c.status.as_str()) {
+        return Err(invalid(ctx, refusal));
+    }
+    let n = ctx
+        .tx()
+        .execute(
+            "UPDATE paper_comments SET status = ?1, revision = revision + 1, updated_at = ?2
+             WHERE id = ?3 AND revision = ?4",
+            params![to, csm::now_ms(), c.id, c.revision],
+        )
+        .map_err(|e| storage(ctx, e))?;
+    if n != 1 {
+        return Err(ctx.error(
+            ErrorCode::ConflictStaleRevision,
+            "This comment changed. Nothing was changed.",
+        ));
+    }
+    emit(ctx, event, &c.id)
+}
+
+fn resolve(ctx: &mut HandlerCtx<'_>, _p: &Value) -> Result<Value, ErrorEnvelope> {
+    set_status(
+        ctx,
+        &["open"],
+        "resolved",
+        "comment.resolved",
+        "Only an open comment can be resolved.",
+    )
+}
+
+fn reopen(ctx: &mut HandlerCtx<'_>, _p: &Value) -> Result<Value, ErrorEnvelope> {
+    set_status(
+        ctx,
+        &["resolved"],
+        "open",
+        "comment.reopened",
+        "Only a resolved comment can be reopened.",
+    )
+}
+
+fn keep(ctx: &mut HandlerCtx<'_>, _p: &Value) -> Result<Value, ErrorEnvelope> {
+    set_status(
+        ctx,
+        &["suggested"],
+        "open",
+        "comment.kept",
+        "Only a suggested comment can be kept.",
+    )
+}
+
+fn dismiss(ctx: &mut HandlerCtx<'_>, _p: &Value) -> Result<Value, ErrorEnvelope> {
+    set_status(
+        ctx,
+        &["suggested"],
+        "dismissed",
+        "comment.dismissed",
+        "Only a suggested comment can be dismissed.",
+    )
+}
+
+fn reply(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvelope> {
+    let p: ReplyText = serde_json::from_value(payload.clone())
+        .map_err(|_| invalid(ctx, "That reply was not understood."))?;
+    let text = clean_text(ctx, &p.text)?;
+    let c = current(ctx)?;
+    if !matches!(c.status.as_str(), "open" | "resolved") {
+        return Err(invalid(ctx, "Keep the suggested comment before replying to it."));
+    }
+    let now = csm::now_ms();
+    ctx.tx()
+        .execute(
+            "INSERT INTO paper_comment_replies (comment_id, seq, text, at) VALUES (?1, ?2, ?3, ?4)",
+            params![c.id, c.replies.len() as u32 + 1, text, now],
+        )
+        .map_err(|e| storage(ctx, e))?;
+    let n = ctx
+        .tx()
+        .execute(
+            "UPDATE paper_comments SET revision = revision + 1, updated_at = ?1 WHERE id = ?2 AND revision = ?3",
+            params![now, c.id, c.revision],
+        )
+        .map_err(|e| storage(ctx, e))?;
+    if n != 1 {
+        return Err(ctx.error(
+            ErrorCode::ConflictStaleRevision,
+            "This comment changed. Nothing was changed.",
+        ));
+    }
+    emit(ctx, "comment.replied", &c.id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_nearest_occurrence_wins() {
+        let t = "risk and risk and risk";
+        assert_eq!(find_near(t, "risk", 0), Some(0));
+        assert_eq!(find_near(t, "risk", 10), Some(9));
+        assert_eq!(find_near(t, "risk", 30), Some(18));
+        assert_eq!(
+            find_near("Łódź risk", "risk", 0),
+            Some(5),
+            "offsets are characters"
+        );
+        assert_eq!(find_near(t, "gone", 0), None);
+        assert_eq!(chars("Łódź risk", 5, 9), "risk");
+    }
+}

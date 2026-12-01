@@ -1338,3 +1338,155 @@ fn ieee_in_text(
         None => format!("[{n}]"),
     }
 }
+
+// ---------------------------------------------------------------------------------------------
+// Figures: the label and the credit line under a reproduced figure
+
+/// A figure's label in the style: "Figure 1" (APA 7, Chicago), "Fig. 1." (MLA 9, IEEE).
+/// APA prints it bold on its own line above the figure; the others start the caption with it.
+pub fn figure_label(style: CitationStyle, number: u32) -> String {
+    match style {
+        CitationStyle::Apa7 => format!("Figure {number}"),
+        CitationStyle::Mla9 | CitationStyle::Ieee => format!("Fig. {number}."),
+        CitationStyle::Chicago17AuthorDate | CitationStyle::Chicago17Notes => format!("Figure {number}."),
+    }
+}
+
+/// The credit for a figure reproduced from `s` (found on `page`, when known), in the style:
+///
+/// * APA 7 (copyright attribution in the figure note): *Note.* From "Title," by A. Author,
+///   Year, *Journal*, *Volume*(Issue), p. 5 (https://doi.org/…).
+/// * MLA 9: "Source: " followed by the full works-cited entry.
+/// * Chicago 17: "Source: " followed by the bibliography entry, with the page.
+/// * IEEE: not here — IEEE credits by the reference number, which only the whole paper knows;
+///   the caller writes "Reproduced from" and a citation instead. Returns the entry for preview.
+///
+/// Nothing is invented: absent fields are left out and reported in `missing`.
+pub fn figure_credit(style: CitationStyle, s: &Source, page: Option<&str>) -> Formatted {
+    let def = StyleDef::of(style);
+    let missing: Vec<String> = ["authors", "issued", "title"]
+        .iter()
+        .filter(|n| !has(&s.fields, n))
+        .map(|n| label(n).to_string())
+        .collect();
+    let page = page.map(str::trim).filter(|p| !p.is_empty());
+    let runs = match style {
+        CitationStyle::Apa7 => apa_figure_note(s, page),
+        CitationStyle::Mla9 => {
+            let mut r = vec![TextRun {
+                text: "Source: ".into(),
+                italic: false,
+            }];
+            for x in def.format(s, None).runs {
+                push(&mut r, &x.text, x.italic);
+            }
+            r
+        }
+        CitationStyle::Chicago17AuthorDate | CitationStyle::Chicago17Notes => {
+            let mut r = vec![TextRun {
+                text: "Source: ".into(),
+                italic: false,
+            }];
+            for x in def.format(s, None).runs {
+                push(&mut r, &x.text, x.italic);
+            }
+            if let Some(p) = page {
+                // "…, 2024." → "…, 2024, 7."
+                if let Some(last) = r.last_mut() {
+                    let t = last.text.trim_end().trim_end_matches('.').to_string();
+                    last.text = t;
+                }
+                push(&mut r, &format!(", {}.", pages(p)), false);
+            }
+            r
+        }
+        CitationStyle::Ieee => def.format(s, None).runs,
+    };
+    Formatted {
+        runs,
+        missing,
+        listed: (def.rules.listed)(s.kind),
+    }
+}
+
+/// APA 7 §12.14: *Note.* From [title], by [authors], [year], [container…], [page] ([link]).
+fn apa_figure_note(s: &Source, page: Option<&str>) -> Vec<TextRun> {
+    let f = &s.fields;
+    let mut r = R::default().i("Note").t(". From ");
+    let title = title_or_placeholder(f);
+    let title = title.trim_end_matches('.');
+    let page_text = page.map(|p| {
+        if is_range(p) {
+            format!("pp. {}", pages(p))
+        } else {
+            format!("p. {p}")
+        }
+    });
+    if standalone(s.kind) {
+        r = r.i(title);
+        if let Some(p) = &page_text {
+            r = r.t(&format!(" ({p})"));
+        }
+        r = r.t(",");
+    } else {
+        r = r.t(&quoted(title, ","));
+    }
+    if !f.authors.is_empty() {
+        let names: Vec<String> = f.authors.iter().map(initials_first).collect();
+        r = r.t(&format!(" by {},", series(&names, "and", true)));
+    }
+    let year = year_of(f).unwrap_or_else(|| "n.d.".into());
+    r = r.t(&format!(" {year}"));
+    match s.kind {
+        SourceKind::JournalArticle => {
+            if let Some(j) = &f.container_title {
+                r = r.t(", ").i(j);
+                if let Some(v) = &f.volume {
+                    r = r.i(&format!(", {v}"));
+                }
+                if let Some(i) = &f.issue {
+                    r = r.t(&format!("({i})"));
+                }
+            }
+        }
+        SourceKind::BookChapter => {
+            if let Some(b) = &f.container_title {
+                r = r.t(", in ").i(b);
+            }
+        }
+        SourceKind::WebPage => {
+            if let Some(site) = &f.container_title {
+                r = r.t(&format!(", {site}"));
+            }
+        }
+        _ => {}
+    }
+    if !standalone(s.kind) {
+        if let Some(p) = &page_text {
+            r = r.t(&format!(", {p}"));
+        }
+    }
+    if matches!(
+        s.kind,
+        SourceKind::Book
+            | SourceKind::BookChapter
+            | SourceKind::Report
+            | SourceKind::Image
+            | SourceKind::Other
+    ) {
+        if let Some(p) = &f.publisher {
+            let same =
+                f.authors.len() == 1 && org(&f.authors[0]) && f.authors[0].family.eq_ignore_ascii_case(p);
+            if !same {
+                r = r.t(&format!(", {}", p.trim_end_matches('.')));
+            }
+        }
+    }
+    if let Some(d) = &f.doi {
+        r = r.t(&format!(" ({})", doi_url(d)));
+    } else if let Some(u) = &f.url {
+        r = r.t(&format!(" ({u})"));
+    }
+    r = r.t(".");
+    r.0
+}

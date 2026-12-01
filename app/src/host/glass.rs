@@ -105,6 +105,13 @@ impl CoreHost {
             })
     }
 
+    /// A saved figure drawn as PNG for a paper export (up to 2000 px a side).
+    pub(super) fn figure_export_png(&self, evidence_id: &str) -> Result<Vec<u8>, ErrorEnvelope> {
+        let id: Id<kinds::Evidence> = evidence_id.parse().map_err(|_| refuse("That is not a figure."))?;
+        let f = self.figure(id)?;
+        self.figure_png(&f, 2000)
+    }
+
     /// Run a command as Folio itself or as the assistant (never reachable from the window).
     fn run_as(
         &self,
@@ -340,6 +347,14 @@ impl CoreHost {
                 let png = child()
                     .and_then(|c| c.page_png(&bytes, &lib, page, px))
                     .map_err(|e| refuse(&e))?;
+                encode(json!({ "data_url": format!("data:image/png;base64,{}", super::base64(&png)) }))
+            })(),
+            // A saved figure's region, drawn in the child, for the paper editor.
+            "figure.image" => (|| {
+                let id = args["evidence_id"]
+                    .as_str()
+                    .ok_or_else(|| refuse("Which figure?"))?;
+                let png = self.figure_export_png(id)?;
                 encode(json!({ "data_url": format!("data:image/png;base64,{}", super::base64(&png)) }))
             })(),
             "figures.list" => (|| {

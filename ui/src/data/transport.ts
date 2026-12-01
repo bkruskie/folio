@@ -93,6 +93,14 @@ export interface Queries {
   "document.version": import("../contracts/DocumentVersionView").DocumentVersionView;
   /** One passage's versions: when, its words, and where they came from (as declared). */
   "segment.history": import("../contracts/SegmentHistory").SegmentHistory;
+  /** Comments on a paper, each anchored against the paper as it is now. */
+  "comments.list": import("./review.ts").CommentView[];
+  /** Two versions of a paper compared passage by passage (read-only track changes). */
+  "document.compare": import("./review.ts").Comparison;
+  /** A figure or picture made ready for the paper: image and caption(s) in the style. */
+  "figure.placement": import("./review.ts").Placement;
+  /** A saved figure's region drawn by Folio, as a data URL. */
+  "figure.image": { data_url: string };
   /** The six-step citation check in a style, with findings and fixes. */
   "citations.check": CitationCheck;
   /** The reference list in a style (all sources, or only those cited). */
@@ -136,6 +144,10 @@ export interface QueryArgs {
   "document.versions": { document_id: string };
   "document.version": { document_id: string; revision: number };
   "segment.history": { document_id: string; segment_id: string };
+  "comments.list": { document_id: string };
+  "document.compare": { document_id: string; from: number; to: number };
+  "figure.placement": import("./review.ts").PlacementRequest;
+  "figure.image": { evidence_id: string };
   "citations.check": { style?: CitationStyle };
   "references.list": { style?: CitationStyle; cited_only?: boolean };
   "citations.report": { style?: CitationStyle; format?: "markdown" | "html"; title?: string };

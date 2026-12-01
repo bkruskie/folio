@@ -141,7 +141,7 @@ pub fn markdown(doc: &Doc) -> String {
                     // Markdown numbers nested lists itself; "a." is not list syntax.
                     PKind::ListItem(_) => format!("{pad}1. {t}"),
                     PKind::Quote if p.indent > 0 => format!("> {t}"),
-                    PKind::Caption => format!("*{}*", t.trim_matches('*')),
+                    // A caption's own marks (bold label, italic title) carry its look.
                     _ => t,
                 });
             }

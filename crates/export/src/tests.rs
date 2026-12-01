@@ -1124,3 +1124,121 @@ fn links_are_found_in_text_without_trailing_punctuation() {
     assert!(md.contains("[Folio's page](https://example.org/folio)"), "{md}");
     assert!(md.contains("<https://example.org/data/2024>."));
 }
+
+fn marked(t: &str, mark: &str) -> Value {
+    json!({ "type": "text", "text": t, "marks": [{ "type": mark }] })
+}
+
+/// A figure reproduced from a source the text never cites: APA label and title above, the
+/// picture (supplied under its evidence id), and the credit note below.
+fn figure_body(style: &str) -> Value {
+    let (above, below) = if style == "ieee" {
+        (
+            None,
+            json!({ "type": "caption", "attrs": { "segmentId": "c2" }, "content": [
+                text("Fig. 1. Blame by year. Reproduced from "), cite(&["s2"], Some("45")), text(".")] }),
+        )
+    } else {
+        (
+            Some(
+                json!({ "type": "caption", "attrs": { "segmentId": "c1" }, "content": [
+                marked("Figure 1", "bold"), { "type": "hardBreak" }, marked("Blame by year", "italic")] }),
+            ),
+            json!({ "type": "caption", "attrs": { "segmentId": "c2" }, "content": [
+                marked("Note", "italic"), text(". From "), marked("Machines and blame", "italic"),
+                text(" (p. 45), by B. Abbott, 2019, Harbor Press.")] }),
+        )
+    };
+    let mut content = vec![
+        json!({ "type": "paragraph", "attrs": { "segmentId": "p" }, "content": [text("Blame moves to design.")] }),
+    ];
+    content.extend(above);
+    content.push(json!({ "type": "image", "attrs": {
+        "segmentId": "i", "assetId": "ast_whole_pdf", "evidenceId": "evd_fig", "sourceId": "s2",
+        "alt": "Bar chart of blame by year" } }));
+    content.push(below);
+    json!({ "type": "doc", "content": content })
+}
+
+fn figure_assets() -> Assets {
+    let mut a = Assets::new();
+    a.insert(
+        "evd_fig".into(),
+        Asset {
+            media_type: "image/png".into(),
+            bytes: png(),
+        },
+    );
+    a
+}
+
+#[test]
+fn figure_captions_and_credits_export_with_their_marks_and_the_source_is_listed() {
+    let render_fig = |style: &str, f: Format| {
+        render(
+            &figure_body(style),
+            &settings(style),
+            &[source(), book()],
+            &figure_assets(),
+            f,
+        )
+        .expect("render")
+    };
+    // DOCX: the picture is there; "Figure 1" bold, the title and "Note" italic, the credit
+    // upright (the Caption style no longer italicises everything); the source is a reference.
+    let parts = read_stored(&render_fig("apa7", Format::Docx)).expect("zip");
+    let get =
+        |n: &str| String::from_utf8(parts.iter().find(|(k, _)| k == n).expect(n).1.clone()).expect("utf8");
+    assert!(parts
+        .iter()
+        .any(|(k, b)| k == "word/media/image1.png" && *b == png()));
+    let doc = get("word/document.xml");
+    assert!(
+        doc.contains("<w:rPr><w:b/></w:rPr><w:t xml:space=\"preserve\">Figure 1</w:t>"),
+        "{doc}"
+    );
+    assert!(doc.contains("<w:rPr><w:i/></w:rPr><w:t xml:space=\"preserve\">Blame by year</w:t>"));
+    assert!(doc.contains("<w:rPr><w:i/></w:rPr><w:t xml:space=\"preserve\">Note</w:t>"));
+    assert!(doc.contains("<w:r><w:t xml:space=\"preserve\">. From </w:t></w:r>"));
+    assert!(
+        doc.contains("descr=\"Bar chart of blame by year\""),
+        "alt text as the picture's description"
+    );
+    let styles = get("word/styles.xml");
+    let cap = styles
+        .split("w:styleId=\"Caption\"")
+        .nth(1)
+        .expect("caption style");
+    assert!(!cap.split("</w:style>").next().unwrap_or("").contains("<w:i/>"));
+    assert!(
+        doc.contains("Abbott, B. (2019)."),
+        "a source credited only by a figure is in the references"
+    );
+
+    // PDF: words read back by PDFium, the picture placed once, the source in the references.
+    let pages = read_pdf(&render_fig("apa7", Format::Pdf));
+    let all = all_text(&pages).replace(['\r', '\n'], " ");
+    assert_eq!(pages.iter().map(|p| p.images.len()).sum::<usize>(), 1);
+    assert!(all.contains("Figure 1"), "{all}");
+    assert!(all.contains("Blame by year"));
+    assert!(
+        all.contains("Note. From Machines and blame (p. 45), by B. Abbott, 2019, Harbor Press."),
+        "{all}"
+    );
+    assert!(all.contains("Abbott, B. (2019)."));
+
+    // IEEE: the credit cites the source by its number, which only the whole paper knows.
+    let ieee = String::from_utf8(render_fig("ieee", Format::Text)).expect("utf8");
+    assert!(
+        ieee.contains("Fig. 1. Blame by year. Reproduced from [1, p. 45]."),
+        "{ieee}"
+    );
+    assert!(ieee.contains("[1] B. Abbott"), "{ieee}");
+    let pages = read_pdf(&render_fig("ieee", Format::Pdf));
+    let all = all_text(&pages).replace(['\r', '\n'], " ");
+    assert!(all.contains("Reproduced from [1, p. 45]."), "{all}");
+    // Markdown keeps the caption's own marks instead of italicising the whole line.
+    let md = String::from_utf8(render_fig("apa7", Format::Markdown)).expect("utf8");
+    assert!(md.contains("**Figure 1**"), "{md}");
+    assert!(md.contains("*Note*. From *Machines and blame* (p. 45)"), "{md}");
+}

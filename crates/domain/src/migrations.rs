@@ -64,6 +64,7 @@ pub const PROJECT: &[Migration] = &[
     crate::citecheck::CITECHECK_V1,
     crate::assistant::ASSISTANT_V1,
     crate::vision::VISION_V1,
+    crate::comments::COMMENTS_V1,
 ];
 
 /// Schema version of a fully migrated app database.

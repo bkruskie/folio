@@ -17,11 +17,13 @@ import { newId } from "../../data/ids.ts";
 /** Block node types that carry a segment id (the core's contract). */
 export const BLOCK_TYPES = [
   "paragraph", "heading", "bulletList", "orderedList", "listItem", "blockquote",
-  "table", "tableRow", "tableHeader", "tableCell", "pageBreak",
+  "table", "tableRow", "tableHeader", "tableCell", "pageBreak", "image", "caption",
 ];
 const IDS_META = "folioIds";
 /** Transactions with this meta carry the origin of what they insert (e.g. a quotation). */
 export const ORIGIN_META = "folioOrigin";
+/** Transactions with this meta insert something whose origin Folio cannot name (left unreported). */
+export const UNREPORTED_META = "folioUnreported";
 
 /** A transaction giving every block without an id, or with an id seen earlier, a new one. */
 export function ensureSegmentIds(state: EditorState): Transaction | null {
@@ -139,7 +141,7 @@ export const OriginTracker = Extension.create<object, TrackerStorage>({
     })];
   },
   onTransaction({ transaction: tr }) {
-    if (!tr.docChanged || tr.getMeta(IDS_META) || tr.getMeta("history$")) return;
+    if (!tr.docChanged || tr.getMeta(IDS_META) || tr.getMeta("history$") || tr.getMeta(UNREPORTED_META)) return;
     const ui = tr.getMeta("uiEvent") as string | undefined;
     let origin: ChangeOrigin | null = (tr.getMeta(ORIGIN_META) as ChangeOrigin | undefined) ?? null;
     if (!origin && ui === "paste") origin = this.storage.nextPaste ?? { type: "pasted_external", url: null };
