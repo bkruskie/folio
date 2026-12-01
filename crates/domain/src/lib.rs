@@ -18,6 +18,7 @@
 pub mod assets;
 pub mod audit;
 pub mod authz;
+pub mod capture;
 pub mod claims;
 pub mod fileintel;
 pub mod migrations;

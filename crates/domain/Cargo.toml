@@ -21,6 +21,7 @@ thiserror.workspace = true
 [dev-dependencies]
 tempfile.workspace = true
 regex.workspace = true
+extractor = { path = "../extractor" }
 
 [lints]
 workspace = true

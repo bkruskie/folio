@@ -242,6 +242,9 @@ pub enum EvidenceAuthor {
         #[ts(type = "string")]
         session_id: crate::Id<crate::kinds::AiSession>,
     },
+    /// Folio Capture: a passage the student selected in their browser, proposed by Folio for the
+    /// student to accept. Never accepted on its own.
+    Capture,
 }
 
 /// Proposed evidence waits for the student; accepted evidence can be cited; rejected is kept

@@ -26,6 +26,8 @@ fn main() {
             "pick_label_image",
             "smoke_import_fixture",
             "journey_import",
+            "capture_set_enabled",
+            "capture_pairing_code",
             "app_ready",
             "smoke_report",
         ]),

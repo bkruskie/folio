@@ -1,0 +1,15 @@
+/* Folio's look: warm cream, ink blue. Text contrast is at least 4.5:1 on the cream. */
+:root { --cream: #fbf7ee; --ink: #1c2b4d; --text: #2a2723; --muted: #5d574e; --line: #e4dccb; --bad: #8a2a1a; }
+body { margin: 0; width: 280px; font: 14px/1.45 system-ui, sans-serif; background: var(--cream); color: var(--text); }
+header { padding: 10px 14px; border-bottom: 1px solid var(--line); color: var(--ink); font-size: 15px; }
+section, #message { padding: 8px 14px; }
+p { margin: 4px 0 8px; }
+label { display: block; color: var(--muted); font-size: 12px; margin-bottom: 4px; }
+input { width: 7em; font: 18px/1.2 ui-monospace, monospace; letter-spacing: 2px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--text); }
+button { display: block; width: 100%; margin: 6px 0; padding: 8px 10px; border: 1px solid var(--ink); border-radius: 8px; background: var(--ink); color: #fff; font: inherit; cursor: pointer; text-align: left; }
+form button { display: inline-block; width: auto; margin-left: 6px; }
+button.quiet { background: transparent; color: var(--ink); border-color: var(--line); font-size: 12px; }
+button:disabled { opacity: .6; cursor: progress; }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+#message.bad { color: var(--bad); }
+footer { padding: 8px 14px 10px; color: var(--muted); font-size: 12px; border-top: 1px solid var(--line); }
