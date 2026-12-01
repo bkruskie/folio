@@ -195,6 +195,7 @@ fn pdf_extractor() -> Extractor {
         Ok(Extracted {
             text,
             segments: segs.into_iter().map(|s| (s.text, s.locator)).collect(),
+            ..Default::default()
         })
     })
 }

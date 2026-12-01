@@ -82,12 +82,24 @@ pub const ASSETS_V2_PAGES: Migration = Migration {
     sql: "ALTER TABLE asset_segments ADD COLUMN page INTEGER CHECK (page IS NULL OR page > 0);",
 };
 
-/// One extracted segment, before it is stored.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+/// What extraction produced, before it is stored.
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Extracted {
     /// The whole extracted text.
     pub text: String,
     pub segments: Vec<(String, TextLocator)>,
+    /// Where the text came from: the file's own text, or OCR (less certain), or none.
+    #[serde(default)]
+    pub text_origin: csm::TextOrigin,
+    /// For a picture: its facts and thumbnail, read in the extractor child.
+    #[serde(default)]
+    pub image: Option<crate::vision::ImageMeta>,
+    /// Pictures found on PDF pages.
+    #[serde(default)]
+    pub figures: Vec<csm::FigureArea>,
+    /// A PDF's page count.
+    #[serde(default)]
+    pub pages: Option<u32>,
 }
 
 /// How text is extracted from a stored blob. The app runs a sandboxed child process; tests may
@@ -376,8 +388,12 @@ fn import_job(ctx: &JobCtx<'_>, input: &Value) -> Result<Value, JobFailure> {
     if meta.len() > MAX_IMPORT_BYTES {
         return Err(fail("This file is larger than 256 MB, the import limit."));
     }
-    let media_type = media_type_for(&path)
-        .ok_or_else(|| fail("Only .txt, .md, .json and .pdf files can be imported for now."))?;
+    let media_type = media_type_for(&path).ok_or_else(|| {
+        fail("Only .txt, .md, .json, .pdf, .png, .jpg and .webp files can be imported for now.")
+    })?;
+    if crate::vision::is_image(media_type) && meta.len() > crate::vision::MAX_IMAGE_BYTES {
+        return Err(fail("This picture is larger than 64 MB, the limit for pictures."));
+    }
 
     // 2. Stream into the project's blob store with counted byte progress.
     let dir = crate::project::project_dir(ctx.data_root(), project);
@@ -391,7 +407,7 @@ fn import_job(ctx: &JobCtx<'_>, input: &Value) -> Result<Value, JobFailure> {
     ctx.progress(0, Some(total))?;
     // 3. The content is checked while it streams (never trust an extension alone): a file that
     //    is not what it claims stops the copy, and nothing is stored.
-    let checked = Validating::new(file, media_type == "application/pdf");
+    let checked = Validating::new(file, Check::for_type(media_type));
     let mut cancelled = false;
     let stored = blobs.put_reader_with_progress(checked, |n| {
         let ok = ctx.progress(n.min(total), Some(total)).is_ok();
@@ -589,6 +605,7 @@ fn store_text(
             "UPDATE assets SET text = ?1 WHERE id = ?2",
             params![x.text, id.to_string()],
         )?;
+        crate::vision::store_visual(conn, id, x.text_origin, x.image.as_ref(), &x.figures, x.pages)?;
         set_extraction(conn, &Actor::System, corr, id, ExtractionState::Extracted, None)?;
         Ok::<_, AssetError>(())
     })();
@@ -686,25 +703,70 @@ pub fn media_type_for(path: &Path) -> Option<&'static str> {
         "md" | "markdown" => Some("text/markdown"),
         "json" => Some("application/json"),
         "pdf" => Some("application/pdf"),
+        "png" => Some("image/png"),
+        "jpg" | "jpeg" => Some("image/jpeg"),
+        "webp" => Some("image/webp"),
         _ => None,
     }
 }
 
-/// A reader that checks content as it passes: PDF files must start with `%PDF-`; text must be
-/// valid UTF-8 (checked across chunk boundaries). Invalid content fails the read with
-/// `InvalidData` and a user-facing reason.
+/// What a file's content must look like for its type.
+#[derive(Clone, Copy)]
+enum Check {
+    /// UTF-8 text.
+    Utf8,
+    /// A signature at the start of the file (PDF, pictures): `ok` judges the first `len` bytes.
+    Magic {
+        len: usize,
+        ok: fn(&[u8]) -> bool,
+        msg: &'static str,
+    },
+}
+
+impl Check {
+    fn for_type(media_type: &str) -> Self {
+        match media_type {
+            "application/pdf" => Check::Magic {
+                len: 5,
+                ok: |h| h == b"%PDF-",
+                msg: "This file is named .pdf but is not a PDF.",
+            },
+            "image/png" => Check::Magic {
+                len: 8,
+                ok: |h| h == b"\x89PNG\r\n\x1a\n",
+                msg: "This file is named .png but is not a PNG picture.",
+            },
+            "image/jpeg" => Check::Magic {
+                len: 3,
+                ok: |h| h == [0xFF, 0xD8, 0xFF],
+                msg: "This file is named .jpg but is not a JPEG picture.",
+            },
+            "image/webp" => Check::Magic {
+                len: 12,
+                ok: |h| &h[..4] == b"RIFF" && &h[8..12] == b"WEBP",
+                msg: "This file is named .webp but is not a WebP picture.",
+            },
+            _ => Check::Utf8,
+        }
+    }
+}
+
+/// A reader that checks content as it passes: PDFs and pictures must start with their
+/// signature; text must be valid UTF-8 (checked across chunk boundaries). Invalid content fails
+/// the read with `InvalidData` and a user-facing reason. Pictures are never decoded here: that
+/// happens only in the limited extractor child.
 struct Validating<R> {
     inner: R,
-    pdf: bool,
+    check: Check,
     head: Vec<u8>,
     carry: Vec<u8>,
 }
 
 impl<R: Read> Validating<R> {
-    fn new(inner: R, pdf: bool) -> Self {
+    fn new(inner: R, check: Check) -> Self {
         Self {
             inner,
-            pdf,
+            check,
             head: Vec::new(),
             carry: Vec::new(),
         }
@@ -717,13 +779,12 @@ impl<R: Read> Validating<R> {
 impl<R: Read> Read for Validating<R> {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         let n = self.inner.read(buf)?;
-        if self.pdf {
-            if self.head.len() < 5 {
-                let take = (5 - self.head.len()).min(n);
+        if let Check::Magic { len, ok, msg } = self.check {
+            if self.head.len() < len {
+                let take = (len - self.head.len()).min(n);
                 self.head.extend_from_slice(&buf[..take]);
-                let ok_so_far = b"%PDF-".starts_with(&self.head);
-                if !ok_so_far || (n == 0 && self.head.len() < 5) {
-                    return Err(Self::invalid("This file is named .pdf but is not a PDF."));
+                if self.head.len() == len && !ok(&self.head) || (n == 0 && self.head.len() < len) {
+                    return Err(Self::invalid(msg));
                 }
             }
             return Ok(n);

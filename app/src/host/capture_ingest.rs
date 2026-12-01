@@ -433,6 +433,7 @@ mod tests {
                 Ok(domain::assets::Extracted {
                     text,
                     segments: segs.into_iter().map(|s| (s.text, s.locator)).collect(),
+                    ..Default::default()
                 })
             });
         h.start_background(std::sync::Arc::new(|| {}), ex).expect("bg");

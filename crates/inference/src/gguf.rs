@@ -236,6 +236,77 @@ pub fn read(path: &Path) -> Result<GgufInfo, GgufError> {
     parse(BufReader::with_capacity(1 << 16, f), size)
 }
 
+/// A vision projector (`mmproj`) file, as its header describes it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectorInfo {
+    pub projector_type: Option<String>,
+    pub file_size: u64,
+}
+
+/// Read a vision projector's header: it must be a GGUF of architecture `clip` with a vision
+/// encoder. Anything else is refused (a chat model, an audio-only projector, a damaged file).
+pub fn read_projector(path: &Path) -> Result<ProjectorInfo, GgufError> {
+    let mut f = std::fs::File::open(path).map_err(|e| GgufError::Io(e.to_string()))?;
+    let size = f
+        .seek(SeekFrom::End(0))
+        .map_err(|e| GgufError::Io(e.to_string()))?;
+    f.seek(SeekFrom::Start(0))
+        .map_err(|e| GgufError::Io(e.to_string()))?;
+    parse_projector(BufReader::with_capacity(1 << 16, f), size)
+}
+
+pub fn parse_projector(src: impl Read, size: u64) -> Result<ProjectorInfo, GgufError> {
+    let mut r = R {
+        inner: src,
+        pos: 0,
+        size,
+    };
+    if r.bytes(4).map_err(|_| GgufError::NotGguf)? != MAGIC {
+        return Err(GgufError::NotGguf);
+    }
+    let version = r.u32()?;
+    if !(2..=3).contains(&version) {
+        return Err(GgufError::Version(version));
+    }
+    let tensor_count = r.u64()?;
+    let kv_count = r.u64()?;
+    if tensor_count > size / 24 || kv_count > size / 12 {
+        return Err(GgufError::Damaged("counts larger than the file allows".into()));
+    }
+    let mut kv: BTreeMap<String, Val> = BTreeMap::new();
+    for _ in 0..kv_count {
+        let key = r
+            .string(MAX_KEY)?
+            .ok_or_else(|| GgufError::Damaged("a metadata key is too long".into()))?;
+        let ty = r.u32()?;
+        let v = r.value(ty, 0)?;
+        kv.insert(key, v);
+    }
+    match kv.get("general.architecture") {
+        Some(Val::Str(a)) if a == "clip" => {}
+        Some(Val::Str(_)) => {
+            return Err(GgufError::Damaged(
+                "this is not a vision projector (mmproj) file".into(),
+            ))
+        }
+        _ => return Err(GgufError::Missing("its architecture")),
+    }
+    if !matches!(kv.get("clip.has_vision_encoder"), Some(Val::Bool(true))) {
+        return Err(GgufError::Damaged("this projector has no vision encoder".into()));
+    }
+    let projector_type = match kv
+        .get("clip.projector_type")
+        .or_else(|| kv.get("clip.vision.projector_type"))
+    {
+        Some(Val::Str(t)) => Some(t.chars().take(64).collect()),
+        _ => None,
+    };
+    Ok(ProjectorInfo {
+        projector_type,
+        file_size: size,
+    })
+}
+
 /// Parse a GGUF header from `src`, a stream of a file of `size` bytes.
 pub fn parse(src: impl Read, size: u64) -> Result<GgufInfo, GgufError> {
     let mut r = R {

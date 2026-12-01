@@ -19,6 +19,7 @@ pub mod capture_server;
 pub mod extract;
 pub mod host;
 pub mod models;
+pub mod ocr;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -609,6 +610,35 @@ fn pick_label_image(app: tauri::AppHandle, model_id: String) {
         });
 }
 
+/// Opens the native file picker for a vision model's projector (mmproj GGUF) and pairs it with
+/// a registered model (Glass Screen). The path never comes from the window.
+#[tauri::command]
+fn pick_projector_dialog(app: tauri::AppHandle, model_id: String) {
+    use tauri_plugin_dialog::DialogExt;
+    let Ok(model) = model_id.parse::<csm::Id<csm::kinds::ModelProfile>>() else {
+        return;
+    };
+    let handle = app.clone();
+    app.dialog()
+        .file()
+        .set_title("Choose the vision projector (mmproj GGUF) for this model")
+        .add_filter("Vision projector (GGUF)", &["gguf"])
+        .pick_file(move |picked| {
+            let Some(path) = picked.and_then(|p| p.into_path().ok()) else {
+                return;
+            };
+            let Some(host) = handle.try_state::<CoreHost>() else {
+                return;
+            };
+            match host.set_projector_path(model, &path) {
+                Ok((_, events)) => emit_all(&handle, events),
+                Err(e) => {
+                    let _ = handle.emit("model://refused", &e);
+                }
+            }
+        });
+}
+
 /// GGUF files dropped on the window are models: copy them into the models folder and register
 /// them (trusted path, from Rust), then tell the window which, so Model Center can put a single
 /// dropped model in the bay.
@@ -833,6 +863,7 @@ pub fn run() {
             identify_file_dialog,
             open_models_folder,
             pick_label_image,
+            pick_projector_dialog,
             smoke_import_fixture,
             journey_import,
             capture_set_enabled,
@@ -925,6 +956,7 @@ pub fn run() {
                 }
             });
             let pdfium = extract::locate_pdfium(app.path().resource_dir().ok().as_deref());
+            host::set_pdfium(pdfium.clone());
             if let Err(why) = &pdfium {
                 tracing::warn!(reason = %why, "PDF text extraction is unavailable");
             }

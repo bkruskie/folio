@@ -31,6 +31,7 @@ export const tauriTransport: CoreTransport = {
   onBackupDone: (cb) => listenTo<import("./transport.ts").BackupDone>("backup://done", cb),
   openModelsFolder: () => invoke<void>("open_models_folder"),
   pickLabelImage: (modelId) => invoke<void>("pick_label_image", { modelId }),
+  pickProjectorDialog: (modelId) => invoke<void>("pick_projector_dialog", { modelId }),
   onModelDropped: (cb) => listenTo<{ ids: string[] }>("model://dropped", cb),
   onModelRefused: (cb) => listenTo<import("../contracts/ErrorEnvelope").ErrorEnvelope>("model://refused", cb),
   onModelCopy: (cb) => listenTo<import("./transport.ts").ModelCopy>("model://copy", cb),

@@ -13,6 +13,7 @@ import { packagesFrom, type PackagesApi } from "./data/packages.ts";
 import { documentsFrom, type DocumentsApi } from "./data/documents.ts";
 import { citationsFrom, type CitationsApi } from "./data/citations.ts";
 import { assistantFrom, type AssistantApi } from "./data/assistant.ts";
+import { visionFrom, type VisionApi } from "./data/vision.ts";
 import { watchStateMotion } from "./motion/watch.ts";
 
 const root = document.getElementById("root");
@@ -31,6 +32,7 @@ let packages: PackagesApi | null = null;
 let documents: DocumentsApi | null = null;
 let citations: CitationsApi | null = null;
 let assistant: AssistantApi | null = null;
+let vision: VisionApi | null = null;
 if (core.kind === "connected") {
   const { tauriTransport } = await import("./data/tauri.ts");
   settings = settingsFrom(tauriTransport);
@@ -43,6 +45,7 @@ if (core.kind === "connected") {
   documents = documentsFrom(tauriTransport);
   citations = citationsFrom(tauriTransport);
   assistant = assistantFrom(tauriTransport);
+  vision = visionFrom(tauriTransport);
 }
 
 watchStateMotion(document.body);
@@ -50,7 +53,7 @@ watchStateMotion(document.body);
 createRoot(root).render(
   <StrictMode>
     {projects?.kind === "core"
-      ? <App projects={projects} sources={sources} research={research} provenance={provenance} capture={capture} packages={packages} documents={documents} citations={citations} assistant={assistant} />
+      ? <App projects={projects} sources={sources} research={research} provenance={provenance} capture={capture} packages={packages} documents={documents} citations={citations} assistant={assistant} vision={vision} />
       : <App unavailable={core.kind === "unavailable" ? core.reason : "The Folio core is not connected."} />}
   </StrictMode>,
 );

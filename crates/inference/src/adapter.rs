@@ -57,6 +57,9 @@ pub struct ChatRequest {
     pub cache_prompt: bool,
     /// Keep generating past the model's end-of-answer token (benchmarks: a fixed length).
     pub ignore_eos: bool,
+    /// Pictures for a vision model (PNG or JPEG bytes), placed at the start of the last user
+    /// message. The server must have been started with a projector (`--mmproj`).
+    pub images: Vec<Vec<u8>>,
 }
 
 impl ChatRequest {
@@ -70,8 +73,43 @@ impl ChatRequest {
             stall_timeout: Duration::from_secs(600),
             cache_prompt: true,
             ignore_eos: false,
+            images: Vec::new(),
         }
     }
+}
+
+/// The marker the pinned server replaces with a picture. Newer builds pick their own marker and
+/// report it in `/props` (`media_marker`); this is the library default.
+pub const DEFAULT_MEDIA_MARKER: &str = "<__media__>";
+
+/// The marker this server launch uses for pictures, from `/props`, or the library default.
+pub fn media_marker(ep: &Endpoint) -> String {
+    get_json(ep, "/props", Duration::from_secs(10))
+        .ok()
+        .filter(|(status, _)| *status == 200)
+        .and_then(|(_, t)| serde_json::from_str::<Value>(&t).ok())
+        .and_then(|v| v["media_marker"].as_str().map(str::to_string))
+        .filter(|m| !m.is_empty())
+        .unwrap_or_else(|| DEFAULT_MEDIA_MARKER.to_string())
+}
+
+/// Messages with one picture marker per image at the start of the last user message. Any marker
+/// already in the text (pasted or quoted from a source) is removed first, so only Folio decides
+/// where pictures go.
+pub fn with_media_markers(messages: &[Message], images: usize, marker: &str) -> Vec<Message> {
+    let mut out: Vec<Message> = messages
+        .iter()
+        .map(|m| Message {
+            role: m.role.clone(),
+            content: m.content.replace(marker, "").replace(DEFAULT_MEDIA_MARKER, ""),
+        })
+        .collect();
+    if images > 0 {
+        if let Some(last) = out.iter_mut().rev().find(|m| m.role == "user") {
+            last.content = format!("{}\n{}", marker.repeat(images), last.content);
+        }
+    }
+    out
 }
 
 /// Pieces of text received since the last batch, with running counts.
@@ -140,6 +178,18 @@ const MAX_STREAM_BYTES: usize = 64 * 1024 * 1024;
 
 /// The `/completion` request body for an already rendered prompt.
 pub fn body(req: &ChatRequest, prompt: &str) -> Result<Value, InferError> {
+    use base64::Engine;
+    // With pictures, the pinned server takes `{prompt_string, multimodal_data: [base64]}`.
+    let prompt = if req.images.is_empty() {
+        json!(prompt)
+    } else {
+        let data: Vec<String> = req
+            .images
+            .iter()
+            .map(|i| base64::engine::general_purpose::STANDARD.encode(i))
+            .collect();
+        json!({ "prompt_string": prompt, "multimodal_data": data })
+    };
     let mut b = json!({
         "prompt": prompt,
         "stream": true,
@@ -210,7 +260,16 @@ pub fn chat(
     if let Some(s) = &req.schema {
         schema::check_schema(s).map_err(InferError::Schema)?;
     }
-    let prompt = render(ep, &req.messages, cancel)?;
+    let prompt = if req.images.is_empty() {
+        render(ep, &req.messages, cancel)?
+    } else {
+        let marker = media_marker(ep);
+        render(
+            ep,
+            &with_media_markers(&req.messages, req.images.len(), &marker),
+            cancel,
+        )?
+    };
     let payload = serde_json::to_vec(&body(req, &prompt)?).map_err(|e| InferError::Schema(e.to_string()))?;
     let http = Request {
         method: "POST",

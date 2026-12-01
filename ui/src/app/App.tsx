@@ -26,6 +26,8 @@ import type { CitationsApi } from "../data/citations.ts";
 import { CitationCheck } from "./CitationCheck.tsx";
 import type { AssistantApi } from "../data/assistant.ts";
 import { AssistantPanel } from "./AssistantPanel.tsx";
+import type { VisionApi } from "../data/vision.ts";
+import { GlassScreen, isVisual } from "./GlassScreen.tsx";
 import "./app.css";
 
 export interface AppProps {
@@ -41,6 +43,8 @@ export interface AppProps {
   /** The six-step citation check and reference lists. */
   citations?: CitationsApi | null;
   assistant?: AssistantApi | null;
+  /** Glass Screen: pictures, PDF pages and figures. */
+  vision?: VisionApi | null;
   /** Why there is no core (browser preview). */
   unavailable?: string;
 }
@@ -52,7 +56,7 @@ const KIND_WORD: Record<EvidenceKind, string> = {
   quote: "Quote", paraphrase: "Paraphrase", statistic: "Statistic", figure: "Figure", observation: "Your observation",
 };
 
-export function App({ projects, sources, research, provenance, capture, packages, documents, citations, assistant, unavailable }: AppProps) {
+export function App({ projects, sources, research, provenance, capture, packages, documents, citations, assistant, vision, unavailable }: AppProps) {
   const [centerTab, setCenterTab] = useState<"paper" | "source">("paper");
   const [rightTab, setRightTab] = useState<"evidence" | "assistant">("evidence");
   const [list, setList] = useState<ProjectSummary[]>([]);
@@ -215,7 +219,10 @@ export function App({ projects, sources, research, provenance, capture, packages
             : !open ? <div className="fo-empty"><p>Open a project or start a new one. Each project keeps its own sources, evidence and record.</p></div>
             : documents && centerTab === "paper" ? <Paper api={documents} projectId={open.id} evidence={evidence} claims={claims} onProblem={fail} />
             : !reading ? <div className="fo-empty"><p>Choose a source to read it. Select a passage to save it as evidence, with its exact place.</p></div>
-            : <Reader text={reading} onPick={setPicked} picked={picked} onSave={save} />}
+            : <>
+              {vision && open && isVisual(reading.asset.media_type) ? <GlassScreen api={vision} projectId={open.id} asset={reading.asset} onNotice={setNotice} /> : null}
+              <Reader text={reading} onPick={setPicked} picked={picked} onSave={save} />
+            </>}
         </main>
 
         {open ? (

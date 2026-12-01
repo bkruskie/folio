@@ -52,6 +52,7 @@ fn config(dir: PathBuf, manifest: Manifest) -> ServerConfig {
             healthy_after: Duration::from_secs(5),
         },
         embedding: false,
+        projector: None,
     }
 }
 

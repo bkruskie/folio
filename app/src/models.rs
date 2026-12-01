@@ -52,6 +52,8 @@ struct Loaded {
     context: u64,
     threads: u32,
     watching: Arc<AtomicBool>,
+    /// Started with a vision projector (`--mmproj`): it accepts pictures.
+    projector: bool,
 }
 
 pub struct ModelRuntime {
@@ -174,6 +176,26 @@ impl ModelRuntime {
         available_bytes: u64,
         threads: u32,
     ) -> Result<RuntimeStatus, ErrorEnvelope> {
+        self.load_with_projector(model, context, available_bytes, threads, None)
+    }
+
+    /// Is the loaded model started with a vision projector, so it can read pictures?
+    pub fn loaded_vision(&self) -> Option<Id<kinds::ModelProfile>> {
+        self.loaded
+            .lock()
+            .ok()
+            .and_then(|l| l.as_ref().filter(|l| l.projector).map(|l| l.model_id))
+    }
+
+    /// As [`Self::load`], with a vision projector (Glass Screen) when the model has one.
+    pub fn load_with_projector(
+        &self,
+        model: &ModelRecord,
+        context: u64,
+        available_bytes: u64,
+        threads: u32,
+        projector: Option<PathBuf>,
+    ) -> Result<RuntimeStatus, ErrorEnvelope> {
         let (Some(dir), Some(manifest)) = (self.dir.clone(), self.manifest.clone()) else {
             return Err(refuse(
                 "The local model server is not included in this build of Folio.",
@@ -226,6 +248,7 @@ impl ModelRuntime {
             log_file: Some(self.logs.join("llama-server.log")),
             restart: RestartPolicy::default(),
             embedding: false,
+            projector: projector.clone(),
         };
         let server = Arc::new(LlamaServer::start(cfg));
         let watching = Arc::new(AtomicBool::new(true));
@@ -235,6 +258,7 @@ impl ModelRuntime {
             context,
             threads: threads.max(1),
             watching: watching.clone(),
+            projector: projector.is_some(),
         };
         if let Ok(mut slot) = self.loaded.lock() {
             *slot = Some(l);

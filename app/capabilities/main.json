@@ -19,6 +19,7 @@
     "allow-restore-backup",
     "allow-identify-file-dialog",
     "allow-pick-label-image",
+    "allow-pick-projector-dialog",
     "allow-app-ready",
     "allow-smoke-report",
     "allow-smoke-import-fixture",

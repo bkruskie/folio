@@ -72,29 +72,25 @@ pub fn locate_pdfium(resource_dir: Option<&Path>) -> Result<PathBuf, String> {
     Ok(found)
 }
 
-pub fn process_extractor(pdfium: Result<PathBuf, String>) -> Extractor {
-    Arc::new(move |path: &Path, media_type: &str| {
-        let pdf_lib = if media_type == "application/pdf" {
-            Some(pdfium.clone()?)
-        } else {
-            None
-        };
-        let exe = std::env::current_exe().map_err(|_| "Folio could not find its own program.".to_string())?;
-        let bytes = std::fs::read(path).map_err(|_| "The stored copy could not be read.".to_string())?;
-        let limits = Limits {
-            memory_bytes: 1024 * 1024 * 1024,
-            cpu_time: Duration::from_secs(120),
-            wall_time: Duration::from_secs(180),
-            // The answer holds the text twice (whole and segmented) plus JSON escaping.
-            max_output_bytes: (bytes.len() * 6).max(8 * 1024 * 1024),
-        };
-        let out = run_limited(
-            &exe,
-            &[EXTRACT_ARG.to_string()],
-            &extractor::request_bytes_with(media_type, &bytes, pdf_lib.as_deref()),
-            &limits,
-        )
-        .map_err(|e| match e {
+/// How to start the limited extractor child: this program with `--extract` in the app; the
+/// standalone `folio-extractor` in tests.
+#[derive(Debug, Clone)]
+pub struct Child {
+    pub exe: PathBuf,
+    pub args: Vec<String>,
+}
+
+impl Child {
+    pub fn current() -> Result<Self, String> {
+        Ok(Self {
+            exe: std::env::current_exe().map_err(|_| "Folio could not find its own program.".to_string())?,
+            args: vec![EXTRACT_ARG.to_string()],
+        })
+    }
+
+    /// Run one request in the child under limits and parse its answer.
+    pub fn ask(&self, request: &[u8], limits: &Limits) -> Result<extractor::Response, String> {
+        let out = run_limited(&self.exe, &self.args, request, limits).map_err(|e| match e {
             RunError::TimedOut(_) => "Extraction took too long and was stopped.".to_string(),
             RunError::OutputTooLarge(_) => {
                 "Extraction produced more text than allowed and was stopped.".to_string()
@@ -104,15 +100,181 @@ pub fn process_extractor(pdfium: Result<PathBuf, String>) -> Extractor {
             }
             RunError::Spawn(_) | RunError::Limits(_) => "The extractor could not be started.".to_string(),
         })?;
-        match extractor::parse_response(&out)? {
-            extractor::Response::Extracted { text, segments, .. } => {
+        extractor::parse_response(&out)
+    }
+
+    /// Cut a region out of a picture or PDF page as PNG (drawn in the child, under limits).
+    pub fn region_png(
+        &self,
+        media_type: &str,
+        bytes: &[u8],
+        pdfium: Option<&Path>,
+        page: Option<u32>,
+        region: [f32; 4],
+        max_px: u32,
+    ) -> Result<Vec<u8>, String> {
+        let req = extractor::region_request_bytes(media_type, bytes, pdfium, page, region, max_px);
+        self.png_answer(&req)
+    }
+
+    /// Draw one PDF page as PNG (in the child, under limits).
+    pub fn page_png(&self, bytes: &[u8], pdfium: &Path, page: u32, max_px: u32) -> Result<Vec<u8>, String> {
+        self.png_answer(&extractor::render_request_bytes(bytes, pdfium, page, max_px))
+    }
+
+    fn png_answer(&self, req: &[u8]) -> Result<Vec<u8>, String> {
+        use base64::Engine;
+        match self.ask(req, &draw_limits())? {
+            extractor::Response::Rendered { png, .. } => base64::engine::general_purpose::STANDARD
+                .decode(png)
+                .map_err(|_| "The extractor returned an unreadable picture.".to_string()),
+            extractor::Response::Refused { reason, .. } => Err(reason),
+            extractor::Response::Extracted { .. } => Err("The extractor answered the wrong question.".into()),
+        }
+    }
+}
+
+fn draw_limits() -> Limits {
+    Limits {
+        memory_bytes: 1024 * 1024 * 1024,
+        cpu_time: Duration::from_secs(60),
+        wall_time: Duration::from_secs(90),
+        max_output_bytes: 64 * 1024 * 1024,
+    }
+}
+
+/// Most scanned pages read by OCR in one extraction.
+pub const MAX_OCR_PAGES: u32 = 300;
+
+/// The app's extractor: the child for reading files, and Tesseract (when installed) for pictures
+/// and PDFs without a text layer.
+pub fn process_extractor(pdfium: Result<PathBuf, String>) -> Extractor {
+    extractor_with(Child::current, pdfium, crate::ocr::locate)
+}
+
+/// The extractor, with how to start the child and how to find OCR given (tests pass their own).
+pub fn extractor_with(
+    child: impl Fn() -> Result<Child, String> + Send + Sync + 'static,
+    pdfium: Result<PathBuf, String>,
+    ocr: impl Fn() -> Result<PathBuf, String> + Send + Sync + 'static,
+) -> Extractor {
+    Arc::new(move |path: &Path, media_type: &str| {
+        let pdf_lib = if media_type == "application/pdf" {
+            Some(pdfium.clone()?)
+        } else {
+            None
+        };
+        let child = child()?;
+        let bytes = std::fs::read(path).map_err(|_| "The stored copy could not be read.".to_string())?;
+        let limits = Limits {
+            memory_bytes: 1024 * 1024 * 1024,
+            cpu_time: Duration::from_secs(120),
+            wall_time: Duration::from_secs(180),
+            // The answer holds the text twice (whole and segmented) plus JSON escaping.
+            max_output_bytes: (bytes.len() * 6).max(8 * 1024 * 1024),
+        };
+        let answer = child.ask(
+            &extractor::request_bytes_with(media_type, &bytes, pdf_lib.as_deref()),
+            &limits,
+        )?;
+        match answer {
+            extractor::Response::Extracted {
+                text,
+                segments,
+                image,
+                figures,
+                pages,
+                ..
+            } => {
                 extractor::verify(&text, &segments)?;
-                Ok(Extracted {
+                let figures = figures
+                    .into_iter()
+                    .map(|f| csm::FigureArea {
+                        page: Some(f.page),
+                        x: f.x,
+                        y: f.y,
+                        w: f.w,
+                        h: f.h,
+                    })
+                    .collect();
+                let mut x = Extracted {
                     text,
                     segments: segments.into_iter().map(|s| (s.text, s.locator)).collect(),
+                    figures,
+                    pages,
+                    ..Default::default()
+                };
+                if let Some(info) = image {
+                    use base64::Engine;
+                    x.image = Some(domain::vision::ImageMeta {
+                        format: info.format,
+                        width: info.width,
+                        height: info.height,
+                        thumbnail_png: base64::engine::general_purpose::STANDARD
+                            .decode(info.thumbnail_png)
+                            .unwrap_or_default(),
+                    });
+                    // A picture's words come only from OCR, marked as such; without OCR it has none.
+                    x.text_origin = csm::TextOrigin::None;
+                    if let Ok(tess) = ocr() {
+                        let png =
+                            child.region_png(media_type, &bytes, None, None, [0.0, 0.0, 1.0, 1.0], 4000)?;
+                        let read = crate::ocr::read_png(&tess, &png)?;
+                        if !read.trim().is_empty() {
+                            let (text, segs) = extractor::join_pages(&[read])?;
+                            x.text = text;
+                            // A picture has no pages.
+                            x.segments = segs
+                                .into_iter()
+                                .map(|s| {
+                                    let mut l = s.locator;
+                                    l.page = None;
+                                    (s.text, l)
+                                })
+                                .collect();
+                        }
+                        x.text_origin = csm::TextOrigin::Ocr;
+                    }
+                }
+                Ok(x)
+            }
+            extractor::Response::Refused {
+                reason, code, pages, ..
+            } => {
+                let (Some("no_text_layer"), Some(n), Some(lib)) = (code.as_deref(), pages, pdf_lib) else {
+                    return Err(reason);
+                };
+                // A scanned PDF: draw each page in the child and read it with OCR.
+                let tess = ocr().map_err(|_| {
+                    "This PDF has no text layer (it may be a scanned image). OCR unavailable: install Tesseract so Folio can read it."
+                        .to_string()
+                })?;
+                if n > MAX_OCR_PAGES {
+                    return Err(format!(
+                        "This scanned PDF has more than {MAX_OCR_PAGES} pages, the limit for text recognition."
+                    ));
+                }
+                let mut texts = Vec::with_capacity(n as usize);
+                for page in 1..=n {
+                    let png = child.page_png(&bytes, &lib, page, 2400)?;
+                    texts.push(crate::ocr::read_png(&tess, &png)?);
+                }
+                if texts.iter().all(|t| t.trim().is_empty()) {
+                    return Err(
+                        "This PDF has no text layer, and text recognition found no words in it.".into(),
+                    );
+                }
+                let (text, segs) = extractor::join_pages(&texts)?;
+                extractor::verify(&text, &segs)?;
+                Ok(Extracted {
+                    text,
+                    segments: segs.into_iter().map(|s| (s.text, s.locator)).collect(),
+                    text_origin: csm::TextOrigin::Ocr,
+                    pages: Some(n),
+                    ..Default::default()
                 })
             }
-            extractor::Response::Refused { reason, .. } => Err(reason),
+            extractor::Response::Rendered { .. } => Err("The extractor answered the wrong question.".into()),
         }
     })
 }
