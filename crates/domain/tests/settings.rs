@@ -200,3 +200,46 @@ fn unreadable_saved_settings_are_reported_not_silently_reset() {
     let e = settings::appearance(core.app_db().conn()).expect_err("corrupt");
     assert_eq!(e.code, ErrorCode::StorageCorrupt);
 }
+
+#[test]
+fn model_roles_are_the_students_choice_and_survive_a_restart() {
+    let fx = Fx::new();
+    let roles = json!({
+        "writing": { "backend": "ollama", "model": "qwen2.5:7b", "port": 11434 },
+        "reasoning": null, "vision": null,
+        "embeddings": { "backend": "lm_studio", "model": "nomic-embed", "port": null }
+    });
+    let mut c = CommandEnvelope::new(settings::SET_MODEL_ROLES, None, roles.clone());
+    c.target = Some(Target {
+        record_id: "model_roles".into(),
+        expected_revision: Some(Revision(0)),
+    });
+    {
+        let mut core = fx.core();
+        assert_eq!(
+            settings::model_roles(core.app_db().conn()).expect("r").revision,
+            Revision(0)
+        );
+        let bot = Session::new(Actor::Assistant {
+            session_id: Id::<kinds::AiSession>::new(),
+        });
+        assert_eq!(
+            core.execute(&bot, &c).expect_err("assistant").code,
+            ErrorCode::AuthDenied
+        );
+        core.execute(&user(), &c).expect("saved");
+        assert_eq!(
+            core.execute(&user(), &c).expect_err("stale").code,
+            ErrorCode::ConflictStaleRevision
+        );
+    }
+    let core = fx.core();
+    let v = settings::model_roles(core.app_db().conn()).expect("read");
+    assert_eq!(v.revision, Revision(1));
+    assert_eq!(
+        v.roles.writing.as_ref().map(|r| r.model.as_str()),
+        Some("qwen2.5:7b")
+    );
+    assert!(v.roles.vision.is_none());
+    let _: Value = roles;
+}
