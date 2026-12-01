@@ -956,9 +956,13 @@ version = "0.1.0"
 dependencies = [
  "cite",
  "csm",
- "extractor",
+ "hex",
+ "miniz_oxide 0.8.9",
+ "pdfium-render",
+ "png",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
 ]
 
 [[package]]

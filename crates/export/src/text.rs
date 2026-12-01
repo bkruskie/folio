@@ -25,7 +25,7 @@ pub fn plain(doc: &Doc) -> String {
                 let t = plain_runs(&p.runs);
                 let pad = "    ".repeat(p.indent as usize);
                 out.push(match &p.kind {
-                    PKind::ListItem(m) => format!("{pad}{m} {t}"),
+                    PKind::ListItem(m) => format!("{pad}{} {t}", m.marker),
                     _ => format!("{pad}{t}"),
                 });
             }
@@ -85,6 +85,15 @@ fn md_runs(runs: &[Run]) -> String {
         if r.text.is_empty() {
             continue;
         }
+        if let Some(href) = &r.link {
+            let core = if r.text == *href {
+                format!("<{href}>")
+            } else {
+                format!("[{}]({href})", md_escape(&r.text))
+            };
+            s.push_str(&core);
+            continue;
+        }
         // Keep surrounding spaces outside the markers.
         let t = md_escape(&r.text);
         let lead = t.len() - t.trim_start().len();
@@ -127,8 +136,10 @@ pub fn markdown(doc: &Doc) -> String {
                     {
                         format!("# {}", md_runs(&strip(&p.runs)))
                     }
-                    PKind::ListItem(m) if m == "\u{2022}" => format!("{pad}- {t}"),
-                    PKind::ListItem(m) => format!("{pad}{m} {t}"),
+                    PKind::ListItem(m) if !m.ordered => format!("{pad}- {t}"),
+                    PKind::ListItem(m) if m.level == 0 => format!("{pad}{} {t}", m.marker),
+                    // Markdown numbers nested lists itself; "a." is not list syntax.
+                    PKind::ListItem(_) => format!("{pad}1. {t}"),
                     PKind::Quote if p.indent > 0 => format!("> {t}"),
                     PKind::Caption => format!("*{}*", t.trim_matches('*')),
                     _ => t,

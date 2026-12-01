@@ -42,6 +42,9 @@ pub fn runs(rs: &[Run]) -> String {
         if r.underline {
             t = format!("<u>{t}</u>");
         }
+        if let Some(href) = &r.link {
+            t = format!("<a href=\"{}\">{t}</a>", esc(href));
+        }
         s.push_str(&t);
     }
     s
@@ -94,7 +97,7 @@ pub fn write(doc: &Doc, assets: &Assets) -> String {
                     }
                     PKind::RefHeading => cur.push_str(&format!("<h1>{}</h1>\n", runs(&unbold(&p.runs)))),
                     PKind::ListItem(m) => {
-                        let ordered = m != "\u{2022}";
+                        let ordered = m.ordered;
                         if list_open != Some(ordered) {
                             close_list(cur, &mut list_open);
                             cur.push_str(if ordered { "<ol>\n" } else { "<ul>\n" });

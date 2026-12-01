@@ -9,10 +9,13 @@
 //! reference list on its own page with hanging indents, and notes. Each format then writes that
 //! model, so every format carries the same words.
 //!
-//! Everything is written by hand with no outside dependencies: DOCX is a stored ZIP of
-//! WordprocessingML, PDF uses the standard Times fonts (no embedding) and embeds JPEG and plain
-//! PNG images directly. Nothing is invented: a citation of a source that is missing is printed
-//! visibly as "[missing source]".
+//! Everything is written by hand. DOCX is a stored ZIP of WordprocessingML with Word numbering
+//! for lists, real footnotes and hyperlinks. PDF embeds Source Serif 4 (SIL OFL 1.1, bundled
+//! in `fonts/`) as subsetted TrueType fonts with a Unicode map, places footnotes at the foot of
+//! their page, makes web addresses and DOIs live links, and embeds JPEG as it is and every kind
+//! of PNG (alpha as a soft mask). The only outside crates are `miniz_oxide` (Flate) and `png`
+//! (decoding), both pure safe Rust. Nothing is invented: a citation of a source that is missing
+//! is printed visibly as "[missing source]".
 
 use std::collections::HashMap;
 
@@ -22,6 +25,7 @@ use serde_json::Value;
 pub use cite::{CitationStyle, Source};
 
 mod docx;
+mod font;
 mod html;
 mod img;
 mod model;
@@ -30,7 +34,7 @@ mod report;
 mod text;
 mod zip;
 
-pub use model::{Align, Block, Doc, PKind, Para, Run, Table};
+pub use model::{find_links, Align, Block, Doc, ListMark, PKind, Para, Run, Table};
 pub use report::{citation_report, ReportFormat};
 /// Read back a DOCX written by Folio (stored ZIP), checking every checksum: name → bytes.
 pub use zip::read_stored;

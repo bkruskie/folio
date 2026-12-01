@@ -1,7 +1,10 @@
-//! Golden tests: DOCX unzipped and its XML checked; PDF read back with PDFium for words and
-//! pages; HTML, Markdown and text checked for the same content.
+//! Golden tests: DOCX unzipped and its XML checked; PDF read back with PDFium for words,
+//! pages, positions, link annotations and pixels; HTML, Markdown and text checked for the same
+//! content.
 
 use std::path::PathBuf;
+
+use pdfium_render::prelude::*;
 
 use csm::{Author, SourceFields, SourceKind};
 use serde_json::{json, Value};
@@ -281,10 +284,107 @@ fn assert_balanced(name: &str, xml: &str) {
     assert!(stack.is_empty(), "{name}: unclosed {stack:?}");
 }
 
+/// PDFium, bound once for the test process (pdfium-render allows one binding per process).
+fn pdfium_lib() -> std::sync::MutexGuard<'static, Pdfium> {
+    static P: std::sync::OnceLock<std::sync::Mutex<Pdfium>> = std::sync::OnceLock::new();
+    P.get_or_init(|| {
+        let lib = pdfium();
+        assert!(lib.is_file(), "PDFium missing at {}", lib.display());
+        std::sync::Mutex::new(Pdfium::new(Pdfium::bind_to_library(&lib).expect("PDFium binds")))
+    })
+    .lock()
+    .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// A rectangle in PDF points: left, bottom, right, top.
+type Rect = (f32, f32, f32, f32);
+
+fn rect(r: &PdfRect) -> Rect {
+    (r.left().value, r.bottom().value, r.right().value, r.top().value)
+}
+
+/// One page as PDFium reads it.
+#[derive(Debug, Default)]
+struct ReadPage {
+    text: String,
+    /// Text segments (runs of characters on one line) with their bounds.
+    segments: Vec<(String, Rect)>,
+    /// Link annotations: address and rectangle.
+    links: Vec<(String, Rect)>,
+    /// Image objects' bounds.
+    images: Vec<Rect>,
+}
+
+fn read_pdf(bytes: &[u8]) -> Vec<ReadPage> {
+    let p = pdfium_lib();
+    let doc = p.load_pdf_from_byte_slice(bytes, None).expect("PDFium opens it");
+    let mut out = Vec::new();
+    for page in doc.pages().iter() {
+        let t = page.text().expect("text");
+        let mut r = ReadPage {
+            text: t.all(),
+            ..Default::default()
+        };
+        for s in t.segments().iter() {
+            r.segments.push((s.text(), rect(&s.bounds())));
+        }
+        for l in page.links().iter() {
+            let uri = match l.action() {
+                Some(PdfAction::Uri(u)) => u.uri().expect("uri"),
+                _ => continue,
+            };
+            r.links.push((uri, rect(&l.rect().expect("rect"))));
+        }
+        for o in page.objects().iter() {
+            if o.as_image_object().is_some() {
+                let q = o.bounds().expect("bounds");
+                r.images
+                    .push((q.left().value, q.bottom().value, q.right().value, q.top().value));
+            }
+        }
+        out.push(r);
+    }
+    out
+}
+
+/// A page drawn at 1 pixel per point, white behind, as RGB rows.
+fn render_page(bytes: &[u8], page: i32) -> (u32, u32, Vec<u8>) {
+    let p = pdfium_lib();
+    let doc = p.load_pdf_from_byte_slice(bytes, None).expect("open");
+    let pg = doc.pages().get(page).expect("page");
+    let cfg = PdfRenderConfig::new().set_target_width(612);
+    let img = pg
+        .render_with_config(&cfg)
+        .expect("render")
+        .as_image()
+        .expect("image")
+        .to_rgb8();
+    (img.width(), img.height(), img.into_raw())
+}
+
+/// The 1-based page and the bounds of the first segment containing `w`.
+fn find(pages: &[ReadPage], w: &str) -> (usize, Rect) {
+    for (i, p) in pages.iter().enumerate() {
+        if let Some((_, r)) = p.segments.iter().find(|(t, _)| t.contains(w)) {
+            return (i + 1, *r);
+        }
+    }
+    panic!(
+        "{w:?} not found in {:?}",
+        pages.iter().map(|p| &p.text).collect::<Vec<_>>()
+    );
+}
+
+fn all_text(pages: &[ReadPage]) -> String {
+    pages
+        .iter()
+        .map(|p| p.text.as_str())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 #[test]
 fn pdf_reads_back_with_pdfium_words_and_page_numbers() {
-    let lib = pdfium();
-    assert!(lib.is_file(), "PDFium missing at {}", lib.display());
     let bytes = out(Format::Pdf, "apa7");
     assert!(bytes.starts_with(b"%PDF-1.4"));
     // FOLIO_EXPORT_SAMPLES=<dir> keeps the files for a look by eye.
@@ -300,9 +400,22 @@ fn pdf_reads_back_with_pdfium_words_and_page_numbers() {
             std::fs::write(dir.join(format!("sample.{}", f.extension())), out(f, "apa7"))
                 .expect("write sample");
         }
+        for style in ["apa7", "mla9", "chicago17_notes", "ieee"] {
+            for f in [Format::Pdf, Format::Docx] {
+                let b = render(
+                    &rich_body(),
+                    &settings(style),
+                    &[source(), book(), web()],
+                    &rich_assets(),
+                    f,
+                )
+                .expect("render");
+                std::fs::write(dir.join(format!("rich-{style}.{}", f.extension())), b).expect("write");
+            }
+        }
     }
-    let (text, segments) =
-        extractor::extract_with("application/pdf", &bytes, Some(&lib)).expect("PDFium reads it");
+    let pages = read_pdf(&bytes);
+    let text = all_text(&pages);
     for words in [
         "Who Decides? Responsibility in Automated Defence",
         "Mara Jensen",
@@ -315,44 +428,40 @@ fn pdf_reads_back_with_pdfium_words_and_page_numbers() {
     ] {
         assert!(text.contains(words), "missing {words:?} in:\n{text}");
     }
-    assert!(text.contains("\u{2013}138"), "en dash survives WinAnsi: {text}");
-    let page_of = |w: &str| {
-        segments
-            .iter()
-            .find(|s| s.text.contains(w))
-            .and_then(|s| s.locator.page)
-            .unwrap_or_else(|| panic!("{w}"))
-    };
-    let pages = segments
-        .iter()
-        .filter_map(|s| s.locator.page)
-        .max()
-        .expect("pages");
+    assert!(text.contains("\u{2013}138"), "en dash: {text}");
+    let page_of = |w: &str| find(&pages, w).0;
     assert_eq!(page_of("Mara Jensen"), 1, "title page");
     assert_eq!(page_of("Introduction"), 2, "text starts on page 2");
     assert!(
         page_of("References") > page_of("Incidents"),
         "references after the text"
     );
-    assert!(page_of("Interview notes") >= page_of("References"));
-    // Every page carries its number, first on the page (the header).
-    for p in 1..=pages {
-        assert!(
-            segments.iter().any(|s| s.locator.page == Some(p)
-                && s.text.lines().next().map(str::trim) == Some(p.to_string().as_str())),
-            "page number {p} missing"
-        );
+    assert_eq!(
+        page_of("Interview notes"),
+        page_of("Design decides blame"),
+        "the footnote is on the page that refers to it"
+    );
+    // APA 7 student paper: the page number alone, flush right, first on every page.
+    for (i, p) in pages.iter().enumerate() {
+        let first = p.text.lines().next().map(str::trim);
+        assert_eq!(first, Some((i + 1).to_string().as_str()), "page {}", i + 1);
+        let (_, r) = &p.segments[0];
+        assert!(r.2 > 530.0 && r.1 > 720.0, "number top right: {r:?}");
     }
+    // Fonts are embedded (subsetted TrueType with a Unicode map), never the standard 14.
+    let raw = String::from_utf8_lossy(&bytes);
+    assert!(raw.contains("/CIDFontType2") && raw.contains("/FontFile2") && raw.contains("/ToUnicode"));
+    assert!(raw.contains("+SourceSerif4-Regular") && raw.contains("+SourceSerif4-Bold"));
+    assert!(!raw.contains("/Times-Roman") && !raw.contains("/Type1"));
+    assert_eq!(bytes, out(Format::Pdf, "apa7"), "reproducible");
 }
 
 #[test]
 fn pdf_places_png_images_and_labels_what_it_cannot() {
     let bytes = out(Format::Pdf, "apa7");
-    let s = String::from_utf8_lossy(&bytes);
-    assert!(
-        s.contains("/Subtype /Image") && s.contains("/Predictor 15"),
-        "PNG embedded as Flate with predictors"
-    );
+    let pages = read_pdf(&bytes);
+    assert_eq!(pages.iter().map(|p| p.images.len()).sum::<usize>(), 1);
+    assert!(!all_text(&pages).contains("[Image"));
     let mut a = Assets::new();
     a.insert(
         "img1".into(),
@@ -362,7 +471,7 @@ fn pdf_places_png_images_and_labels_what_it_cannot() {
         },
     );
     let bytes = render(&body(), &settings("apa7"), &[source()], &a, Format::Pdf).expect("render");
-    let (text, _) = extractor::extract_with("application/pdf", &bytes, Some(&pdfium())).expect("read");
+    let text = all_text(&read_pdf(&bytes));
     assert!(text.contains("[Image: Incident chart"), "{text}");
 }
 
@@ -525,4 +634,493 @@ fn citation_report_lists_steps_findings_and_references() {
     assert!(md.contains("Lindqvist, A. (2024). *Book* *(missing: publisher)*"));
     let html = citation_report("Essay", &check, &refs, ReportFormat::Html);
     assert!(html.contains("<em>Book</em>") && html.contains("class=\"problem\""));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Fonts, page-foot notes, links, Word lists, PNG transparency and running heads.
+
+fn web() -> Source {
+    Source {
+        key: "s3".into(),
+        kind: SourceKind::WebPage,
+        fields: SourceFields {
+            title: Some("Autonomy in weapons systems".into()),
+            authors: vec![Author {
+                family: "Nowak".into(),
+                given: Some("Łucja".into()),
+            }],
+            issued: Some("2023".into()),
+            container_title: Some("Defence Policy Review".into()),
+            url: Some("https://example.org/policy/autonomy-2023".into()),
+            ..Default::default()
+        },
+    }
+}
+
+/// A PNG made with the `png` encoder: `color` is its colour type, `depth` 8 or 16.
+fn encode_png(w: u32, h: u32, color: png::ColorType, depth: png::BitDepth, data: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    {
+        let mut e = png::Encoder::new(&mut out, w, h);
+        e.set_color(color);
+        e.set_depth(depth);
+        let mut wr = e.write_header().expect("header");
+        wr.write_image_data(data).expect("data");
+    }
+    out
+}
+
+/// 40×20 RGBA: left half fully transparent red, right half opaque blue.
+fn alpha_png() -> Vec<u8> {
+    let mut d = Vec::new();
+    for _y in 0..20 {
+        for x in 0..40 {
+            d.extend_from_slice(if x < 20 {
+                &[255, 0, 0, 0]
+            } else {
+                &[0, 0, 255, 255]
+            });
+        }
+    }
+    encode_png(40, 20, png::ColorType::Rgba, png::BitDepth::Eight, &d)
+}
+
+/// 40×20 RGB at 16 bits per sample: solid green (0x0000, 0xC000, 0x0000).
+fn png16() -> Vec<u8> {
+    let mut d = Vec::new();
+    for _ in 0..40 * 20 {
+        d.extend_from_slice(&[0, 0, 0xC0, 0, 0, 0]);
+    }
+    encode_png(40, 20, png::ColorType::Rgb, png::BitDepth::Sixteen, &d)
+}
+
+fn rich_assets() -> Assets {
+    let mut a = Assets::new();
+    a.insert(
+        "alpha".into(),
+        Asset {
+            media_type: "image/png".into(),
+            bytes: alpha_png(),
+        },
+    );
+    a.insert(
+        "deep".into(),
+        Asset {
+            media_type: "image/png".into(),
+            bytes: png16(),
+        },
+    );
+    a
+}
+
+fn fnote(id: &str, t: &str) -> Value {
+    json!({ "type": "footnote", "attrs": { "id": id, "text": t } })
+}
+fn para(content: Vec<Value>) -> Value {
+    json!({ "type": "paragraph", "content": content })
+}
+fn item(content: Vec<Value>) -> Value {
+    json!({ "type": "listItem", "content": content })
+}
+
+const FILLER: &str = "Responsibility for automated responses is fixed when thresholds are set, long before any incident occurs. ";
+
+fn rich_body() -> Value {
+    let mut content = vec![
+        json!({ "type": "heading", "attrs": { "level": 1 }, "content": [text("Introduction")] }),
+        para(vec![
+            text("Fieldwork in "),
+            json!({ "type": "text", "text": "Łódź", "marks": [{ "type": "bold" }] }),
+            text(" tested a "),
+            json!({ "type": "text", "text": "naïve", "marks": [{ "type": "italic" }] }),
+            text(" model of Ψ-coupling (Ωmega, Москва); interviews in 北京 were transcribed "),
+            cite(&["s1"], Some("115")),
+            text("."),
+            fnote("n1", "First note: kept in Łódź, Poland."),
+        ]),
+        para(vec![
+            text("The project site is "),
+            json!({ "type": "text", "text": "Folio's page", "marks": [{ "type": "link", "attrs": { "href": "https://example.org/folio" } }] }),
+            text(" and the data are at https://example.org/data/2024."),
+        ]),
+        json!({ "type": "bulletList", "content": [
+            item(vec![para(vec![text("Outer bullet one")]),
+                json!({ "type": "orderedList", "attrs": { "start": 3 }, "content": [
+                    item(vec![para(vec![text("Inner number three")])]),
+                    item(vec![para(vec![text("Inner number four")]),
+                        json!({ "type": "bulletList", "content": [item(vec![para(vec![text("Deepest bullet")])])] })]),
+                ]})]),
+            item(vec![para(vec![text("Outer bullet two")])]),
+        ]}),
+        json!({ "type": "orderedList", "content": [
+            item(vec![para(vec![text("Second list first")])]),
+            item(vec![para(vec![text("Second list second")])]),
+        ]}),
+        json!({ "type": "image", "attrs": { "assetId": "alpha", "alt": "Half transparent" } }),
+        json!({ "type": "caption", "content": [text("Figure 1. Transparency.")] }),
+        json!({ "type": "image", "attrs": { "assetId": "deep", "alt": "Sixteen bit" } }),
+        json!({ "type": "caption", "content": [text("Figure 2. Sixteen bits.")] }),
+    ];
+    // Enough text and notes to run over several pages, with notes on each.
+    for k in 2..=9 {
+        let long = k == 6;
+        let note = if long {
+            format!("Note {k} is long. {}", "A long note keeps going across lines and must continue on the next page if the page has no more room. ".repeat(60))
+        } else {
+            format!("Note {k}: archive box {k}, see https://doi.org/10.5555/box.{k}.")
+        };
+        content.push(para(vec![
+            text(&FILLER.repeat(3)),
+            text(&format!("Marker{k} ")),
+            fnote(&format!("n{k}"), &note),
+            cite(&["s3"], None),
+            text(&FILLER.repeat(2)),
+        ]));
+    }
+    json!({ "type": "doc", "content": content })
+}
+
+fn rich(style: &str, f: Format) -> Vec<u8> {
+    render(
+        &rich_body(),
+        &settings(style),
+        &[source(), book(), web()],
+        &rich_assets(),
+        f,
+    )
+    .expect("render")
+}
+
+#[test]
+fn pdf_embeds_fonts_so_unicode_prints_and_extracts() {
+    let bytes = rich("apa7", Format::Pdf);
+    let pages = read_pdf(&bytes);
+    let text = all_text(&pages);
+    for w in [
+        "Łódź",
+        "naïve",
+        "Ψ-coupling",
+        "Ωmega",
+        "Москва",
+        "北京",
+        "Nowak, Ł.",
+        "\u{2013}",
+    ] {
+        assert!(text.contains(w), "{w:?} not extracted:\n{text}");
+    }
+    assert!(!text.contains('\u{FFFD}'), "no replacement characters");
+    // Bold and italic faces are embedded too, as subsets (far smaller than the four faces).
+    let raw = String::from_utf8_lossy(&bytes);
+    for f in ["Regular", "Bold", "It"] {
+        assert!(raw.contains(&format!("+SourceSerif4-{f} ")), "{f}");
+    }
+    assert!(
+        bytes.len() < 200_000,
+        "subset fonts keep it small: {}",
+        bytes.len()
+    );
+    // The glyphs are really drawn: the line with "Łódź" has dark pixels where the word is.
+    let (pg, r) = find(&pages, "Łódź");
+    let (w, h, px) = render_page(&bytes, (pg - 1) as i32);
+    let dark = (0..h)
+        .filter(|y| {
+            let top = 792.0 - r.3;
+            let bottom = 792.0 - r.1;
+            (*y as f32) >= top && (*y as f32) <= bottom
+        })
+        .flat_map(|y| (r.0 as u32..r.2 as u32).map(move |x| (x, y)))
+        .filter(|(x, y)| {
+            let i = ((y * w + x) * 3) as usize;
+            px[i] < 100 && px[i + 1] < 100 && px[i + 2] < 100
+        })
+        .count();
+    assert!(dark > 20, "the text is drawn ({dark} dark pixels)");
+}
+
+#[test]
+fn pdf_footnotes_sit_at_the_foot_of_the_page_that_refers_to_them() {
+    for style in ["apa7", "chicago17_notes"] {
+        let bytes = rich(style, Format::Pdf);
+        let pages = read_pdf(&bytes);
+        assert!(!all_text(&pages).contains("\nNotes\n"), "no endnotes page");
+        let mut seen = 0;
+        for k in 2..=9 {
+            let (pm, rm) = find(&pages, &format!("Marker{k}"));
+            let note = if k == 6 {
+                format!("Note {k} is long.")
+            } else {
+                format!("Note {k}: archive box {k}")
+            };
+            let (pn, rn) = find(&pages, &note);
+            assert_eq!(pn, pm, "{style}: note {k} on the page of its reference");
+            assert!(rn.3 < rm.1, "{style}: note {k} below the text that refers to it");
+            if k != 6 {
+                assert!(
+                    rn.1 > 60.0 && rn.3 < 250.0,
+                    "{style}: note {k} at the foot: {rn:?}"
+                );
+            }
+            seen += 1;
+        }
+        assert_eq!(seen, 8);
+        // The long note continues at the foot of the next page, above nothing but notes.
+        let (p6, _) = find(&pages, "Note 6 is long.");
+        let next = &pages[p6];
+        let cont = next
+            .segments
+            .iter()
+            .filter(|(t, _)| t.contains("A long note keeps going"))
+            .map(|(_, r)| *r)
+            .collect::<Vec<_>>();
+        assert!(
+            !cont.is_empty(),
+            "{style}: the long note continues on the next page"
+        );
+        // There it sits below the text of that page.
+        let body_bottom = next
+            .segments
+            .iter()
+            .filter(|(t, _)| t.contains("Responsibility") || t.contains("thresholds"))
+            .map(|(_, r)| r.1)
+            .fold(f32::MAX, f32::min);
+        assert!(
+            cont.iter().all(|r| r.3 < body_bottom),
+            "{style}: continued below the text ({body_bottom})"
+        );
+        let (pf, _) = find(&pages, "First note: kept in");
+        assert_eq!(pf, find(&pages, "Fieldwork in").0, "{style}: first note");
+        if style == "chicago17_notes" {
+            // Citations are notes too, at the foot of their page, with live DOI links.
+            let (pc, rc) = find(&pages, "Anna Lindqvist,");
+            assert_eq!(pc, pf);
+            assert!(rc.3 < 300.0);
+            assert!(pages[pc - 1]
+                .links
+                .iter()
+                .any(|(u, _)| u == "https://doi.org/10.1080/01402390.2024.1234567"));
+        }
+    }
+}
+
+#[test]
+fn pdf_links_are_annotations_over_their_text() {
+    let bytes = rich("apa7", Format::Pdf);
+    let pages = read_pdf(&bytes);
+    let links: Vec<(usize, &String, Rect)> = pages
+        .iter()
+        .enumerate()
+        .flat_map(|(i, p)| p.links.iter().map(move |(u, r)| (i + 1, u, *r)))
+        .collect();
+    let has = |u: &str| links.iter().any(|(_, l, _)| *l == u);
+    assert!(has("https://example.org/folio"), "link mark: {links:?}");
+    assert!(
+        has("https://example.org/data/2024"),
+        "bare address, without the full stop"
+    );
+    assert!(
+        has("https://doi.org/10.1080/01402390.2024.1234567"),
+        "DOI in the references"
+    );
+    assert!(
+        has("https://example.org/policy/autonomy-2023"),
+        "URL in the references"
+    );
+    assert!(has("https://doi.org/10.5555/box.2"), "DOI in a footnote");
+    // The DOI link lies over the DOI text on the references page.
+    let (pd, rd) = find(&pages, "https://doi.org/10.1080");
+    let (_, _, rl) = links
+        .iter()
+        .find(|(p, u, _)| *p == pd && u.starts_with("https://doi.org/10.1080"))
+        .expect("DOI link on the references page");
+    let overlap = rl.0 < rd.2 && rd.0 < rl.2 && rl.1 < rd.3 && rd.1 < rl.3;
+    assert!(overlap, "link {rl:?} over text {rd:?}");
+    // The link mark covers its words, not the sentence.
+    let (pp, rp) = find(&pages, "Folio's page");
+    let (_, _, rm) = links
+        .iter()
+        .find(|(p, u, _)| *p == pp && *u == "https://example.org/folio")
+        .expect("mark link");
+    assert!(rm.2 - rm.0 < 100.0 && rm.0 >= rp.0 - 1.0, "{rm:?} vs {rp:?}");
+}
+
+#[test]
+fn pdf_places_png_with_alpha_and_sixteen_bits() {
+    let bytes = rich("apa7", Format::Pdf);
+    let pages = read_pdf(&bytes);
+    let text = all_text(&pages);
+    assert!(!text.contains("[Image"), "no placeholders: {text}");
+    let imgs: Vec<(usize, Rect)> = pages
+        .iter()
+        .enumerate()
+        .flat_map(|(i, p)| p.images.iter().map(move |r| (i, *r)))
+        .collect();
+    assert_eq!(imgs.len(), 2, "{imgs:?}");
+    assert!(
+        String::from_utf8_lossy(&bytes).contains("/SMask"),
+        "alpha as a soft mask"
+    );
+    // Draw the pages: the transparent half shows the white page, the opaque half blue; the
+    // 16-bit image is green.
+    let pixel = |page: usize, x: f32, y: f32| {
+        let (w, _, px) = render_page(&bytes, page as i32);
+        let (x, y) = (x as u32, (792.0 - y) as u32);
+        let i = ((y * w + x) * 3) as usize;
+        [px[i], px[i + 1], px[i + 2]]
+    };
+    let (pa, ra) = imgs[0];
+    let mid_y = (ra.1 + ra.3) / 2.0;
+    let left = pixel(pa, ra.0 + (ra.2 - ra.0) * 0.25, mid_y);
+    let right = pixel(pa, ra.0 + (ra.2 - ra.0) * 0.75, mid_y);
+    assert!(left.iter().all(|&c| c > 240), "transparent shows white: {left:?}");
+    assert!(right[2] > 200 && right[0] < 60, "opaque blue: {right:?}");
+    let (pb, rb) = imgs[1];
+    let g = pixel(pb, (rb.0 + rb.2) / 2.0, (rb.1 + rb.3) / 2.0);
+    assert!(g[1] > 150 && g[0] < 60 && g[2] < 60, "16-bit green: {g:?}");
+}
+
+#[test]
+fn running_heads_and_page_numbers_follow_the_style() {
+    // MLA: "Surname N" flush right on every page, half an inch from the top.
+    let pages = read_pdf(&rich("mla9", Format::Pdf));
+    for (i, p) in pages.iter().enumerate() {
+        let (t, r) = &p.segments[0];
+        assert_eq!(t.trim(), format!("Jensen {}", i + 1), "MLA page {}", i + 1);
+        assert!(r.2 > 530.0 && r.3 > 740.0 && r.3 < 760.0, "{r:?}");
+    }
+    // APA with a running head set: the head flush left and the number flush right.
+    let mut s = settings("apa7");
+    s.running_head = Some("Who decides".into());
+    let b = render(&body(), &s, &[source(), book()], &assets(), Format::Pdf).expect("render");
+    let pages = read_pdf(&b);
+    assert!(pages[1].text.starts_with("WHO DECIDES"), "{}", pages[1].text);
+    // Chicago: the title page is counted but not numbered; the text starts on page 2.
+    let pages = read_pdf(&rich("chicago17_notes", Format::Pdf));
+    assert!(
+        !pages[0].text.lines().any(|l| l.trim() == "1"),
+        "{}",
+        pages[0].text
+    );
+    assert_eq!(pages[1].text.lines().next().map(str::trim), Some("2"));
+    let docx = read_stored(&rich("chicago17_notes", Format::Docx)).expect("zip");
+    let doc = docx_part(&docx, "word/document.xml");
+    assert!(doc.contains("<w:titlePg/>") && doc.contains("w:type=\"first\""));
+    assert!(docx_part(&docx, "word/header2.xml").contains("<w:p/>"));
+    // APA numbers its title page.
+    let apa = read_stored(&rich("apa7", Format::Docx)).expect("zip");
+    assert!(!docx_part(&apa, "word/document.xml").contains("<w:titlePg/>"));
+}
+
+fn docx_part(parts: &[(String, Vec<u8>)], name: &str) -> String {
+    String::from_utf8(
+        parts
+            .iter()
+            .find(|(k, _)| k == name)
+            .unwrap_or_else(|| panic!("{name} missing"))
+            .1
+            .clone(),
+    )
+    .expect("utf8")
+}
+
+#[test]
+fn docx_lists_use_word_numbering_nested_and_restarting() {
+    let parts = read_stored(&rich("apa7", Format::Docx)).expect("zip");
+    let doc = docx_part(&parts, "word/document.xml");
+    let num = docx_part(&parts, "word/numbering.xml");
+    assert!(docx_part(&parts, "[Content_Types].xml").contains("/word/numbering.xml"));
+    assert!(docx_part(&parts, "word/_rels/document.xml.rels").contains("Target=\"numbering.xml\""));
+    // Bullets and numbers as abstract definitions with nested levels.
+    assert!(num.contains("<w:numFmt w:val=\"bullet\"/><w:lvlText w:val=\"\u{2022}\"/>"));
+    assert!(num.contains("<w:lvl w:ilvl=\"1\"><w:start w:val=\"1\"/><w:numFmt w:val=\"lowerLetter\"/><w:lvlText w:val=\"%2.\"/>"));
+    // The paragraph for each item points into the numbering, at its depth.
+    let p_with = |t: &str| {
+        let i = doc.find(t).unwrap_or_else(|| panic!("{t}"));
+        let s = doc[..i].rfind("<w:p>").expect("para");
+        doc[s..i].to_string()
+    };
+    let outer = p_with("Outer bullet one");
+    let inner = p_with("Inner number three");
+    let deepest = p_with("Deepest bullet");
+    let second = p_with("Second list first");
+    assert!(
+        outer.contains("<w:ilvl w:val=\"0\"/><w:numId w:val=\"1\"/>"),
+        "{outer}"
+    );
+    assert!(
+        inner.contains("<w:ilvl w:val=\"1\"/><w:numId w:val=\"2\"/>"),
+        "{inner}"
+    );
+    assert!(
+        deepest.contains("<w:ilvl w:val=\"2\"/><w:numId w:val=\"3\"/>"),
+        "{deepest}"
+    );
+    assert!(
+        second.contains("<w:ilvl w:val=\"0\"/><w:numId w:val=\"4\"/>"),
+        "{second}"
+    );
+    assert!(p_with("Outer bullet two").contains("<w:numId w:val=\"1\"/>"));
+    // No hand-typed markers.
+    assert!(!doc.contains("<w:tab/></w:r><w:r><w:t xml:space=\"preserve\">Outer"));
+    assert!(!doc.contains(">\u{2022}<"));
+    // The nested numbered list starts at 3; the second numbered list starts again at 1.
+    assert!(num.contains("<w:num w:numId=\"2\"><w:abstractNumId w:val=\"2\"/><w:lvlOverride w:ilvl=\"1\"><w:startOverride w:val=\"3\"/>"));
+    assert!(num.contains("<w:num w:numId=\"4\"><w:abstractNumId w:val=\"2\"/><w:lvlOverride w:ilvl=\"0\"><w:startOverride w:val=\"1\"/>"));
+    assert!(num.contains("<w:num w:numId=\"1\"><w:abstractNumId w:val=\"1\"/>"));
+    for (name, b) in &parts {
+        if name.ends_with(".xml") || name.ends_with(".rels") {
+            assert_balanced(name, &String::from_utf8(b.clone()).expect("utf8"));
+        }
+    }
+}
+
+#[test]
+fn docx_links_are_hyperlinks_with_external_relationships() {
+    let parts = read_stored(&rich("apa7", Format::Docx)).expect("zip");
+    let doc = docx_part(&parts, "word/document.xml");
+    let rels = docx_part(&parts, "word/_rels/document.xml.rels");
+    let rel_id = |rels: &str, target: &str| {
+        let i = rels
+            .find(&format!("Target=\"{target}\" TargetMode=\"External\""))
+            .unwrap_or_else(|| panic!("{target} in {rels}"));
+        let s = rels[..i].rfind("Id=\"").expect("id") + 4;
+        rels[s..s + rels[s..].find('"').expect("quote")].to_string()
+    };
+    assert!(rels.contains("relationships/hyperlink"));
+    for (target, shown) in [
+        ("https://example.org/folio", "Folio&apos;s page"),
+        ("https://example.org/data/2024", "https://example.org/data/2024"),
+        (
+            "https://doi.org/10.1080/01402390.2024.1234567",
+            "https://doi.org/10.1080/01402390.2024.1234567",
+        ),
+    ] {
+        let id = rel_id(&rels, target);
+        let h = format!("<w:hyperlink r:id=\"{id}\" w:history=\"1\">");
+        let at = doc.find(&h).unwrap_or_else(|| panic!("{h}"));
+        let shown = shown.replace("&apos;", "'");
+        assert!(doc[at..at + 300].contains(&shown), "{target}");
+    }
+    // A DOI inside a footnote is linked through the footnotes part's own relationships.
+    let frels = docx_part(&parts, "word/_rels/footnotes.xml.rels");
+    let id = rel_id(&frels, "https://doi.org/10.5555/box.2");
+    assert!(docx_part(&parts, "word/footnotes.xml").contains(&format!("<w:hyperlink r:id=\"{id}\"")));
+    assert!(docx_part(&parts, "word/styles.xml").contains("w:styleId=\"Hyperlink\""));
+}
+
+#[test]
+fn links_are_found_in_text_without_trailing_punctuation() {
+    assert_eq!(
+        find_links("See https://example.org/a_(b). And doi: 10.1234/x.y, then http://x.org/z"),
+        vec![
+            (4, 29, "https://example.org/a_(b)".to_string()),
+            (40, 51, "https://doi.org/10.1234/x.y".to_string()),
+            (58, 72, "http://x.org/z".to_string()),
+        ]
+    );
+    assert!(find_links("no links here, nor xhttps://a.b").is_empty());
+    let html = String::from_utf8(rich("apa7", Format::Html)).expect("utf8");
+    assert!(html.contains("<a href=\"https://example.org/folio\">Folio's page</a>"));
+    let md = String::from_utf8(rich("apa7", Format::Markdown)).expect("utf8");
+    assert!(md.contains("[Folio's page](https://example.org/folio)"), "{md}");
+    assert!(md.contains("<https://example.org/data/2024>."));
 }

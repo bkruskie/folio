@@ -27,11 +27,25 @@ pub enum PKind {
     RefHeading,
     /// A reference: hanging indent.
     Reference,
-    /// A list item with its marker ("•", "1.").
-    ListItem(String),
+    /// A list item with its marker ("•", "1.") and the list it belongs to.
+    ListItem(ListMark),
     /// A block quotation paragraph: indented half an inch, no first-line indent.
     Quote,
     Caption,
+}
+
+/// Where a list item sits: which list (each list in the paper has its own number, so ordered
+/// lists restart), whether it is numbered, how deeply it is nested and the number it starts at.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListMark {
+    /// The marker as printed: "•", "–", "1.", "a.", "i.".
+    pub marker: String,
+    /// 1-based, unique per list in the paper.
+    pub list: u32,
+    pub ordered: bool,
+    /// 0 for a top-level list, 1 inside it, …
+    pub level: u8,
+    pub start: u64,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -44,6 +58,8 @@ pub struct Run {
     pub note: Option<u32>,
     /// A hard line break; `text` is empty.
     pub line_break: bool,
+    /// The address this text links to (a DOI or URL written in the text, or a link mark).
+    pub link: Option<String>,
 }
 
 impl Run {
@@ -97,8 +113,10 @@ pub struct Doc {
     /// Text in the page header before the page number (MLA: the author's surname; APA:
     /// the running head if the student set one).
     pub header: Option<String>,
-    /// Whether the first page is a title page (the header still shows its number).
+    /// Whether the first page is a title page.
     pub title_page: bool,
+    /// Whether the title page shows its page number (APA 7: yes; Chicago: counted, not shown).
+    pub number_title_page: bool,
 }
 
 fn style_ref_heading(s: CitationStyle) -> &'static str {
@@ -132,6 +150,156 @@ struct Builder<'a> {
     notes: Vec<Vec<Run>>,
     noted: HashSet<String>,
     _sources: &'a [Source],
+    /// Lists started so far (numbers each list).
+    lists: u32,
+    /// How deeply the current list is nested.
+    list_depth: u8,
+}
+
+fn roman(mut n: u64) -> String {
+    let mut s = String::new();
+    for (v, r) in [
+        (1000, "m"),
+        (900, "cm"),
+        (500, "d"),
+        (400, "cd"),
+        (100, "c"),
+        (90, "xc"),
+        (50, "l"),
+        (40, "xl"),
+        (10, "x"),
+        (9, "ix"),
+        (5, "v"),
+        (4, "iv"),
+        (1, "i"),
+    ] {
+        while n >= v {
+            s.push_str(r);
+            n -= v;
+        }
+    }
+    s
+}
+
+fn letters(mut n: u64) -> String {
+    let mut s = Vec::new();
+    while n > 0 {
+        n -= 1;
+        s.push(b'a' + (n % 26) as u8);
+        n /= 26;
+    }
+    s.reverse();
+    String::from_utf8(s).unwrap_or_default()
+}
+
+/// The marker for item number `n` of a list at `level` (Word's defaults: 1., a., i.; •, –).
+pub fn list_marker(ordered: bool, level: u8, n: u64) -> String {
+    if ordered {
+        match level % 3 {
+            0 => format!("{n}."),
+            1 => format!("{}.", letters(n)),
+            _ => format!("{}.", roman(n)),
+        }
+    } else if level.is_multiple_of(2) {
+        "\u{2022}".to_string()
+    } else {
+        "\u{2013}".to_string()
+    }
+}
+
+/// The end of a web address or DOI written in running text: trailing punctuation that closes
+/// the sentence is not part of it.
+fn trim_link(s: &str) -> &str {
+    let mut t = s;
+    loop {
+        let Some(c) = t.chars().last() else {
+            return t;
+        };
+        let unbalanced_paren = c == ')' && t.matches('(').count() < t.matches(')').count();
+        if matches!(
+            c,
+            '.' | ',' | ';' | ':' | '!' | '?' | '>' | '\u{201D}' | '\u{2019}' | '"' | '\''
+        ) || unbalanced_paren
+        {
+            t = &t[..t.len() - c.len_utf8()];
+        } else {
+            return t;
+        }
+    }
+}
+
+/// Find links in text: `https://…`, `http://…`, and `doi: 10.…` / `doi:10.…` (linked to
+/// `https://doi.org/…`). Returns (start, end, href) byte ranges of the linked text.
+pub fn find_links(text: &str) -> Vec<(usize, usize, String)> {
+    let mut out = Vec::new();
+    let lower = text.to_ascii_lowercase();
+    let mut i = 0;
+    while i < text.len() {
+        let rest = &lower[i..];
+        let at_word_start = i == 0 || !text[..i].chars().last().is_some_and(char::is_alphanumeric);
+        if at_word_start && (rest.starts_with("https://") || rest.starts_with("http://")) {
+            let end = text[i..].find(char::is_whitespace).map_or(text.len(), |e| i + e);
+            let url = trim_link(&text[i..end]);
+            if url.len() > 8 {
+                out.push((i, i + url.len(), url.to_string()));
+            }
+            i = end;
+            continue;
+        }
+        if at_word_start && rest.starts_with("doi:") {
+            let mut s = i + 4;
+            while text[s..].starts_with(' ') {
+                s += 1;
+            }
+            if text[s..].starts_with("10.") {
+                let end = text[s..].find(char::is_whitespace).map_or(text.len(), |e| s + e);
+                let doi = trim_link(&text[s..end]);
+                out.push((s, s + doi.len(), format!("https://doi.org/{doi}")));
+                i = end;
+                continue;
+            }
+        }
+        i += text[i..].chars().next().map_or(1, char::len_utf8);
+    }
+    out
+}
+
+/// Split runs so that each web address or DOI is its own run carrying its link.
+pub fn linkify(runs: Vec<Run>) -> Vec<Run> {
+    let mut out = Vec::with_capacity(runs.len());
+    for r in runs {
+        if r.link.is_some() || r.text.is_empty() {
+            out.push(r);
+            continue;
+        }
+        let found = find_links(&r.text);
+        if found.is_empty() {
+            out.push(r);
+            continue;
+        }
+        let mut at = 0;
+        for (s, e, href) in found {
+            if s > at {
+                out.push(Run {
+                    text: r.text[at..s].to_string(),
+                    ..r.clone()
+                });
+            }
+            out.push(Run {
+                text: r.text[s..e].to_string(),
+                link: Some(href),
+                ..r.clone()
+            });
+            at = e;
+        }
+        if at < r.text.len() {
+            out.push(Run {
+                text: r.text[at..].to_string(),
+                ..r.clone()
+            });
+        }
+    }
+    out
 }
 
 /// Source ids in the order they are first cited in the body.
@@ -234,6 +402,20 @@ impl Builder<'_> {
         for n in items {
             match n.get("type").and_then(Value::as_str) {
                 Some("text") => {
+                    let href = n
+                        .get("marks")
+                        .and_then(Value::as_array)
+                        .and_then(|m| {
+                            m.iter()
+                                .find(|x| x.get("type").and_then(Value::as_str) == Some("link"))
+                        })
+                        .and_then(|m| m.pointer("/attrs/href"))
+                        .and_then(Value::as_str)
+                        .filter(|h| {
+                            let h = h.to_ascii_lowercase();
+                            h.starts_with("https://") || h.starts_with("http://") || h.starts_with("mailto:")
+                        })
+                        .map(str::to_string);
                     let marks: Vec<&str> = n
                         .get("marks")
                         .and_then(Value::as_array)
@@ -248,6 +430,7 @@ impl Builder<'_> {
                         bold: marks.contains(&"bold"),
                         italic: marks.contains(&"italic"),
                         underline: marks.contains(&"underline"),
+                        link: href,
                         ..Default::default()
                     });
                 }
@@ -328,6 +511,10 @@ impl Builder<'_> {
                 "bulletList" | "orderedList" => {
                     let ordered = ty == "orderedList";
                     let start = n.pointer("/attrs/start").and_then(Value::as_u64).unwrap_or(1);
+                    self.lists += 1;
+                    let list = self.lists;
+                    let level = self.list_depth;
+                    self.list_depth += 1;
                     for (i, item) in n
                         .get("content")
                         .and_then(Value::as_array)
@@ -335,10 +522,12 @@ impl Builder<'_> {
                         .flatten()
                         .enumerate()
                     {
-                        let marker = if ordered {
-                            format!("{}.", start + i as u64)
-                        } else {
-                            "\u{2022}".to_string()
+                        let mark = ListMark {
+                            marker: list_marker(ordered, level, start + i as u64),
+                            list,
+                            ordered,
+                            level,
+                            start,
                         };
                         let mut inner = Vec::new();
                         self.blocks(item.get("content"), &mut inner, indent + 1, quote);
@@ -346,7 +535,7 @@ impl Builder<'_> {
                         for b in inner {
                             match b {
                                 Block::P(mut para) if first && para.kind == PKind::Body => {
-                                    para.kind = PKind::ListItem(marker.clone());
+                                    para.kind = PKind::ListItem(mark.clone());
                                     first = false;
                                     out.push(Block::P(para));
                                 }
@@ -358,6 +547,7 @@ impl Builder<'_> {
                             }
                         }
                     }
+                    self.list_depth -= 1;
                 }
                 "blockquote" => self.blocks(n.get("content"), out, indent + 1, true),
                 "table" => {
@@ -494,6 +684,8 @@ pub fn build(body: &Value, settings: &Settings, sources: &[Source]) -> Result<Do
         notes: Vec::new(),
         noted: HashSet::new(),
         _sources: sources,
+        lists: 0,
+        list_depth: 0,
     };
     b.blocks(body.get("content"), &mut blocks, 0, false);
 
@@ -532,12 +724,30 @@ pub fn build(body: &Value, settings: &Settings, sources: &[Source]) -> Result<Do
         }
         _ => val(&settings.running_head).map(|h| h.to_uppercase()),
     };
+    // Web addresses and DOIs become links in every format that has them.
+    for blk in &mut blocks {
+        match blk {
+            Block::P(p) => p.runs = linkify(std::mem::take(&mut p.runs)),
+            Block::Table(t) => {
+                for row in &mut t.rows {
+                    for cell in row {
+                        *cell = linkify(std::mem::take(cell));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    let notes = b.notes.into_iter().map(linkify).collect();
     Ok(Doc {
         style,
         title,
         blocks,
-        notes: b.notes,
+        notes,
         header,
         title_page,
+        // APA 7 numbers the title page; Chicago counts it but does not show the number.
+        number_title_page: style != CitationStyle::Chicago17Notes
+            && style != CitationStyle::Chicago17AuthorDate,
     })
 }

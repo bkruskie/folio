@@ -16,7 +16,29 @@ xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"";
 
 const XML: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n";
 
-fn run_xml(r: &Run) -> String {
+/// External hyperlink relationships of one part (document or footnotes), one per address.
+#[derive(Default)]
+struct Links {
+    rels: String,
+    ids: Vec<String>,
+}
+
+impl Links {
+    fn id(&mut self, href: &str) -> String {
+        if let Some(i) = self.ids.iter().position(|h| h == href) {
+            return format!("rIdLink{}", i + 1);
+        }
+        self.ids.push(href.to_string());
+        let id = format!("rIdLink{}", self.ids.len());
+        self.rels.push_str(&format!(
+            "<Relationship Id=\"{id}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink\" Target=\"{}\" TargetMode=\"External\"/>",
+            esc(href)
+        ));
+        id
+    }
+}
+
+fn run_xml(r: &Run, links: &mut Links) -> String {
     if r.line_break {
         return "<w:r><w:br/></w:r>".into();
     }
@@ -36,22 +58,75 @@ fn run_xml(r: &Run) -> String {
     if r.underline {
         pr.push_str("<w:u w:val=\"single\"/>");
     }
+    if r.link.is_some() {
+        pr.insert_str(0, "<w:rStyle w:val=\"Hyperlink\"/>");
+    }
     let pr = if pr.is_empty() {
         pr
     } else {
         format!("<w:rPr>{pr}</w:rPr>")
     };
-    format!(
+    let run = format!(
         "<w:r>{pr}<w:t xml:space=\"preserve\">{}</w:t></w:r>",
         esc(&r.text)
-    )
+    );
+    match &r.link {
+        Some(href) => format!(
+            "<w:hyperlink r:id=\"{}\" w:history=\"1\">{run}</w:hyperlink>",
+            links.id(href)
+        ),
+        None => run,
+    }
 }
 
-fn runs_xml(rs: &[Run]) -> String {
-    rs.iter().map(run_xml).collect()
+fn runs_xml(rs: &[Run], links: &mut Links) -> String {
+    rs.iter().map(|r| run_xml(r, links)).collect()
 }
 
-fn para_xml(p: &Para, page_break_before: bool) -> String {
+/// Word numbering for the paper's lists: one abstract definition for bullets and one for
+/// numbers (nine levels each: •/– and 1./a./i.), and one numbering instance per list so each
+/// numbered list starts again at its own first number.
+fn numbering_xml(lists: &[(u32, bool, u8, u64)]) -> String {
+    let lvls = |ordered: bool| -> String {
+        (0..9u8)
+            .map(|l| {
+                let (fmt, text) = if ordered {
+                    let f = ["decimal", "lowerLetter", "lowerRoman"][l as usize % 3];
+                    (f, format!("%{}.", l + 1))
+                } else {
+                    (
+                        "bullet",
+                        if l % 2 == 0 { "\u{2022}" } else { "\u{2013}" }.to_string(),
+                    )
+                };
+                let left = 720 * (l as u32 + 1);
+                format!(
+                    "<w:lvl w:ilvl=\"{l}\"><w:start w:val=\"1\"/><w:numFmt w:val=\"{fmt}\"/><w:lvlText w:val=\"{text}\"/>\
+                     <w:lvlJc w:val=\"left\"/><w:pPr><w:ind w:left=\"{left}\" w:hanging=\"360\"/></w:pPr></w:lvl>"
+                )
+            })
+            .collect()
+    };
+    let mut x = format!(
+        "{XML}<w:numbering {NS}>\
+         <w:abstractNum w:abstractNumId=\"1\"><w:multiLevelType w:val=\"hybridMultilevel\"/>{}</w:abstractNum>\
+         <w:abstractNum w:abstractNumId=\"2\"><w:multiLevelType w:val=\"hybridMultilevel\"/>{}</w:abstractNum>",
+        lvls(false),
+        lvls(true)
+    );
+    for (id, ordered, level, start) in lists {
+        let abs = if *ordered { 2 } else { 1 };
+        // Every list restarts; a numbered list may begin past 1.
+        x.push_str(&format!(
+            "<w:num w:numId=\"{id}\"><w:abstractNumId w:val=\"{abs}\"/>\
+             <w:lvlOverride w:ilvl=\"{level}\"><w:startOverride w:val=\"{start}\"/></w:lvlOverride></w:num>"
+        ));
+    }
+    x.push_str("</w:numbering>");
+    x
+}
+
+fn para_xml(p: &Para, page_break_before: bool, links: &mut Links) -> String {
     let mut pr = String::new();
     let left = p.indent as u32 * 720;
     match &p.kind {
@@ -60,8 +135,18 @@ fn para_xml(p: &Para, page_break_before: bool) -> String {
         PKind::Reference => pr.push_str("<w:pStyle w:val=\"Bibliography\"/>"),
         _ => {}
     }
+    if let PKind::ListItem(_) = &p.kind {
+        pr.push_str("<w:pStyle w:val=\"ListParagraph\"/>");
+    }
     if page_break_before {
         pr.push_str("<w:pageBreakBefore/>");
+    }
+    if let PKind::ListItem(m) = &p.kind {
+        pr.push_str(&format!(
+            "<w:numPr><w:ilvl w:val=\"{}\"/><w:numId w:val=\"{}\"/></w:numPr>",
+            m.level.min(8),
+            m.list
+        ));
     }
     match &p.kind {
         PKind::Body => pr.push_str(&format!("<w:ind w:left=\"{left}\" w:firstLine=\"720\"/>")),
@@ -72,14 +157,7 @@ fn para_xml(p: &Para, page_break_before: bool) -> String {
     if p.align == Align::Center {
         pr.push_str("<w:jc w:val=\"center\"/>");
     }
-    let marker = match &p.kind {
-        PKind::ListItem(m) => format!(
-            "<w:r><w:t xml:space=\"preserve\">{}</w:t></w:r><w:r><w:tab/></w:r>",
-            esc(m)
-        ),
-        _ => String::new(),
-    };
-    format!("<w:p><w:pPr>{pr}</w:pPr>{marker}{}</w:p>", runs_xml(&p.runs))
+    format!("<w:p><w:pPr>{pr}</w:pPr>{}</w:p>", runs_xml(&p.runs, links))
 }
 
 fn media_ext(t: &str) -> Option<&'static str> {
@@ -97,7 +175,18 @@ pub fn write(doc: &Doc, assets: &Assets) -> Vec<u8> {
     let mut media: Vec<(String, Vec<u8>)> = Vec::new();
     let mut pending_break = false;
     let mut pic = 0u32;
+    let mut links = Links::default();
+    let mut lists: Vec<(u32, bool, u8, u64)> = Vec::new();
     for b in &doc.blocks {
+        if let Block::P(Para {
+            kind: PKind::ListItem(m),
+            ..
+        }) = b
+        {
+            if !lists.iter().any(|l| l.0 == m.list) {
+                lists.push((m.list, m.ordered, m.level.min(8), m.start));
+            }
+        }
         match b {
             Block::PageBreak => {
                 if pending_break {
@@ -106,7 +195,7 @@ pub fn write(doc: &Doc, assets: &Assets) -> Vec<u8> {
                 pending_break = true;
             }
             Block::P(p) => {
-                body.push_str(&para_xml(p, pending_break));
+                body.push_str(&para_xml(p, pending_break, &mut links));
                 pending_break = false;
             }
             Block::Table(t) => {
@@ -145,7 +234,7 @@ pub fn write(doc: &Doc, assets: &Assets) -> Vec<u8> {
                             .collect();
                         body.push_str(&format!(
                             "<w:tc><w:tcPr><w:tcW w:w=\"{w}\" w:type=\"dxa\"/></w:tcPr><w:p><w:pPr><w:spacing w:line=\"276\" w:lineRule=\"auto\"/></w:pPr>{}</w:p></w:tc>",
-                            runs_xml(&cell)
+                            runs_xml(&cell, &mut links)
                         ));
                     }
                     body.push_str("</w:tr>");
@@ -192,13 +281,21 @@ pub fn write(doc: &Doc, assets: &Assets) -> Vec<u8> {
             }
         }
     }
-    body.push_str(
-        "<w:sectPr><w:headerReference w:type=\"default\" r:id=\"rIdHeader\"/>\
+    // A Chicago title page is counted but shows no number: a blank first-page header.
+    let bare_title_page = doc.title_page && !doc.number_title_page;
+    body.push_str(&format!(
+        "<w:sectPr><w:headerReference w:type=\"default\" r:id=\"rIdHeader\"/>{}\
          <w:footnotePr><w:numFmt w:val=\"decimal\"/></w:footnotePr>\
          <w:pgSz w:w=\"12240\" w:h=\"15840\"/>\
-         <w:pgMar w:top=\"1440\" w:right=\"1440\" w:bottom=\"1440\" w:left=\"1440\" w:header=\"720\" w:footer=\"720\" w:gutter=\"0\"/>\
+         <w:pgMar w:top=\"1440\" w:right=\"1440\" w:bottom=\"1440\" w:left=\"1440\" w:header=\"720\" w:footer=\"720\" w:gutter=\"0\"/>{}\
          </w:sectPr>",
-    );
+        if bare_title_page {
+            "<w:headerReference w:type=\"first\" r:id=\"rIdHeaderFirst\"/>"
+        } else {
+            ""
+        },
+        if bare_title_page { "<w:titlePg/>" } else { "" }
+    ));
     let document = format!("{XML}<w:document {NS}><w:body>{body}</w:body></w:document>");
 
     let mut footnotes = format!(
@@ -206,13 +303,14 @@ pub fn write(doc: &Doc, assets: &Assets) -> Vec<u8> {
          <w:footnote w:type=\"separator\" w:id=\"-1\"><w:p><w:pPr><w:spacing w:after=\"0\" w:line=\"240\" w:lineRule=\"auto\"/></w:pPr><w:r><w:separator/></w:r></w:p></w:footnote>\
          <w:footnote w:type=\"continuationSeparator\" w:id=\"0\"><w:p><w:pPr><w:spacing w:after=\"0\" w:line=\"240\" w:lineRule=\"auto\"/></w:pPr><w:r><w:continuationSeparator/></w:r></w:p></w:footnote>"
     );
+    let mut note_links = Links::default();
     for (i, n) in doc.notes.iter().enumerate() {
         footnotes.push_str(&format!(
             "<w:footnote w:id=\"{}\"><w:p><w:pPr><w:pStyle w:val=\"FootnoteText\"/></w:pPr>\
              <w:r><w:rPr><w:rStyle w:val=\"FootnoteReference\"/></w:rPr><w:footnoteRef/></w:r>\
              <w:r><w:t xml:space=\"preserve\"> </w:t></w:r>{}</w:p></w:footnote>",
             i + 1,
-            runs_xml(n)
+            runs_xml(n, &mut note_links)
         ));
     }
     footnotes.push_str("</w:footnotes>");
@@ -230,6 +328,7 @@ pub fn write(doc: &Doc, assets: &Assets) -> Vec<u8> {
         (None, _) => format!("<w:p><w:pPr><w:jc w:val=\"right\"/></w:pPr>{page}</w:p>"),
     };
     let header = format!("{XML}<w:hdr {NS}>{header_par}</w:hdr>");
+    let header_first = format!("{XML}<w:hdr {NS}><w:p/></w:hdr>");
 
     let styles = format!(
         "{XML}<w:styles {NS}>\
@@ -248,6 +347,8 @@ pub fn write(doc: &Doc, assets: &Assets) -> Vec<u8> {
          <w:pPr><w:ind w:left=\"720\" w:hanging=\"720\"/></w:pPr></w:style>\
          <w:style w:type=\"paragraph\" w:styleId=\"FootnoteText\"><w:name w:val=\"footnote text\"/><w:basedOn w:val=\"Normal\"/>\
          <w:pPr><w:spacing w:line=\"240\" w:lineRule=\"auto\"/></w:pPr><w:rPr><w:sz w:val=\"20\"/><w:szCs w:val=\"20\"/></w:rPr></w:style>\
+         <w:style w:type=\"paragraph\" w:styleId=\"ListParagraph\"><w:name w:val=\"List Paragraph\"/><w:basedOn w:val=\"Normal\"/><w:qFormat/></w:style>\
+         <w:style w:type=\"character\" w:styleId=\"Hyperlink\"><w:name w:val=\"Hyperlink\"/></w:style>\
          <w:style w:type=\"character\" w:styleId=\"FootnoteReference\"><w:name w:val=\"footnote reference\"/><w:rPr><w:vertAlign w:val=\"superscript\"/></w:rPr></w:style>\
          </w:styles>"
     );
@@ -261,7 +362,18 @@ pub fn write(doc: &Doc, assets: &Assets) -> Vec<u8> {
          <Relationship Id=\"rIdSettings\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings\" Target=\"settings.xml\"/>\
          <Relationship Id=\"rIdFootnotes\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes\" Target=\"footnotes.xml\"/>\
          <Relationship Id=\"rIdHeader\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/header\" Target=\"header1.xml\"/>\
-         {rels}</Relationships>"
+         {}{}{rels}{}</Relationships>",
+        if bare_title_page {
+            "<Relationship Id=\"rIdHeaderFirst\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/header\" Target=\"header2.xml\"/>"
+        } else {
+            ""
+        },
+        if lists.is_empty() {
+            ""
+        } else {
+            "<Relationship Id=\"rIdNumbering\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering\" Target=\"numbering.xml\"/>"
+        },
+        links.rels
     );
     let root_rels = format!(
         "{XML}<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">\
@@ -282,9 +394,20 @@ pub fn write(doc: &Doc, assets: &Assets) -> Vec<u8> {
          <Override PartName=\"/word/settings.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml\"/>\
          <Override PartName=\"/word/footnotes.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml\"/>\
          <Override PartName=\"/word/header1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml\"/>\
+         {}{}\
          <Override PartName=\"/docProps/core.xml\" ContentType=\"application/vnd.openxmlformats-package.core-properties+xml\"/>\
          <Override PartName=\"/docProps/app.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.extended-properties+xml\"/>\
-         </Types>"
+         </Types>",
+        if bare_title_page {
+            "<Override PartName=\"/word/header2.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml\"/>"
+        } else {
+            ""
+        },
+        if lists.is_empty() {
+            ""
+        } else {
+            "<Override PartName=\"/word/numbering.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml\"/>"
+        }
     );
     let core = format!(
         "{XML}<cp:coreProperties xmlns:cp=\"http://schemas.openxmlformats.org/package/2006/metadata/core-properties\" \
@@ -306,6 +429,22 @@ pub fn write(doc: &Doc, assets: &Assets) -> Vec<u8> {
     z.add("word/settings.xml", settings.as_bytes());
     z.add("word/footnotes.xml", footnotes.as_bytes());
     z.add("word/header1.xml", header.as_bytes());
+    if bare_title_page {
+        z.add("word/header2.xml", header_first.as_bytes());
+    }
+    if !lists.is_empty() {
+        z.add("word/numbering.xml", numbering_xml(&lists).as_bytes());
+    }
+    if !note_links.rels.is_empty() {
+        z.add(
+            "word/_rels/footnotes.xml.rels",
+            format!(
+                "{XML}<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">{}</Relationships>",
+                note_links.rels
+            )
+            .as_bytes(),
+        );
+    }
     for (name, bytes) in &media {
         z.add(name, bytes);
     }
