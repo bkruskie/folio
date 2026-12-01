@@ -30,6 +30,9 @@ import type { BackupEntry } from "../contracts/BackupEntry";
 import type { BackupSettings } from "../contracts/BackupSettings";
 import type { NetworkStatus } from "../contracts/NetworkStatus";
 import type { PackageInfo } from "../contracts/PackageInfo";
+import type { CitationCheck } from "../contracts/CitationCheck";
+import type { CitationStyle } from "../contracts/CitationStyle";
+import type { ReferenceEntry } from "../contracts/ReferenceEntry";
 
 /** Every read-only query the core answers, and what it returns. */
 export interface Queries {
@@ -82,6 +85,12 @@ export interface Queries {
   "backups.verify": { ok: boolean; package: PackageInfo | null; reason: string | null };
   /** For the offline indicator. */
   "network.status": NetworkStatus;
+  /** The six-step citation check in a style, with findings and fixes. */
+  "citations.check": CitationCheck;
+  /** The reference list in a style (all sources, or only those cited). */
+  "references.list": ReferenceEntry[];
+  /** The citation verification report as Markdown or HTML. */
+  "citations.report": { text: string };
 }
 
 /** Queries that take arguments. */
@@ -97,8 +106,13 @@ export interface QueryArgs {
   "provenance.trace": { id: string };
   "backups.list": { project_id: string };
   "backups.verify": { project_id: string; file: string };
+  "citations.check": { style?: CitationStyle };
+  "references.list": { style?: CitationStyle; cited_only?: boolean };
+  "citations.report": { style?: CitationStyle; format?: "markdown" | "html"; title?: string };
 }
 type ArgsFor<Q extends keyof Queries> = Q extends keyof QueryArgs ? [args: QueryArgs[Q]] : [];
+
+export type ExportFormat = "docx" | "pdf" | "html" | "md" | "txt";
 
 export interface ModelCopy { name: string; done?: number; total?: number; finished?: boolean }
 
@@ -126,6 +140,11 @@ export interface CoreTransport {
   exportSourceJsonDialog?(assetId: string): Promise<void>;
   /** How an export ended. Carries the file's name, never its folder. */
   onSourceExported?(cb: (r: { ok: true; file_name: string; bytes: number } | { ok: false; summary: string }) => void): Subscription;
+  /** Open the system's save dialog and export a paper (desktop only). Rejects with "No document
+   *  yet" before any dialog when the editor has not made the document. */
+  exportDocumentDialog?(documentId: string, format: ExportFormat): Promise<void>;
+  /** How a paper export ended. Carries the file's name, never its folder. */
+  onDocumentExported?(cb: (r: { ok: true; file_name: string; bytes: number; format: string } | { ok: false; summary: string }) => void): Subscription;
   /** Open Folio's models folder in the system file manager (desktop only). */
   openModelsFolder?(): Promise<void>;
   /** Choose a label picture for a model in the native picker (desktop only). */

@@ -20,6 +20,8 @@ import { CaptureBadge, CaptureControl } from "./CaptureControl.tsx";
 import type { PackagesApi } from "../data/packages.ts";
 import { ProjectActions } from "./ProjectActions.tsx";
 import { OfflineIndicator } from "./OfflineIndicator.tsx";
+import type { CitationsApi } from "../data/citations.ts";
+import { CitationCheck } from "./CitationCheck.tsx";
 import "./app.css";
 
 export interface AppProps {
@@ -31,6 +33,8 @@ export interface AppProps {
   capture?: CaptureApi | null;
   /** Project files, backups and the network indicator (ADR-0030). */
   packages?: PackagesApi | null;
+  /** The six-step citation check and reference lists. */
+  citations?: CitationsApi | null;
   /** Why there is no core (browser preview). */
   unavailable?: string;
 }
@@ -42,7 +46,7 @@ const KIND_WORD: Record<EvidenceKind, string> = {
   quote: "Quote", paraphrase: "Paraphrase", statistic: "Statistic", figure: "Figure", observation: "Your observation",
 };
 
-export function App({ projects, sources, research, provenance, capture, packages, unavailable }: AppProps) {
+export function App({ projects, sources, research, provenance, capture, packages, citations, unavailable }: AppProps) {
   const [list, setList] = useState<ProjectSummary[]>([]);
   const [openId, setOpenId] = useState<string | null>(null);
   const [assets, setAssets] = useState<AssetSummary[]>([]);
@@ -55,6 +59,7 @@ export function App({ projects, sources, research, provenance, capture, packages
   const [problem, setProblem] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [insights, setInsights] = useState(false);
+  const [citeView, setCiteView] = useState(false);
 
   const fail = useCallback((e: unknown) => setProblem(failureText(e)), []);
   const open = list.find((p) => p.id === openId) ?? null;
@@ -155,6 +160,7 @@ export function App({ projects, sources, research, provenance, capture, packages
                 <div className="fo-project-title">{open.name}</div>
                 <button className="fo-link" onClick={() => void close()}>All projects</button>
                 {provenance ? <> · <button className="fo-link" aria-pressed={insights} onClick={() => setInsights((v) => !v)}>Project insights</button></> : null}
+                {citations ? <> · <button className="fo-link" aria-pressed={citeView} onClick={() => { setCiteView((v) => !v); setInsights(false); }}>Citation check</button></> : null}
               </div>
               <div className="fo-label">Sources</div>
               {assets.length === 0 ? <p className="fo-muted">No files yet. Import a PDF, Word export, text, Markdown or JSON file.</p> : null}
@@ -189,7 +195,8 @@ export function App({ projects, sources, research, provenance, capture, packages
         </nav>
 
         <main className="fo-center">
-          {open && insights && provenance ? <Insights api={provenance} projectId={open.id} onClose={() => setInsights(false)} />
+          {open && citeView && citations ? <CitationCheck api={citations} projectId={open.id} projectName={open.name} onClose={() => setCiteView(false)} />
+            : open && insights && provenance ? <Insights api={provenance} projectId={open.id} onClose={() => setInsights(false)} />
             : !open ? <div className="fo-empty"><p>Open a project or start a new one. Each project keeps its own sources, evidence and record.</p></div>
             : !reading ? <div className="fo-empty"><p>Choose a source to read it. Select a passage to save it as evidence, with its exact place.</p></div>
             : <Reader text={reading} onPick={setPicked} picked={picked} onSave={save} />}

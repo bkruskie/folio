@@ -1,0 +1,175 @@
+// The citation check: each citation's six steps (✓ done, ! needs attention, ○ waiting), what to
+// fix and how, the student's own relevance decision, and the reference list in the chosen style.
+// Folio's checks fill steps 1–4 and 6; step 5 is the student's alone. An assistant suggestion is
+// shown as a suggestion and never completes it.
+import { useCallback, useEffect, useState } from "react";
+import type { CitationCheck as Check } from "../contracts/CitationCheck";
+import type { CitationStyle } from "../contracts/CitationStyle";
+import type { CitationUnit } from "../contracts/CitationUnit";
+import type { ReferenceEntry } from "../contracts/ReferenceEntry";
+import { EXPORT_FORMATS, STEP_MARK, STYLES, type CitationsApi } from "../data/citations.ts";
+import { failureText, type ExportFormat } from "../data/transport.ts";
+import "./citations.css";
+
+export function StepMarks({ unit }: { unit: CitationUnit }) {
+  return (
+    <ol className="fo-steps" aria-label="Six steps">
+      {unit.steps.map((s) => {
+        const m = STEP_MARK[s.status];
+        return (
+          <li key={s.step} data-tone={m.tone} title={`${s.step}. ${s.name}: ${m.word}. ${s.detail}`}>
+            <span className="fo-step-mark" aria-hidden="true">{m.mark}</span>
+            <span className="fo-sr">{`Step ${s.step}, ${s.name}: ${m.word}.`}</span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+function Relevance({ unit, onDecide }: { unit: CitationUnit; onDecide: (supports: boolean, note?: string) => Promise<void> }) {
+  const [rejecting, setRejecting] = useState(false);
+  const [note, setNote] = useState("");
+  const suggestion = unit.relevance_suggested && !unit.relevance
+    ? `The assistant suggests it ${unit.relevance_suggested === "supports" ? "supports" : "may not support"} the claim. Only you decide.`
+    : null;
+  return (
+    <div className="fo-relevance">
+      {suggestion ? <p className="fo-cc-suggest">{suggestion}</p> : null}
+      <span className="fo-muted">Does this evidence really support the claim?</span>
+      {!rejecting ? (
+        <div className="fo-row-actions">
+          <button className="fo-primary" onClick={() => void onDecide(true)}>It supports it</button>
+          <button className="fo-secondary" onClick={() => setRejecting(true)}>It does not</button>
+        </div>
+      ) : (
+        <form className="fo-row-actions" onSubmit={(e) => { e.preventDefault(); if (note.trim()) void onDecide(false, note.trim()); }}>
+          <label className="fo-sr" htmlFor={`why-${unit.claim_id}-${unit.evidence_id}`}>Why not</label>
+          <input id={`why-${unit.claim_id}-${unit.evidence_id}`} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Why not, briefly" maxLength={2000} />
+          <button type="submit" className="fo-primary" disabled={!note.trim()}>Record</button>
+          <button type="button" className="fo-link" onClick={() => setRejecting(false)}>Cancel</button>
+        </form>
+      )}
+    </div>
+  );
+}
+
+export function ReferenceList({ refs }: { refs: ReferenceEntry[] }) {
+  const listed = refs.filter((r) => r.listed);
+  if (listed.length === 0) return <p className="fo-muted">No sources yet.</p>;
+  return (
+    <ul className="fo-refs">
+      {listed.map((r) => (
+        <li key={r.source_id}>
+          {r.number != null ? `[${r.number}] ` : null}
+          {r.runs.map((run, i) => (run.italic ? <em key={i}>{run.text}</em> : <span key={i}>{run.text}</span>))}
+          {r.missing.length ? <span className="fo-ref-missing"> Missing: {r.missing.join(", ")}.</span> : null}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export function CitationCheck({ api, projectId, projectName, documentId, onClose }: {
+  api: CitationsApi; projectId: string; projectName: string; documentId?: string; onClose: () => void;
+}) {
+  const [style, setStyle] = useState<CitationStyle>("apa7");
+  const [check, setCheck] = useState<Check | null>(null);
+  const [refs, setRefs] = useState<ReferenceEntry[]>([]);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      const [c, r] = await Promise.all([api.check(style), api.references(style)]);
+      setCheck(c);
+      setRefs(r);
+      setProblem(null);
+    } catch (e) { setProblem(failureText(e)); }
+  }, [api, style]);
+  useEffect(() => { void load(); }, [load]);
+
+  const decide = async (u: CitationUnit, supports: boolean, note?: string) => {
+    if (!u.claim_id || !u.evidence_id) return;
+    try {
+      await api.decide(projectId, u.claim_id, u.evidence_id, supports ? "supports" : "does_not_support", note);
+      await load();
+    } catch (e) { setProblem(failureText(e)); }
+  };
+
+  const doExport = async (f: ExportFormat) => {
+    if (!api.exportDocument || !documentId) return;
+    try { await api.exportDocument(documentId, f); setNotice(null); } catch (e) { setNotice(failureText(e)); }
+  };
+
+  const copyReport = async () => {
+    try {
+      const text = await api.report(style, "markdown", projectName);
+      await navigator.clipboard?.writeText(text);
+      setNotice("The citation report was copied as Markdown.");
+    } catch (e) { setNotice(failureText(e)); }
+  };
+
+  return (
+    <section className="fo-cc" aria-labelledby="fo-cc-title">
+      <div className="fo-ins-head">
+        <h2 id="fo-cc-title">Citation check</h2>
+        <label className="fo-muted" htmlFor="fo-cc-style">Style</label>
+        <select id="fo-cc-style" value={style} onChange={(e) => setStyle(e.target.value as CitationStyle)}>
+          {STYLES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+        </select>
+        <button className="fo-link" onClick={() => void copyReport()}>Copy report</button>
+        <button className="fo-link" onClick={onClose}>Close</button>
+      </div>
+      <p className="fo-muted">{"✓"} done · ! needs attention or a fix · {"○"} waiting. Steps: 1 source identified, 2 metadata verified, 3 evidence extracted, 4 linked to a claim, 5 relevance reviewed (yours alone), 6 formatting validated.</p>
+      {problem ? <p className="fo-banner" role="alert">{problem}</p> : null}
+      {notice ? <p className="fo-cc-notice" role="status">{notice}</p> : null}
+      {check ? (
+        <>
+          <p className="fo-cc-summary">
+            {check.units.length} citation{check.units.length === 1 ? "" : "s"} · {check.fully_checked} fully checked · {check.waiting_for_you} waiting for your decision
+          </p>
+          {check.findings.length ? (
+            <div className="fo-cc-findings">
+              <h3>What to fix</h3>
+              <ul>
+                {check.findings.map((f, i) => (
+                  <li key={i} data-tone={f.severity === "problem" ? "danger" : "warn"}>
+                    <strong>{f.severity === "problem" ? "Problem" : "Attention"}:</strong> {f.message} <span className="fo-cc-fix">Fix: {f.fix}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          <h3>Citations</h3>
+          {check.units.length === 0 ? <p className="fo-muted">No citations yet. Link evidence to a claim, or cite a source in your paper.</p> : null}
+          <ul className="fo-cc-units">
+            {check.units.map((u, i) => (
+              <li key={i} className="fo-cc-unit">
+                <div className="fo-cc-unit-head">
+                  <span className="fo-cc-claim">{u.claim_text ?? u.evidence_text ?? "Citation in the paper"}</span>
+                  {u.in_text ? <span className="fo-cc-intext">{u.in_text}</span> : null}
+                </div>
+                <StepMarks unit={u} />
+                <ul className="fo-cc-details">
+                  {u.steps.filter((s) => s.status !== "done").map((s) => (
+                    <li key={s.step}><span className="fo-muted">{s.step}. {s.name}:</span> {s.detail}</li>
+                  ))}
+                </ul>
+                {u.claim_id && u.evidence_id && u.steps[4]?.status === "waiting"
+                  ? <Relevance unit={u} onDecide={(ok, note) => decide(u, ok, note)} /> : null}
+              </li>
+            ))}
+          </ul>
+          <h3>References preview</h3>
+          <ReferenceList refs={refs} />
+          {api.exportDocument && documentId ? (
+            <div className="fo-row-actions" role="group" aria-label="Export your paper">
+              {EXPORT_FORMATS.map((f) => <button key={f.id} className="fo-secondary" onClick={() => void doExport(f.id)}>Export {f.label}</button>)}
+            </div>
+          ) : null}
+        </>
+      ) : !problem ? <p className="fo-muted">Checking…</p> : null}
+    </section>
+  );
+}
