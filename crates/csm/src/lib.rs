@@ -9,6 +9,7 @@
 //! so the UI cannot drift from the core.
 
 pub mod asset;
+pub mod citations;
 pub mod envelope;
 pub mod error;
 pub mod fileintel;
@@ -22,6 +23,10 @@ pub mod settings;
 pub mod task;
 
 pub use asset::{AssetSummary, AssetText, ExtractionState, Retention, TextLocator, TextSegment};
+pub use citations::{
+    CheckFinding, CheckStep, CitationCheck, CitationStyle, CitationUnit, DecideRelevance, FindingSeverity,
+    ReferenceEntry, Relevance, StepStatus, TextRun,
+};
 pub use envelope::{
     Actor, CommandEnvelope, EventDelivery, EventEnvelope, Revision, Target, CONTRACT_VERSION,
 };
