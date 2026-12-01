@@ -229,6 +229,12 @@ impl Response {
         let mut total = 0usize;
         let mut line = String::new();
         loop {
+            // A Stop pressed while the last piece was handled (or from another thread just
+            // now) ends the read here, before waiting on a socket that may never answer: on
+            // Windows a shut-down socket does not always wake a pending read.
+            if cancel.as_ref().is_some_and(Cancel::is_cancelled) {
+                return Err(HttpError::Cancelled);
+            }
             line.clear();
             let n = (&mut r)
                 .take(MAX_LINE as u64 * 64)
