@@ -19,6 +19,13 @@ import type { SourceView } from "../contracts/SourceView";
 import type { EvidenceView } from "../contracts/EvidenceView";
 import type { EvidenceState } from "../contracts/EvidenceState";
 import type { ClaimView } from "../contracts/ClaimView";
+import type { WorkSummary } from "../contracts/WorkSummary";
+import type { MilestoneView } from "../contracts/MilestoneView";
+import type { SourceUse } from "../contracts/SourceUse";
+import type { Timeline } from "../contracts/Timeline";
+import type { Trace } from "../contracts/Trace";
+import type { LearningView } from "../contracts/LearningView";
+import type { RenderedReport } from "../contracts/RenderedReport";
 
 /** Every read-only query the core answers, and what it returns. */
 export interface Queries {
@@ -50,6 +57,15 @@ export interface Queries {
   "claims.list": ClaimView[];
   /** The project's record recomputed: how many events, its fingerprint, and where it breaks. */
   "record.verify": { events: number; fingerprint: string; broken_at: number | null };
+  // The process record and the reports written from it (provenance).
+  "provenance.work": WorkSummary;
+  "provenance.milestones": MilestoneView[];
+  "provenance.sources": SourceUse[];
+  "provenance.timeline": Timeline;
+  "provenance.trace": Trace;
+  "learning.view": LearningView;
+  "provenance.ai_statement": RenderedReport;
+  "provenance.report": RenderedReport;
 }
 
 /** Queries that take arguments. */
@@ -61,6 +77,8 @@ export interface QueryArgs {
   "model.admission": { model_id: string; context: number };
   "model.label_image": { model_id: string };
   "evidence.list": { state?: EvidenceState };
+  "provenance.timeline": { after?: number; limit?: number };
+  "provenance.trace": { id: string };
 }
 type ArgsFor<Q extends keyof Queries> = Q extends keyof QueryArgs ? [args: QueryArgs[Q]] : [];
 
