@@ -1,4 +1,4 @@
-# ADR-0035: Professional exports — embedded fonts, page-foot notes, live links, Word lists, every PNG
+# ADR-0037: Professional exports — embedded fonts, page-foot notes, live links, Word lists, every PNG
 
 Status: accepted (built). Completes the gaps listed under "Not yet done" in ADR-0032.
 
