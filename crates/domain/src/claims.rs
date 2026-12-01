@@ -230,7 +230,9 @@ pub fn standing(
             }
         }
     }
-    // A challenge is answered when some other claim challenges the challenger.
+    // A challenge is answered when another claim challenges the challenger. A link on X that
+    // points at Y with `challenges` reads "Y challenges X" (ClaimRelation), so for a claim
+    // challenger B the answer is an accepted challenge recorded on B itself.
     let mut unanswered = 0u32;
     let mut challengers = Vec::new();
     for l in accepted
@@ -241,12 +243,24 @@ pub fn standing(
             LinkTarget::Evidence { id } => ("evidence", id.to_string()),
             LinkTarget::Claim { id } => ("claim", id.to_string()),
         };
-        let answered: bool = conn.query_row(
-            "SELECT EXISTS (SELECT 1 FROM claim_links WHERE relation = 'challenges' AND state = 'accepted'
-                 AND target_type = ?1 AND target_id = ?2 AND claim_id <> ?3)",
-            params![ty, id, claim],
-            |r| r.get(0),
-        )?;
+        let answered: bool = if ty == "claim" {
+            conn.query_row(
+                "SELECT EXISTS (SELECT 1 FROM claim_links WHERE relation = 'challenges' AND state = 'accepted'
+                     AND claim_id = ?1 AND target_type = 'claim')",
+                params![id],
+                |r| r.get(0),
+            )?
+        } else {
+            // Evidence carries no links of its own, so a challenge from evidence is answered
+            // when the student qualifies the challenged claim with another claim (a condition
+            // or limit that takes the evidence into account).
+            conn.query_row(
+                "SELECT EXISTS (SELECT 1 FROM claim_links WHERE relation = 'qualifies' AND state = 'accepted'
+                     AND claim_id = ?1 AND target_type = 'claim')",
+                params![claim],
+                |r| r.get(0),
+            )?
+        };
         if !answered {
             unanswered += 1;
             // Name the challenger by its own words, so the student knows what to answer.

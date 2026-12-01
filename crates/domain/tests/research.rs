@@ -741,12 +741,14 @@ fn a_challenged_claim_is_contested_with_the_challenge_listed_never_hidden() {
             &[],
         )
         .expect("c");
-    let reply = json!({ "relation": "challenges", "to": { "type": "claim", "id": b.id } });
+    // Recorded on B: "C challenges B" (a link on X pointing at Y reads "Y challenges X").
+    let b_now = claims::get(fx.conn(), b.id).expect("get").expect("b");
+    let reply = json!({ "relation": "challenges", "to": { "type": "claim", "id": c.id } });
     fx.run(
         &user(),
         claims::LINK,
         reply,
-        Some((c.id.to_string(), c.revision.0)),
+        Some((b.id.to_string(), b_now.revision.0)),
     )
     .expect("reply");
     let a2 = claims::get(fx.conn(), a.id).expect("get").expect("a");

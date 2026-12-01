@@ -28,8 +28,9 @@ something Folio observed, something the student declared, or only a suggestion.
    or accepted it), `suggested` (unconfirmed). Reports never present a suggestion as fact.
 5. **Standing**, computed on every read by stated rules: accepted evidence count, quotations
    found word for word, distinct sources, **contested** (any accepted challenge; challenges are
-   listed, never folded in or hidden), unanswered challenges (a challenge is answered when another
-   claim challenges the challenger), **tentative** (hypotheses and assumptions, whatever supports
+   listed, never folded in or hidden), unanswered challenges (a challenge from a claim is answered when another
+   claim challenges the challenger; a link on X pointing at Y with `challenges` reads "Y challenges
+   X". A challenge from evidence is answered when another claim qualifies the challenged claim), **tentative** (hypotheses and assumptions, whatever supports
    them), and **gaps** in words (unconfirmed kind, a source kind with no evidence, a quotation not
    matched, a synthesis with one source, an inference that does not say what it rests on, an
    unanswered challenge named by its own words).
