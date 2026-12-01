@@ -2,10 +2,15 @@
 //! read by Tesseract in a limited child of its own. OCR text is marked as OCR, with page locators
 //! for scanned PDFs and none for pictures; without Tesseract Folio says so and invents nothing.
 
-use std::path::{Path, PathBuf};
+#[cfg(unix)]
+use std::path::Path;
+use std::path::PathBuf;
 
+#[cfg(unix)]
 use csm::TextOrigin;
-use folio_app::extract::{extractor_with, locate_pdfium, Child};
+#[cfg(unix)]
+use folio_app::extract::extractor_with;
+use folio_app::extract::{locate_pdfium, Child};
 
 fn child() -> Result<Child, String> {
     Ok(Child {
@@ -18,6 +23,7 @@ fn pdfium() -> Result<PathBuf, String> {
     locate_pdfium(None)
 }
 
+#[cfg(unix)]
 fn no_ocr() -> Result<PathBuf, String> {
     Err(folio_app::ocr::UNAVAILABLE.into())
 }
@@ -36,6 +42,7 @@ fn fake_tesseract(dir: &Path, words: &str) -> PathBuf {
     p
 }
 
+#[cfg(unix)]
 fn write(dir: &Path, name: &str, bytes: &[u8]) -> PathBuf {
     let p = dir.join(name);
     std::fs::write(&p, bytes).expect("write");
