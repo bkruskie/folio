@@ -15,9 +15,11 @@
 //!
 //! No handler can skip a step, because handlers never see the raw envelope.
 
+pub mod archive;
 pub mod assets;
 pub mod audit;
 pub mod authz;
+pub mod backups;
 pub mod capture;
 pub mod claims;
 pub mod fileintel;

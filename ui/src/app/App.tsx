@@ -17,6 +17,9 @@ import { Insights, RecordingControl, useHeartbeat } from "./Insights.tsx";
 import { failureText } from "../data/transport.ts";
 import type { CaptureApi } from "../data/capture.ts";
 import { CaptureBadge, CaptureControl } from "./CaptureControl.tsx";
+import type { PackagesApi } from "../data/packages.ts";
+import { ProjectActions } from "./ProjectActions.tsx";
+import { OfflineIndicator } from "./OfflineIndicator.tsx";
 import "./app.css";
 
 export interface AppProps {
@@ -26,6 +29,8 @@ export interface AppProps {
   provenance?: ProvenanceApi | null;
   /** Folio Capture's switch and pairing (desktop only). */
   capture?: CaptureApi | null;
+  /** Project files, backups and the network indicator (ADR-0030). */
+  packages?: PackagesApi | null;
   /** Why there is no core (browser preview). */
   unavailable?: string;
 }
@@ -37,7 +42,7 @@ const KIND_WORD: Record<EvidenceKind, string> = {
   quote: "Quote", paraphrase: "Paraphrase", statistic: "Statistic", figure: "Figure", observation: "Your observation",
 };
 
-export function App({ projects, sources, research, provenance, capture, unavailable }: AppProps) {
+export function App({ projects, sources, research, provenance, capture, packages, unavailable }: AppProps) {
   const [list, setList] = useState<ProjectSummary[]>([]);
   const [openId, setOpenId] = useState<string | null>(null);
   const [assets, setAssets] = useState<AssetSummary[]>([]);
@@ -139,7 +144,7 @@ export function App({ projects, sources, research, provenance, capture, unavaila
 
   return (
     <div className="shell fo-app">
-      <TopBar project={open} capture={capture} onImport={open && sources?.importDialog ? () => void sources.importDialog!().catch(fail) : undefined} />
+      <TopBar project={open} capture={capture} packages={packages} onImport={open && sources?.importDialog ? () => void sources.importDialog!().catch(fail) : undefined} />
       {problem ? <div className="fo-banner" role="alert">{problem} <button className="fo-link" onClick={() => setProblem(null)}>Dismiss</button></div> : null}
       {notice ? <div className="fo-banner fo-banner--ok" role="status">{notice} <button className="fo-link" onClick={() => setNotice(null)}>Dismiss</button></div> : null}
       <div className="fo-body">
@@ -177,6 +182,7 @@ export function App({ projects, sources, research, provenance, capture, unavaila
                 <input id="fo-new-name" value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Title of your paper" maxLength={200} />
                 <button type="submit" className="fo-primary" disabled={!newName.trim()}>Create</button>
               </form>
+              {packages ? <ProjectActions projects={list} api={packages} onChanged={() => void loadProjects()} onProblem={setProblem} onNotice={setNotice} /> : null}
             </>
           )}
           {capture ? <CaptureControl api={capture} /> : null}
@@ -237,7 +243,7 @@ function stateWord(a: AssetSummary): string {
   }
 }
 
-function TopBar({ project, onImport, capture }: { project: ProjectSummary | null; onImport?: (() => void) | undefined; capture?: CaptureApi | null | undefined }) {
+function TopBar({ project, onImport, capture, packages }: { project: ProjectSummary | null; onImport?: (() => void) | undefined; capture?: CaptureApi | null | undefined; packages?: PackagesApi | null | undefined }) {
   return (
     <header className="fo-top">
       <span className="fo-wordmark">Folio</span>
@@ -245,7 +251,7 @@ function TopBar({ project, onImport, capture }: { project: ProjectSummary | null
       <span className="fo-grow" />
       {project ? <span className="fo-muted">{project.name}</span> : null}
       {onImport ? <button className="fo-primary" onClick={onImport}>Import files</button> : null}
-      <span className="fo-offline" title="Folio works without the internet. Nothing leaves this computer.">Offline · Local only</span>
+      <OfflineIndicator api={packages} />
       {capture ? <CaptureBadge api={capture} /> : null}
     </header>
   );

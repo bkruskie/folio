@@ -14,6 +14,7 @@ pub mod error;
 pub mod fileintel;
 pub mod id;
 pub mod model;
+pub mod package;
 pub mod project;
 pub mod provenance;
 pub mod research;
@@ -34,6 +35,7 @@ pub use model::{
     ModelListing, ModelPlacement, ModelSummary, RegisterModel, RuntimeBuild, RuntimeState, RuntimeStatus,
     SetModelAppearance,
 };
+pub use package::{BackupEntry, BackupSettings, NetworkStatus, PackageInfo, SetBackupSettings, SetNetwork};
 pub use project::{
     ActivityEntry, CreateProject, DeleteProject, DeletedProjectBackup, ProjectActivity, ProjectStatus,
     ProjectSummary, RenameProject, RestoreProject,

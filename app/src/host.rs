@@ -50,7 +50,11 @@ const HOST_ONLY: &[&str] = &[
     models::REGISTER,
     models::SET_IMAGE,
     domain::capture::ENABLE,
+    project::IMPORT_UNPACKED,
+    project::PACKAGE_WRITTEN,
 ];
+
+mod packages;
 
 /// Re-read the models folder and register any GGUF file found there (a session action).
 pub const SCAN_MODELS: &str = "models.scan";
@@ -87,6 +91,8 @@ pub struct CoreHost {
     capture_pairing: Mutex<Option<(String, std::time::Instant)>>,
     /// Whether the capture receiver is listening (set by the shell).
     capture_listening: std::sync::atomic::AtomicBool,
+    /// Dropping this stops the automatic backup thread.
+    backup_stop: Mutex<Option<std::sync::mpsc::Sender<()>>>,
 }
 
 /// The open project's projections: the search index follows its events.
@@ -173,6 +179,7 @@ impl CoreHost {
             models: Arc::new(ModelRuntime::new(None, None, dirs.logs.clone())),
             capture_pairing: Mutex::new(None),
             capture_listening: std::sync::atomic::AtomicBool::new(false),
+            backup_stop: Mutex::new(None),
         })
     }
 
@@ -651,6 +658,9 @@ impl CoreHost {
 
     /// Read-only queries the window may make. Unknown names are refused.
     pub fn query(&self, name: &str, args: &Value) -> Result<Value, ErrorEnvelope> {
+        if let Some(r) = self.package_query(name, args) {
+            return r;
+        }
         let core = self.core.lock().map_err(|_| stopped())?;
         match name {
             "settings.appearance" => {

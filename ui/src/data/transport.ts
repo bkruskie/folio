@@ -26,6 +26,10 @@ import type { Timeline } from "../contracts/Timeline";
 import type { Trace } from "../contracts/Trace";
 import type { LearningView } from "../contracts/LearningView";
 import type { RenderedReport } from "../contracts/RenderedReport";
+import type { BackupEntry } from "../contracts/BackupEntry";
+import type { BackupSettings } from "../contracts/BackupSettings";
+import type { NetworkStatus } from "../contracts/NetworkStatus";
+import type { PackageInfo } from "../contracts/PackageInfo";
 
 /** Every read-only query the core answers, and what it returns. */
 export interface Queries {
@@ -70,6 +74,14 @@ export interface Queries {
   "capture.status": import("./capture.ts").CaptureStatus;
   /** Web pages captured into the open project (sealed records). */
   "captures.list": { id: string; asset_id: string; source_id: string | null; url: string; title: string | null; mode: string; captured_at: number; fingerprint: string; pages: number }[];
+  /** Automatic backup schedule and retention (ADR-0030). */
+  "backups.settings": BackupSettings;
+  /** A project's backups, newest first. */
+  "backups.list": BackupEntry[];
+  /** Unpack a backup somewhere temporary and check every file's hash and the record chain. */
+  "backups.verify": { ok: boolean; package: PackageInfo | null; reason: string | null };
+  /** For the offline indicator. */
+  "network.status": NetworkStatus;
 }
 
 /** Queries that take arguments. */
@@ -83,6 +95,8 @@ export interface QueryArgs {
   "evidence.list": { state?: EvidenceState };
   "provenance.timeline": { after?: number; limit?: number };
   "provenance.trace": { id: string };
+  "backups.list": { project_id: string };
+  "backups.verify": { project_id: string; file: string };
 }
 type ArgsFor<Q extends keyof Queries> = Q extends keyof QueryArgs ? [args: QueryArgs[Q]] : [];
 
@@ -124,9 +138,37 @@ export interface CoreTransport {
   captureSetEnabled?(enabled: boolean): Promise<unknown>;
   /** A fresh one-time code to pair a browser extension (desktop only). */
   capturePairingCode?(): Promise<import("./capture.ts").PairingCode>;
+  /** Save a whole project as one `.folio` file in the system's save dialog (desktop only). The
+   *  window never names a folder. An optional password seals it. */
+  exportPackageDialog?(projectId: string, password: string | null): Promise<void>;
+  onPackageExported?(cb: (r: PackageExported) => void): Subscription;
+  /** Pick a `.folio` file in the system's open dialog and bring it in as a new project. */
+  importPackageDialog?(): Promise<void>;
+  /** The password for a sealed file that the core is holding (by token, never by path). */
+  importPackageUnlock?(token: string, password: string): Promise<void>;
+  importPackageCancel?(): Promise<void>;
+  onPackageImported?(cb: (r: PackageImported) => void): Subscription;
+  /** Back a project up now / restore one of its backups as a new project. */
+  backUpNow?(projectId: string): Promise<void>;
+  restoreBackup?(projectId: string, file: string): Promise<void>;
+  onBackupDone?(cb: (r: BackupDone) => void): Subscription;
   /** Core events (at-least-once, per-stream sequence). Call the result to unsubscribe. */
   subscribe?(onDelivery: (d: EventDelivery) => void): Subscription;
 }
+
+/** How a package export ended. Carries the file's name, never its folder. */
+export type PackageExported =
+  | { ok: true; file_name: string; package: PackageInfo }
+  | { ok: false; summary: string; password?: string | null };
+/** How bringing a package in ended. `password` is "needed" or "wrong" when one must be typed;
+ *  `token` then names the file the core is holding. */
+export type PackageImported =
+  | { ok: true; file_name: string; project: ProjectSummary }
+  | { ok: false; summary: string; password?: "needed" | "wrong" | null; token?: string; file_name?: string };
+export type BackupDone =
+  | { ok: true; action: "backup"; backup: BackupEntry }
+  | { ok: true; action: "restore"; project: ProjectSummary }
+  | { ok: false; action: "backup" | "restore"; summary: string };
 
 /** Unsubscribe function that also says when the subscription is live. */
 export type Subscription = (() => void) & { ready: Promise<void> };
