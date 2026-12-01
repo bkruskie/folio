@@ -15,17 +15,23 @@
 //!
 //! No handler can skip a step, because handlers never see the raw envelope.
 
+pub mod archive;
 pub mod assets;
 pub mod assistant;
 pub mod audit;
 pub mod authz;
+pub mod backups;
+pub mod capture;
 pub mod claims;
 pub mod fileintel;
+pub mod learning;
 pub mod migrations;
 pub mod models;
 pub mod outbox;
 mod pipeline;
 pub mod project;
+pub mod provenance;
+pub mod provreport;
 pub mod research;
 pub mod scheduler;
 pub mod search;

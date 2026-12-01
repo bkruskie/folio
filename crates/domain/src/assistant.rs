@@ -47,7 +47,7 @@ const MAX_RAW: usize = 256 * 1024;
 
 /// Project-database migration: AI sessions, messages and suggestions.
 pub const ASSISTANT_V1: Migration = Migration {
-    version: 9,
+    version: 12,
     name: "assistant",
     sql: "
         CREATE TABLE ai_sessions (

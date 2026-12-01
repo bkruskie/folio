@@ -8,7 +8,8 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 
 use csm::{
-    AppearanceSettings, ErrorCode, ErrorEnvelope, ModelRoles, ModelRolesView, Revision, SetAppearance,
+    AppearanceSettings, BackupSettings, ErrorCode, ErrorEnvelope, ModelRoles, ModelRolesView, Revision,
+    SetAppearance, SetBackupSettings, SetNetwork,
 };
 use storage::Migration;
 
@@ -16,6 +17,10 @@ use crate::authz::{ActorClass, Policy};
 use crate::pipeline::{CommandSpec, Core, HandlerCtx, Scope};
 
 pub const SET_APPEARANCE: &str = "settings.appearance.set";
+pub const SET_BACKUPS: &str = "settings.backups.set";
+pub const SET_NETWORK: &str = "settings.network.set";
+const KEY_BACKUPS: &str = "backups";
+const KEY_NETWORK: &str = "network";
 pub const APPEARANCE_CHANGED: &str = "settings.appearance.changed";
 const KEY_APPEARANCE: &str = "appearance";
 pub const SET_MODEL_ROLES: &str = "settings.model_roles.set";
@@ -39,6 +44,8 @@ pub const SETTINGS_V1: Migration = Migration {
 /// Grant settings commands. Only the user may change settings: never agents or capabilities.
 pub fn grant(policy: &mut Policy) {
     policy.grant(SET_APPEARANCE, &[ActorClass::User]);
+    policy.grant(SET_BACKUPS, &[ActorClass::User]);
+    policy.grant(SET_NETWORK, &[ActorClass::User]);
     policy.grant(SET_MODEL_ROLES, &[ActorClass::User]);
 }
 
@@ -48,6 +55,16 @@ pub fn register(core: &mut Core) {
         command_type: SET_APPEARANCE,
         scope: Scope::App,
         handler: set_appearance,
+    })
+    .register(CommandSpec {
+        command_type: SET_BACKUPS,
+        scope: Scope::App,
+        handler: set_backups,
+    })
+    .register(CommandSpec {
+        command_type: SET_NETWORK,
+        scope: Scope::App,
+        handler: set_network,
     });
     core.register(CommandSpec {
         command_type: SET_MODEL_ROLES,
@@ -240,4 +257,130 @@ fn set_appearance(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, Er
         body.clone(),
     );
     Ok(json!(body))
+}
+
+// ---------------------------------------------------------------------------------------------
+// Backups and network isolation: same pattern (one JSON value per key, a revision, stale writes
+// refused).
+
+fn stored<T: serde::de::DeserializeOwned>(
+    conn: &Connection,
+    key: &str,
+) -> Result<Option<(T, u64)>, ErrorEnvelope> {
+    let row: Option<(String, u64)> = conn
+        .query_row(
+            "SELECT value, revision FROM settings WHERE key = ?1",
+            [key],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()
+        .map_err(|_| ErrorEnvelope::new(ErrorCode::StorageIo, "Could not read settings.", "settings"))?;
+    match row {
+        None => Ok(None),
+        Some((v, rev)) => serde_json::from_str(&v).map(|t| Some((t, rev))).map_err(|_| {
+            ErrorEnvelope::new(
+                ErrorCode::StorageCorrupt,
+                "Saved settings could not be read.",
+                "settings",
+            )
+        }),
+    }
+}
+
+/// Backup settings; the defaults (on, daily, keep 7) at revision 0 if never saved.
+pub fn backups(conn: &Connection) -> Result<BackupSettings, ErrorEnvelope> {
+    Ok(match stored::<SetBackupSettings>(conn, KEY_BACKUPS)? {
+        None => BackupSettings {
+            enabled: true,
+            interval_hours: 24,
+            keep: 7,
+            revision: Revision(0),
+        },
+        Some((s, rev)) => BackupSettings {
+            enabled: s.enabled,
+            interval_hours: s.interval_hours,
+            keep: s.keep,
+            revision: Revision(rev),
+        },
+    })
+}
+
+/// Strict network isolation (on unless the student turned it off) and its revision.
+pub fn network(conn: &Connection) -> Result<(bool, Revision), ErrorEnvelope> {
+    Ok(match stored::<SetNetwork>(conn, KEY_NETWORK)? {
+        None => (true, Revision(0)),
+        Some((s, rev)) => (s.strict_isolation, Revision(rev)),
+    })
+}
+
+fn save(
+    ctx: &mut HandlerCtx<'_>,
+    key: &str,
+    current: Revision,
+    value: &impl serde::Serialize,
+    event: &str,
+) -> Result<Revision, ErrorEnvelope> {
+    let expected = match ctx.target() {
+        Some(t) if t.record_id == key => t.expected_revision,
+        _ => None,
+    };
+    if expected != Some(current) {
+        return Err(ctx.error(
+            ErrorCode::ConflictStaleRevision,
+            "Settings were changed elsewhere since you opened them. Nothing was changed; reload to see the latest.",
+        ));
+    }
+    let next = Revision(current.0 + 1);
+    let v = serde_json::to_string(value).map_err(|_| ctx.error(ErrorCode::InternalInvariant, "encode"))?;
+    ctx.tx()
+        .execute(
+            "INSERT INTO settings (key, value, revision, updated_at) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT (key) DO UPDATE SET value = excluded.value, revision = excluded.revision,
+                                             updated_at = excluded.updated_at",
+            params![key, v, next.0, csm::now_ms()],
+        )
+        .map_err(|_| {
+            ctx.error(
+                ErrorCode::StorageIo,
+                "Could not save settings. Nothing was changed.",
+            )
+        })?;
+    let body = serde_json::to_value(value).map_err(|_| ctx.error(ErrorCode::InternalInvariant, "encode"))?;
+    ctx.emit(event, Some(key.to_string()), Some(next), body);
+    Ok(next)
+}
+
+fn set_backups(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvelope> {
+    let p: SetBackupSettings = serde_json::from_value(payload.clone()).map_err(|_| {
+        ctx.error(
+            ErrorCode::ValidationPayload,
+            "Backups need on/off, an interval in hours and how many to keep. Nothing was changed.",
+        )
+    })?;
+    if !(1..=720).contains(&p.interval_hours) || !(1..=100).contains(&p.keep) {
+        return Err(ctx.error(
+            ErrorCode::ValidationPayload,
+            "Back up every 1 to 720 hours and keep 1 to 100 backups. Nothing was changed.",
+        ));
+    }
+    let cur = backups(ctx.tx())?;
+    let rev = save(ctx, KEY_BACKUPS, cur.revision, &p, "settings.backups.changed")?;
+    Ok(json!(BackupSettings {
+        enabled: p.enabled,
+        interval_hours: p.interval_hours,
+        keep: p.keep,
+        revision: rev
+    }))
+}
+
+fn set_network(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvelope> {
+    let p: SetNetwork = serde_json::from_value(payload.clone()).map_err(|_| {
+        ctx.error(
+            ErrorCode::ValidationPayload,
+            "Say whether strict isolation is on. Nothing was changed.",
+        )
+    })?;
+    let (_, cur) = network(ctx.tx())?;
+    let rev = save(ctx, KEY_NETWORK, cur, &p, "settings.network.changed")?;
+    Ok(json!({ "strict_isolation": p.strict_isolation, "revision": rev }))
 }

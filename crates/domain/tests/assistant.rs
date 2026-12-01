@@ -536,3 +536,48 @@ fn ending_a_session_stops_it() {
         page: None,
     };
 }
+
+#[test]
+fn the_ai_statement_reads_the_assistants_record() {
+    let mut fx = Fx::new();
+    let s = start(&mut fx, "writing");
+    let raw = json!({ "statements": [], "not_found": true, "suggestion": "Responsibility is fixed early." });
+    let full = Usage {
+        prompt_tokens: Some(300),
+        completion_tokens: Some(40),
+        elapsed_ms: 700,
+    };
+    let out = record(&mut fx, s, "Suggest", &[], raw, full).expect("ok");
+    let id = out["suggestion_id"].as_str().expect("id").to_string();
+    fx.run(
+        &user(),
+        assistant::SUGGESTION_ACCEPTED,
+        json!({}),
+        Some((id.clone(), 1)),
+    )
+    .expect("accepted");
+    fx.run(
+        &user(),
+        assistant::SUGGESTION_INCORPORATED,
+        json!({ "segment_id": "seg_p1" }),
+        Some((id, 2)),
+    )
+    .expect("in");
+    fx.run(
+        &user(),
+        assistant::SESSION_END,
+        json!({}),
+        Some((s.to_string(), 2)),
+    )
+    .expect("ended");
+    let f = domain::provreport::ai_facts(fx.conn()).expect("facts");
+    assert!(f.session_table);
+    assert_eq!(f.sessions, 1);
+    assert_eq!(f.models[0].0, "fake-7b");
+    assert_eq!(f.models[0].1, "version not reported");
+    assert_eq!(f.models[0].2, "ollama");
+    assert_eq!((f.tokens_in, f.tokens_out), (Some(300), Some(40)));
+    assert_eq!(f.help.get("writing"), Some(&1));
+    assert_eq!(f.suggestions.get("accepted"), Some(&1));
+    assert_eq!(f.incorporated_segments, 1);
+}
