@@ -36,7 +36,11 @@ fn line_extractor() -> Extractor {
             }
             offset += len + 1;
         }
-        Ok(Extracted { text, segments })
+        Ok(Extracted {
+            text,
+            segments,
+            ..Default::default()
+        })
     })
 }
 
@@ -227,8 +231,14 @@ fn files_that_are_not_what_they_claim_are_refused_with_a_reason_and_leave_nothin
         .set_len(assets::MAX_IMPORT_BYTES + 1)
         .expect("sparse");
     let cases: Vec<(PathBuf, &str)> = vec![
-        (fx.file("tool.exe", b"MZ"), "Only .txt, .md, .json and .pdf"),
+        (fx.file("tool.exe", b"MZ"), "Only .txt, .md, .json, .pdf"),
         (fx.file("fake.pdf", b"not a pdf at all"), "not a PDF"),
+        (fx.file("fake.png", b"not a picture at all"), "not a PNG picture"),
+        (fx.file("short.jpg", &[0xFF, 0xD8]), "not a JPEG picture"),
+        (
+            fx.file("riff.webp", b"RIFF\0\0\0\0WAVEfmt "),
+            "not a WebP picture",
+        ),
         (
             fx.file("latin1.txt", &[0x63, 0x61, 0x66, 0xE9, 0x0A]),
             "not UTF-8",

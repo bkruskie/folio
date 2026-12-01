@@ -30,6 +30,7 @@ pub mod scheduler;
 pub mod search;
 pub mod settings;
 pub mod tasks;
+pub mod vision;
 
 pub use authz::{ActorClass, Policy};
 pub use outbox::{dispatch_pending, Subscriber};

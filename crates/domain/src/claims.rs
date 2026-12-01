@@ -538,6 +538,26 @@ fn insert_link(
     Ok(id)
 }
 
+/// A figure supports a statistic only through a number the student confirmed as visibly in it.
+fn figure_guard(
+    ctx: &HandlerCtx<'_>,
+    kind: ClaimKind,
+    text: &str,
+    relation: ClaimRelation,
+    to: &LinkTarget,
+) -> Result<(), ErrorEnvelope> {
+    let LinkTarget::Evidence { id } = to else {
+        return Ok(());
+    };
+    if kind != ClaimKind::Statistic || !matches!(relation, ClaimRelation::Supports | ClaimRelation::RestsOn) {
+        return Ok(());
+    }
+    match crate::vision::statistic_check(ctx.tx(), *id, text).map_err(|e| storage(ctx, e))? {
+        Ok(()) => Ok(()),
+        Err(why) => Err(invalid(ctx, why)),
+    }
+}
+
 fn create(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvelope> {
     let p: CreateClaim = decode(ctx, payload)?;
     let text = text_ok(ctx, &p.text, MAX_TEXT, "claim")?;
@@ -563,6 +583,15 @@ fn create(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvel
         }
         if let Some(s) = source {
             sources.insert(s);
+        }
+        // A figure backs a statistic only through a number the student confirmed as visibly in
+        // it; a model's reading of a figure never does (ADR-0028).
+        if p.kind == ClaimKind::Statistic && kind == EvidenceKind::Figure {
+            if let Err(why) =
+                crate::vision::statistic_check(ctx.tx(), *e, &text).map_err(|er| storage(ctx, er))?
+            {
+                return Err(invalid(ctx, why));
+            }
         }
         if p.kind == ClaimKind::Quotation
             && check == Some(QuoteCheck::Found)
@@ -639,6 +668,7 @@ fn link(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvelop
     let p: LinkClaim = decode(ctx, payload)?;
     let c = current(ctx, false)?;
     let reason = reason_ok(ctx, &p.reason)?;
+    figure_guard(ctx, c.kind, &c.text, p.relation, &p.to)?;
     insert_link(ctx, c.id, p.relation, &p.to, None, reason)?;
     bump(ctx, &c, "text = text", None)?;
     emit(ctx, "claim.linked", c.id)
@@ -687,6 +717,28 @@ fn decide_link(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, Error
     let reason = reason_ok(ctx, &p.reason)?;
     if !p.accept && reason.is_none() {
         return Err(invalid(ctx, "Say briefly why you are rejecting it."));
+    }
+    if p.accept {
+        let facts: Option<(String, String, String, String, String)> = ctx
+            .tx()
+            .query_row(
+                "SELECT c.kind, c.text, l.relation, l.target_type, l.target_id
+                 FROM claim_links l JOIN claims c ON c.id = l.claim_id WHERE l.id = ?1",
+                [link_id.to_string()],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            )
+            .optional()
+            .map_err(|e| storage(ctx, e))?;
+        if let Some((kind, text, relation, ty, target)) = facts {
+            if let (Some(kind), Some(relation), "evidence", Ok(id)) = (
+                ClaimKind::parse(&kind),
+                ClaimRelation::parse(&relation),
+                ty.as_str(),
+                target.parse(),
+            ) {
+                figure_guard(ctx, kind, &text, relation, &LinkTarget::Evidence { id })?;
+            }
+        }
     }
     // Accepting makes it the student's (declared); who first suggested it is kept.
     let (to, basis) = if p.accept {

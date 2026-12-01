@@ -20,6 +20,7 @@ pub mod schema;
 pub mod search;
 pub mod settings;
 pub mod task;
+pub mod vision;
 
 pub use asset::{AssetSummary, AssetText, ExtractionState, Retention, TextLocator, TextSegment};
 pub use envelope::{
@@ -47,6 +48,10 @@ pub use research::{
 pub use search::{SearchHit, SearchResults, MATCH_END, MATCH_START};
 pub use settings::{AppearanceSettings, MotionPreference, SetAppearance, ThemePreference};
 pub use task::{ResourceClass, TaskState, TaskSummary};
+pub use vision::{
+    AssetVisual, CaptureFigure, ConfirmNumber, DescribeFigure, FigureArea, FigureView, ImageFacts,
+    ModelReading, ReadFigure, TextOrigin, VisibleText,
+};
 
 /// Milliseconds since the Unix epoch. Used for every timestamp crossing the boundary.
 pub type TimestampMs = i64;

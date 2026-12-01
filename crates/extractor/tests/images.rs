@@ -6,8 +6,8 @@ use std::path::PathBuf;
 
 use base64::Engine;
 use extractor::{
-    extract_full, image_info, parse_response, render_page, render_request_bytes, request_bytes_with, Response,
-    THUMBNAIL_PX,
+    extract_full, image_info, parse_response, render_page, render_request_bytes, request_bytes_with,
+    Response, THUMBNAIL_PX,
 };
 use runtime::{run_limited, Limits, RunError};
 
@@ -15,8 +15,14 @@ fn pdfium() -> PathBuf {
     if let Some(p) = std::env::var_os("FOLIO_PDFIUM") {
         return PathBuf::from(p);
     }
-    let name = if cfg!(windows) { "pdfium.dll" } else { "libpdfium.so" };
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../app/resources/pdfium").join(name)
+    let name = if cfg!(windows) {
+        "pdfium.dll"
+    } else {
+        "libpdfium.so"
+    };
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../app/resources/pdfium")
+        .join(name)
 }
 
 fn exe() -> PathBuf {
@@ -26,12 +32,16 @@ fn exe() -> PathBuf {
 fn picture(format: image::ImageFormat, w: u32, h: u32) -> Vec<u8> {
     let img = image::RgbImage::from_fn(w, h, |x, y| image::Rgb([(x % 256) as u8, (y % 256) as u8, 128]));
     let mut out = std::io::Cursor::new(Vec::new());
-    image::DynamicImage::ImageRgb8(img).write_to(&mut out, format).expect("encode");
+    image::DynamicImage::ImageRgb8(img)
+        .write_to(&mut out, format)
+        .expect("encode");
     out.into_inner()
 }
 
 fn decode_b64_png(b64: &str) -> image::DynamicImage {
-    let bytes = base64::engine::general_purpose::STANDARD.decode(b64).expect("base64");
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(b64)
+        .expect("base64");
     image::load_from_memory_with_format(&bytes, image::ImageFormat::Png).expect("a real PNG")
 }
 
@@ -75,7 +85,11 @@ fn crc32(data: &[u8]) -> u32 {
     for b in data {
         c ^= u32::from(*b);
         for _ in 0..8 {
-            c = if c & 1 == 1 { 0xedb8_8320 ^ (c >> 1) } else { c >> 1 };
+            c = if c & 1 == 1 {
+                0xedb8_8320 ^ (c >> 1)
+            } else {
+                c >> 1
+            };
         }
     }
     !c
@@ -94,7 +108,11 @@ fn hostile_pictures_are_refused_and_never_crash_the_parent() {
     // Random bytes with a valid signature in front.
     let mut seed = 0x2545_f491_u64;
     for i in 0..60 {
-        let mut b = if i % 2 == 0 { b"\x89PNG\r\n\x1a\n".to_vec() } else { vec![0xff, 0xd8, 0xff] };
+        let mut b = if i % 2 == 0 {
+            b"\x89PNG\r\n\x1a\n".to_vec()
+        } else {
+            vec![0xff, 0xd8, 0xff]
+        };
         for _ in 0..(200 + i * 37) {
             seed ^= seed << 13;
             seed ^= seed >> 7;
@@ -124,7 +142,8 @@ fn hostile_pictures_are_refused_and_never_crash_the_parent() {
 #[test]
 fn pdf_pictures_are_listed_as_figure_regions_with_their_page() {
     // A picture 306 x 198 points at (153, 396) on a 612 x 792 page: x 0.25, y 0.25, w 0.5, h 0.25.
-    let doc = extractor::sample_pdf_with_image(&["Figure 1 shows review points."], (153.0, 396.0, 306.0, 198.0));
+    let doc =
+        extractor::sample_pdf_with_image(&["Figure 1 shows review points."], (153.0, 396.0, 306.0, 198.0));
     let x = extract_full("application/pdf", &doc, Some(&pdfium())).expect("pdf");
     assert_eq!(x.figures.len(), 1, "{:?}", x.figures);
     let f = x.figures[0];
@@ -154,17 +173,36 @@ fn a_scanned_pdf_is_refused_with_a_code_and_its_pages_can_be_drawn_in_the_child(
         wall_time: std::time::Duration::from_secs(90),
         max_output_bytes: 32 * 1024 * 1024,
     };
-    let out = run_limited(&exe(), &[], &request_bytes_with("application/pdf", &scan, Some(&pdfium())), &limits)
-        .expect("child ran");
+    let out = run_limited(
+        &exe(),
+        &[],
+        &request_bytes_with("application/pdf", &scan, Some(&pdfium())),
+        &limits,
+    )
+    .expect("child ran");
     match parse_response(&out).expect("answer") {
-        Response::Refused { code, pages, reason, .. } => {
-            assert_eq!((code.as_deref(), pages), (Some("no_text_layer"), Some(1)), "{reason}");
+        Response::Refused {
+            code, pages, reason, ..
+        } => {
+            assert_eq!(
+                (code.as_deref(), pages),
+                (Some("no_text_layer"), Some(1)),
+                "{reason}"
+            );
         }
         other => panic!("expected a refusal, got {other:?}"),
     }
-    let out = run_limited(&exe(), &[], &render_request_bytes(&scan, &pdfium(), 1, 600), &limits).expect("child ran");
+    let out = run_limited(
+        &exe(),
+        &[],
+        &render_request_bytes(&scan, &pdfium(), 1, 600),
+        &limits,
+    )
+    .expect("child ran");
     match parse_response(&out).expect("answer") {
-        Response::Rendered { png, width, height, .. } => {
+        Response::Rendered {
+            png, width, height, ..
+        } => {
             let img = decode_b64_png(&png);
             assert_eq!((img.width(), img.height()), (width, height));
         }

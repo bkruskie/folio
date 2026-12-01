@@ -100,7 +100,11 @@ pub struct Refusal {
 
 impl From<String> for Refusal {
     fn from(reason: String) -> Self {
-        Self { reason, code: None, pages: None }
+        Self {
+            reason,
+            code: None,
+            pages: None,
+        }
     }
 }
 
@@ -160,17 +164,30 @@ pub fn extract_with(
 }
 
 /// Everything an extraction finds: text, segments, and for images and PDFs what they show.
-pub fn extract_full(media_type: &str, bytes: &[u8], pdfium: Option<&std::path::Path>) -> Result<Extraction, Refusal> {
+pub fn extract_full(
+    media_type: &str,
+    bytes: &[u8],
+    pdfium: Option<&std::path::Path>,
+) -> Result<Extraction, Refusal> {
     if media_type.starts_with("image/") {
         let info = image_info(media_type, bytes)?;
-        return Ok(Extraction { image: Some(info), ..Default::default() });
+        return Ok(Extraction {
+            image: Some(info),
+            ..Default::default()
+        });
     }
     if media_type == "application/pdf" {
-        let lib = pdfium.ok_or_else(|| Refusal::from("PDF support files are missing from this installation.".to_string()))?;
+        let lib = pdfium.ok_or_else(|| {
+            Refusal::from("PDF support files are missing from this installation.".to_string())
+        })?;
         return pdf(bytes, lib);
     }
     let (text, segments) = extract_text(media_type, bytes)?;
-    Ok(Extraction { text, segments, ..Default::default() })
+    Ok(Extraction {
+        text,
+        segments,
+        ..Default::default()
+    })
 }
 
 fn extract_text(media_type: &str, bytes: &[u8]) -> Result<(String, Vec<Segment>), String> {
@@ -203,9 +220,9 @@ fn extract_text(media_type: &str, bytes: &[u8]) -> Result<(String, Vec<Segment>)
 /// PDF: each page's text layer, pages joined by a blank line so no segment spans two pages.
 fn pdf(bytes: &[u8], lib: &std::path::Path) -> Result<Extraction, Refusal> {
     let pdfium = bind(lib)?;
-    let doc = pdfium
-        .load_pdf_from_byte_slice(bytes, None)
-        .map_err(|_| Refusal::from("This PDF could not be read. It may be damaged or password-protected.".to_string()))?;
+    let doc = pdfium.load_pdf_from_byte_slice(bytes, None).map_err(|_| {
+        Refusal::from("This PDF could not be read. It may be damaged or password-protected.".to_string())
+    })?;
     let pages = doc.pages();
     if pages.len() as usize > MAX_PDF_PAGES {
         return Err(Refusal::from(format!(
@@ -217,18 +234,28 @@ fn pdf(bytes: &[u8], lib: &std::path::Path) -> Result<Extraction, Refusal> {
     for (i, page) in pages.iter().enumerate() {
         let t = page.text().map(|t| t.all()).unwrap_or_default();
         page_texts.push(normalise(&t).trim_end().to_string());
-        figures.extend(page_figures(&page, i as u32 + 1, MAX_FIGURES.saturating_sub(figures.len())));
+        figures.extend(page_figures(
+            &page,
+            i as u32 + 1,
+            MAX_FIGURES.saturating_sub(figures.len()),
+        ));
     }
     if page_texts.iter().all(|t| t.trim().is_empty()) {
         return Err(Refusal {
-            reason: "This PDF has no text layer (it may be a scanned image). Text recognition is not available."
-                .into(),
+            reason:
+                "This PDF has no text layer (it may be a scanned image). Text recognition is not available."
+                    .into(),
             code: Some("no_text_layer".into()),
             pages: Some(page_texts.len() as u32),
         });
     }
     let (text, segments) = join_pages(&page_texts)?;
-    Ok(Extraction { text, segments, image: None, figures })
+    Ok(Extraction {
+        text,
+        segments,
+        image: None,
+        figures,
+    })
 }
 
 /// Join page texts with a blank line so no segment spans two pages; each segment gets its page.
@@ -275,7 +302,13 @@ fn page_figures(page: &pdfium_render::prelude::PdfPage<'_>, number: u32, room: u
         let (x, y) = (clamp(l / pw), clamp(1.0 - t / ph));
         let (x2, y2) = (clamp(r / pw), clamp(1.0 - bo / ph));
         if x2 > x && y2 > y {
-            out.push(FigureRegion { page: number, x, y, w: x2 - x, h: y2 - y });
+            out.push(FigureRegion {
+                page: number,
+                x,
+                y,
+                w: x2 - x,
+                h: y2 - y,
+            });
         }
     }
     out
@@ -300,13 +333,20 @@ fn bind(lib: &std::path::Path) -> Result<&'static pdfium_render::prelude::Pdfium
     });
     match bound {
         Ok((path, p)) if path == lib => Ok(p),
-        Ok(_) => Err(Refusal::from("A different PDF library is already loaded in this process.".to_string())),
+        Ok(_) => Err(Refusal::from(
+            "A different PDF library is already loaded in this process.".to_string(),
+        )),
         Err(e) => Err(Refusal::from(e.clone())),
     }
 }
 
 /// One PDF page as PNG, its longest side at most `max_px` (capped at 4,000).
-pub fn render_page(bytes: &[u8], lib: &std::path::Path, page: u32, max_px: u32) -> Result<(Vec<u8>, u32, u32), String> {
+pub fn render_page(
+    bytes: &[u8],
+    lib: &std::path::Path,
+    page: u32,
+    max_px: u32,
+) -> Result<(Vec<u8>, u32, u32), String> {
     use pdfium_render::prelude::*;
     let pdfium = bind(lib).map_err(|r| r.reason)?;
     let doc = pdfium
@@ -316,9 +356,13 @@ pub fn render_page(bytes: &[u8], lib: &std::path::Path, page: u32, max_px: u32) 
     if page == 0 || page as usize > pages.len() as usize {
         return Err("That page is not in this PDF.".into());
     }
-    let p = pages.get((page - 1) as i32).map_err(|_| "That page could not be read.".to_string())?;
+    let p = pages
+        .get((page - 1) as i32)
+        .map_err(|_| "That page could not be read.".to_string())?;
     let px = max_px.clamp(64, MAX_RENDER_PX) as i32;
-    let cfg = PdfRenderConfig::new().set_maximum_width(px).set_maximum_height(px);
+    let cfg = PdfRenderConfig::new()
+        .set_maximum_width(px)
+        .set_maximum_height(px);
     let img = p
         .render_with_config(&cfg)
         .map_err(|_| "That page could not be drawn.".to_string())?
@@ -341,7 +385,8 @@ pub fn image_info(media_type: &str, bytes: &[u8]) -> Result<ImageInfo, String> {
         "image/webp" => image::ImageFormat::WebP,
         _ => return Err("This image type is not supported.".into()),
     };
-    let guessed = image::guess_format(bytes).map_err(|_| "This file is not a picture Folio can read.".to_string())?;
+    let guessed =
+        image::guess_format(bytes).map_err(|_| "This file is not a picture Folio can read.".to_string())?;
     if guessed != format {
         return Err("This file's contents do not match its picture type.".into());
     }
@@ -431,7 +476,12 @@ pub fn serve(mut input: impl Read, mut output: impl Write) -> i32 {
                         width,
                         height,
                     },
-                    Err(reason) => Response::Refused { version: PROTOCOL_VERSION, reason, code: None, pages: None },
+                    Err(reason) => Response::Refused {
+                        version: PROTOCOL_VERSION,
+                        reason,
+                        code: None,
+                        pages: None,
+                    },
                 }
             }
             _ => Response::Refused {
@@ -512,8 +562,7 @@ pub fn render_request_bytes(file: &[u8], pdfium: &std::path::Path, page: u32, ma
 }
 
 fn request_bytes_for(req: &Request, file: &[u8]) -> Vec<u8> {
-    let header = serde_json::to_vec(req)
-    .unwrap_or_default();
+    let header = serde_json::to_vec(req).unwrap_or_default();
     let mut out = Vec::with_capacity(header.len() + 1 + file.len());
     out.extend_from_slice(&header);
     out.push(b'\n');
@@ -621,7 +670,10 @@ pub fn sample_pdf_with_image(lines: &[&str], rect: (f32, f32, f32, f32)) -> Vec<
     if !lines.is_empty() {
         content.push_str("BT /F1 12 Tf 72 720 Td 16 TL\n");
         for l in lines {
-            content.push_str(&format!("({}) Tj T*\n", l.replace('\\', "\\\\").replace('(', "\\(").replace(')', "\\)")));
+            content.push_str(&format!(
+                "({}) Tj T*\n",
+                l.replace('\\', "\\\\").replace('(', "\\(").replace(')', "\\)")
+            ));
         }
         content.push_str("ET\n");
     }
@@ -652,7 +704,13 @@ pub fn sample_pdf_with_image(lines: &[&str], rect: (f32, f32, f32, f32)) -> Vec<
     for off in offsets {
         out.extend_from_slice(format!("{off:010} 00000 n \n").as_bytes());
     }
-    out.extend_from_slice(format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n", parts.len() + 1).as_bytes());
+    out.extend_from_slice(
+        format!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+            parts.len() + 1
+        )
+        .as_bytes(),
+    );
     out
 }
 
