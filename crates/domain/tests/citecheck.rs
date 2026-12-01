@@ -480,11 +480,27 @@ fn the_exported_paper_takes_the_page_and_source_its_evidence_carries() {
     ]}]});
     let out = citecheck::with_evidence_places(fx.conn(), &body).expect("places");
     let cites = &out["content"][0]["content"];
-    assert_eq!(cites[1]["attrs"]["locator"], json!("3"), "the quotation's page, as the check reads it");
+    assert_eq!(
+        cites[1]["attrs"]["locator"],
+        json!("3"),
+        "the quotation's page, as the check reads it"
+    );
     assert_eq!(cites[1]["attrs"]["sourceIds"], json!([src]));
-    assert_eq!(cites[2]["attrs"]["locator"], json!("para. 4"), "the student's own locator stays");
-    assert_eq!(cites[2]["attrs"]["sourceIds"], json!([src]), "the evidence's source");
-    assert_eq!(cites[3]["attrs"]["locator"], Value::Null, "nothing to take it from");
+    assert_eq!(
+        cites[2]["attrs"]["locator"],
+        json!("para. 4"),
+        "the student's own locator stays"
+    );
+    assert_eq!(
+        cites[2]["attrs"]["sourceIds"],
+        json!([src]),
+        "the evidence's source"
+    );
+    assert_eq!(
+        cites[3]["attrs"]["locator"],
+        Value::Null,
+        "nothing to take it from"
+    );
     assert_eq!(cites[0], body["content"][0]["content"][0], "text untouched");
 }
 

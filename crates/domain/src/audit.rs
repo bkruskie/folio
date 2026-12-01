@@ -340,6 +340,9 @@ mod tests {
         });
         let check = verify_chain(&open(&path)).expect("verify");
         assert_eq!(check.rows, 300);
-        assert_eq!(check.broken_at, None, "no two rows may link to the same predecessor");
+        assert_eq!(
+            check.broken_at, None,
+            "no two rows may link to the same predecessor"
+        );
     }
 }

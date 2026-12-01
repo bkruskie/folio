@@ -196,10 +196,16 @@ fn invoke(cmd: &str, args: &Value, root: &Path) -> Result<Value, Value> {
         // while it is written (this request blocks; Stop arrives on another connection).
         "assistant_ask" => {
             let command = args["command"].clone();
-            let session_id = command["payload"]["session_id"].as_str().unwrap_or_default().to_string();
+            let session_id = command["payload"]["session_id"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string();
             let (result, evs) = host
                 .ask_command(command, &mut |t| {
-                    emit(folio_app::ASSIST_DELTA, json!({ "session_id": session_id, "text": t }))
+                    emit(
+                        folio_app::ASSIST_DELTA,
+                        json!({ "session_id": session_id, "text": t }),
+                    )
                 })
                 .map_err(env)?;
             emit_all(evs);
@@ -219,13 +225,21 @@ fn invoke(cmd: &str, args: &Value, root: &Path) -> Result<Value, Value> {
             let (name, _) = host.export_document(&id, fmt).map_err(|e| json!(e.summary))?;
             let safe: String = name
                 .chars()
-                .map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' || c == '_' { c } else { '_' })
+                .map(|c| {
+                    if c.is_alphanumeric() || c == ' ' || c == '-' || c == '_' {
+                        c
+                    } else {
+                        '_'
+                    }
+                })
                 .collect();
             let dir = root.join("exports");
             std::fs::create_dir_all(&dir).map_err(|e| json!(e.to_string()))?;
             let file_name = format!("{}.{}", safe.trim(), fmt.extension());
             let said = match host.export_document_to(&id, fmt, &dir.join(&file_name)) {
-                Ok(bytes) => json!({ "ok": true, "file_name": file_name, "bytes": bytes, "format": fmt.extension() }),
+                Ok(bytes) => {
+                    json!({ "ok": true, "file_name": file_name, "bytes": bytes, "format": fmt.extension() })
+                }
                 Err(e) => json!({ "ok": false, "summary": e.summary }),
             };
             emit(folio_app::DOCUMENT_EXPORTED, said);

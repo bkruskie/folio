@@ -439,7 +439,7 @@ await contrast("dark ai statement");
 await page.getByRole("button", { name: "Project insights" }).click();
 await page.getByRole("tablist", { name: "Workspace" }).getByRole("tab", { name: "Paper" }).click();
 await page.locator(".fo-prose").waitFor();
-await shot("91-dark-paper-with-comment");
+await shot("91-dark-paper");
 await contrast("dark paper");
 await page.getByRole("button", { name: "Maps" }).click();
 await page.getByRole("tablist", { name: "Maps" }).getByRole("tab", { name: "Evidence map" }).click();

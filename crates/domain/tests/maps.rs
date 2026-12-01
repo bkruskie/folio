@@ -556,7 +556,11 @@ fn an_answered_challenge_is_answered_on_the_map_as_in_the_claims_standing() {
     assert!(edge(&g, &p.c_object, &p.c_design).expect("challenge").unanswered);
 
     // The student answers the objection: a reply that challenges it (stored on the objection).
-    let reply = fx.claim("A threshold can be reviewed after every incident.", "argument", &[]);
+    let reply = fx.claim(
+        "A threshold can be reviewed after every incident.",
+        "argument",
+        &[],
+    );
     let rev = fx.claim_rev(&p.c_object);
     fx.run(
         &user(),
@@ -570,14 +574,19 @@ fn an_answered_challenge_is_answered_on_the_map_as_in_the_claims_standing() {
     ] {
         let design = node(&g, &p.c_design);
         assert!(design.flags.contains(&MapFlag::Contested), "still contested");
-        assert!(!design.flags.contains(&MapFlag::UnansweredChallenge), "the standing says answered");
+        assert!(
+            !design.flags.contains(&MapFlag::UnansweredChallenge),
+            "the standing says answered"
+        );
         assert!(
             !edge(&g, &p.c_object, &p.c_design).expect("challenge").unanswered,
             "the edge agrees with the standing"
         );
         // The reply now challenges the objection, and nothing answers the reply yet.
         assert!(edge(&g, &reply, &p.c_object).expect("reply").unanswered);
-        assert!(node(&g, &p.c_object).flags.contains(&MapFlag::UnansweredChallenge));
+        assert!(node(&g, &p.c_object)
+            .flags
+            .contains(&MapFlag::UnansweredChallenge));
     }
 }
 

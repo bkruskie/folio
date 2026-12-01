@@ -322,7 +322,11 @@ fn fill_places(node: &mut Value, ev: &HashMap<String, EvidenceView>) {
     if node["type"] == json!("citation") {
         let cited: Vec<&EvidenceView> = node["attrs"]["evidenceIds"]
             .as_array()
-            .map(|ids| ids.iter().filter_map(|i| i.as_str().and_then(|i| ev.get(i))).collect())
+            .map(|ids| {
+                ids.iter()
+                    .filter_map(|i| i.as_str().and_then(|i| ev.get(i)))
+                    .collect()
+            })
             .unwrap_or_default();
         let attrs = &mut node["attrs"];
         let no_locator = attrs["locator"].as_str().is_none_or(|l| l.trim().is_empty());
