@@ -100,6 +100,9 @@ pub struct Extracted {
     /// A PDF's page count.
     #[serde(default)]
     pub pages: Option<u32>,
+    /// PDF pages whose words came from OCR (no text layer on that page).
+    #[serde(default)]
+    pub ocr_pages: Vec<u32>,
 }
 
 /// How text is extracted from a stored blob. The app runs a sandboxed child process; tests may
@@ -606,6 +609,7 @@ fn store_text(
             params![x.text, id.to_string()],
         )?;
         crate::vision::store_visual(conn, id, x.text_origin, x.image.as_ref(), &x.figures, x.pages)?;
+        crate::annotations::store_ocr_pages(conn, id, &x.ocr_pages)?;
         set_extraction(conn, &Actor::System, corr, id, ExtractionState::Extracted, None)?;
         Ok::<_, AssetError>(())
     })();

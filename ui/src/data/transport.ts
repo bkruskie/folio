@@ -117,6 +117,8 @@ export interface Queries {
   "maps.argument": import("../contracts/MapGraph").MapGraph;
   "maps.sources": import("../contracts/MapGraph").MapGraph;
   "maps.timeline": import("../contracts/MapTimeline").MapTimeline;
+  // Source viewer: highlights and notes in one source.
+  "annotations.list": import("../contracts/SourceAnnotations").SourceAnnotations;
 }
 
 /** Queries that take arguments. */
@@ -146,6 +148,7 @@ export interface QueryArgs {
   "figures.list": { asset_id?: string };
   "figure.readings": { evidence_id: string };
   "maps.timeline": { writing_limit?: number };
+  "annotations.list": { asset_id: string };
 }
 type ArgsFor<Q extends keyof Queries> = Q extends keyof QueryArgs ? [args: QueryArgs[Q]] : [];
 
