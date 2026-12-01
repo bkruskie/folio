@@ -216,6 +216,22 @@ pub struct PaperContext {
     pub omitted: u32,
     /// The assignment instructions the student gave, when any.
     pub instructions: Option<String>,
+    /// Where those instructions came from: the project's stored assignment details, or typed
+    /// for this question (an override). Absent on exchanges recorded before it was kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub instructions_from: Option<InstructionsFrom>,
+}
+
+/// Where Review's assignment instructions came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum InstructionsFrom {
+    /// The project's assignment details, as stored when the question was asked.
+    Project,
+    /// Typed for this question, in place of the stored ones.
+    Question,
 }
 
 /// What a Review finding is about.

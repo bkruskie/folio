@@ -175,6 +175,34 @@ fn a_figure_goes_into_the_paper_and_out_to_docx_and_pdf_with_its_credit() {
         "{txt}"
     );
 
+    // The style changes after placing: the credit is written in the new style (and the paper
+    // window is told the same through `figure.caption`).
+    let (d, _) = h
+        .execute(cmd(
+            "document.settings.set",
+            json!({ "settings": { "style": "mla9", "title": "Who Decides?", "author": "Mara Jensen",
+                "course": "", "instructor": "", "date": "", "running_head": null } }),
+            Some((&doc, Some(rev))),
+        ))
+        .expect("style changed");
+    let rev = d["summary"]["revision"].as_u64().expect("rev");
+    let (_, txt) = h.export_document(&doc, export::Format::Text).expect("text");
+    let txt = String::from_utf8(txt).expect("utf8");
+    assert!(
+        txt.contains("Fig. 1. Blame by year. Source: Abbott, Bea."),
+        "{txt}"
+    );
+    let cap = h
+        .query(
+            "figure.caption",
+            &json!({ "style": "mla9", "number": 2, "attrs": placed["nodes"][0]["attrs"] }),
+        )
+        .expect("caption");
+    assert_eq!(cap["label"], "Fig. 2.");
+    assert!(cap["credit"]
+        .as_str()
+        .is_some_and(|c| c.starts_with("Source: Abbott")));
+
     // A comment on the paragraph, listed with its anchor; then a version comparison.
     h.execute(cmd(
         "comment.add",

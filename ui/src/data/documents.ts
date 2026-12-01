@@ -14,7 +14,9 @@ import { subscription, type CoreTransport, type Subscription } from "./transport
 import type { AssetSummary } from "../contracts/AssetSummary";
 import type { FigureView } from "../contracts/FigureView";
 import type { ModelReading } from "../contracts/ModelReading";
-import type { CommentView, Comparison, Placement, PlacementRequest } from "./review.ts";
+import type { CommentView, Comparison, FigureCaption, Placement, PlacementRequest } from "./review.ts";
+import type { AssignmentDetails } from "../contracts/AssignmentDetails";
+import type { AssignmentView } from "../contracts/AssignmentView";
 
 export interface DocumentsApi {
   list(): Promise<DocumentSummary[]>;
@@ -30,6 +32,12 @@ export interface DocumentsApi {
   save(projectId: string, d: DocumentSummary, body: unknown, origins: SegmentOriginReport[]): Promise<DocumentView>;
   /** Bring back an earlier version as a new one; nothing is deleted. */
   restore(projectId: string, d: DocumentSummary, revision: number): Promise<DocumentView>;
+  /** Bring one passage back as it was in an earlier version (reject a change); a new version. */
+  restorePassage(projectId: string, d: DocumentSummary, revision: number, segmentId: string): Promise<DocumentView>;
+  /** The project's assignment details. */
+  assignment(): Promise<AssignmentView>;
+  /** Replace them, based on the revision the student saw. */
+  setAssignment(projectId: string, details: AssignmentDetails, expectedRevision: number): Promise<AssignmentView>;
   /** Called when documents may have changed (or events were missed). */
   watch(onChanged: () => void): Subscription;
   // Reviewing the paper (ADR: comments, figures, compare).
@@ -50,6 +58,8 @@ export interface DocumentsApi {
   readings(evidenceId: string): Promise<ModelReading[]>;
   /** The image and caption(s) for a figure or picture, in the paper's style. */
   placement(req: PlacementRequest): Promise<Placement>;
+  /** A figure's label (at `number`) and credit in `style`, as the paper shows it now. */
+  figureCaption(style: string, number: number, attrs: Record<string, unknown>): Promise<FigureCaption>;
   /** A figure's region or a picture file, as a data URL, for showing in the paper. */
   imageUrl(a: { evidenceId: string | null; assetId: string }): Promise<string>;
 }
@@ -70,6 +80,10 @@ export function documentsFrom(t: CoreTransport): DocumentsApi {
     setSettings: (p, d, settings) => run("document.settings.set", p, { settings }, on(d)),
     save: (p, d, body, origins) => run("document.save", p, { body, origins }, on(d)),
     restore: (p, d, revision) => run("document.restore", p, { revision }, on(d)),
+    restorePassage: (p, d, revision, segment_id) => run("document.restore_passage", p, { revision, segment_id }, on(d)),
+    assignment: () => t.query("assignment.get"),
+    setAssignment: (p, details, expected_revision) =>
+      t.execute(makeCommand("assignment.set", p, { details, expected_revision })) as Promise<AssignmentView>,
     comments: (document_id) => t.query("comments.list", { document_id }),
     addComment: (p, d, segment_id, start, end, text) =>
       t.execute(makeCommand("comment.add", p, { document_id: d.id, revision: d.revision, segment_id, start, end, text })) as Promise<CommentView>,
@@ -82,6 +96,7 @@ export function documentsFrom(t: CoreTransport): DocumentsApi {
     pictures: async () => (await t.query("assets.list")).filter((a) => /^image\/(png|jpeg|webp)$/.test(a.media_type)),
     readings: (evidence_id) => t.query("figure.readings", { evidence_id }),
     placement: (req) => t.query("figure.placement", req),
+    figureCaption: (style, number, attrs) => t.query("figure.caption", { style, number, attrs }),
     imageUrl: async ({ evidenceId, assetId }) =>
       (evidenceId ? await t.query("figure.image", { evidence_id: evidenceId }) : await t.query("asset.image", { asset_id: assetId })).data_url,
     watch: (onChanged) => {

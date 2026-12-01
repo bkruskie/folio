@@ -1,11 +1,27 @@
-// Track changes, first slice (read-only): any two versions compared passage by passage, inline
-// (words taken out struck through, words put in underlined) or side by side. The core rebuilds
-// both versions exactly and compares them with the same diff it records on every save.
-import { useEffect, useState } from "react";
+// Track changes: any two versions compared passage by passage, inline (words taken out struck
+// through, words put in underlined) or side by side. The core rebuilds both versions exactly
+// and compares them with the same diff it records on every save. Comparing an older version
+// with the current one, the student can reject a change passage by passage: the older text
+// comes back (or a removed passage is put back, an added one taken out) as a new version
+// whose passage is marked "restored"; nothing earlier is rewritten.
+import { useEffect, useRef, useState } from "react";
 import type { DocumentVersionSummary } from "../../contracts/DocumentVersionSummary";
 import type { DocumentsApi } from "../../data/documents.ts";
 import type { Comparison, PassageCompare, Piece } from "../../data/review.ts";
 import { failureText } from "../../data/transport.ts";
+
+/** What rejecting a change to this passage does, in words (None: nothing to reject). */
+export function restoreAction(p: PassageCompare): string | null {
+  switch (p.status) {
+    case "changed": return "Restore the older text";
+    case "deleted": return "Put this passage back";
+    case "inserted": return "Take this passage out";
+    default: return null;
+  }
+}
+
+/** Remembered while the paper reloads after a restore, so the comparison stays in view. */
+let lastFrom: number | null = null;
 
 const STATUS_WORD: Record<PassageCompare["status"], string> = {
   same: "", inserted: "Added", deleted: "Removed", changed: "Edited",
@@ -19,7 +35,11 @@ export function Pieces({ pieces, side }: { pieces: Piece[]; side?: "old" | "new"
   })}</>;
 }
 
-export function ComparePanel({ api, documentId, revision }: { api: DocumentsApi; documentId: string; revision: number }) {
+export function ComparePanel({ api, documentId, revision, onRestorePassage }: {
+  api: DocumentsApi; documentId: string; revision: number;
+  /** Bring one passage back as it was in version `from` (only offered against the current version). */
+  onRestorePassage?: ((from: number, segmentId: string) => Promise<void>) | undefined;
+}) {
   const [versions, setVersions] = useState<DocumentVersionSummary[]>([]);
   const [from, setFrom] = useState<number | null>(null);
   const [to, setTo] = useState<number | null>(null);
@@ -27,14 +47,17 @@ export function ComparePanel({ api, documentId, revision }: { api: DocumentsApi;
   const [onlyChanges, setOnlyChanges] = useState(true);
   const [c, setC] = useState<Comparison | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const followed = useRef<number | null>(null);
 
   useEffect(() => {
     let live = true;
     api.versions(documentId).then((v) => {
       if (!live) return;
       setVersions(v);
-      setTo((t) => t ?? v[0]?.revision ?? null);
-      setFrom((f) => f ?? v[1]?.revision ?? v[0]?.revision ?? null);
+      // "To" follows the paper while it was the current version.
+      setTo((t) => (t == null || t === followed.current ? v[0]?.revision ?? null : t));
+      followed.current = v[0]?.revision ?? null;
+      setFrom((f) => f ?? (lastFrom != null && v.some((x) => x.revision === lastFrom) ? lastFrom : null) ?? v[1]?.revision ?? v[0]?.revision ?? null);
     }, (e) => { if (live) setError(failureText(e)); });
     return () => { live = false; };
   }, [api, documentId, revision]);
@@ -53,6 +76,16 @@ export function ComparePanel({ api, documentId, revision }: { api: DocumentsApi;
       </select>
     </label>
   );
+  const [restoring, setRestoring] = useState<string | null>(null);
+  const canRestore = Boolean(onRestorePassage && c && c.to === revision && c.from < c.to);
+  const restore = async (p: PassageCompare) => {
+    if (!onRestorePassage || !c || restoring) return;
+    setRestoring(p.segment_id);
+    lastFrom = c.from;
+    try { await onRestorePassage(c.from, p.segment_id); setError(null); }
+    catch (e) { setError(failureText(e)); }
+    finally { setRestoring(null); }
+  };
   const shown = c ? c.passages.filter((p) => !onlyChanges || p.status !== "same" || p.moved) : [];
   return (
     <aside className="fo-side fo-side-wide" aria-label="Compare versions">
@@ -67,6 +100,8 @@ export function ComparePanel({ api, documentId, revision }: { api: DocumentsApi;
         <label className="fo-compare-pick"><input type="checkbox" checked={onlyChanges} onChange={(e) => setOnlyChanges(e.target.checked)} /> Changes only</label>
       </div>
       {error ? <p className="fo-muted">{error}</p> : !c ? <p className="fo-muted">{versions.length ? "Comparing…" : "No versions yet."}</p> : <>
+        {canRestore ? <p className="fo-muted">To undo a change, use the button under it: the older words come back as a new version, and the passage history says they were restored.</p>
+          : c.from < c.to && c.to !== revision ? <p className="fo-muted">Compare with the current version to undo changes passage by passage.</p> : null}
         <p className="fo-muted" aria-live="polite">
           {c.from === c.to ? "The same version on both sides." :
             `${c.changed} edited · ${c.inserted} added · ${c.deleted} removed · ${c.moved} moved · ${c.from_words} → ${c.to_words} words`}
@@ -87,6 +122,12 @@ export function ComparePanel({ api, documentId, revision }: { api: DocumentsApi;
                     <div className="fo-hist-text" aria-label={`Version ${c.to}`}>{p.new_text == null ? <span className="fo-muted">(removed)</span> : <Pieces pieces={p.pieces} side="new" />}</div>
                   </div>
                 )}
+                {canRestore && restoreAction(p) ? (
+                  <button className="fo-link" disabled={restoring != null} onClick={() => void restore(p)}
+                    aria-label={`${restoreAction(p)} (from version ${c.from})`}>
+                    {restoring === p.segment_id ? "Restoring…" : restoreAction(p)}
+                  </button>
+                ) : null}
               </li>
             ))}
           </ol>

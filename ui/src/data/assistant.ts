@@ -22,6 +22,7 @@ export interface AskResult { message_id: string; answer: CheckedAnswer | null; s
 export type Role = "writing" | "reasoning" | "vision" | "embeddings";
 /** Review only: which paper, and the assignment instructions to review it against. */
 export interface ReviewInput { document_id?: string | null; instructions?: string }
+export interface ReviewCommentsResult { proposed: unknown[]; refused: { finding: number; reason: string }[] }
 export interface Connection { reachable: boolean; port: number; models: string[]; reason?: string }
 export type StepExtra = { span?: [number, number]; text?: string; segment_id?: string; reason?: string };
 
@@ -33,6 +34,10 @@ export interface AssistantApi {
   /** Streams the answer to `onText` as it arrives when the desktop can; the result is the
    *  recorded exchange either way. */
   ask(projectId: string, sessionId: string, question: string, scope: string[], review?: ReviewInput, onText?: (text: string) => void): Promise<AskResult>;
+  /** Turn Review findings (by index in the recorded answer) into comments the assistant
+   *  proposes on the paper; Folio reads each finding from the record. They stay suggestions
+   *  until the student keeps them in the paper's Comments panel. */
+  reviewComments(projectId: string, sessionId: string, messageId: string, findings: number[]): Promise<ReviewCommentsResult>;
   /** Stop the answer being written in this session; what arrived is kept, marked partial. */
   stop(projectId: string, sessionId: string): Promise<{ stopped: boolean }>;
   /** Whether answers stream into the panel here (desktop) or arrive whole. */
@@ -72,6 +77,8 @@ export function assistantFrom(t: CoreTransport): AssistantApi {
       } finally { sub?.(); }
     },
     stop: (p, session_id) => run("assistant.stop", p, { session_id }),
+    reviewComments: (p, session_id, message_id, findings) =>
+      run("assistant.review_comments", p, { session_id, message_id, findings }),
     streams: Boolean(t.assistantAsk && t.onAssistantDelta),
     end: (p, s) => run("ai.session.end", p, {}, { record_id: s.id, expected_revision: s.revision }),
     remove: (p, s) => run("ai.session.delete", p, {}, { record_id: s.id, expected_revision: s.revision }),

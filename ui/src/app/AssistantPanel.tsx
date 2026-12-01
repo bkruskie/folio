@@ -82,6 +82,17 @@ export function AssistantPanel({ api, projectId, assets, onOpenSource }: Assista
     api.stop(projectId, sid).catch((e) => setProblem(failureText(e)));
   };
 
+  // Review findings become comments the assistant proposes; the student keeps or dismisses them
+  // in the paper's Comments panel.
+  const proposeComments = async (sessionId: string, messageId: string, ix: number[]): Promise<string> => {
+    try {
+      const r = await api.reviewComments(projectId, sessionId, messageId, ix);
+      const n = r.proposed.length;
+      const head = n ? `${n === 1 ? "1 comment" : `${n} comments`} suggested on your paper. Keep or dismiss ${n === 1 ? "it" : "them"} in the paper's Comments panel.` : "No comment was suggested.";
+      return r.refused.length ? `${head} ${r.refused.map((x) => x.reason).join(" ")}` : head;
+    } catch (e) { return failureText(e); }
+  };
+
   const act = async (f: () => Promise<unknown>) => {
     setProblem(null);
     try { await f(); await load(); } catch (e) { setProblem(failureText(e)); }
@@ -117,7 +128,8 @@ export function AssistantPanel({ api, projectId, assets, onOpenSource }: Assista
         {pairs.map(({ asked, reply }) => (
           <li key={asked.id} className="fo-turn">
             <div className="fo-asked">{asked.content ?? "(deleted)"}</div>
-            {reply ? <Reply msg={reply} onOpenSource={onOpenSource} /> : null}
+            {reply ? <Reply msg={reply} onOpenSource={onOpenSource}
+              onComment={current && reply.paper ? (ix) => proposeComments(current.id, reply.id, ix) : undefined} /> : null}
           </li>
         ))}
         {pending ? (
@@ -139,7 +151,7 @@ export function AssistantPanel({ api, projectId, assets, onOpenSource }: Assista
           onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void ask(); } }} />
         {review ? (
           <div className="fo-review-input">
-            <label htmlFor="fo-instructions" className="fo-muted">Assignment instructions (optional): Review checks your paper against them</label>
+            <label htmlFor="fo-instructions" className="fo-muted">Other instructions for this question only (optional). Left empty, Review uses your Project details.</label>
             <textarea id="fo-instructions" rows={3} maxLength={8000} value={instructions} onChange={(e) => setInstructions(e.target.value)} />
           </div>
         ) : null}
@@ -186,7 +198,11 @@ function exchanges(messages: AiMessageView[]): { asked: AiMessageView; reply: Ai
   return out;
 }
 
-function Reply({ msg, onOpenSource }: { msg: AiMessageView; onOpenSource?: ((assetId: string) => void) | undefined }) {
+function Reply({ msg, onOpenSource, onComment }: {
+  msg: AiMessageView;
+  onOpenSource?: ((assetId: string) => void) | undefined;
+  onComment?: ((indices: number[]) => Promise<string>) | undefined;
+}) {
   const [shown, setShown] = useState<number | null>(null);
   if (msg.content == null) return <div className="fo-muted">Deleted. The record keeps only that this exchange happened.</div>;
   if (outcomeOf(msg.outcome) === "cancelled") return <><Stopped content={msg.content} /><RetrievalFooter note={msg.retrieval} /></>;
@@ -207,7 +223,7 @@ function Reply({ msg, onOpenSource }: { msg: AiMessageView; onOpenSource?: ((ass
   return (
     <div className="fo-answer">
       {isReview ? (
-        <Findings findings={a.findings ?? []} paper={msg.paper} onShowPassage={toggle} shown={shown} />
+        <Findings findings={a.findings ?? []} paper={msg.paper} onShowPassage={toggle} shown={shown} onComment={onComment} />
       ) : (
         <>
           {a.not_found ? <div className="fo-notfound" role="note">Not found in your sources.</div> : null}

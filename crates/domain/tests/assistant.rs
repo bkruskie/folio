@@ -79,6 +79,8 @@ impl Fx {
         claims::grant(&mut policy);
         assistant::grant(&mut policy);
         documents::grant(&mut policy);
+        domain::comments::grant(&mut policy);
+        domain::assignment::grant(&mut policy);
         let mut core = Core::new(db, policy).with_data_root(dir.path());
         project::register(&mut core);
         assets::register(&mut core);
@@ -87,6 +89,8 @@ impl Fx {
         claims::register(&mut core);
         assistant::register(&mut core);
         documents::register(&mut core);
+        domain::comments::register(&mut core);
+        domain::assignment::register(&mut core);
         let r = core
             .execute(
                 &user(),
@@ -1135,4 +1139,171 @@ fn review_reads_the_saved_paper_and_reports_labelled_findings_never_a_rewrite() 
     )
     .expect("deleted");
     assert!(session(&fx, s).messages.iter().all(|m| m.paper.is_none()));
+}
+
+// Project assignment details and Review findings as proposed comments (ADR: editor wave 4)
+
+#[test]
+fn review_reads_the_projects_assignment_unless_overridden_and_findings_become_proposed_comments() {
+    let mut fx = Fx::new();
+    fx.import("lindqvist.txt", ARTICLE);
+    // The student writes the assignment once, for the project; a stale change is refused.
+    let set = |fx: &mut Fx, rev: u64, instructions: &str| {
+        fx.run(
+            &user(),
+            domain::assignment::SET,
+            json!({ "expected_revision": rev, "details": {
+                "instructions": instructions, "research_question": " Who is to blame? ",
+                "discipline": "Ethics", "citation_style": "mla9", "formatting": "" } }),
+            None,
+        )
+    };
+    let v = set(&mut fx, 0, "Argue a position in 1500 words.").expect("set");
+    assert_eq!(v["revision"], 1);
+    assert_eq!(v["details"]["research_question"], "Who is to blame?", "trimmed");
+    assert_eq!(
+        set(&mut fx, 0, "x").expect_err("stale").code,
+        ErrorCode::ConflictStaleRevision
+    );
+    assert!(audit_types(&fx).iter().any(|t| t == "assignment.changed"));
+    let stored = domain::assignment::get(fx.conn()).expect("get");
+    assert_eq!(stored.details.citation_style, Some(csm::DocumentStyle::Mla9));
+
+    // A new paper starts in the required style.
+    let d = fx
+        .run(&user(), documents::CREATE, json!({ "name": "Essay" }), None)
+        .expect("doc");
+    assert_eq!(d["settings"]["style"], "mla9");
+    let doc_id = d["summary"]["id"].as_str().expect("id").to_string();
+    let (a, b) = (seg_id(), seg_id());
+    fx.run(
+        &user(),
+        documents::SAVE,
+        json!({ "body": { "type": "doc", "content": [para(&a, "Speed removes the human from the loop."), para(&b, "Engineers are responsible.")] }, "origins": [] }),
+        Some((doc_id.clone(), 1)),
+    )
+    .expect("saved");
+
+    // Review reads the stored assignment by default, and says so.
+    let pc = assistant::paper_context(fx.conn(), None, None, 10_000)
+        .expect("ctx")
+        .expect("paper");
+    assert_eq!(pc.instructions_from, Some(csm::InstructionsFrom::Project));
+    let text = pc.instructions.clone().expect("instructions");
+    assert!(
+        text.starts_with("Argue a position in 1500 words.")
+            && text.contains("Research question: Who is to blame?")
+            && text.contains("Required citation style: MLA 9th edition"),
+        "{text}"
+    );
+    // Typed for one question: an override, recorded as such.
+    let over = assistant::paper_context(fx.conn(), None, Some("Only the introduction."), 10_000)
+        .expect("ctx")
+        .expect("paper");
+    assert_eq!(
+        (over.instructions.as_deref(), over.instructions_from),
+        (
+            Some("Only the introduction."),
+            Some(csm::InstructionsFrom::Question)
+        )
+    );
+
+    let ps = assistant::retrieve(fx.conn(), "responsibility threshold", &[], 4000).expect("r");
+    let s = start(&mut fx, "review");
+    let raw = json!({ "findings": [
+        { "kind": "evidence", "severity": "concern", "paragraph": 2, "text": "This claim cites nothing.", "passages": [], "quote": "responsible" },
+        { "kind": "requirement", "severity": "problem", "paragraph": 0, "text": "Far shorter than 1500 words.", "passages": [], "quote": "" },
+        { "kind": "clarity", "severity": "concern", "paragraph": 1, "text": "Which loop?", "passages": [], "quote": "" }
+    ], "not_found": false });
+    let rec = |fx: &mut Fx, paper: &csm::PaperContext| {
+        fx.run(
+            &system(),
+            assistant::EXCHANGE_RECORD,
+            json!({ "session_id": s, "question": "Review my paper", "passages": ps, "raw": raw.to_string(), "usage": usage(), "paper": paper }),
+            None,
+        )
+    };
+    // Instructions said to be the project's must be the stored ones.
+    let mut forged = pc.clone();
+    forged.instructions = Some("Write a poem.".into());
+    assert!(rec(&mut fx, &forged).is_err());
+    let out = rec(&mut fx, &pc).expect("recorded");
+    let message = out["message_id"].as_str().expect("message").to_string();
+    let recorded = session(&fx, s);
+    let read = recorded
+        .messages
+        .iter()
+        .find_map(|m| m.paper.clone())
+        .expect("paper kept");
+    assert_eq!(read.instructions_from, Some(csm::InstructionsFrom::Project));
+
+    // The student edits the paper before turning findings into comments.
+    fx.run(
+        &user(),
+        documents::SAVE,
+        json!({ "body": { "type": "doc", "content": [para(&a, "Speed removes the human from the loop entirely."), para(&b, "Engineers are responsible.")] }, "origins": [] }),
+        Some((doc_id.clone(), 2)),
+    )
+    .expect("saved again");
+
+    let ai = Session::new(Actor::Assistant { session_id: s });
+    let propose = |fx: &mut Fx, who: &Session, finding: u32| {
+        fx.run(
+            who,
+            domain::comments::PROPOSE,
+            json!({ "message_id": message, "finding": finding }),
+            None,
+        )
+    };
+    // The student cannot propose; only the assistant of that session.
+    assert_eq!(
+        propose(&mut fx, &user(), 0).expect_err("not the student's").code,
+        ErrorCode::AuthDenied
+    );
+    let other = start(&mut fx, "review");
+    assert!(propose(&mut fx, &Session::new(Actor::Assistant { session_id: other }), 0).is_err());
+    // A finding about a paragraph: anchored to the quoted words, labelled, a suggestion.
+    let c: domain::comments::CommentView =
+        serde_json::from_value(propose(&mut fx, &ai, 0).expect("proposed")).expect("view");
+    assert_eq!((c.status.as_str(), c.author.as_str()), ("suggested", "assistant"));
+    assert_eq!(c.segment_id, b);
+    assert_eq!(c.quote, "responsible");
+    assert_eq!(c.text, "Concern \u{b7} Evidence: This claim cites nothing.");
+    assert_eq!(c.anchored_revision, 2, "anchored where it was reviewed");
+    assert_eq!(c.anchor.state, domain::comments::AnchorState::Exact);
+    // No quote: the whole paragraph, followed into the edited paper.
+    let w: domain::comments::CommentView =
+        serde_json::from_value(propose(&mut fx, &ai, 2).expect("proposed")).expect("view");
+    assert_eq!(w.quote, "Speed removes the human from the loop.");
+    assert_eq!(w.text, "Concern \u{b7} Clarity: Which loop?");
+    assert_eq!(
+        w.anchor.state,
+        domain::comments::AnchorState::Detached,
+        "the paragraph changed since, and it says so"
+    );
+    // The whole paper is not a paragraph; a finding is proposed once.
+    assert!(propose(&mut fx, &ai, 1)
+        .expect_err("whole paper")
+        .summary
+        .contains("as a whole"));
+    assert!(propose(&mut fx, &ai, 0)
+        .expect_err("twice")
+        .summary
+        .contains("already"));
+    assert!(propose(&mut fx, &ai, 7).is_err());
+    // The paper itself is untouched by all of this.
+    let now = documents::get(fx.conn(), doc_id.parse().expect("id"))
+        .expect("get")
+        .expect("doc");
+    assert_eq!(now.summary.revision.0, 3);
+    // The student keeps one.
+    let kept = fx
+        .run(
+            &user(),
+            domain::comments::KEEP,
+            json!({}),
+            Some((c.id.clone(), c.revision)),
+        )
+        .expect("kept");
+    assert_eq!(kept["status"], "open");
 }

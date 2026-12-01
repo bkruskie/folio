@@ -45,3 +45,9 @@
 .fo-dialog { background: var(--fo-panel); color: var(--fo-ink); border: 1px solid var(--fo-line); border-radius: var(--fo-radius-lg); box-shadow: var(--fo-elev-popover); padding: 18px 20px; width: min(480px, 92vw); max-height: 90vh; overflow: auto; display: flex; flex-direction: column; gap: 8px; }
 .fo-dialog h2 { margin: 0; font-size: var(--fo-type-heading-size); }
 .fo-dialog-actions { display: flex; justify-content: flex-end; gap: 10px; align-items: center; }
+/* A figure's label and credit, rendered by the core from its structure (never typed). */
+.fo-prose .fo-figure-caption { font-size: var(--fo-type-body-sm-size); line-height: 1.5; text-align: left; color: var(--fo-ink); user-select: none; }
+.fo-prose .fo-figure-caption:empty { display: none; }
+.fo-prose .fo-figure-tools { font: var(--fo-type-body-sm-size)/1.4 var(--fo-font-ui); text-align: left; }
+.fo-prose .fo-figure-title-input { font: inherit; width: 100%; max-width: 32em; border: 1px solid var(--fo-line); border-radius: var(--fo-radius-sm); padding: 2px 6px; background: var(--fo-paper); color: var(--fo-ink); }
+.fo-dialog-form { display: flex; flex-direction: column; gap: 8px; }

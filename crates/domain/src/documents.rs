@@ -21,6 +21,7 @@ use std::collections::{HashMap, HashSet};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Map, Value};
 
+use csm::document::RestorePassage;
 use csm::{
     kinds, ChangeOrigin, CreateDocument, DocumentSettings, DocumentStatus, DocumentSummary,
     DocumentVersionSummary, DocumentVersionView, DocumentView, ErrorCode, ErrorEnvelope, Id, RenameDocument,
@@ -39,6 +40,7 @@ pub const UNARCHIVE: &str = "document.unarchive";
 pub const SET_SETTINGS: &str = "document.settings.set";
 pub const SAVE: &str = "document.save";
 pub const RESTORE: &str = "document.restore";
+pub const RESTORE_PASSAGE: &str = "document.restore_passage";
 
 /// A whole body is kept every this many versions (and for the first).
 pub const SNAPSHOT_EVERY: u64 = 20;
@@ -110,13 +112,22 @@ pub const DOCUMENTS_V1: Migration = Migration {
 };
 
 pub fn grant(policy: &mut Policy) {
-    for c in [CREATE, RENAME, ARCHIVE, UNARCHIVE, SET_SETTINGS, SAVE, RESTORE] {
+    for c in [
+        CREATE,
+        RENAME,
+        ARCHIVE,
+        UNARCHIVE,
+        SET_SETTINGS,
+        SAVE,
+        RESTORE,
+        RESTORE_PASSAGE,
+    ] {
         policy.grant(c, &[ActorClass::User]);
     }
 }
 
 pub fn register(core: &mut Core) {
-    let handlers: [(&'static str, crate::Handler); 7] = [
+    let handlers: [(&'static str, crate::Handler); 8] = [
         (CREATE, create),
         (RENAME, rename),
         (ARCHIVE, archive),
@@ -124,6 +135,7 @@ pub fn register(core: &mut Core) {
         (SET_SETTINGS, set_settings),
         (SAVE, save),
         (RESTORE, restore),
+        (RESTORE_PASSAGE, restore_passage),
     ];
     for (command_type, handler) in handlers {
         core.register(CommandSpec {
@@ -357,6 +369,23 @@ fn walk(node: &Value, depth: usize, top: bool, w: &mut Walk) -> Result<(), Strin
                     w.refs.sources.insert(s.clone());
                 }
                 _ => return Err("An image refers to a malformed source id.".into()),
+            }
+            // A figure stored as structure: its title and printed page are the student's text.
+            if !matches!(
+                attrs.get("figure"),
+                None | Some(Value::Null) | Some(Value::Bool(_))
+            ) {
+                return Err("An image's figure mark must be true or false.".into());
+            }
+            match attrs.get("figureTitle") {
+                None | Some(Value::Null) => {}
+                Some(Value::String(t)) if t.chars().count() <= 500 => {}
+                _ => return Err("A figure's title must be text of up to 500 characters.".into()),
+            }
+            match attrs.get("figurePage") {
+                None | Some(Value::Null) => {}
+                Some(Value::String(t)) if t.chars().count() <= 40 => {}
+                _ => return Err("A figure's page must be text of up to 40 characters.".into()),
             }
         }
         _ => {}
@@ -1100,7 +1129,16 @@ fn body_ok(ctx: &HandlerCtx<'_>, body: &Value) -> Result<(), ErrorEnvelope> {
 fn create(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvelope> {
     let p: CreateDocument = decode(ctx, payload)?;
     let name = name_ok(ctx, &p.name)?;
-    let settings = p.settings.unwrap_or_default();
+    // A new paper starts in the style the assignment requires, when the student gave one.
+    let settings = match p.settings {
+        Some(s) => s,
+        None => DocumentSettings {
+            style: crate::assignment::required_style(ctx.tx())
+                .map_err(|e| storage(ctx, e))?
+                .unwrap_or_default(),
+            ..DocumentSettings::default()
+        },
+    };
     settings_ok(ctx, &settings)?;
     let id: Id<kinds::Document> = Id::new();
     let body = empty_body();
@@ -1286,12 +1324,391 @@ fn restore(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnve
     )
 }
 
+// ---------------------------------------------------------------------------------------------
+// Restoring one passage (track changes: reject a change)
+
+/// What restoring a passage did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PassageRestore {
+    /// Its text (and inline citations and notes) as in the older version.
+    Text,
+    /// It had been removed since; it is back where it stood.
+    PutBack,
+    /// It was added since; it is taken out.
+    TakenOut,
+}
+
+impl PassageRestore {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Text => "text",
+            Self::PutBack => "put_back",
+            Self::TakenOut => "taken_out",
+        }
+    }
+}
+
+/// Path (content indices) of the text block with this segment id.
+fn path_of(node: &Value, seg: &str) -> Option<Vec<usize>> {
+    fn go(n: &Value, seg: &str, path: &mut Vec<usize>) -> bool {
+        let ty = n.get("type").and_then(Value::as_str).unwrap_or("");
+        if TEXTBLOCKS.contains(&ty) {
+            return seg_of(n) == Some(seg);
+        }
+        if let Some(c) = n.get("content").and_then(Value::as_array) {
+            for (i, k) in c.iter().enumerate() {
+                path.push(i);
+                if go(k, seg, path) {
+                    return true;
+                }
+                path.pop();
+            }
+        }
+        false
+    }
+    let mut path = Vec::new();
+    go(node, seg, &mut path).then_some(path)
+}
+
+fn at_path<'a>(node: &'a Value, path: &[usize]) -> Option<&'a Value> {
+    path.iter()
+        .try_fold(node, |n, &i| n.get("content")?.as_array()?.get(i))
+}
+
+fn content_mut<'a>(node: &'a mut Value, path: &[usize]) -> Option<&'a mut Vec<Value>> {
+    let mut n = node;
+    for &i in path {
+        n = n.get_mut("content")?.as_array_mut()?.get_mut(i)?;
+    }
+    n.as_object_mut()?
+        .entry("content")
+        .or_insert_with(|| Value::Array(Vec::new()))
+        .as_array_mut()
+}
+
+/// Ids of citations and notes in a node (to keep them unique when a passage comes back).
+fn inline_ids(node: &Value, cites: &mut HashSet<String>, notes: &mut HashSet<String>) {
+    match node.get("type").and_then(Value::as_str) {
+        Some("citation") => {
+            if let Some(c) = node.pointer("/attrs/citationId").and_then(Value::as_str) {
+                cites.insert(c.to_string());
+            }
+        }
+        Some("footnote") => {
+            if let Some(c) = node.pointer("/attrs/id").and_then(Value::as_str) {
+                notes.insert(c.to_string());
+            }
+        }
+        _ => {}
+    }
+    for k in node
+        .get("content")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        inline_ids(k, cites, notes);
+    }
+}
+
+/// A citation or note in the passage coming back whose id the paper now uses elsewhere gets a
+/// new id (the paper's ids must stay unique; what it points at is unchanged).
+fn renumber_clashes(passage: &mut Value, paper: &Value) {
+    let (mut cites, mut notes) = (HashSet::new(), HashSet::new());
+    inline_ids(paper, &mut cites, &mut notes);
+    fn go(n: &mut Value, cites: &HashSet<String>, notes: &HashSet<String>) {
+        let ty = n.get("type").and_then(Value::as_str).unwrap_or("").to_string();
+        if let Some(a) = n.get_mut("attrs").and_then(Value::as_object_mut) {
+            if ty == "citation"
+                && a.get("citationId")
+                    .and_then(Value::as_str)
+                    .is_some_and(|c| cites.contains(c))
+            {
+                a.insert(
+                    "citationId".into(),
+                    json!(Id::<kinds::Citation>::new().to_string()),
+                );
+            }
+            if ty == "footnote"
+                && a.get("id")
+                    .and_then(Value::as_str)
+                    .is_some_and(|c| notes.contains(c))
+            {
+                let fresh = Id::<kinds::Segment>::new().to_string().replacen("seg_", "fn_", 1);
+                a.insert("id".into(), json!(fresh));
+            }
+        }
+        for k in n
+            .get_mut("content")
+            .and_then(Value::as_array_mut)
+            .into_iter()
+            .flatten()
+        {
+            go(k, cites, notes);
+        }
+    }
+    go(passage, &cites, &notes);
+}
+
+/// The current body with one passage as it was in an older body. Pure; `Err` in words.
+pub fn restore_passage_in(old: &Value, cur: &Value, seg: &str) -> Result<(Value, PassageRestore), String> {
+    let mut out = cur.clone();
+    match (path_of(old, seg), path_of(cur, seg)) {
+        (Some(op), Some(cp)) => {
+            let mut passage = at_path(old, &op)
+                .cloned()
+                .ok_or("Folio could not read that version.")?;
+            let (last, parent) = cp.split_last().ok_or("Folio could not read the paper.")?;
+            // The ids elsewhere in the paper (this passage's own are being replaced).
+            let mut rest = cur.clone();
+            if let Some(c) = content_mut(&mut rest, parent) {
+                c[*last] = json!({ "type": "paragraph", "attrs": { "segmentId": seg } });
+            }
+            renumber_clashes(&mut passage, &rest);
+            if at_path(cur, &cp) == at_path(old, &op) {
+                return Err("This passage is already as it was in that version.".into());
+            }
+            let c = content_mut(&mut out, parent).ok_or("Folio could not read the paper.")?;
+            c[*last] = passage;
+            Ok((out, PassageRestore::Text))
+        }
+        (Some(op), None) => {
+            let mut passage = at_path(old, &op)
+                .cloned()
+                .ok_or("Folio could not read that version.")?;
+            renumber_clashes(&mut passage, cur);
+            let (idx, parent) = op.split_last().ok_or("Folio could not read that version.")?;
+            // The container it was in: the paper itself, or a block that is still there.
+            let container_path: Vec<usize> = if parent.is_empty() {
+                Vec::new()
+            } else {
+                let container = at_path(old, parent).ok_or("Folio could not read that version.")?;
+                let cseg = seg_of(container).ok_or("Folio could not read that version.")?;
+                find_block(cur, cseg).ok_or(
+                    "The list, quotation or table this passage was in has been removed since; restore the whole version to bring it back.",
+                )?
+            };
+            let siblings_old = at_path(old, parent)
+                .and_then(|n| n.get("content"))
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            let c = content_mut(&mut out, &container_path).ok_or("Folio could not read the paper.")?;
+            // After the nearest block that stood before it and is still in the same container.
+            let mut at = 0;
+            for prev in siblings_old[..*idx].iter().rev() {
+                if let Some(ps) = seg_of(prev) {
+                    if let Some(i) = c.iter().position(|b| seg_of(b) == Some(ps)) {
+                        at = i + 1;
+                        break;
+                    }
+                }
+            }
+            c.insert(at, passage);
+            Ok((out, PassageRestore::PutBack))
+        }
+        (None, Some(cp)) => {
+            // Take it out; a list item or quotation left empty goes with it (never a table cell).
+            let mut path = cp;
+            loop {
+                let (last, parent) = path.split_last().ok_or("Folio could not read the paper.")?;
+                let parent_ty = at_path(&out, parent)
+                    .and_then(|n| n.get("type"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
+                let len = at_path(&out, parent)
+                    .and_then(|n| n.get("content"))
+                    .and_then(Value::as_array)
+                    .map_or(0, Vec::len);
+                if matches!(parent_ty.as_str(), "tableCell" | "tableHeader") && len <= 1 {
+                    return Err(
+                        "A table cell cannot be left empty; edit the table in the paper instead.".into(),
+                    );
+                }
+                if parent_ty == "listItem" && *last == 0 && len > 1 {
+                    return Err("This passage starts a list item that holds more; edit the list in the paper instead.".into());
+                }
+                let empties = matches!(
+                    parent_ty.as_str(),
+                    "listItem" | "bulletList" | "orderedList" | "blockquote"
+                );
+                if empties && len <= 1 && !parent.is_empty() {
+                    path = parent.to_vec();
+                    continue;
+                }
+                let (last, parent) = (*last, parent.to_vec());
+                content_mut(&mut out, &parent)
+                    .ok_or("Folio could not read the paper.")?
+                    .remove(last);
+                break;
+            }
+            Ok((out, PassageRestore::TakenOut))
+        }
+        (None, None) => Err("That passage is in neither version.".into()),
+    }
+}
+
+/// Path of any block with this segment id.
+fn find_block(node: &Value, seg: &str) -> Option<Vec<usize>> {
+    fn go(n: &Value, seg: &str, path: &mut Vec<usize>) -> bool {
+        if !path.is_empty() && seg_of(n) == Some(seg) {
+            return true;
+        }
+        if let Some(c) = n.get("content").and_then(Value::as_array) {
+            for (i, k) in c.iter().enumerate() {
+                path.push(i);
+                if go(k, seg, path) {
+                    return true;
+                }
+                path.pop();
+            }
+        }
+        false
+    }
+    let mut path = Vec::new();
+    go(node, seg, &mut path).then_some(path)
+}
+
+fn restore_passage(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvelope> {
+    let p: RestorePassage = decode(ctx, payload)?;
+    let d = current(ctx)?;
+    if d.summary.status == DocumentStatus::Archived {
+        return Err(invalid(
+            ctx,
+            "This document is archived; restore it from the archive first.",
+        ));
+    }
+    if p.revision >= d.summary.revision.0 {
+        return Err(invalid(ctx, "Choose an earlier version to restore from."));
+    }
+    let old = version(ctx.tx(), d.summary.id, p.revision)
+        .map_err(|e| storage(ctx, e))?
+        .ok_or_else(|| {
+            ctx.error(
+                ErrorCode::NotFoundRecord,
+                "That version does not exist. Nothing was changed.",
+            )
+        })?;
+    let (body, what) = restore_passage_in(&old.body, &d.body, &p.segment_id).map_err(|w| invalid(ctx, &w))?;
+    body_ok(ctx, &body)?;
+    let origins: HashMap<String, Vec<ChangeOrigin>> = if what == PassageRestore::TakenOut {
+        HashMap::new()
+    } else {
+        HashMap::from([(
+            p.segment_id.clone(),
+            vec![ChangeOrigin::Restored {
+                from_revision: p.revision,
+            }],
+        )])
+    };
+    let revision = d.summary.revision.0 + 1;
+    let view = write_version(
+        ctx,
+        d.summary.id,
+        revision,
+        NewVersion {
+            kind: "passage_restored",
+            body: &body,
+            previous: Some(&d.body),
+            origins: &origins,
+            restored_from: None,
+            name: None,
+            settings: None,
+            status: None,
+        },
+    )?;
+    ctx.emit(
+        "passage.restored",
+        Some(p.segment_id.clone()),
+        Some(Revision(revision)),
+        json!({
+            "document_id": d.summary.id,
+            "segment_id": p.segment_id,
+            "from_revision": p.revision,
+            "revision": revision,
+            "action": what.as_str(),
+        }),
+    );
+    Ok(view)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn s(id: &str, t: &str) -> (String, String) {
         (id.to_string(), t.to_string())
+    }
+
+    fn p(id: &str, t: &str) -> Value {
+        json!({ "type": "paragraph", "attrs": { "segmentId": id }, "content": [{ "type": "text", "text": t }] })
+    }
+    fn li(id: &str, kids: Vec<Value>) -> Value {
+        json!({ "type": "listItem", "attrs": { "segmentId": id }, "content": kids })
+    }
+    fn ul(id: &str, kids: Vec<Value>) -> Value {
+        json!({ "type": "bulletList", "attrs": { "segmentId": id }, "content": kids })
+    }
+    fn body(kids: Vec<Value>) -> Value {
+        json!({ "type": "doc", "content": kids })
+    }
+
+    #[test]
+    fn a_passage_in_a_list_is_restored_in_place_and_an_emptied_list_goes_with_it() {
+        // Put back inside a list item that is still there, after its old neighbour.
+        let old = body(vec![ul(
+            "l",
+            vec![
+                li("i1", vec![p("a", "One")]),
+                li("i2", vec![p("b", "Two"), p("c", "Two more")]),
+            ],
+        )]);
+        let cur = body(vec![ul(
+            "l",
+            vec![li("i1", vec![p("a", "One")]), li("i2", vec![p("b", "Two")])],
+        )]);
+        let (out, what) = restore_passage_in(&old, &cur, "c").expect("put back");
+        assert_eq!(what, PassageRestore::PutBack);
+        assert_eq!(out, old);
+        // Its list was removed since: say so instead of guessing a place.
+        let gone = body(vec![p("z", "Other")]);
+        assert!(restore_passage_in(&old, &gone, "c")
+            .expect_err("no list")
+            .contains("removed since"));
+        // Taking out the only passage of the only item removes the item and the list.
+        let older = body(vec![p("z", "Other")]);
+        let cur = body(vec![
+            p("z", "Other"),
+            ul("l", vec![li("i1", vec![p("a", "One")])]),
+        ]);
+        let (out, what) = restore_passage_in(&older, &cur, "a").expect("taken out");
+        assert_eq!(what, PassageRestore::TakenOut);
+        assert_eq!(out, older);
+        // A table cell is never left empty.
+        let cell = json!({ "type": "table", "attrs": { "segmentId": "t" }, "content": [
+            { "type": "tableRow", "attrs": { "segmentId": "r" }, "content": [
+                { "type": "tableCell", "attrs": { "segmentId": "tc" }, "content": [p("q", "Cell")] }]}]});
+        assert!(restore_passage_in(&body(vec![]), &body(vec![cell]), "q").is_err());
+        assert!(restore_passage_in(&body(vec![]), &body(vec![]), "q").is_err());
+    }
+
+    #[test]
+    fn a_restored_passage_gets_new_ids_for_citations_the_paper_now_uses_elsewhere() {
+        let cite = json!({ "type": "citation", "attrs": { "citationId": "cit_1", "claimId": null, "evidenceIds": [], "sourceIds": ["s"], "locator": null } });
+        let old = body(vec![
+            json!({ "type": "paragraph", "attrs": { "segmentId": "a" }, "content": [{ "type": "text", "text": "Was " }, cite.clone()] }),
+        ]);
+        let cur = body(vec![
+            p("a", "Now"),
+            json!({ "type": "paragraph", "attrs": { "segmentId": "b" }, "content": [cite] }),
+        ]);
+        let (out, _) = restore_passage_in(&old, &cur, "a").expect("restored");
+        let restored = out["content"][0]["content"][1]["attrs"]["citationId"]
+            .as_str()
+            .expect("id");
+        assert_ne!(restored, "cit_1");
+        assert_eq!(out["content"][1]["content"][0]["attrs"]["citationId"], "cit_1");
     }
 
     #[test]

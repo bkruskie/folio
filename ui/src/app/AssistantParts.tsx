@@ -6,6 +6,7 @@ import type { LearningQuestion } from "../contracts/LearningQuestion";
 import type { PaperContext } from "../contracts/PaperContext";
 import type { RetrievalNote } from "../contracts/RetrievalNote";
 import type { ReviewFinding } from "../contracts/ReviewFinding";
+import { useState } from "react";
 import { FINDING_KIND, QUESTION_KIND, SEVERITY, arrivingText, retrievalText } from "../data/assistant.ts";
 import "./assist.css";
 
@@ -57,20 +58,39 @@ export function LearningQuestions({ questions }: { questions: LearningQuestion[]
   );
 }
 
-/** Review mode: labelled findings about the paper as it was read. Nothing in the paper changes. */
-export function Findings({ findings, paper, onShowPassage, shown }: {
+/** What the review was read against, in words. */
+export function reviewedAgainst(paper: PaperContext): string {
+  if (!paper.instructions) return ", with no assignment instructions (add them under Project details)";
+  if (paper.instructions_from === "question") return " against the instructions you typed for this question";
+  if (paper.instructions_from === "project") return " against your project's assignment details";
+  return " against your assignment instructions";
+}
+
+/** Review mode: labelled findings about the paper as it was read. Nothing in the paper changes.
+ *  Findings about a paragraph can become comments the assistant proposes on that paragraph;
+ *  they stay suggestions until the student keeps them. */
+export function Findings({ findings, paper, onShowPassage, shown, onComment }: {
   findings: ReviewFinding[];
   paper: PaperContext | undefined;
   onShowPassage: (n: number) => void;
   shown: number | null;
+  /** Propose these findings (indices) as comments; resolves to a sentence saying what happened. */
+  onComment?: ((indices: number[]) => Promise<string>) | undefined;
 }) {
+  const [said, setSaid] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const onParagraph = findings.map((f, i) => (f.segment_id ? i : -1)).filter((i) => i >= 0);
+  const propose = async (indices: number[]) => {
+    if (!onComment || busy) return;
+    setBusy(true);
+    try { setSaid(await onComment(indices)); } finally { setBusy(false); }
+  };
   return (
     <section aria-label="Review findings">
       {paper ? (
         <p className="fo-muted fo-assist-hint">
           Reviewed “{paper.document_name}” as saved (version {paper.revision}, {paper.paragraphs.length} paragraphs
-          {paper.omitted ? `; ${paper.omitted} later paragraphs left out for length` : ""})
-          {paper.instructions ? " against your assignment instructions" : ", with no assignment instructions given"}.
+          {paper.omitted ? `; ${paper.omitted} later paragraphs left out for length` : ""}){reviewedAgainst(paper)}.
           These are the assistant's findings, not facts; your paper was not changed.
         </p>
       ) : null}
@@ -89,11 +109,20 @@ export function Findings({ findings, paper, onShowPassage, shown }: {
               {f.passages.map((n) => (
                 <button key={n} className="fo-ref" aria-pressed={shown === n} aria-label={`Passage ${n}`} onClick={() => onShowPassage(n)}>[{n}]</button>
               ))}
+              {onComment && f.segment_id ? (
+                <button className="fo-link" disabled={busy} onClick={() => void propose([i])}>Suggest as a comment</button>
+              ) : null}
             </div>
             {f.problems.length ? <ul className="fo-gaps">{f.problems.map((p) => <li key={p}>{p}</li>)}</ul> : null}
           </li>
         ))}
       </ul>
+      {onComment && onParagraph.length > 1 ? (
+        <button className="fo-secondary" disabled={busy} onClick={() => void propose(onParagraph)}>
+          Suggest all {onParagraph.length} paragraph findings as comments
+        </button>
+      ) : null}
+      {said ? <p className="fo-muted" role="status">{said}</p> : null}
     </section>
   );
 }

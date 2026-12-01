@@ -84,6 +84,19 @@ pub const COMMENTS_V1: Migration = Migration {
     ",
 };
 
+/// Project-database migration: a comment the assistant proposed from a Review finding names
+/// that finding (the exchange and its index), so it is proposed once and can be traced back.
+pub const REVIEW_COMMENTS_V2: Migration = Migration {
+    version: 20,
+    name: "paper_comments_from_review",
+    sql: "
+        ALTER TABLE paper_comments ADD COLUMN review_message_id TEXT;
+        ALTER TABLE paper_comments ADD COLUMN review_finding INTEGER;
+        CREATE UNIQUE INDEX paper_comments_review ON paper_comments (review_message_id, review_finding)
+            WHERE review_message_id IS NOT NULL;
+    ",
+};
+
 pub fn grant(policy: &mut Policy) {
     for c in [ADD, KEEP, DISMISS, REPLY, RESOLVE, REOPEN] {
         policy.grant(c, &[ActorClass::User]);
@@ -479,6 +492,98 @@ fn emit(ctx: &mut HandlerCtx<'_>, event: &str, id: &str) -> Result<Value, ErrorE
     Ok(body)
 }
 
+/// A proposal made from a Review finding: the exchange it was in and the finding's place in it.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FromReview {
+    message_id: String,
+    finding: u32,
+}
+
+struct Insert {
+    doc: Id<kinds::Document>,
+    segment_id: String,
+    start: u32,
+    end: u32,
+    quote: String,
+    revision: u64,
+    text: String,
+    assistant: Option<String>,
+    review: Option<(String, u32)>,
+}
+
+fn session_live(ctx: &HandlerCtx<'_>, session: &str) -> Result<(), ErrorEnvelope> {
+    let live: Option<Option<i64>> = ctx
+        .tx()
+        .query_row(
+            "SELECT deleted_at FROM ai_sessions WHERE id = ?1",
+            [session],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(|e| storage(ctx, e))?;
+    if !matches!(live, Some(None)) {
+        return Err(invalid(
+            ctx,
+            "The assistant proposes comments only inside a recorded session.",
+        ));
+    }
+    Ok(())
+}
+
+fn insert(ctx: &mut HandlerCtx<'_>, c: Insert) -> Result<Value, ErrorEnvelope> {
+    if let Some(session) = &c.assistant {
+        session_live(ctx, session)?;
+    }
+    let id: Id<kinds::Comment> = Id::new();
+    let now = csm::now_ms();
+    let (review_message, review_finding) = match &c.review {
+        Some((m, f)) => (Some(m.clone()), Some(*f)),
+        None => (None, None),
+    };
+    ctx.tx()
+        .execute(
+            &format!(
+                "INSERT INTO paper_comments ({COLS}, review_message_id, review_finding)
+                      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 1, ?12, ?12, ?13, ?14)"
+            ),
+            params![
+                id.to_string(),
+                c.doc.to_string(),
+                c.segment_id,
+                c.start,
+                c.end,
+                c.quote,
+                c.revision,
+                c.text,
+                if c.assistant.is_some() {
+                    "assistant"
+                } else {
+                    "student"
+                },
+                c.assistant,
+                if c.assistant.is_some() {
+                    "suggested"
+                } else {
+                    "open"
+                },
+                now,
+                review_message,
+                review_finding
+            ],
+        )
+        .map_err(|e| storage(ctx, e))?;
+    emit(
+        ctx,
+        if c.assistant.is_some() {
+            "comment.proposed"
+        } else {
+            "comment.added"
+        },
+        &id.to_string(),
+    )
+}
+
 fn create(
     ctx: &mut HandlerCtx<'_>,
     payload: &Value,
@@ -522,52 +627,152 @@ fn create(
     if quote.trim().is_empty() {
         return Err(invalid(ctx, "Select some words, not only spaces."));
     }
-    if let Some(session) = &assistant {
-        let live: Option<Option<i64>> = ctx
-            .tx()
-            .query_row(
-                "SELECT deleted_at FROM ai_sessions WHERE id = ?1",
-                [session],
-                |r| r.get(0),
-            )
-            .optional()
-            .map_err(|e| storage(ctx, e))?;
-        if !matches!(live, Some(None)) {
-            return Err(invalid(
-                ctx,
-                "The assistant proposes comments only inside a recorded session.",
-            ));
-        }
+    insert(
+        ctx,
+        Insert {
+            doc,
+            segment_id: p.segment_id,
+            start: p.start,
+            end: p.end,
+            quote,
+            revision: p.revision,
+            text,
+            assistant,
+            review: None,
+        },
+    )
+}
+
+/// The label a Review finding carries, in the words the Assistant panel shows.
+pub fn finding_label(f: &csm::ReviewFinding) -> String {
+    let severity = match f.severity {
+        csm::ReviewSeverity::Problem => "Problem",
+        csm::ReviewSeverity::Concern => "Concern",
+        csm::ReviewSeverity::Strength => "Strength",
+    };
+    let kind = match f.kind {
+        csm::ReviewKind::Requirement => "Assignment",
+        csm::ReviewKind::Argument => "Argument",
+        csm::ReviewKind::Evidence => "Evidence",
+        csm::ReviewKind::Citation => "Citation",
+        csm::ReviewKind::Organisation => "Organisation",
+        csm::ReviewKind::Clarity => "Clarity",
+    };
+    format!("{severity} \u{b7} {kind}")
+}
+
+/// `comment.propose` from a Review finding: Folio reads the finding from the recorded exchange
+/// (never from the window), anchors it to the paragraph it points at in the version that was
+/// reviewed (to the quoted words when they are there word for word), and writes the finding's
+/// label and text as the suggested comment.
+fn propose_from_review(
+    ctx: &mut HandlerCtx<'_>,
+    payload: &Value,
+    session: String,
+) -> Result<Value, ErrorEnvelope> {
+    let p: FromReview = serde_json::from_value(payload.clone())
+        .map_err(|_| invalid(ctx, "That proposal was not understood."))?;
+    let row: Option<(String, Option<String>, Option<String>)> = ctx
+        .tx()
+        .query_row(
+            "SELECT session_id, answer, paper FROM ai_messages WHERE id = ?1 AND role = 'assistant'",
+            [&p.message_id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()
+        .map_err(|e| storage(ctx, e))?;
+    let Some((owner, answer, paper)) = row else {
+        return Err(invalid(ctx, "That review is not on record."));
+    };
+    if owner != session {
+        return Err(invalid(ctx, "That review belongs to another session."));
     }
-    let id: Id<kinds::Comment> = Id::new();
-    let now = csm::now_ms();
-    ctx.tx()
-        .execute(
-            &format!("INSERT INTO paper_comments ({COLS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 1, ?12, ?12)"),
-            params![
-                id.to_string(),
-                doc.to_string(),
-                p.segment_id,
-                p.start,
-                p.end,
-                quote,
-                p.revision,
-                text,
-                if assistant.is_some() { "assistant" } else { "student" },
-                assistant,
-                if assistant.is_some() { "suggested" } else { "open" },
-                now
-            ],
+    let answer: csm::CheckedAnswer = answer
+        .as_deref()
+        .and_then(|a| serde_json::from_str(a).ok())
+        .ok_or_else(|| invalid(ctx, "That review has no checked findings."))?;
+    let pc: csm::PaperContext = paper
+        .as_deref()
+        .and_then(|a| serde_json::from_str(a).ok())
+        .ok_or_else(|| invalid(ctx, "That exchange was not a review of the paper."))?;
+    let f = answer
+        .findings
+        .get(p.finding as usize)
+        .ok_or_else(|| invalid(ctx, "That finding is not in the review."))?;
+    let seg = f.segment_id.clone().ok_or_else(|| {
+        invalid(
+            ctx,
+            "This finding is about the paper as a whole, not one paragraph, so it cannot be a comment.",
+        )
+    })?;
+    let d = crate::documents::get(ctx.tx(), pc.document_id)
+        .map_err(|e| storage(ctx, e))?
+        .ok_or_else(|| {
+            ctx.error(
+                ErrorCode::NotFoundRecord,
+                "That paper does not exist. Nothing was changed.",
+            )
+        })?;
+    if d.summary.status == DocumentStatus::Archived {
+        return Err(invalid(ctx, "This paper is archived."));
+    }
+    // The paragraph as it was when reviewed.
+    let body = if d.summary.revision.0 == pc.revision {
+        d.body
+    } else {
+        crate::documents::version(ctx.tx(), pc.document_id, pc.revision)
+            .map_err(|e| storage(ctx, e))?
+            .ok_or_else(|| invalid(ctx, "The reviewed version is not on record."))?
+            .body
+    };
+    let seg_text = crate::documents::text_segments(&body)
+        .into_iter()
+        .find(|(s, _)| *s == seg)
+        .map(|(_, t)| t)
+        .ok_or_else(|| invalid(ctx, "That paragraph is not in the reviewed paper."))?;
+    let len = seg_text.chars().count() as u32;
+    let (start, end) = match f.quote.as_deref().filter(|_| f.quote_found == Some(true)) {
+        Some(q) => match seg_text.find(q) {
+            Some(b) => {
+                let s = seg_text[..b].chars().count() as u32;
+                (s, s + q.chars().count() as u32)
+            }
+            None => (0, len),
+        },
+        None => (0, len),
+    };
+    let quote = chars(&seg_text, start as usize, end as usize);
+    if quote.trim().is_empty() {
+        return Err(invalid(ctx, "That paragraph is empty."));
+    }
+    let exists: bool = ctx
+        .tx()
+        .query_row(
+            "SELECT EXISTS (SELECT 1 FROM paper_comments WHERE review_message_id = ?1 AND review_finding = ?2)",
+            params![p.message_id, p.finding],
+            |r| r.get(0),
         )
         .map_err(|e| storage(ctx, e))?;
-    emit(
+    if exists {
+        return Err(invalid(ctx, "This finding is already a comment on the paper."));
+    }
+    let text: String = format!("{}: {}", finding_label(f), f.text)
+        .chars()
+        .take(MAX_TEXT)
+        .collect();
+    insert(
         ctx,
-        if assistant.is_some() {
-            "comment.proposed"
-        } else {
-            "comment.added"
+        Insert {
+            doc: pc.document_id,
+            segment_id: seg,
+            start,
+            end,
+            quote,
+            revision: pc.revision,
+            text,
+            assistant: Some(session),
+            review: Some((p.message_id, p.finding)),
         },
-        &id.to_string(),
     )
 }
 
@@ -579,6 +784,9 @@ fn propose(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnve
     let csm::Actor::Assistant { session_id } = ctx.actor().clone() else {
         return Err(ctx.error(ErrorCode::AuthDenied, "Only the assistant proposes comments."));
     };
+    if payload.get("message_id").is_some() {
+        return propose_from_review(ctx, payload, session_id.to_string());
+    }
     create(ctx, payload, Some(session_id.to_string()))
 }
 

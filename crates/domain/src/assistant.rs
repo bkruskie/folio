@@ -626,17 +626,31 @@ pub fn paper_context(
         paragraphs.push(p.clone());
     }
     let omitted = (all.len() - paragraphs.len()) as u32;
+    let (instructions, instructions_from) = review_instructions(conn, instructions)?;
     Ok(Some(PaperContext {
         document_id,
         document_name: name,
         revision,
         paragraphs,
         omitted,
-        instructions: instructions
-            .map(str::trim)
-            .filter(|i| !i.is_empty())
-            .map(str::to_string),
+        instructions,
+        instructions_from,
     }))
+}
+
+/// The assignment instructions Review reads: what the student typed for this question (an
+/// override, recorded as such), otherwise the project's stored assignment details
+/// ([`crate::assignment::review_text`]); none when neither exists.
+pub fn review_instructions(
+    conn: &Connection,
+    typed: Option<&str>,
+) -> rusqlite::Result<(Option<String>, Option<csm::InstructionsFrom>)> {
+    if let Some(t) = typed.map(str::trim).filter(|t| !t.is_empty()) {
+        return Ok((Some(t.to_string()), Some(csm::InstructionsFrom::Question)));
+    }
+    let stored = crate::assignment::review_text(&crate::assignment::get(conn)?.details);
+    let from = stored.as_ref().map(|_| csm::InstructionsFrom::Project);
+    Ok((stored, from))
 }
 
 /// A body's non-empty text paragraphs, numbered from 1.
@@ -1050,6 +1064,18 @@ fn verify_paper(ctx: &HandlerCtx<'_>, pc: &PaperContext) -> Result<(), ErrorEnve
         .is_some_and(|i| i.chars().count() > 8_000)
     {
         return Err(invalid(ctx, "The assignment instructions are too long."));
+    }
+    // Instructions said to be the project's must be the project's, as stored now.
+    if pc.instructions_from == Some(csm::InstructionsFrom::Project) {
+        let stored = crate::assignment::get(ctx.tx())
+            .map(|a| crate::assignment::review_text(&a.details))
+            .map_err(|e| storage(ctx, e))?;
+        if stored != pc.instructions {
+            return Err(invalid(
+                ctx,
+                "The assignment instructions sent are not the project's stored ones.",
+            ));
+        }
     }
     let row: Option<(String, u64)> = ctx
         .tx()
