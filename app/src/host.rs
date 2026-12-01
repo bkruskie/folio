@@ -21,7 +21,8 @@ use domain::migrations::{APP, APP_DB_VERSION};
 use domain::models;
 use domain::scheduler::{Scheduler, SchedulerConfig};
 use domain::search::{self, SearchProjection};
-use domain::{project, research, settings, tasks, Core, Policy, Session, Subscriber};
+use domain::{assistant, project, research, settings, tasks, Core, Policy, Session, Subscriber};
+use inference::backends::{self, ChatBackend};
 use storage::Database;
 
 use crate::models::ModelRuntime;
@@ -42,7 +43,28 @@ pub const RUNTIME_LOAD: &str = "runtime.load";
 pub const RUNTIME_UNLOAD: &str = "runtime.unload";
 
 /// Commands only trusted code may run. Refused when they come from the window.
-const HOST_ONLY: &[&str] = &[assets::IMPORT, models::REGISTER, models::SET_IMAGE];
+const HOST_ONLY: &[&str] = &[
+    assets::IMPORT,
+    models::REGISTER,
+    models::SET_IMAGE,
+    assistant::SESSION_START,
+    assistant::EXCHANGE_RECORD,
+];
+
+/// Open an assistant session (a session action: the host fills in the model it will really use
+/// and records `ai.session.start`). Payload: `StartAssist`.
+pub const ASSIST_START: &str = "assistant.start";
+/// Ask in a session (a session action: the host finds the passages, calls the local model
+/// outside the core lock, and records the exchange as Folio). Payload: `AskAssist`.
+pub const ASSIST_ASK: &str = "assistant.ask";
+/// What the assistant actor may do inside a session: propose, never decide.
+pub const ASSISTANT_MAY: &[&str] = &[
+    research::EVIDENCE_PROPOSE,
+    domain::claims::SUGGEST_KIND,
+    domain::claims::PROPOSE_LINK,
+];
+/// Characters of source text given to a model when its context size is not known.
+const DEFAULT_PASSAGE_BUDGET: usize = 6_000;
 
 /// Re-read the models folder and register any GGUF file found there (a session action).
 pub const SCAN_MODELS: &str = "models.scan";
@@ -75,6 +97,8 @@ pub struct CoreHost {
     session: Session,
     dirs: DataDirs,
     models: Arc<ModelRuntime>,
+    /// A fixed assistant backend (tests and demos); `None` uses the assigned models.
+    assist_backend: Mutex<Option<Arc<dyn ChatBackend>>>,
 }
 
 /// The open project's projections: the search index follows its events.
@@ -127,6 +151,7 @@ impl CoreHost {
         models::grant(&mut policy);
         research::grant(&mut policy);
         domain::claims::grant(&mut policy);
+        assistant::grant(&mut policy);
         let mut core = Core::new(db, policy).with_data_root(&dirs.data);
         settings::register(&mut core);
         project::register(&mut core);
@@ -135,6 +160,7 @@ impl CoreHost {
         models::register(&mut core);
         research::register(&mut core);
         domain::claims::register(&mut core);
+        assistant::register(&mut core);
         // Tidy anything a crash left half-made (never touches registered projects).
         match project::reconcile(core.app_db().conn(), &dirs.data) {
             Ok(r) if r != project::Reconciled::default() => tracing::warn!(
@@ -153,12 +179,22 @@ impl CoreHost {
             session: Session::new(Actor::User),
             dirs: dirs.clone(),
             models: Arc::new(ModelRuntime::new(None, None, dirs.logs.clone())),
+            assist_backend: Mutex::new(None),
         })
     }
 
     /// Use this model runtime (the shell passes the located server and the built-in manifest).
     pub fn with_runtime(mut self, rt: ModelRuntime) -> Self {
         self.models = Arc::new(rt);
+        self
+    }
+
+    /// Answer every assistant question with this backend instead of the assigned model (tests and
+    /// offline demos).
+    pub fn with_assistant_backend(self, b: Arc<dyn ChatBackend>) -> Self {
+        if let Ok(mut slot) = self.assist_backend.lock() {
+            *slot = Some(b);
+        }
         self
     }
 
@@ -512,6 +548,28 @@ impl CoreHost {
                     &cmd.correlation_id,
                 ));
             }
+            ASSIST_START => {
+                let p: csm::StartAssist = serde_json::from_value(cmd.payload.clone()).map_err(|_| {
+                    ErrorEnvelope::new(
+                        ErrorCode::ValidationPayload,
+                        "Say which mode to start in.",
+                        &cmd.correlation_id,
+                    )
+                })?;
+                let project = core.open_project_id().ok_or_else(no_project)?;
+                let (backend, used) = self.assistant_backend(&core, p.mode)?;
+                drop(backend);
+                let start = CommandEnvelope::new(
+                    assistant::SESSION_START,
+                    Some(project),
+                    json!({ "mode": p.mode, "model": used }),
+                );
+                core.execute(&self.session, &start)?.result
+            }
+            ASSIST_ASK => {
+                drop(core);
+                return self.ask(cmd);
+            }
             REBUILD_SEARCH => {
                 let id = core.open_project_id().ok_or_else(no_project)?;
                 let mut conn = self.project_conn(id)?;
@@ -530,6 +588,234 @@ impl CoreHost {
         let events = self.drain_locked(&mut core);
         drop(core);
         self.poke();
+        Ok((result, events))
+    }
+
+    /// The model for `mode`, from the student's role assignment: the reasoning role for reasoning
+    /// (else the writing role), the writing role for everything else; unassigned means the model
+    /// loaded in Folio's own runtime. Other runtimes are reached on this computer only.
+    fn assistant_backend(
+        &self,
+        core: &Core,
+        mode: csm::AssistMode,
+    ) -> Result<(Arc<dyn ChatBackend>, csm::ModelUsed), ErrorEnvelope> {
+        const MAX_TOKENS: u32 = 900;
+        const TEMPERATURE: f32 = 0.2;
+        if let Some(b) = self.assist_backend.lock().ok().and_then(|b| b.clone()) {
+            let used = assistant::model_used(
+                csm::BackendKind::BuiltIn,
+                &b.model(),
+                TEMPERATURE,
+                MAX_TOKENS,
+                None,
+                None,
+            );
+            return Ok((b, used));
+        }
+        let roles = settings::model_roles(core.app_db().conn())?.roles;
+        let role = match mode {
+            csm::AssistMode::Reasoning => roles.reasoning.or(roles.writing),
+            _ => roles.writing,
+        };
+        let refuse = |s: &str| ErrorEnvelope::new(ErrorCode::ValidationPayload, s, "assistant");
+        match role {
+            Some(r) if r.backend != csm::BackendKind::BuiltIn => {
+                let kind = if r.backend == csm::BackendKind::Ollama {
+                    backends::Kind::Ollama
+                } else {
+                    backends::Kind::LmStudio
+                };
+                let port = match r.port.or_else(|| backends::default_port(kind)) {
+                    Some(p) => backends::loopback_port(&format!("127.0.0.1:{p}")).map_err(|e| refuse(&e))?,
+                    None => return Err(refuse("Say which port the runtime listens on.")),
+                };
+                let b: Arc<dyn ChatBackend> = if kind == backends::Kind::Ollama {
+                    Arc::new(backends::Ollama {
+                        port,
+                        model: r.model.clone(),
+                    })
+                } else {
+                    Arc::new(backends::OpenAiCompatible {
+                        port,
+                        model: r.model.clone(),
+                    })
+                };
+                Ok((
+                    b,
+                    assistant::model_used(r.backend, &r.model, TEMPERATURE, MAX_TOKENS, None, None),
+                ))
+            }
+            _ => {
+                let id = self.models.loaded_model().ok_or_else(|| {
+                    refuse(
+                        "No model is loaded. Load one in Models, or assign Ollama or LM Studio to this role.",
+                    )
+                })?;
+                let server = self
+                    .models
+                    .server()
+                    .ok_or_else(|| refuse("No model is loaded."))?;
+                let name = models::get(core.app_db().conn(), id)
+                    .map_err(|_| internal("Could not read the model list."))?
+                    .map(|m| m.summary.name)
+                    .unwrap_or_else(|| id.to_string());
+                let ep = server
+                    .wait_ready(std::time::Duration::from_secs(5))
+                    .map_err(|_| refuse("The model is still loading. Try again when it says Ready."))?;
+                let context = self.models.status().context;
+                let b: Arc<dyn ChatBackend> = Arc::new(backends::BuiltIn {
+                    endpoint: ep,
+                    model: name.clone(),
+                });
+                Ok((
+                    b,
+                    assistant::model_used(
+                        csm::BackendKind::BuiltIn,
+                        &name,
+                        TEMPERATURE,
+                        MAX_TOKENS,
+                        context,
+                        None,
+                    ),
+                ))
+            }
+        }
+    }
+
+    /// One question: passages found under the lock, the model called without it, the exchange
+    /// recorded by Folio (as the system actor) with exactly what was sent and what came back.
+    fn ask(&self, cmd: &CommandEnvelope) -> Result<(Value, Vec<EventDelivery>), ErrorEnvelope> {
+        let p: csm::AskAssist = serde_json::from_value(cmd.payload.clone()).map_err(|_| {
+            ErrorEnvelope::new(
+                ErrorCode::ValidationPayload,
+                "The question was not understood.",
+                &cmd.correlation_id,
+            )
+        })?;
+        let (project, session, passages, backend) = {
+            let core = self.core.lock().map_err(|_| stopped())?;
+            let project = core.open_project_id().ok_or_else(no_project)?;
+            let db = core.project_db().ok_or_else(no_project)?;
+            let session = assistant::session(db.conn(), p.session_id)
+                .map_err(|_| internal("Could not read the session."))?
+                .filter(|s| s.deleted_at.is_none() && s.ended_at.is_none())
+                .ok_or_else(|| {
+                    ErrorEnvelope::new(
+                        ErrorCode::NotFoundRecord,
+                        "That session is not open.",
+                        &cmd.correlation_id,
+                    )
+                })?;
+            let budget = session
+                .model
+                .context_window
+                .map(|c| (c as usize).saturating_mul(2).min(24_000))
+                .unwrap_or(DEFAULT_PASSAGE_BUDGET);
+            let passages = assistant::retrieve(db.conn(), &p.question, &p.scope, budget)
+                .map_err(|_| internal("Could not search your sources."))?;
+            let (backend, _) = self.assistant_backend(&core, session.mode)?;
+            (project, session, passages, backend)
+        };
+        let (system, user) = assistant::prompt(session.mode, &passages, &p.question);
+        let mut req = inference::adapter::ChatRequest::new(vec![
+            inference::adapter::Message::system(&system),
+            inference::adapter::Message::user(&user),
+        ]);
+        req.schema = Some(assistant::answer_schema());
+        req.max_tokens = session.model.max_tokens;
+        req.temperature = session.model.temperature;
+        let started = std::time::Instant::now();
+        let outcome = backend.complete(&req, &inference::http::Cancel::new());
+        let elapsed_ms = started.elapsed().as_millis() as u64;
+        use inference::adapter::InferError;
+        let (raw, usage, error) = match outcome {
+            Ok(a) => (
+                a.text,
+                csm::Usage {
+                    prompt_tokens: a.reported.prompt_tokens,
+                    completion_tokens: a.reported.completion_tokens,
+                    elapsed_ms: (a.elapsed.as_millis() as u64).max(elapsed_ms),
+                },
+                None,
+            ),
+            // Not in the required form: kept as written, and shown as unreadable.
+            Err(InferError::Invalid { raw, .. }) => (
+                raw,
+                csm::Usage {
+                    prompt_tokens: None,
+                    completion_tokens: None,
+                    elapsed_ms,
+                },
+                None,
+            ),
+            Err(InferError::Truncated { raw }) => (
+                raw,
+                csm::Usage {
+                    prompt_tokens: None,
+                    completion_tokens: None,
+                    elapsed_ms,
+                },
+                Some("The answer was cut off before it finished.".to_string()),
+            ),
+            Err(e) => (
+                String::new(),
+                csm::Usage {
+                    prompt_tokens: None,
+                    completion_tokens: None,
+                    elapsed_ms,
+                },
+                Some(e.to_string()),
+            ),
+        };
+        let mut core = self.core.lock().map_err(|_| stopped())?;
+        if core.open_project_id() != Some(project) {
+            return Err(ErrorEnvelope::new(
+                ErrorCode::ValidationPayload,
+                "The project was closed while the model was answering. Nothing was recorded.",
+                &cmd.correlation_id,
+            ));
+        }
+        let record = CommandEnvelope::new(
+            assistant::EXCHANGE_RECORD,
+            Some(project),
+            json!({ "session_id": p.session_id, "question": p.question, "passages": passages,
+                    "raw": raw, "usage": usage, "error": error }),
+        );
+        let result = core.execute(&Session::new(Actor::System), &record)?.result;
+        let events = self.drain_locked(&mut core);
+        Ok((result, events))
+    }
+
+    /// Run a proposal as the assistant inside an open session (trusted callers only). Only
+    /// proposing commands are allowed; the policy refuses anything else for this actor anyway.
+    pub fn run_as_assistant(
+        &self,
+        session_id: Id<kinds::AiSession>,
+        cmd: &CommandEnvelope,
+    ) -> Result<(Value, Vec<EventDelivery>), ErrorEnvelope> {
+        if !ASSISTANT_MAY.contains(&cmd.command_type.as_str()) {
+            return Err(ErrorEnvelope::new(
+                ErrorCode::AuthDenied,
+                "The assistant may only propose. Nothing was changed.",
+                &cmd.correlation_id,
+            ));
+        }
+        let mut core = self.core.lock().map_err(|_| stopped())?;
+        let db = core.project_db().ok_or_else(no_project)?;
+        let open = assistant::session(db.conn(), session_id)
+            .map_err(|_| internal("Could not read the session."))?
+            .is_some_and(|s| s.deleted_at.is_none() && s.ended_at.is_none());
+        if !open {
+            return Err(ErrorEnvelope::new(
+                ErrorCode::NotFoundRecord,
+                "That session is not open.",
+                &cmd.correlation_id,
+            ));
+        }
+        let result = core
+            .execute(&Session::new(Actor::Assistant { session_id }), cmd)?
+            .result;
+        let events = self.drain_locked(&mut core);
         Ok((result, events))
     }
 
@@ -829,6 +1115,44 @@ impl CoreHost {
                     tasks::list(core.app_db().conn(), id, 100)
                         .map_err(|_| internal("Could not list tasks."))?,
                 )
+            }
+            // The assistant's record: sessions with every message, and suggestions.
+            "ai.sessions" => {
+                let db = core.project_db().ok_or_else(no_project)?;
+                encode(assistant::sessions(db.conn()).map_err(|_| internal("Could not read the sessions."))?)
+            }
+            "ai.suggestions" => {
+                let db = core.project_db().ok_or_else(no_project)?;
+                encode(
+                    assistant::suggestions(db.conn())
+                        .map_err(|_| internal("Could not read the suggestions."))?,
+                )
+            }
+            "models.roles" => encode(settings::model_roles(core.app_db().conn())?),
+            // Which models a runtime on this computer offers (a connection test). Loopback only.
+            "runtime.connections" => {
+                drop(core);
+                let kind = match args["backend"].as_str() {
+                    Some("ollama") => backends::Kind::Ollama,
+                    Some("lm_studio") => backends::Kind::LmStudio,
+                    _ => {
+                        return Err(ErrorEnvelope::new(
+                            ErrorCode::ValidationPayload,
+                            "Which runtime?",
+                            "query",
+                        ))
+                    }
+                };
+                let address = match args["address"].as_str() {
+                    Some(a) => a.to_string(),
+                    None => format!("127.0.0.1:{}", backends::default_port(kind).unwrap_or(0)),
+                };
+                let port = backends::loopback_port(&address)
+                    .map_err(|e| ErrorEnvelope::new(ErrorCode::ValidationPayload, &e, "query"))?;
+                Ok(match backends::list_models(kind, port) {
+                    Ok(models) => json!({ "reachable": true, "port": port, "models": models }),
+                    Err(why) => json!({ "reachable": false, "port": port, "models": [], "reason": why }),
+                })
             }
             "search.query" => {
                 let db = core.project_db().ok_or_else(no_project)?;
@@ -1625,5 +1949,146 @@ mod tests {
         )
         .expect("w");
         assert!(h.query("model.label_image", &json!({"model_id": id})).is_err());
+    }
+
+    #[test]
+    fn the_assistant_answers_from_your_sources_and_folio_checks_and_records_it() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let good = json!({ "statements": [{ "text": "The samples were taken at dawn.", "label": "documented",
+            "passages": [1], "quote": "The river sediment samples were taken at dawn." }],
+            "not_found": false, "suggestion": "" });
+        let made_up = json!({ "statements": [{ "text": "The samples were taken at noon.", "label": "documented",
+            "passages": [1], "quote": "samples were taken at noon" }, { "text": "Another file says so.",
+            "label": "documented", "passages": [7], "quote": "" }], "not_found": false, "suggestion": "" });
+        // Replies are taken from the end.
+        let scripted = backends::Scripted {
+            model: "scripted-1b".into(),
+            reply: Mutex::new(vec![made_up.to_string(), good.to_string()]),
+        };
+        let h = CoreHost::open(&DataDirs::under(d.path()))
+            .expect("open")
+            .with_assistant_backend(Arc::new(scripted));
+        h.start_background(Arc::new(|| {}), inproc_extractor())
+            .expect("background");
+        let (created, _) = h
+            .execute(command("project.create", json!({"name": "Field"}), None, 1))
+            .expect("create");
+        let id = created["id"].as_str().expect("id").to_string();
+        h.execute(command("project.open", json!({}), Some((&id, None)), 2))
+            .expect("open");
+        let file = d.path().join("field-notes.md");
+        std::fs::write(
+            &file,
+            "# Field notes\n\nThe river sediment samples were taken at dawn.",
+        )
+        .expect("w");
+        h.import_paths(vec![file]).expect("import");
+        settle(&h);
+
+        // The window can neither forge a model's identity nor its answer.
+        for t in [assistant::SESSION_START, assistant::EXCHANGE_RECORD] {
+            let e = h
+                .execute(in_project(command(t, json!({}), None, 3), &id))
+                .expect_err("host-only");
+            assert_eq!(e.code, ErrorCode::AuthDenied);
+        }
+        let (s, ev) = h
+            .execute(in_project(
+                command(ASSIST_START, json!({ "mode": "research" }), None, 4),
+                &id,
+            ))
+            .expect("start");
+        assert_eq!(s["model"]["model"], json!("scripted-1b"));
+        assert!(ev.iter().any(|e| e.event.event_type == "ai.session.started"));
+        let sid = s["id"].as_str().expect("sid").to_string();
+
+        let ask = |q: &str, n: u8| {
+            h.execute(in_project(
+                command(
+                    ASSIST_ASK,
+                    json!({ "session_id": sid, "question": q, "scope": [] }),
+                    None,
+                    n,
+                ),
+                &id,
+            ))
+            .expect("asked")
+        };
+        let (a, ev) = ask("When were the sediment samples taken?", 5);
+        assert!(ev.iter().any(|e| e.event.event_type == "ai.exchange.recorded"));
+        assert_eq!(a["answer"]["statements"][0]["supported"], json!(true));
+        assert_eq!(a["answer"]["statements"][0]["quote_found"], json!(true));
+        assert_eq!(a["answer"]["not_found"], json!(false));
+        let (b, _) = ask("Were the sediment samples taken at noon?", 6);
+        assert_eq!(b["answer"]["statements"][0]["quote_found"], json!(false));
+        assert_eq!(b["answer"]["statements"][1]["supported"], json!(false));
+        assert_eq!(b["answer"]["not_found"], json!(true));
+
+        let sessions = h.query("ai.sessions", &Value::Null).expect("sessions");
+        let m = &sessions[0]["messages"];
+        assert_eq!(m.as_array().expect("m").len(), 4);
+        assert_eq!(
+            m[1]["context"][0]["text"],
+            json!("The river sediment samples were taken at dawn.")
+        );
+        assert_eq!(
+            sessions[0]["completion_tokens"],
+            Value::Null,
+            "not reported stays not reported"
+        );
+
+        // Inside the session the assistant may propose, and only propose.
+        let sid: Id<kinds::AiSession> = sid.parse().expect("sid");
+        let asset = h.query("assets.list", &Value::Null).expect("a")[0]["id"].clone();
+        let mut propose = CommandEnvelope::new(
+            research::EVIDENCE_PROPOSE,
+            Some(id.parse().expect("pid")),
+            json!({ "asset_id": asset, "kind": "quote", "text": "samples were taken at dawn" }),
+        );
+        let (v, _) = h.run_as_assistant(sid, &propose).expect("proposed");
+        assert_eq!(v["quote_check"], json!("found"));
+        let no = CommandEnvelope::new("project.delete", None, json!({}));
+        assert_eq!(
+            h.run_as_assistant(sid, &no).expect_err("decide").code,
+            ErrorCode::AuthDenied
+        );
+        propose.command_id = CommandEnvelope::new("x", None, json!({})).command_id;
+        assert_eq!(
+            h.run_as_assistant(Id::new(), &propose)
+                .expect_err("no session")
+                .code,
+            ErrorCode::NotFoundRecord
+        );
+    }
+
+    #[test]
+    fn connection_tests_only_reach_this_computer() {
+        let (_d, h) = host();
+        for a in ["192.168.1.5:11434", "https://127.0.0.1:1234", "example.com:1234"] {
+            let e = h
+                .query(
+                    "runtime.connections",
+                    &json!({ "backend": "ollama", "address": a }),
+                )
+                .expect_err("refused");
+            assert_eq!(e.code, ErrorCode::ValidationPayload, "{a}");
+        }
+        // Nothing listening on a free loopback port: answered, not reachable.
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .expect("bind")
+            .local_addr()
+            .expect("a")
+            .port();
+        let r = h
+            .query(
+                "runtime.connections",
+                &json!({ "backend": "lm_studio", "address": format!("127.0.0.1:{port}") }),
+            )
+            .expect("answered");
+        assert_eq!(r["reachable"], json!(false));
+        assert_eq!(
+            h.query("models.roles", &Value::Null).expect("roles")["revision"],
+            json!(0)
+        );
     }
 }

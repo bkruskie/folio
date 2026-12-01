@@ -332,6 +332,25 @@ fn nothing_behind_an_answer_means_not_found_and_garbage_is_unreadable() {
     );
     assert_eq!(v.prompt_tokens, Some(824));
     assert_eq!(v.completion_tokens, None, "not reported stays not reported");
+    // The plain columns other modules (the AI statement) read.
+    let row: (String, String, Option<i64>, Option<i64>, String) = fx
+        .conn()
+        .query_row(
+            "SELECT backend, model_name, input_tokens, output_tokens, mode FROM ai_sessions WHERE id = ?1",
+            [s.to_string()],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+        )
+        .expect("row");
+    assert_eq!(
+        row,
+        (
+            "ollama".into(),
+            "fake-7b".into(),
+            Some(824),
+            None,
+            "research".into()
+        )
+    );
 }
 
 #[test]

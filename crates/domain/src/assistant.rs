@@ -53,7 +53,14 @@ pub const ASSISTANT_V1: Migration = Migration {
         CREATE TABLE ai_sessions (
             id           TEXT PRIMARY KEY,
             mode         TEXT NOT NULL,
+            -- The model's full configuration (JSON), plus its plain facts for reports.
             model        TEXT NOT NULL,
+            backend      TEXT NOT NULL,
+            model_name   TEXT NOT NULL,
+            model_version TEXT,
+            -- Totals over every exchange; NULL unless every exchange's runtime reported them.
+            input_tokens  INTEGER,
+            output_tokens INTEGER,
             started_at   INTEGER NOT NULL,
             ended_at     INTEGER,
             deleted_at   INTEGER,
@@ -611,8 +618,17 @@ fn session_start(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, Err
         serde_json::to_string(&p.model).map_err(|_| ctx.error(ErrorCode::InternalInvariant, "encode"))?;
     ctx.tx()
         .execute(
-            "INSERT INTO ai_sessions (id, mode, model, started_at, revision) VALUES (?1, ?2, ?3, ?4, 1)",
-            params![id.to_string(), p.mode.as_str(), model, csm::now_ms()],
+            "INSERT INTO ai_sessions (id, mode, model, backend, model_name, model_version, started_at, revision)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 1)",
+            params![
+                id.to_string(),
+                p.mode.as_str(),
+                model,
+                serde_json::to_value(p.model.backend).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default(),
+                p.model.model,
+                p.model.version,
+                csm::now_ms()
+            ],
         )
         .map_err(|e| storage(ctx, e))?;
     let v = open_session(ctx, id)?;
@@ -722,7 +738,12 @@ fn exchange_record(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, E
         .map_err(|e| storage(ctx, e))?;
     ctx.tx()
         .execute(
-            "UPDATE ai_sessions SET revision = revision + 1 WHERE id = ?1",
+            "UPDATE ai_sessions SET revision = revision + 1,
+                 input_tokens = (SELECT CASE WHEN COUNT(*) = COUNT(prompt_tokens) THEN SUM(prompt_tokens) END
+                                 FROM ai_messages WHERE session_id = ?1 AND role = 'assistant'),
+                 output_tokens = (SELECT CASE WHEN COUNT(*) = COUNT(completion_tokens) THEN SUM(completion_tokens) END
+                                  FROM ai_messages WHERE session_id = ?1 AND role = 'assistant')
+             WHERE id = ?1",
             [p.session_id.to_string()],
         )
         .map_err(|e| storage(ctx, e))?;
