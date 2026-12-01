@@ -1,6 +1,6 @@
 # Status (2026-12-01)
 
-**Totals:** 63 Rust test binaries passing (`cargo test --workspace`, Linux), clippy clean with `-D warnings`; 115 UI tests; UI typecheck, contrast (both themes), colour and motion checks pass. CI runs Linux, Windows and macOS (Intel and Apple silicon).
+**Totals:** 63 Rust test binaries passing (`cargo test --workspace`, Linux), clippy clean with `-D warnings`; 122 UI tests; UI typecheck, contrast (both themes), colour and motion checks pass. CI runs Linux, Windows and macOS (Intel and Apple silicon).
 
 Only what was actually run is marked done. "Linux" means verified in the Linux cloud workspace.
 Windows and macOS have not been run yet for Folio (Blueprint's Windows CI history does not count).
@@ -46,11 +46,9 @@ Windows and macOS have not been run yet for Folio (Blueprint's Windows CI histor
 
 ## Not done yet (in order)
 
-1. Editor: accept/reject in track changes; renumber figures when moved; the assistant's Review mode proposing comments.
-2. Real-model runs: the assistant against a real GGUF, Ollama and LM Studio, and a real embedding model; Glass Screen with a real vision model and projector; streaming in the real window.
-3. A project-level field for assignment instructions (Review mode takes them per question today).
-4. Instructor viewer (PDF report exists first); signed releases; macOS model server build.
-5. Performance baseline, larger-project tests, and a full offline verification pass.
+1. Real-model runs: the assistant against a real GGUF, Ollama and LM Studio, and a real embedding model; Glass Screen with a real vision model and projector; streaming in the real window.
+2. Instructor viewer (PDF report exists first); signed releases; macOS model server build.
+3. Performance baseline, larger-project tests, and a full offline verification pass.
 
 ## Removed from Blueprint (not needed for Folio)
 
