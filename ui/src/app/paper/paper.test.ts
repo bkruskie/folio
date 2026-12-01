@@ -6,6 +6,7 @@ import { Editor, type JSONContent } from "@tiptap/core";
 import { paperExtensions, citationLabel, originWords } from "./Paper.tsx";
 import { ORIGIN_META, ensureSegmentIds, forgetOrigins, pasteOrigin, pendingOrigins } from "./extensions.ts";
 import { Autosaver, saveLabel, type SaveState } from "./autosave.ts";
+import { insertSuggestion, keptWords } from "./paperTarget.ts";
 
 beforeAll(() => {
   // jsdom has no layout; ProseMirror asks for rectangles when it scrolls to the selection.
@@ -127,8 +128,33 @@ describe("origins", () => {
     expect(pendingOrigins(e)).toEqual([]);
   });
 
+  test("an accepted suggestion goes in at the cursor as a new paragraph declared as inserted from it", async () => {
+    const e = await make({ type: "doc", content: [para(null, "First."), para(null, "Second.")] });
+    const [a, b] = textblockIds(e) as [string, string];
+    e.commands.setTextSelection(3); // inside "First."
+    const GID = "sug_01a232ba910774afa1d223b5757c9fff";
+    const made = insertSuggestion(e, "Responsibility is fixed.\n\nIt can be audited.", GID);
+    expect(made).toHaveLength(2);
+    expect(made.every((id) => SEG.test(id))).toBe(true);
+    expect(textblockIds(e)).toEqual([a, made[0], made[1], b]);
+    expect(e.state.doc.child(1).textContent).toBe("Responsibility is fixed.");
+    expect(e.state.doc.child(0).textContent).toBe("First."); // the paragraph with the cursor is untouched
+    const sent = pendingOrigins(e);
+    expect(sent).toEqual(made.map((segment_id) => ({ segment_id, origin: { type: "ai_inserted", suggestion_id: GID } })));
+    expect(insertSuggestion(e, "  \n ", GID)).toEqual([]);
+    // The words inserted are the ones the student kept.
+    const s = { text: "Responsibility is fixed — when thresholds are set.", accepted_span: null, modified_text: null } as const;
+    expect(keptWords(s)).toBe(s.text);
+    expect(keptWords({ ...s, accepted_span: [18, 30] })).toBe("fixed — when");
+    expect(keptWords({ ...s, modified_text: "My version." })).toBe("My version.");
+    expect(keptWords({ ...s, text: null })).toBeNull();
+  });
+
   test("words shown for origins and citations are plain and invent nothing", () => {
     expect(originWords({ type: "pasted_external", url: "https://example.org/a" })).toBe("Pasted from outside Folio (example.org)");
+    expect(originWords({ type: "pasted_external", url: "https://example.org/a", source_id: "src_01a232ba910774afa1d223b5757c9fff" }))
+      .toBe("Pasted from a page you captured (example.org)");
+    expect(originWords({ type: "ai_inserted", suggestion_id: "sug_x" })).toBe("Inserted from an assistant suggestion you accepted");
     expect(originWords({ type: "restored", from_revision: 4 })).toBe("Restored from version 4");
     expect(citationLabel({ citationId: "cit_x", claimId: "clm_gone", evidenceIds: [], sourceIds: [], locator: null }, [], [])).toBe("missing claim");
   });

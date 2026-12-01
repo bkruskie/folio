@@ -12,6 +12,7 @@ import type { SuggestionView } from "../contracts/SuggestionView";
 import { BACKEND_WORD, LABELS, MODES, usageText, type AssistantApi } from "../data/assistant.ts";
 import { failureText } from "../data/transport.ts";
 import { ModelsPanel } from "./ModelsPanel.tsx";
+import { keptWords, usePaperTarget } from "./paper/paperTarget.ts";
 
 export interface AssistantPanelProps {
   api: AssistantApi;
@@ -236,6 +237,7 @@ function Suggestion({ s, onStep }: {
     void onStep("partially_accepted", { span: [a, b] });
   };
   const decided = s.state !== "generated" && s.state !== "viewed";
+  const kept = s.state === "accepted" || s.state === "partially_accepted" || s.state === "modified";
   return (
     <section className="fo-suggestion" aria-label="Suggestion">
       <div className="fo-ev-meta"><span className="fo-tag" data-tone="info">Suggestion · {STATE_WORD[s.state]}</span></div>
@@ -256,6 +258,33 @@ function Suggestion({ s, onStep }: {
           </div>
         )
       ) : null}
+      {kept ? <InsertIntoPaper s={s} /> : null}
     </section>
+  );
+}
+
+/** Put the words the student kept into the open paper, at the cursor, as a new paragraph. The
+ *  paper declares them as inserted from this suggestion; the core records the suggestion as
+ *  incorporated, with the paragraph's id, when that save is accepted. */
+function InsertIntoPaper({ s }: { s: SuggestionView }) {
+  const paper = usePaperTarget();
+  const [done, setDone] = useState<string | null>(null);
+  const words = keptWords(s);
+  if (!words) return null;
+  if (done) return <p className="fo-muted" role="status">{done}</p>;
+  return (
+    <div className="fo-composer-row">
+      <button className="fo-primary" disabled={!paper}
+        onClick={() => {
+          if (!paper) return;
+          const ids = paper.insert(words, s.id);
+          setDone(ids.length
+            ? `Inserted into “${paper.name}” after the paragraph with your cursor. The paper records where these words came from when it saves.`
+            : "There was nothing to insert.");
+        }}>
+        Insert into paper
+      </button>
+      {!paper ? <span className="fo-muted">Open your paper in the Paper tab to insert these words.</span> : null}
+    </div>
   );
 }
