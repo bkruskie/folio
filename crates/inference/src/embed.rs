@@ -131,6 +131,101 @@ pub fn normalise(mut v: Vec<f32>) -> Option<Vec<f32>> {
     Some(v)
 }
 
+// ---------------------------------------------------------------------------------------------
+// External runtimes on this computer (127.0.0.1 only, like every request here)
+
+fn post_texts(port: u16, path: &str, body: &Value, cancel: Option<&Cancel>) -> Result<String, EmbedError> {
+    let bytes = serde_json::to_vec(body).map_err(|e| EmbedError::Invalid(e.to_string()))?;
+    let req = Request {
+        method: "POST",
+        path,
+        key: None,
+        body: Some(&bytes),
+        timeout: Duration::from_secs(300),
+    };
+    let r = send(port, &req, cancel).map_err(|e| {
+        if cancel.is_some_and(Cancel::is_cancelled) {
+            EmbedError::Cancelled
+        } else {
+            EmbedError::Http(e.to_string())
+        }
+    })?;
+    let status = r.status;
+    let text = r
+        .text(64 * 1024 * 1024)
+        .map_err(|e| EmbedError::Http(e.to_string()))?;
+    if status != 200 {
+        return Err(EmbedError::Refused {
+            status,
+            message: text.chars().take(300).collect(),
+        });
+    }
+    Ok(text)
+}
+
+fn check_batch(texts: &[String]) -> Result<Vec<String>, EmbedError> {
+    if texts.len() > MAX_BATCH {
+        return Err(EmbedError::Invalid(format!(
+            "at most {MAX_BATCH} passages per request"
+        )));
+    }
+    Ok(texts.iter().map(|t| cut(t)).collect())
+}
+
+/// Embed with Ollama (`/api/embed`, answer `{embeddings: [[…]]}`), checked and normalised.
+pub fn embed_ollama(
+    port: u16,
+    model: &str,
+    texts: &[String],
+    cancel: Option<&Cancel>,
+) -> Result<Vec<Vec<f32>>, EmbedError> {
+    if texts.is_empty() {
+        return Ok(Vec::new());
+    }
+    let input = check_batch(texts)?;
+    let text = post_texts(
+        port,
+        "/api/embed",
+        &json!({ "model": model, "input": input }),
+        cancel,
+    )?;
+    parse_ollama(&text, texts.len())
+}
+
+/// Check and normalise an Ollama `/api/embed` answer for `n` inputs.
+pub fn parse_ollama(text: &str, n: usize) -> Result<Vec<Vec<f32>>, EmbedError> {
+    let v: Value = serde_json::from_str(text).map_err(|_| EmbedError::Invalid("not JSON".into()))?;
+    let list = v["embeddings"]
+        .as_array()
+        .ok_or_else(|| EmbedError::Invalid("no embeddings".into()))?;
+    let data: Vec<Value> = list
+        .iter()
+        .enumerate()
+        .map(|(i, e)| json!({ "index": i, "embedding": e }))
+        .collect();
+    parse(&json!({ "data": data }).to_string(), n)
+}
+
+/// Embed with LM Studio or another OpenAI-compatible server (`/v1/embeddings`).
+pub fn embed_openai(
+    port: u16,
+    model: &str,
+    texts: &[String],
+    cancel: Option<&Cancel>,
+) -> Result<Vec<Vec<f32>>, EmbedError> {
+    if texts.is_empty() {
+        return Ok(Vec::new());
+    }
+    let input = check_batch(texts)?;
+    let text = post_texts(
+        port,
+        "/v1/embeddings",
+        &json!({ "model": model, "input": input }),
+        cancel,
+    )?;
+    parse(&text, texts.len())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -26,6 +26,8 @@
     "allow-journey-import",
     "allow-capture-set-enabled",
     "allow-capture-pairing-code",
+    "allow-assistant-ask",
+    "allow-test-model-role",
     "core:event:allow-listen",
     "core:event:allow-unlisten"
   ]

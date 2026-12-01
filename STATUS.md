@@ -1,6 +1,6 @@
 # Status (2026-12-01)
 
-**Totals:** 56 Rust test binaries passing (`cargo test --workspace`, Linux), clippy clean with `-D warnings`; 74 UI tests; UI typecheck, contrast and motion checks pass; release desktop self-test passed.
+**Totals:** 63 Rust test binaries passing (`cargo test --workspace`, Linux), clippy clean with `-D warnings`; 115 UI tests; UI typecheck, contrast (both themes), colour and motion checks pass. CI runs Linux, Windows and macOS (Intel and Apple silicon).
 
 Only what was actually run is marked done. "Linux" means verified in the Linux cloud workspace.
 Windows and macOS have not been run yet for Folio (Blueprint's Windows CI history does not count).
@@ -41,21 +41,15 @@ Windows and macOS have not been run yet for Folio (Blueprint's Windows CI histor
 | Folio theme, dark mode, writing mode, panels (ADR-0038) | **Done**: Folio token set (`ui/tokens/tokens.json` → `--fo-*` colour roles, type scale, spacing, radii, elevation) replacing Blueprint's; all UI CSS on tokens, raw colours refused by `check-colours.mjs`; contrast checked for every text role on every surface in light and dark (188 pairs) plus axe colour-contrast in Chrome on six screens; dark theme from the saved appearance setting (system/light/dark, OS followed live); the paper and source page stay a light page in dark mode; core default theme now Light; distraction-free writing mode (Esc leaves); side panels collapse and resize (mouse and keyboard), sizes remembered in local storage; screenshots 60–66 | UI 8 (axe), `ui/e2e/theme.mjs`, domain settings 8 |
 | Source viewer, inspection events, comparison, mixed PDFs (ADR-0039) | **Done, first slice**: highlights cut by the core at exact characters/page in four colour roles (`--fo-mark-*` tokens), not evidence until "Save as" (one step, same place, linked once); notes on a highlight, a page or the source; remove = hidden with an event, triggers refuse deletion and edits of place/words; Reader records source opened, page viewed (2 s in view, once per opening), highlights, set aside with reason / back in use, sources compared — kind and ids only, shown in the Insights timeline and counted per source; two sources side by side in the centre with evidence saved from either; mixed PDFs: pages without a text layer read by Tesseract page by page, text pages keep their text, OCR pages stored and labelled in the Reader | domain 5 integration, app 4 (generated mixed PDF + fake Tesseract, host), UI 7 (incl. axe) |
 | Paper review (ADR-0040) | **Done, first slice**: comments on selected words (anchored by the core to passage + plain-text range at a saved revision; exact / shifted / followed through split or join / detached with the reason, never moved silently), replies, resolve/reopen, never deleted (triggers), audited `comment.*`; assistant comments only as suggestions (`comment.propose` in a recorded session) kept or dismissed by the student; figures and pictures placed with style label, the student's title and a `cite` credit (APA note, MLA/Chicago "Source:", IEEE numbered citation), alt text only from the student's description (model reading shown as a suggestion to copy), figure regions drawn in the child for DOCX/PDF/HTML export, credited source in the references; title-page and style dialog; compare any two versions inline or side by side (word-level marks, read-only) | cite 1, export 1, domain 4 integration + 3 unit, app 1, UI 8 |
+| Assistant: retrieval by meaning, streaming, role tests, Learning and Review (ADR-0041) | **Done**: hybrid passage ranking (word search + embeddings, reciprocal-rank fusion) with why each passage was chosen recorded; vectors cached per passage digest and embedding-model key (project migration 16), recomputed when the model changes; words-only fallback said under the answer; embeddings via Folio's own server in embedding mode (tiny test model), Ollama or LM Studio (loopback); answers stream into the panel (`assistant://delta`) with Stop; a stopped exchange is recorded cancelled, partial and unchecked; per-request timing; "Test the selected model" per role (time, reply, tokens and context only as reported); Learning asks questions and makes no suggestions; Review reads the saved paper against the assignment instructions and gives labelled findings, never a rewrite. Ollama/LM Studio tested against fake loopback servers only | inference +6, domain +4 (+2 unit), app +5, UI +5 |
 
 ## Not done yet (in order)
 
-Wave 2, in progress on agent branches: wiring the parts together (AI statement from real
-sessions, Glass Screen readings as assistant sessions, inserting accepted suggestions, paste
-matching, Capture in the network indicator); evidence/argument/source maps and the contribution
-timeline; export polish (embedded fonts, footnotes per page, links, Word numbering, PNG alpha);
-Folio design tokens, dark theme, writing mode and resizable panels.
-
-Then:
 1. Editor: accept/reject in track changes; renumber figures when moved; the assistant's Review mode proposing comments.
-2. Real-model runs: the assistant against a real GGUF, Ollama and LM Studio; Glass Screen with a real vision model and projector; streaming and cancel.
-3. Embedding-based retrieval for the assistant (search is word matching today).
-6. Instructor viewer (PDF report exists first); signed releases; macOS model server build.
-7. Performance baseline, larger-project tests, and a full offline verification pass.
+2. Real-model runs: the assistant against a real GGUF, Ollama and LM Studio, and a real embedding model; Glass Screen with a real vision model and projector; streaming in the real window.
+3. A project-level field for assignment instructions (Review mode takes them per question today).
+4. Instructor viewer (PDF report exists first); signed releases; macOS model server build.
+5. Performance baseline, larger-project tests, and a full offline verification pass.
 
 ## Removed from Blueprint (not needed for Folio)
 

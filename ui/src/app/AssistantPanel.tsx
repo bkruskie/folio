@@ -9,7 +9,8 @@ import type { AssistMode } from "../contracts/AssistMode";
 import type { CheckedAnswer } from "../contracts/CheckedAnswer";
 import type { Passage } from "../contracts/Passage";
 import type { SuggestionView } from "../contracts/SuggestionView";
-import { BACKEND_WORD, LABELS, MODES, usageText, type AssistantApi } from "../data/assistant.ts";
+import { BACKEND_WORD, LABELS, MODES, usageText, whyText, type AssistantApi } from "../data/assistant.ts";
+import { Arriving, Findings, LearningQuestions, RetrievalFooter, Stopped, outcomeOf } from "./AssistantParts.tsx";
 import { failureText } from "../data/transport.ts";
 import { ModelsPanel } from "./ModelsPanel.tsx";
 import { keptWords, usePaperTarget } from "./paper/paperTarget.ts";
@@ -31,6 +32,9 @@ export function AssistantPanel({ api, projectId, assets, onOpenSource }: Assista
   const [question, setQuestion] = useState("");
   const [scope, setScope] = useState("");
   const [busy, setBusy] = useState(false);
+  /** The question being answered now, its session, and what has arrived of the answer. */
+  const [pending, setPending] = useState<{ question: string; sessionId: string | null; raw: string } | null>(null);
+  const [instructions, setInstructions] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
   const [showModels, setShowModels] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -54,18 +58,28 @@ export function AssistantPanel({ api, projectId, assets, onOpenSource }: Assista
     [sessions, mode],
   );
 
+  const review = mode === "review";
   const ask = async () => {
-    const q = question.trim();
+    const q = question.trim() || (review ? "Review my paper against the assignment and my evidence." : "");
     if (!q || busy) return;
     setBusy(true);
     setProblem(null);
+    setPending({ question: q, sessionId: null, raw: "" });
     try {
       const s = current ?? (await api.start(projectId, mode));
-      await api.ask(projectId, s.id, q, scope ? [scope] : []);
+      setPending((p) => (p ? { ...p, sessionId: s.id } : p));
+      const extra = review ? { instructions: instructions.trim() } : undefined;
+      await api.ask(projectId, s.id, q, scope ? [scope] : [], extra,
+        (t) => setPending((p) => (p ? { ...p, raw: p.raw + t } : p)));
       setQuestion("");
       await load();
     } catch (e) { setProblem(failureText(e)); }
-    finally { setBusy(false); }
+    finally { setBusy(false); setPending(null); }
+  };
+  const stop = () => {
+    const sid = pending?.sessionId;
+    if (!sid) return;
+    api.stop(projectId, sid).catch((e) => setProblem(failureText(e)));
   };
 
   const act = async (f: () => Promise<unknown>) => {
@@ -75,7 +89,9 @@ export function AssistantPanel({ api, projectId, assets, onOpenSource }: Assista
 
   if (showModels) return <ModelsPanel api={api} onClose={() => setShowModels(false)} />;
 
-  const mine = current ? suggestions.filter((g) => g.session_id === current.id) : [];
+  // Learning and Review never make suggestions; nothing is offered to accept there.
+  const suggesting = mode !== "learning" && mode !== "review";
+  const mine = current && suggesting ? suggestions.filter((g) => g.session_id === current.id) : [];
   const pairs = current ? exchanges(current.messages) : [];
   const last = pairs.length ? pairs[pairs.length - 1]!.reply : null;
 
@@ -93,6 +109,7 @@ export function AssistantPanel({ api, projectId, assets, onOpenSource }: Assista
         ))}
       </div>
       <p className="fo-muted fo-assist-hint">{MODES.find((m) => m.mode === mode)!.hint}. Answers come only from your sources and are checked by Folio.</p>
+      {review ? <p className="fo-muted fo-assist-hint">Review reads your most recently saved paper, as saved.</p> : null}
 
       {problem ? <div className="fo-assist-problem" role="alert">{problem}</div> : null}
 
@@ -103,6 +120,12 @@ export function AssistantPanel({ api, projectId, assets, onOpenSource }: Assista
             {reply ? <Reply msg={reply} onOpenSource={onOpenSource} /> : null}
           </li>
         ))}
+        {pending ? (
+          <li className="fo-turn">
+            <div className="fo-asked">{pending.question}</div>
+            <Arriving raw={pending.raw} streams={api.streams} onStop={stop} />
+          </li>
+        ) : null}
       </ol>
 
       {mine.filter((g) => g.state !== "rejected" && g.state !== "incorporated").map((g) => (
@@ -111,9 +134,15 @@ export function AssistantPanel({ api, projectId, assets, onOpenSource }: Assista
 
       <form className="fo-composer" onSubmit={(e) => { e.preventDefault(); void ask(); }}>
         <label htmlFor="fo-ask" className="fo-sr">Ask about your sources</label>
-        <textarea id="fo-ask" rows={3} value={question} maxLength={4000} placeholder="Ask about your sources…"
+        <textarea id="fo-ask" rows={3} value={question} maxLength={4000} placeholder={review ? "What should the review look at? (optional)" : "Ask about your sources…"}
           onChange={(e) => setQuestion(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void ask(); } }} />
+        {review ? (
+          <div className="fo-review-input">
+            <label htmlFor="fo-instructions" className="fo-muted">Assignment instructions (optional): Review checks your paper against them</label>
+            <textarea id="fo-instructions" rows={3} maxLength={8000} value={instructions} onChange={(e) => setInstructions(e.target.value)} />
+          </div>
+        ) : null}
         <div className="fo-composer-row">
           <label className="fo-muted" htmlFor="fo-scope">Search</label>
           <select id="fo-scope" value={scope} onChange={(e) => setScope(e.target.value)}>
@@ -121,7 +150,8 @@ export function AssistantPanel({ api, projectId, assets, onOpenSource }: Assista
             {assets.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
           </select>
           <span className="fo-grow" />
-          <button type="submit" className="fo-primary" disabled={!question.trim() || busy}>{busy ? "Asking…" : "Ask"}</button>
+          {busy && pending?.sessionId ? <button type="button" className="fo-secondary" onClick={stop}>Stop</button> : null}
+          <button type="submit" className="fo-primary" disabled={(!question.trim() && !review) || busy}>{busy ? "Asking…" : review ? "Review my paper" : "Ask"}</button>
         </div>
       </form>
 
@@ -159,6 +189,7 @@ function exchanges(messages: AiMessageView[]): { asked: AiMessageView; reply: Ai
 function Reply({ msg, onOpenSource }: { msg: AiMessageView; onOpenSource?: ((assetId: string) => void) | undefined }) {
   const [shown, setShown] = useState<number | null>(null);
   if (msg.content == null) return <div className="fo-muted">Deleted. The record keeps only that this exchange happened.</div>;
+  if (outcomeOf(msg.outcome) === "cancelled") return <><Stopped content={msg.content} /><RetrievalFooter note={msg.retrieval} /></>;
   if (msg.error) return <div className="fo-assist-problem">The model did not answer: {msg.error}</div>;
   const a: CheckedAnswer | null = msg.answer;
   if (!a || a.unreadable) {
@@ -166,32 +197,43 @@ function Reply({ msg, onOpenSource }: { msg: AiMessageView; onOpenSource?: ((ass
       <div className="fo-answer">
         <div className="fo-notfound">Folio could not read this answer in the required form, so nothing in it is shown as checked.</div>
         <details><summary className="fo-muted">What the model wrote</summary><pre className="fo-raw">{msg.content}</pre></details>
+        <RetrievalFooter note={msg.retrieval} />
       </div>
     );
   }
   const passage = shown == null ? null : msg.context.find((p) => p.n === shown) ?? null;
+  const toggle = (n: number) => setShown(shown === n ? null : n);
+  const isReview = msg.paper != null || (a.findings?.length ?? 0) > 0;
   return (
     <div className="fo-answer">
-      {a.not_found ? <div className="fo-notfound" role="note">Not found in your sources.</div> : null}
-      <ul className="fo-statements">
-        {a.statements.map((s, i) => (
-          <li key={i} className="fo-statement" data-supported={s.supported}>
-            <div>{s.text}</div>
-            {s.quote ? <div className="fo-quote">“{s.quote}”</div> : null}
-            <div className="fo-ev-meta">
-              <span className="fo-tag" data-tone={LABELS[s.label].tone}>{LABELS[s.label].word}</span>
-              {s.quote_found === true ? <span className="fo-tag" data-tone="ok">Quote found word for word</span> : null}
-              {s.quote_found === false ? <span className="fo-tag" data-tone="danger">Quote not in the cited passage</span> : null}
-              {!s.supported ? <span className="fo-tag" data-tone="warn">Not supported by your sources</span> : null}
-              {s.passages.map((n) => (
-                <button key={n} className="fo-ref" aria-pressed={shown === n} aria-label={`Passage ${n}`} onClick={() => setShown(shown === n ? null : n)}>[{n}]</button>
-              ))}
-            </div>
-            {s.problems.length ? <ul className="fo-gaps">{s.problems.map((p) => <li key={p}>{p}</li>)}</ul> : null}
-          </li>
-        ))}
-      </ul>
+      {isReview ? (
+        <Findings findings={a.findings ?? []} paper={msg.paper} onShowPassage={toggle} shown={shown} />
+      ) : (
+        <>
+          {a.not_found ? <div className="fo-notfound" role="note">Not found in your sources.</div> : null}
+          <ul className="fo-statements">
+            {a.statements.map((s, i) => (
+              <li key={i} className="fo-statement" data-supported={s.supported}>
+                <div>{s.text}</div>
+                {s.quote ? <div className="fo-quote">“{s.quote}”</div> : null}
+                <div className="fo-ev-meta">
+                  <span className="fo-tag" data-tone={LABELS[s.label].tone}>{LABELS[s.label].word}</span>
+                  {s.quote_found === true ? <span className="fo-tag" data-tone="ok">Quote found word for word</span> : null}
+                  {s.quote_found === false ? <span className="fo-tag" data-tone="danger">Quote not in the cited passage</span> : null}
+                  {!s.supported ? <span className="fo-tag" data-tone="warn">Not supported by your sources</span> : null}
+                  {s.passages.map((n) => (
+                    <button key={n} className="fo-ref" aria-pressed={shown === n} aria-label={`Passage ${n}`} onClick={() => toggle(n)}>[{n}]</button>
+                  ))}
+                </div>
+                {s.problems.length ? <ul className="fo-gaps">{s.problems.map((p) => <li key={p}>{p}</li>)}</ul> : null}
+              </li>
+            ))}
+          </ul>
+          <LearningQuestions questions={a.questions ?? []} />
+        </>
+      )}
       {passage ? <PassageCard p={passage} onOpenSource={onOpenSource} /> : null}
+      <RetrievalFooter note={msg.retrieval} />
     </div>
   );
 }
@@ -203,6 +245,7 @@ function PassageCard({ p, onOpenSource }: { p: Passage; onOpenSource?: ((assetId
       <blockquote>{p.text}</blockquote>
       <figcaption className="fo-muted">
         [{p.n}] {p.asset_name}, {place}
+        {p.why ? <> · {whyText(p.why)}</> : null}
         {onOpenSource ? <> · <button className="fo-link" onClick={() => onOpenSource(p.asset_id)}>Open source</button></> : null}
       </figcaption>
     </figure>

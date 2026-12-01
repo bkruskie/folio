@@ -37,6 +37,9 @@ export const tauriTransport: CoreTransport = {
   onModelCopy: (cb) => listenTo<import("./transport.ts").ModelCopy>("model://copy", cb),
   captureSetEnabled: (enabled) => invoke("capture_set_enabled", { enabled }),
   capturePairingCode: () => invoke<import("./capture.ts").PairingCode>("capture_pairing_code"),
+  assistantAsk: (command) => invoke("assistant_ask", { command }),
+  onAssistantDelta: (cb) => listenTo<import("../contracts/AssistDelta").AssistDelta>("assistant://delta", cb),
+  testModelRole: (role) => invoke<import("../contracts/ModelTestReport").ModelTestReport>("test_model_role", { role }),
   onRuntimeStatus: (cb) => listenTo<import("../contracts/RuntimeStatus").RuntimeStatus>("runtime://status", cb),
   subscribe: (onDelivery) => {
     let stop: (() => void) | null = null;

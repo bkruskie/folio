@@ -113,6 +113,8 @@ export interface Queries {
   "models.roles": import("../contracts/ModelRolesView").ModelRolesView;
   /** A connection test of a runtime on this computer (127.0.0.1 only). */
   "runtime.connections": { reachable: boolean; port: number; models: string[]; reason?: string };
+  /** A role's model tested with a tiny request; figures only as the runtime reports them. */
+  "models.test": import("../contracts/ModelTestReport").ModelTestReport;
   // Glass Screen: pictures, PDF pages and figures.
   "asset.visual": import("../contracts/AssetVisual").AssetVisual | null;
   "asset.image": { data_url: string };
@@ -154,6 +156,7 @@ export interface QueryArgs {
   "references.list": { style?: CitationStyle; cited_only?: boolean };
   "citations.report": { style?: CitationStyle; format?: "markdown" | "html"; title?: string };
   "runtime.connections": { backend: "ollama" | "lm_studio"; address?: string };
+  "models.test": { role: "writing" | "reasoning" | "vision" | "embeddings" };
   "asset.visual": { asset_id: string };
   "asset.image": { asset_id: string };
   "asset.page_image": { asset_id: string; page: number; max_px?: number };
@@ -225,6 +228,13 @@ export interface CoreTransport {
   backUpNow?(projectId: string): Promise<void>;
   restoreBackup?(projectId: string, file: string): Promise<void>;
   onBackupDone?(cb: (r: BackupDone) => void): Subscription;
+  /** Ask the assistant with its answer streamed (`onAssistantDelta`) while it is written; the
+   *  result is the recorded exchange, as with `execute`. Stop with `assistant.stop`. */
+  assistantAsk?(cmd: CommandEnvelope): Promise<unknown>;
+  /** Pieces of an answer as they arrive (not a record: the exchange is recorded when it ends). */
+  onAssistantDelta?(cb: (d: import("../contracts/AssistDelta").AssistDelta) => void): Subscription;
+  /** Test a role's model off the window's thread (desktop). */
+  testModelRole?(role: "writing" | "reasoning" | "vision" | "embeddings"): Promise<import("../contracts/ModelTestReport").ModelTestReport>;
   /** Core events (at-least-once, per-stream sequence). Call the result to unsubscribe. */
   subscribe?(onDelivery: (d: EventDelivery) => void): Subscription;
 }

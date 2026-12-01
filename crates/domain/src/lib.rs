@@ -40,6 +40,7 @@ pub mod project;
 pub mod provenance;
 pub mod provreport;
 pub mod research;
+pub mod retrieval;
 pub mod scheduler;
 pub mod search;
 pub mod settings;

@@ -5,6 +5,9 @@ import type { AiSessionView } from "../contracts/AiSessionView";
 import type { AssistMode } from "../contracts/AssistMode";
 import type { BackendKind } from "../contracts/BackendKind";
 import type { CheckedAnswer } from "../contracts/CheckedAnswer";
+import type { ExchangeOutcome } from "../contracts/ExchangeOutcome";
+import type { ModelListing } from "../contracts/ModelListing";
+import type { ModelTestReport } from "../contracts/ModelTestReport";
 import type { ModelRoles } from "../contracts/ModelRoles";
 import type { ModelRolesView } from "../contracts/ModelRolesView";
 import type { StatementLabel } from "../contracts/StatementLabel";
@@ -15,7 +18,10 @@ import { makeCommand } from "./contractCheck.ts";
 import { EventClient } from "./eventClient.ts";
 import { subscription, type CoreTransport, type Subscription } from "./transport.ts";
 
-export interface AskResult { message_id: string; answer: CheckedAnswer; suggestion_id: string | null }
+export interface AskResult { message_id: string; answer: CheckedAnswer | null; suggestion_id: string | null; outcome?: ExchangeOutcome }
+export type Role = "writing" | "reasoning" | "vision" | "embeddings";
+/** Review only: which paper, and the assignment instructions to review it against. */
+export interface ReviewInput { document_id?: string | null; instructions?: string }
 export interface Connection { reachable: boolean; port: number; models: string[]; reason?: string }
 export type StepExtra = { span?: [number, number]; text?: string; segment_id?: string; reason?: string };
 
@@ -24,7 +30,13 @@ export interface AssistantApi {
   suggestions(): Promise<SuggestionView[]>;
   /** Folio fills in the model it will really use. */
   start(projectId: string, mode: AssistMode): Promise<AiSessionView>;
-  ask(projectId: string, sessionId: string, question: string, scope: string[]): Promise<AskResult>;
+  /** Streams the answer to `onText` as it arrives when the desktop can; the result is the
+   *  recorded exchange either way. */
+  ask(projectId: string, sessionId: string, question: string, scope: string[], review?: ReviewInput, onText?: (text: string) => void): Promise<AskResult>;
+  /** Stop the answer being written in this session; what arrived is kept, marked partial. */
+  stop(projectId: string, sessionId: string): Promise<{ stopped: boolean }>;
+  /** Whether answers stream into the panel here (desktop) or arrive whole. */
+  streams: boolean;
   end(projectId: string, s: AiSessionView): Promise<AiSessionView>;
   /** Removes the session's contents; the fact that it happened stays in the record. */
   remove(projectId: string, s: AiSessionView): Promise<unknown>;
@@ -33,6 +45,10 @@ export interface AssistantApi {
   setRoles(roles: ModelRoles, revision: number): Promise<ModelRolesView>;
   /** Which models a runtime on this computer offers. Other addresses are refused by the core. */
   test(backend: Exclude<BackendKind, "built_in">, address?: string): Promise<Connection>;
+  /** Test the model assigned to a role with a tiny request. */
+  testRole(role: Role): Promise<ModelTestReport>;
+  /** Models registered in Folio (for choosing the built-in embedding model). */
+  models(): Promise<ModelListing[]>;
   watch(onChanged: () => void): Subscription;
 }
 
@@ -43,7 +59,20 @@ export function assistantFrom(t: CoreTransport): AssistantApi {
     sessions: () => t.query("ai.sessions"),
     suggestions: () => t.query("ai.suggestions"),
     start: (p, mode) => run("assistant.start", p, { mode }),
-    ask: (p, session_id, question, scope) => run("assistant.ask", p, { session_id, question, scope }),
+    ask: async (p, session_id, question, scope, review, onText) => {
+      const payload = review ? { session_id, question, scope, ...review } : { session_id, question, scope };
+      const cmd = makeCommand("assistant.ask", p, payload, null);
+      if (!t.assistantAsk) return t.execute(cmd) as Promise<AskResult>;
+      const sub = onText && t.onAssistantDelta
+        ? t.onAssistantDelta((d) => { if (d.session_id === session_id) onText(d.text); })
+        : null;
+      try {
+        if (sub) await sub.ready;
+        return (await t.assistantAsk(cmd)) as AskResult;
+      } finally { sub?.(); }
+    },
+    stop: (p, session_id) => run("assistant.stop", p, { session_id }),
+    streams: Boolean(t.assistantAsk && t.onAssistantDelta),
     end: (p, s) => run("ai.session.end", p, {}, { record_id: s.id, expected_revision: s.revision }),
     remove: (p, s) => run("ai.session.delete", p, {}, { record_id: s.id, expected_revision: s.revision }),
     step: (p, s, to, extra = {}) =>
@@ -53,6 +82,8 @@ export function assistantFrom(t: CoreTransport): AssistantApi {
     roles: () => t.query("models.roles"),
     setRoles: (roles, revision) => run("settings.model_roles.set", null, roles, { record_id: "model_roles", expected_revision: revision }),
     test: (backend, address) => t.query("runtime.connections", address ? { backend, address } : { backend }),
+    testRole: (role) => (t.testModelRole ? t.testModelRole(role) : t.query("models.test", { role })),
+    models: () => t.query("models.list"),
     watch: (onChanged) => {
       if (!t.subscribe) return subscription(() => {});
       const client = new EventClient({
@@ -69,8 +100,8 @@ export const MODES: { mode: AssistMode; label: string; hint: string }[] = [
   { mode: "reasoning", label: "Reasoning", hint: "Assumptions, evidence, what follows" },
   { mode: "writing", label: "Writing", hint: "Feedback on clarity and argument" },
   { mode: "citation", label: "Citation", hint: "Which passages support a statement" },
-  { mode: "learning", label: "Learning", hint: "Explain, then check your understanding" },
-  { mode: "review", label: "Review", hint: "Consistency and evidence quality" },
+  { mode: "learning", label: "Learning", hint: "Explains and asks you questions; it never writes for you" },
+  { mode: "review", label: "Review", hint: "Reviews your paper against the assignment and evidence; it never rewrites it" },
 ];
 
 /** Each label in words, and the tone of its tag. Only "documented" reads as sourced. */
@@ -90,3 +121,45 @@ export function usageText(u: Pick<Usage, "prompt_tokens" | "completion_tokens">)
 }
 
 export const BACKEND_WORD: Record<BackendKind, string> = { built_in: "Folio (built-in)", ollama: "Ollama", lm_studio: "LM Studio" };
+
+/** Labelled Review findings, in words, and the tone of their tag. */
+export const FINDING_KIND: Record<import("../contracts/ReviewKind").ReviewKind, string> = {
+  requirement: "Assignment", argument: "Argument", evidence: "Evidence", citation: "Citation", organisation: "Organisation", clarity: "Clarity",
+};
+export const SEVERITY: Record<import("../contracts/ReviewSeverity").ReviewSeverity, { word: string; tone: "ok" | "warn" | "danger" }> = {
+  problem: { word: "Problem", tone: "danger" }, concern: { word: "Concern", tone: "warn" }, strength: { word: "Strength", tone: "ok" },
+};
+export const QUESTION_KIND: Record<import("../contracts/QuestionKind").QuestionKind, string> = {
+  check: "Check your understanding", reflect: "Reflect", apply: "Apply it",
+};
+
+/** How a passage was chosen, in words. */
+export function whyText(w: import("../contracts/PassageWhy").PassageWhy): string {
+  const parts: string[] = [];
+  if (w.words_rank != null) parts.push(`word match #${w.words_rank}`);
+  if (w.meaning_rank != null) parts.push(`meaning #${w.meaning_rank}${w.similarity_milli != null ? ` (similarity ${(w.similarity_milli / 1000).toFixed(2)})` : ""}`);
+  const by = w.source === "both" ? "words and meaning" : w.source === "meaning" ? "meaning" : "words";
+  return `Chosen by ${by}: ${parts.join(", ")}`;
+}
+
+/** How the passages of an answer were found, for its footer. */
+export function retrievalText(r: import("../contracts/RetrievalNote").RetrievalNote): string {
+  if (r.method === "words") return r.note ?? "Passages chosen by word matching only.";
+  const head = `Passages chosen by words and meaning (${r.embedding_model ?? "embedding model"}).`;
+  return r.note ? `${head} ${r.note}` : head;
+}
+
+/** Readable text in an answer that is still arriving as JSON: the words of each "text" or
+ *  "quote" so far (the last one may be cut mid-word). Nothing here is checked yet. */
+export function arrivingText(raw: string): string {
+  const out: string[] = [];
+  const re = /"(text|quote)"\s*:\s*"((?:[^"\\]|\\.)*)/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(raw))) {
+    const body = m[2]!.replace(/\\$/, "");
+    let s: string;
+    try { s = JSON.parse(`"${body}"`) as string; } catch { s = body; }
+    if (s.trim()) out.push(m[1] === "quote" ? `“${s}”` : s);
+  }
+  return out.join("\n");
+}

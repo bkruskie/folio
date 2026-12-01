@@ -66,6 +66,7 @@ pub const PROJECT: &[Migration] = &[
     crate::vision::VISION_V1,
     crate::annotations::SOURCE_VIEWER_V1,
     crate::comments::COMMENTS_V1,
+    crate::retrieval::ASSIST_V2,
 ];
 
 /// Schema version of a fully migrated app database.

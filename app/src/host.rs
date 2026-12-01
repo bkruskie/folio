@@ -27,8 +27,10 @@ use storage::Database;
 
 use crate::models::ModelRuntime;
 
+mod assist;
 mod capture_ingest;
 mod glass;
+pub use assist::{ASSIST_STOP, MODELS_TEST};
 pub use capture_ingest::PAIRING_TTL;
 pub use glass::{set_child, set_pdfium, READ_FIGURE};
 
@@ -117,6 +119,8 @@ pub struct CoreHost {
     backup_stop: Mutex<Option<std::sync::mpsc::Sender<()>>>,
     /// A fixed assistant backend (tests and demos); `None` uses the assigned models.
     assist_backend: Mutex<Option<Arc<dyn ChatBackend>>>,
+    /// Answers being written now, by session: Stop cancels them.
+    asking: Mutex<std::collections::HashMap<Id<kinds::AiSession>, inference::http::Cancel>>,
 }
 
 /// The open project's projections: the search index follows its events.
@@ -217,6 +221,7 @@ impl CoreHost {
             capture_listening: std::sync::atomic::AtomicU32::new(0),
             backup_stop: Mutex::new(None),
             assist_backend: Mutex::new(None),
+            asking: Mutex::new(std::collections::HashMap::new()),
         })
     }
 
@@ -613,6 +618,10 @@ impl CoreHost {
                 drop(core);
                 return self.ask(cmd);
             }
+            ASSIST_STOP => {
+                drop(core);
+                return self.stop_answer(cmd);
+            }
             REBUILD_SEARCH => {
                 let id = core.open_project_id().ok_or_else(no_project)?;
                 let mut conn = self.project_conn(id)?;
@@ -660,6 +669,18 @@ impl CoreHost {
             csm::AssistMode::Reasoning => roles.reasoning.or(roles.writing),
             _ => roles.writing,
         };
+        self.chat_backend_for(core, role)
+    }
+
+    /// The chat model a role names: a runtime on this computer, or (unassigned or built-in) the
+    /// model loaded in Folio's own runtime.
+    fn chat_backend_for(
+        &self,
+        core: &Core,
+        role: Option<csm::RoleModel>,
+    ) -> Result<(Arc<dyn ChatBackend>, csm::ModelUsed), ErrorEnvelope> {
+        const MAX_TOKENS: u32 = 900;
+        const TEMPERATURE: f32 = 0.2;
         let refuse = |s: &str| ErrorEnvelope::new(ErrorCode::ValidationPayload, s, "assistant");
         match role {
             Some(r) if r.backend != csm::BackendKind::BuiltIn => {
@@ -723,110 +744,6 @@ impl CoreHost {
                 ))
             }
         }
-    }
-
-    /// One question: passages found under the lock, the model called without it, the exchange
-    /// recorded by Folio (as the system actor) with exactly what was sent and what came back.
-    fn ask(&self, cmd: &CommandEnvelope) -> Result<(Value, Vec<EventDelivery>), ErrorEnvelope> {
-        let p: csm::AskAssist = serde_json::from_value(cmd.payload.clone()).map_err(|_| {
-            ErrorEnvelope::new(
-                ErrorCode::ValidationPayload,
-                "The question was not understood.",
-                &cmd.correlation_id,
-            )
-        })?;
-        let (project, session, passages, backend) = {
-            let core = self.core.lock().map_err(|_| stopped())?;
-            let project = core.open_project_id().ok_or_else(no_project)?;
-            let db = core.project_db().ok_or_else(no_project)?;
-            let session = assistant::session(db.conn(), p.session_id)
-                .map_err(|_| internal("Could not read the session."))?
-                .filter(|s| s.deleted_at.is_none() && s.ended_at.is_none())
-                .ok_or_else(|| {
-                    ErrorEnvelope::new(
-                        ErrorCode::NotFoundRecord,
-                        "That session is not open.",
-                        &cmd.correlation_id,
-                    )
-                })?;
-            let budget = session
-                .model
-                .context_window
-                .map(|c| (c as usize).saturating_mul(2).min(24_000))
-                .unwrap_or(DEFAULT_PASSAGE_BUDGET);
-            let passages = assistant::retrieve(db.conn(), &p.question, &p.scope, budget)
-                .map_err(|_| internal("Could not search your sources."))?;
-            let (backend, _) = self.assistant_backend(&core, session.mode)?;
-            (project, session, passages, backend)
-        };
-        let (system, user) = assistant::prompt(session.mode, &passages, &p.question);
-        let mut req = inference::adapter::ChatRequest::new(vec![
-            inference::adapter::Message::system(&system),
-            inference::adapter::Message::user(&user),
-        ]);
-        req.schema = Some(assistant::answer_schema());
-        req.max_tokens = session.model.max_tokens;
-        req.temperature = session.model.temperature;
-        let started = std::time::Instant::now();
-        let outcome = backend.complete(&req, &inference::http::Cancel::new());
-        let elapsed_ms = started.elapsed().as_millis() as u64;
-        use inference::adapter::InferError;
-        let (raw, usage, error) = match outcome {
-            Ok(a) => (
-                a.text,
-                csm::Usage {
-                    prompt_tokens: a.reported.prompt_tokens,
-                    completion_tokens: a.reported.completion_tokens,
-                    elapsed_ms: (a.elapsed.as_millis() as u64).max(elapsed_ms),
-                },
-                None,
-            ),
-            // Not in the required form: kept as written, and shown as unreadable.
-            Err(InferError::Invalid { raw, .. }) => (
-                raw,
-                csm::Usage {
-                    prompt_tokens: None,
-                    completion_tokens: None,
-                    elapsed_ms,
-                },
-                None,
-            ),
-            Err(InferError::Truncated { raw }) => (
-                raw,
-                csm::Usage {
-                    prompt_tokens: None,
-                    completion_tokens: None,
-                    elapsed_ms,
-                },
-                Some("The answer was cut off before it finished.".to_string()),
-            ),
-            Err(e) => (
-                String::new(),
-                csm::Usage {
-                    prompt_tokens: None,
-                    completion_tokens: None,
-                    elapsed_ms,
-                },
-                Some(e.to_string()),
-            ),
-        };
-        let mut core = self.core.lock().map_err(|_| stopped())?;
-        if core.open_project_id() != Some(project) {
-            return Err(ErrorEnvelope::new(
-                ErrorCode::ValidationPayload,
-                "The project was closed while the model was answering. Nothing was recorded.",
-                &cmd.correlation_id,
-            ));
-        }
-        let record = CommandEnvelope::new(
-            assistant::EXCHANGE_RECORD,
-            Some(project),
-            json!({ "session_id": p.session_id, "question": p.question, "passages": passages,
-                    "raw": raw, "usage": usage, "error": error }),
-        );
-        let result = core.execute(&Session::new(Actor::System), &record)?.result;
-        let events = self.drain_locked(&mut core);
-        Ok((result, events))
     }
 
     /// Run a proposal as the assistant inside an open session (trusted callers only). Only
@@ -1507,6 +1424,11 @@ impl CoreHost {
             }
             "models.roles" => encode(settings::model_roles(core.app_db().conn())?),
             // Which models a runtime on this computer offers (a connection test). Loopback only.
+            MODELS_TEST => {
+                drop(core);
+                let role = args["role"].as_str().unwrap_or("");
+                encode(self.test_role(role)?)
+            }
             "runtime.connections" => {
                 drop(core);
                 let kind = match args["backend"].as_str() {

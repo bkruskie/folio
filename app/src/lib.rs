@@ -10,6 +10,8 @@
 //! * `add_model_dialog`: the same for a GGUF model file (registered, never copied);
 //! * `capture_set_enabled`, `capture_pairing_code`: Folio Capture's switch and pairing code
 //!   (the receiver itself is in `capture_server`, loopback only, off by default);
+//! * `assistant_ask`, `test_model_role`: a question streamed as it is answered, and a role's
+//!   model tested (both run off the window's thread);
 //! * `app_ready`: the UI finished its first render, so the window is shown (no blank flash);
 //! * `smoke_report`: used only by the start-up self-test (`--smoke-test <report.json>`).
 //!
@@ -59,6 +61,71 @@ fn execute_command(
     // re-queries (ADR-0008).
     emit_all(&app, events);
     Ok(result)
+}
+
+/// Event the window listens on for an answer as it arrives (`AssistDelta`). Not a record.
+pub const ASSIST_DELTA: &str = "assistant://delta";
+
+/// Ask the assistant and stream its answer (`assistant://delta`) while it is written. Runs off
+/// the window's thread, so Stop (`assistant.stop` through `execute_command`) is heard at once.
+#[tauri::command]
+async fn assistant_ask(app: tauri::AppHandle, command: Value) -> Result<Value, ErrorEnvelope> {
+    let handle = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let host = handle.state::<CoreHost>();
+        let session_id = command["payload"]["session_id"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string();
+        // Pieces are passed on in small batches (about ten a second), not one event per token.
+        let mut pending = String::new();
+        let mut last = std::time::Instant::now();
+        let emitter = handle.clone();
+        let send = |text: &str| {
+            let _ = emitter.emit(
+                ASSIST_DELTA,
+                csm::AssistDelta {
+                    session_id: session_id.parse().unwrap_or_default(),
+                    text: text.to_string(),
+                },
+            );
+        };
+        let out = host.ask_command(command.clone(), &mut |t| {
+            pending.push_str(t);
+            if last.elapsed() >= Duration::from_millis(100) {
+                send(&std::mem::take(&mut pending));
+                last = std::time::Instant::now();
+            }
+        });
+        if !pending.is_empty() {
+            send(&pending);
+        }
+        let (result, events) = out?;
+        emit_all(&handle, events);
+        Ok(result)
+    })
+    .await
+    .map_err(|_| {
+        ErrorEnvelope::new(
+            csm::ErrorCode::InternalInvariant,
+            "The question could not be run.",
+            "assistant",
+        )
+    })?
+}
+
+/// Test the model assigned to a role with a tiny request (off the window's thread).
+#[tauri::command]
+async fn test_model_role(app: tauri::AppHandle, role: String) -> Result<csm::ModelTestReport, ErrorEnvelope> {
+    tauri::async_runtime::spawn_blocking(move || app.state::<CoreHost>().test_role(&role))
+        .await
+        .map_err(|_| {
+            ErrorEnvelope::new(
+                csm::ErrorCode::InternalInvariant,
+                "The test could not be run.",
+                "models",
+            )
+        })?
 }
 
 /// Folio Capture's receiver, while the student has it on.
@@ -869,7 +936,9 @@ pub fn run() {
             capture_set_enabled,
             capture_pairing_code,
             app_ready,
-            smoke_report
+            smoke_report,
+            assistant_ask,
+            test_model_role
         ])
         .on_window_event(|window, event| {
             // Files dropped on the window go to the core from here; the window only learns that

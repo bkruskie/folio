@@ -42,5 +42,6 @@
 | [0038](0038-folio-theme-and-layout.md) | Folio tokens, dark theme with light pages, writing mode, panels | accepted (built) |
 | [0039](0039-source-viewer-highlights-inspection-comparison-mixed-pdfs.md) | Source highlights and notes, inspection events, side-by-side sources, mixed PDFs | accepted (built, first slice) |
 | [0040](0040-paper-comments-figures-title-page-compare.md) | Paper comments, figures with captions and credits, title page, version compare | accepted (built, first slice) |
+| [0041](0041-assistant-retrieval-streaming-learning-review.md) | Assistant: retrieval by meaning, streaming and Stop, role tests, Learning and Review modes | accepted (built, first slice) |
 
 ADRs 0001–0022 and 0026 were written for Blueprint and carry over with its code. ADR-0001 says "Windows first"; Folio targets Windows, macOS and Linux (owner decision, 1 Dec 2026) and needs an amendment.

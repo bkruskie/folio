@@ -793,3 +793,346 @@ fn token_totals_count_only_what_was_reported_and_say_what_was_not() {
     assert!(st.markdown.contains("Tokens in: not reported"), "{}", st.markdown);
     assert!(st.markdown.contains("Tokens out: not reported"));
 }
+
+// ---------------------------------------------------------------------------------------------
+// Retrieval by words and meaning, stopped answers, Learning and Review (ADR: assistant wave 3)
+
+use domain::retrieval;
+
+const OTHER: &str = "Sediment cores record floods across centuries.\n\
+Coring permits are issued by the river authority.\n";
+
+/// A vector per passage: the "meaning" of the permit passage is close to the question's, though
+/// they share no searchable words.
+fn fake_vector(text: &str) -> Vec<f32> {
+    if text.contains("permits") {
+        vec![0.9, 0.1, 0.0]
+    } else if text.contains("threshold") {
+        vec![0.0, 1.0, 0.0]
+    } else {
+        vec![0.0, 0.0, 1.0]
+    }
+}
+
+#[test]
+fn passages_are_ranked_by_words_and_meaning_and_each_says_why() {
+    let mut fx = Fx::new();
+    fx.import("lindqvist.txt", ARTICLE);
+    fx.import("cores.txt", OTHER);
+    let key = "ollama:nomic-embed-text@sha256:1";
+    // Nothing embedded yet: every passage is missing.
+    let (todo, total) = retrieval::missing(fx.conn(), key, &[], 100).expect("missing");
+    assert_eq!((todo.len(), total), (6, 6));
+    let items: Vec<(String, Vec<f32>)> = todo.iter().map(|(d, t)| (d.clone(), fake_vector(t))).collect();
+    assert_eq!(retrieval::store(fx.conn(), key, &items).expect("store"), 6);
+    assert_eq!(retrieval::missing(fx.conn(), key, &[], 100).expect("m").1, 0);
+    // A different (or changed) model has none of them: it recomputes.
+    assert_eq!(
+        retrieval::missing(fx.conn(), "ollama:nomic-embed-text@sha256:2", &[], 100)
+            .expect("m")
+            .1,
+        6
+    );
+    // Broken vectors are refused, not stored.
+    assert_eq!(
+        retrieval::store(fx.conn(), key, &[("x".repeat(64), vec![f32::NAN])]).expect("s"),
+        0
+    );
+
+    let q = "Who may take samples from the riverbed, and who sets the threshold?";
+    let qv = [0.8f32, 0.3, 0.0];
+    let chosen = retrieval::choose(
+        fx.conn(),
+        q,
+        Some(retrieval::QueryVector {
+            model_key: key,
+            vector: &qv,
+        }),
+        &[],
+        4000,
+    )
+    .expect("choose");
+    assert_eq!(chosen.unembedded, 0);
+    let permit = chosen
+        .passages
+        .iter()
+        .find(|p| p.text.contains("permits"))
+        .expect("found by meaning, though it shares no word with the question");
+    let why = permit.why.as_ref().expect("why");
+    assert_eq!(why.source, csm::RankSource::Meaning);
+    assert_eq!((why.words_rank, why.meaning_rank), (None, Some(1)));
+    assert!(why.similarity_milli.expect("sim") > 900);
+    let threshold = chosen
+        .passages
+        .iter()
+        .find(|p| p.text.contains("sets the threshold"))
+        .expect("found by words");
+    assert_eq!(threshold.why.as_ref().expect("why").source, csm::RankSource::Both);
+    assert_eq!(
+        chosen.passages.iter().map(|p| p.n).collect::<Vec<_>>(),
+        (1..=chosen.passages.len() as u32).collect::<Vec<_>>()
+    );
+
+    // Without a vector for the question (no embedding model): words only, and it says so.
+    let words = retrieval::choose(fx.conn(), q, None, &[], 4000).expect("words");
+    assert!(words
+        .passages
+        .iter()
+        .all(|p| p.why.as_ref().expect("why").source == csm::RankSource::Words));
+    assert!(!words.passages.iter().any(|p| p.text.contains("permits")));
+    // A model whose vectors are not stored: ranked by words, the gap counted.
+    let other = retrieval::choose(
+        fx.conn(),
+        q,
+        Some(retrieval::QueryVector {
+            model_key: "lm_studio:other",
+            vector: &qv,
+        }),
+        &[],
+        4000,
+    )
+    .expect("other");
+    assert_eq!(other.unembedded, 6);
+    // The passages recorded with an exchange keep why they were chosen.
+    let s = start(&mut fx, "research");
+    let raw = json!({ "statements": [{ "text": "Permits come from the river authority.", "label": "documented", "passages": [permit.n], "quote": "" }], "not_found": false, "suggestion": "" });
+    fx.run(
+        &system(),
+        assistant::EXCHANGE_RECORD,
+        json!({ "session_id": s, "question": q, "passages": chosen.passages, "raw": raw.to_string(), "usage": usage(),
+                "retrieval": { "method": "hybrid", "embedding_model": key, "note": null, "unembedded": 0 } }),
+        None,
+    )
+    .expect("recorded");
+    let msg = session(&fx, s).messages.pop().expect("reply");
+    assert_eq!(msg.context, chosen.passages, "passages and why, as chosen");
+    assert_eq!(msg.retrieval.expect("note").method, csm::RetrievalMethod::Hybrid);
+    assert_eq!(msg.outcome, Some(csm::ExchangeOutcome::Complete));
+}
+
+#[test]
+fn a_stopped_answer_is_kept_as_partial_and_never_checked() {
+    let mut fx = Fx::new();
+    fx.import("lindqvist.txt", ARTICLE);
+    let ps = assistant::retrieve(fx.conn(), "responsibility threshold", &[], 4000).expect("r");
+    let s = start(&mut fx, "writing");
+    // Even words that happen to parse are not checked, and no suggestion is made from them.
+    let partial =
+        json!({ "statements": [], "not_found": false, "suggestion": "Responsibility is" }).to_string();
+    let out = fx
+        .run(
+            &system(),
+            assistant::EXCHANGE_RECORD,
+            json!({ "session_id": s, "question": "Suggest a sentence", "passages": ps, "raw": partial,
+                    "usage": { "prompt_tokens": null, "completion_tokens": null, "elapsed_ms": 1234 },
+                    "outcome": "cancelled",
+                    "retrieval": { "method": "words", "embedding_model": null, "note": "No embedding model is assigned.", "unembedded": 0 } }),
+            None,
+        )
+        .expect("recorded");
+    assert_eq!(out["suggestion_id"], Value::Null);
+    let msg = session(&fx, s).messages.pop().expect("reply");
+    assert_eq!(msg.outcome, Some(csm::ExchangeOutcome::Cancelled));
+    assert_eq!(msg.answer, None, "unchecked");
+    assert_eq!(
+        msg.content.as_deref(),
+        Some(partial.as_str()),
+        "what arrived is kept"
+    );
+    assert_eq!(msg.usage.expect("usage").elapsed_ms, 1234, "timed per request");
+    assert!(assistant::suggestions(fx.conn()).expect("s").is_empty());
+    let note = msg.retrieval.expect("note");
+    assert_eq!(note.method, csm::RetrievalMethod::Words);
+    assert!(note.note.expect("why").contains("No embedding model"));
+    let ev: String = fx
+        .conn()
+        .query_row(
+            "SELECT payload FROM audit WHERE event_type = 'ai.exchange.recorded' ORDER BY seq DESC LIMIT 1",
+            [],
+            |r| r.get(0),
+        )
+        .expect("event");
+    assert!(ev.contains("\"outcome\":\"cancelled\""), "{ev}");
+}
+
+#[test]
+fn learning_mode_explains_and_asks_and_never_suggests_wording() {
+    let mut fx = Fx::new();
+    fx.import("lindqvist.txt", ARTICLE);
+    let ps = assistant::retrieve(fx.conn(), "responsibility threshold", &[], 4000).expect("r");
+    let n = ps
+        .iter()
+        .find(|p| p.text.contains("sets the threshold"))
+        .expect("p")
+        .n;
+    let schema = assistant::answer_schema_for(csm::AssistMode::Learning);
+    assert!(csm::schema::check_schema(&schema).is_ok());
+    assert!(
+        schema["properties"].get("suggestion").is_none(),
+        "no place for wording"
+    );
+    let (sys, _) = assistant::prompt(csm::AssistMode::Learning, &ps, "What does Lindqvist mean?");
+    assert!(sys.contains("never offer wording to copy") && sys.contains("questions"));
+
+    let s = start(&mut fx, "learning");
+    let raw = json!({
+        "explanation": [{ "text": "Lindqvist places the decision with whoever sets the threshold.", "label": "documented", "passages": [n], "quote": "The engineer who sets the threshold has made the decision." }],
+        "questions": [{ "text": "Who sets the threshold in the system you are writing about?", "kind": "apply" }],
+        "not_found": false
+    });
+    let out = record(&mut fx, s, "What does Lindqvist mean?", &ps, raw, usage()).expect("ok");
+    let a: csm::CheckedAnswer = serde_json::from_value(out["answer"].clone()).expect("answer");
+    assert_eq!(a.statements.len(), 1);
+    assert!(a.statements[0].supported);
+    assert_eq!(a.questions.len(), 1);
+    assert_eq!(a.questions[0].kind, csm::QuestionKind::Apply);
+    assert_eq!(a.suggestion, None);
+    assert_eq!(out["suggestion_id"], Value::Null);
+
+    // Finished prose in the research form (with wording to copy) is not Learning's form:
+    // unreadable, and no suggestion is made from it.
+    let prose = json!({ "statements": [], "not_found": false, "suggestion": "In conclusion, responsibility lies with engineers." });
+    let out = record(&mut fx, s, "Write my conclusion", &ps, prose, usage()).expect("ok");
+    assert_eq!(out["answer"]["unreadable"], json!(true));
+    assert_eq!(out["suggestion_id"], Value::Null);
+    // An explanation without a question for the student is not Learning's form either.
+    let no_q = json!({ "explanation": [], "questions": [], "not_found": false });
+    let out = record(&mut fx, s, "Explain", &ps, no_q, usage()).expect("ok");
+    assert_eq!(out["answer"]["unreadable"], json!(true));
+    assert!(assistant::suggestions(fx.conn()).expect("s").is_empty());
+}
+
+#[test]
+fn review_reads_the_saved_paper_and_reports_labelled_findings_never_a_rewrite() {
+    let mut fx = Fx::new();
+    fx.import("lindqvist.txt", ARTICLE);
+    // No paper yet: nothing to review.
+    assert!(assistant::paper_context(fx.conn(), None, None, 10_000)
+        .expect("ctx")
+        .is_none());
+    let d = fx
+        .run(&user(), documents::CREATE, json!({ "name": "Essay" }), None)
+        .expect("doc");
+    let doc_id = d["summary"]["id"].as_str().expect("id").to_string();
+    let (a, b) = (seg_id(), seg_id());
+    let body = |second: &str| json!({ "type": "doc", "content": [para(&a, "Speed removes the human from the loop."), para(&b, second)] });
+    let origins = json!([{ "segment_id": a, "origin": { "type": "typed" } }, { "segment_id": b, "origin": { "type": "typed" } }]);
+    fx.run(
+        &user(),
+        documents::SAVE,
+        json!({ "body": body("Engineers are responsible."), "origins": origins }),
+        Some((doc_id.clone(), 1)),
+    )
+    .expect("saved");
+    let pc = assistant::paper_context(
+        fx.conn(),
+        None,
+        Some("  Argue a position in 1500 words. "),
+        10_000,
+    )
+    .expect("ctx")
+    .expect("paper");
+    assert_eq!(pc.document_name, "Essay");
+    assert_eq!(pc.paragraphs.len(), 2);
+    assert_eq!(pc.paragraphs[1].segment_id, b);
+    assert_eq!(
+        pc.instructions.as_deref(),
+        Some("Argue a position in 1500 words.")
+    );
+    // A tight budget keeps the first paragraph and counts the rest.
+    let short = assistant::paper_context(fx.conn(), None, None, 10)
+        .expect("ctx")
+        .expect("paper");
+    assert_eq!((short.paragraphs.len(), short.omitted), (1, 1));
+
+    let ps = assistant::retrieve(fx.conn(), "responsibility threshold", &[], 4000).expect("r");
+    let n = ps
+        .iter()
+        .find(|p| p.text.contains("sets the threshold"))
+        .expect("p")
+        .n;
+    let (sys, user_msg) = assistant::prompt_for(csm::AssistMode::Review, &ps, "Review my paper", Some(&pc));
+    assert!(sys.contains("never rewrite the paper"));
+    assert!(
+        user_msg.contains("<<<PARAGRAPH 2>>>\nEngineers are responsible.")
+            && user_msg.contains("<<<ASSIGNMENT>>>")
+    );
+    let schema = assistant::answer_schema_for(csm::AssistMode::Review);
+    assert!(csm::schema::check_schema(&schema).is_ok());
+    assert!(
+        schema["properties"].get("suggestion").is_none(),
+        "no place for a rewrite"
+    );
+
+    let s = start(&mut fx, "review");
+    let raw = json!({ "findings": [
+        { "kind": "evidence", "severity": "concern", "paragraph": 2, "text": "This claim rests on Lindqvist but cites nothing.", "passages": [n], "quote": "Engineers are responsible." },
+        { "kind": "requirement", "severity": "problem", "paragraph": 0, "text": "The paper is far shorter than 1500 words.", "passages": [], "quote": "" },
+        { "kind": "argument", "severity": "strength", "paragraph": 9, "text": "Strong ending.", "passages": [], "quote": "a ringing close" }
+    ], "not_found": false });
+    let rec = |fx: &mut Fx, paper: Value| {
+        fx.run(
+            &system(),
+            assistant::EXCHANGE_RECORD,
+            json!({ "session_id": s, "question": "Review my paper", "passages": ps, "raw": raw.to_string(), "usage": usage(), "paper": paper }),
+            None,
+        )
+    };
+    // Review without the paper it read, or with a paper that is not the saved one: refused.
+    assert!(rec(&mut fx, Value::Null).is_err());
+    let mut forged = pc.clone();
+    forged.paragraphs[1].text = "Engineers are never responsible.".into();
+    assert!(rec(&mut fx, serde_json::to_value(&forged).expect("v")).is_err());
+    let out = rec(&mut fx, serde_json::to_value(&pc).expect("v")).expect("recorded");
+    assert_eq!(out["suggestion_id"], Value::Null);
+    let ans: csm::CheckedAnswer = serde_json::from_value(out["answer"].clone()).expect("a");
+    assert!(ans.statements.is_empty() && ans.suggestion.is_none());
+    assert_eq!(ans.findings.len(), 3);
+    let f = &ans.findings[0];
+    assert_eq!(
+        (f.kind, f.severity),
+        (csm::ReviewKind::Evidence, csm::ReviewSeverity::Concern)
+    );
+    assert_eq!(
+        f.segment_id.as_deref(),
+        Some(b.as_str()),
+        "points at the real paragraph"
+    );
+    assert_eq!(f.quote_found, Some(true));
+    assert_eq!(ans.findings[1].paragraph, None, "the paper as a whole");
+    assert!(ans.findings[2].problems.iter().any(|p| p.contains("paragraph 9")));
+    assert_eq!(ans.findings[2].quote_found, Some(false));
+
+    // The student saves again while the model was reading: the version it read still checks.
+    fx.run(
+        &user(),
+        documents::SAVE,
+        json!({ "body": body("Engineers share responsibility."), "origins": [] }),
+        Some((doc_id.clone(), 2)),
+    )
+    .expect("saved again");
+    assert!(rec(&mut fx, serde_json::to_value(&pc).expect("v")).is_ok());
+
+    // Only Review reads the paper.
+    let r = start(&mut fx, "research");
+    let e = fx
+        .run(
+            &system(),
+            assistant::EXCHANGE_RECORD,
+            json!({ "session_id": r, "question": "q", "passages": [], "raw": "{}", "usage": usage(), "paper": pc }),
+            None,
+        )
+        .expect_err("refused");
+    assert_eq!(e.code, ErrorCode::ValidationPayload);
+
+    // Deleting the session removes the paper it read, too.
+    let rev = session(&fx, s).revision.0;
+    fx.run(
+        &user(),
+        assistant::SESSION_DELETE,
+        json!({}),
+        Some((s.to_string(), rev)),
+    )
+    .expect("deleted");
+    assert!(session(&fx, s).messages.iter().all(|m| m.paper.is_none()));
+}
