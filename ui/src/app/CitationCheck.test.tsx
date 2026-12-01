@@ -98,4 +98,28 @@ describe("Citation check", () => {
     await waitFor(() => expect(asked.some((a) => a.name === "citations.check" && (a.args as { style: string }).style === "mla9")).toBe(true));
     expect(asked.some((a) => a.name === "references.list" && (a.args as { style: string }).style === "mla9")).toBe(true);
   });
+
+  test("exports the project's paper without being told which one, and says what was saved", async () => {
+    const { t } = fakeCore();
+    const exported: [string, string][] = [];
+    let tell: ((r: { ok: true; file_name: string; bytes: number; format: string } | { ok: false; summary: string }) => void) | null = null;
+    const query = t.query;
+    const desk: CoreTransport = {
+      ...t,
+      query: (async (name: string, args: unknown) => name === "documents.list" ? [
+        { id: "doc_old", name: "Old draft", status: "archived", revision: 1, words: 10, created_at: 1, updated_at: 5 },
+        { id: "doc_now", name: "Paper", status: "active", revision: 4, words: 94, created_at: 2, updated_at: 9 },
+      ] : (query as (n: string, a: unknown) => Promise<unknown>)(name, args)) as CoreTransport["query"],
+      exportDocumentDialog: async (id, f) => { exported.push([id, f]); },
+      onDocumentExported: (cb) => { tell = cb; return Object.assign(() => { tell = null; }, { ready: Promise.resolve() }); },
+    };
+    render(<CitationCheck api={citationsFrom(desk)} projectId={PID} projectName="Essay" onClose={() => {}} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Export PDF" }));
+    expect(exported).toEqual([["doc_now", "pdf"]]);
+    expect(screen.queryByLabelText("Paper")).toBeNull(); // one active paper: nothing to choose
+    tell!({ ok: true, file_name: "Paper.pdf", bytes: 48213, format: "pdf" });
+    expect(await screen.findByText(/Saved Paper\.pdf \(48,213 bytes\)/)).toBeTruthy();
+    tell!({ ok: false, summary: "The file could not be saved there. Nothing was changed." });
+    expect(await screen.findByText(/not exported: The file could not be saved there/)).toBeTruthy();
+  });
 });

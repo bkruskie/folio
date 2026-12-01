@@ -66,6 +66,11 @@ export function drawCaption(c: FigureCaption, above: HTMLElement, below: HTMLEle
   }
 }
 
+/** Draw every picture that has not been drawn yet (after the paper sets `resolve`). */
+export function refreshImages(s: ImageStorage): void {
+  for (const draw of s.views) draw();
+}
+
 export const FigureImage = Node.create<object, ImageStorage>({
   name: "image",
   group: "block",
@@ -73,7 +78,7 @@ export const FigureImage = Node.create<object, ImageStorage>({
   draggable: true,
   selectable: true,
   addStorage() {
-    return { resolve: null, caption: null, views: new Set() };
+    return { resolve: null, caption: null, views: new Set<() => void>() };
   },
   addAttributes() {
     const plain = (name: string, html: string, fallback: string | null) => ({
@@ -126,6 +131,7 @@ export const FigureImage = Node.create<object, ImageStorage>({
       below.className = "fo-figure-caption";
       const status = document.createElement("div");
       status.className = "fo-figure-status";
+      status.dataset.role = "picture-status";
       const alt = document.createElement("div");
       alt.className = "fo-figure-status";
       const tools = document.createElement("div");
@@ -181,16 +187,23 @@ export const FigureImage = Node.create<object, ImageStorage>({
         tools.appendChild(edit);
       }
 
-      status.textContent = "Loading the picture…";
-      if (!storage.resolve) status.textContent = "Pictures are shown in the desktop app.";
-      else {
+      // The picture: asked for once the paper has set `resolve` (a reopened paper draws its
+      // figures before that, so a later redraw asks again).
+      let asked = false;
+      const load = () => {
+        if (asked) return;
+        if (!storage.resolve) { status.textContent = "Pictures are shown in the desktop app."; return; }
+        asked = true;
+        status.textContent = "Loading the picture…";
         storage.resolve(a()).then(
           (url) => { img.src = url; status.remove(); },
           () => { status.textContent = "This picture could not be shown."; },
         );
-      }
+      };
+      const redrawAll = () => { load(); redraw(); };
+      load();
       drawAll();
-      storage.views.add(redraw);
+      storage.views.add(redrawAll);
       return {
         dom,
         update: (next) => {
@@ -201,7 +214,7 @@ export const FigureImage = Node.create<object, ImageStorage>({
         },
         stopEvent: (e) => e.target instanceof HTMLInputElement || (e.target instanceof HTMLButtonElement && tools.contains(e.target)),
         ignoreMutation: () => true,
-        destroy: () => { storage.views.delete(redraw); },
+        destroy: () => { storage.views.delete(redrawAll); },
       };
     };
   },

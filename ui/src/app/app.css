@@ -19,9 +19,9 @@ html, body { margin: 0; }
 .fo-banner { padding: 8px 16px; background: var(--fo-danger-bg); color: var(--fo-danger); display: flex; gap: 10px; }
 .fo-banner--ok { background: var(--fo-ok-bg); color: var(--fo-ok); }
 .fo-body { flex: 1; display: flex; flex-wrap: wrap; min-height: 0; overflow: auto; }
-.fo-left { flex: 0 0 var(--fo-left-w, 256px); max-height: 100%; overflow: auto; box-sizing: border-box; padding: 14px 10px; background: var(--fo-chrome); border-right: 1px solid var(--fo-line); }
-.fo-center { flex: 999 1 520px; min-width: 0; max-height: 100%; overflow: auto; background: var(--fo-canvas); }
-.fo-right { flex: 0 0 var(--fo-right-w, 340px); max-height: 100%; box-sizing: border-box; padding: 14px; background: var(--fo-panel); border-left: 1px solid var(--fo-line); overflow: auto; }
+.fo-left { flex: 0 0 var(--fo-left-w, 256px); max-height: 100%; overflow: auto; position: relative; box-sizing: border-box; padding: 14px 10px; background: var(--fo-chrome); border-right: 1px solid var(--fo-line); }
+.fo-center { flex: 999 1 520px; min-width: 0; max-height: 100%; overflow: auto; position: relative; background: var(--fo-canvas); }
+.fo-right { flex: 0 0 var(--fo-right-w, 340px); max-height: 100%; box-sizing: border-box; padding: 14px; background: var(--fo-panel); border-left: 1px solid var(--fo-line); overflow: auto; position: relative; }
 .fo-label { font-size: 11px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; color: var(--fo-muted); padding: 8px 8px 6px; display: block; }
 .fo-list { list-style: none; margin: 0; padding: 0; }
 .fo-nav { width: 100%; display: flex; justify-content: space-between; gap: 8px; text-align: left; background: none; border: 0; border-radius: var(--fo-radius-md); padding: 6px 8px; color: inherit; }
@@ -60,6 +60,8 @@ html, body { margin: 0; }
 .fo-rests label { display: flex; gap: 6px; align-items: flex-start; }
 
 /* Assistant (right panel). Tones reuse the tag colours above, all 4.5:1 or better. */
+/* Screen-reader text. The scrolling panels are positioned, so this stays inside them: without a
+   positioned ancestor it was placed against the page and made the whole window scroll. */
 .fo-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .fo-secondary { background: var(--fo-paper); color: var(--fo-ink); border: 1px solid var(--fo-field-line); border-radius: var(--fo-radius-md); padding: 5px 10px; }
 .fo-right-tabs { display: flex; gap: 4px; margin-bottom: 8px; border-bottom: 1px solid var(--fo-line); }

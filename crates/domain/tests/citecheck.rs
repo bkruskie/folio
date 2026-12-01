@@ -463,6 +463,47 @@ fn citations_in_a_paper_are_checked_and_unknown_sources_are_flagged() {
     );
 }
 
+/// What the check reads is what the export prints: a citation of evidence with no locator of its
+/// own takes the evidence's page (and its source when none is named); a locator the student
+/// typed is kept, and a citation of nothing is left alone.
+#[test]
+fn the_exported_paper_takes_the_page_and_source_its_evidence_carries() {
+    let mut fx = Fx::new();
+    let a = fx.import("lindqvist.txt", ARTICLE);
+    let (src, _) = fx.source(a, full_fields());
+    let ev = fx.evidence(a, ARTICLE, "The engineer who sets the threshold", "quote");
+    let body = json!({"type":"doc","content":[{"type":"paragraph","attrs":{"segmentId":"p1"},"content":[
+        {"type":"text","text":"As argued "},
+        {"type":"citation","attrs":{"citationId":"c1","claimId":null,"evidenceIds":[ev],"sourceIds":[src],"locator":null}},
+        {"type":"citation","attrs":{"citationId":"c2","claimId":null,"evidenceIds":[ev],"sourceIds":[],"locator":"para. 4"}},
+        {"type":"citation","attrs":{"citationId":"c3","claimId":null,"evidenceIds":[],"sourceIds":[src],"locator":null}}
+    ]}]});
+    let out = citecheck::with_evidence_places(fx.conn(), &body).expect("places");
+    let cites = &out["content"][0]["content"];
+    assert_eq!(
+        cites[1]["attrs"]["locator"],
+        json!("3"),
+        "the quotation's page, as the check reads it"
+    );
+    assert_eq!(cites[1]["attrs"]["sourceIds"], json!([src]));
+    assert_eq!(
+        cites[2]["attrs"]["locator"],
+        json!("para. 4"),
+        "the student's own locator stays"
+    );
+    assert_eq!(
+        cites[2]["attrs"]["sourceIds"],
+        json!([src]),
+        "the evidence's source"
+    );
+    assert_eq!(
+        cites[3]["attrs"]["locator"],
+        Value::Null,
+        "nothing to take it from"
+    );
+    assert_eq!(cites[0], body["content"][0]["content"][0], "text untouched");
+}
+
 #[test]
 fn no_documents_table_means_no_paper_citations_not_an_error() {
     let fx = Fx::new();

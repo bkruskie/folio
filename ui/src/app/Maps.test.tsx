@@ -214,6 +214,22 @@ describe("Contribution timeline", () => {
 });
 
 describe("layout", () => {
+  test("an edge that skips a column runs between rows, never behind a box in between", () => {
+    // Four columns, one claim in each, all on the first row: the challenge from column 3 to
+    // column 1 used to run straight through the box in column 2.
+    const nodes = [n("q", "claim", "quote"), n("s", "claim", "synthesis"), n("h", "claim", "hypothesis"), n("o", "claim", "objection")];
+    const cols: Record<string, number> = { q: 0, s: 1, h: 2, o: 3 };
+    const l = layoutColumns(nodes, [e("o", "s", "challenges")], (x) => cols[x.id]!, () => false);
+    const d = edgePath(l.boxes.get("o")!, l.boxes.get("s")!);
+    const run = /C [^C]*? (\S+) (\S+) L (\S+) (\S+)/.exec(d)!;
+    const lane = Number(run[2]);
+    expect(Number(run[4])).toBe(lane); // horizontal
+    const between = l.boxes.get("h")!;
+    expect(lane < between.y || lane > between.y + between.h).toBe(true);
+    // Neighbouring columns keep the plain curve.
+    expect(edgePath(l.boxes.get("h")!, l.boxes.get("s")!)).not.toContain(" L ");
+  });
+
   test("is deterministic and orders a column by what it connects to", () => {
     const nodes = [n("c1", "claim", "a"), n("c2", "claim", "b"), n("e1", "evidence", "x"), n("e2", "evidence", "y"), n("e3", "evidence", "lonely")];
     const edges = [e("e2", "c1", "supports"), e("e1", "c2", "supports")];

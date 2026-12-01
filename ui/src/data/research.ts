@@ -73,9 +73,10 @@ export function researchFrom(t: CoreTransport): ResearchApi {
 }
 
 /** Where a passage sits, in words a student can check against the original. */
-export function placeOf(e: { locator: { page: number | null; line_start: number; line_end: number } | null }): string {
+export function placeOf(e: { kind?: string; locator: { page: number | null; line_start: number; line_end: number } | null }): string {
   const l = e.locator;
-  if (!l) return "Not found in the source";
+  // A figure is a region of a picture or page, not words: it has no text place to find.
+  if (!l) return e.kind === "figure" ? "Figure region" : "Not found in the source";
   // Line numbers count lines of the whole extracted text, so on a paged source the page is
   // what a reader can find; lines are given only for sources without pages.
   if (l.page != null) return `Page ${l.page}`;

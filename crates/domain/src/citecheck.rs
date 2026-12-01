@@ -359,6 +359,60 @@ pub fn documents(conn: &Connection) -> rusqlite::Result<Vec<DocInfo>> {
     Ok(out)
 }
 
+/// The paper as it should be exported: a citation that cites evidence and gives no locator of
+/// its own takes the evidence's page, and one with no source takes the evidence's source, as the
+/// check does (`in_text`). Without this, a quotation the check passed (its evidence carries the
+/// page) was exported without its page number.
+pub fn with_evidence_places(conn: &Connection, body: &Value) -> rusqlite::Result<Value> {
+    let ev: HashMap<String, EvidenceView> = crate::research::evidence(conn, None)?
+        .into_iter()
+        .map(|e| (e.id.to_string(), e))
+        .collect();
+    let mut out = body.clone();
+    fill_places(&mut out, &ev);
+    Ok(out)
+}
+
+fn fill_places(node: &mut Value, ev: &HashMap<String, EvidenceView>) {
+    if node["type"] == json!("citation") {
+        let cited: Vec<&EvidenceView> = node["attrs"]["evidenceIds"]
+            .as_array()
+            .map(|ids| {
+                ids.iter()
+                    .filter_map(|i| i.as_str().and_then(|i| ev.get(i)))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let attrs = &mut node["attrs"];
+        let no_locator = attrs["locator"].as_str().is_none_or(|l| l.trim().is_empty());
+        if no_locator {
+            if let Some(page) = cited.iter().find_map(|e| e.locator.and_then(|l| l.page)) {
+                attrs["locator"] = json!(page.to_string());
+            }
+        }
+        let no_sources = attrs["sourceIds"].as_array().is_none_or(|a| a.is_empty());
+        if no_sources {
+            let mut ids: Vec<String> = Vec::new();
+            for s in cited.iter().filter_map(|e| e.source_id) {
+                let s = s.to_string();
+                if !ids.contains(&s) {
+                    ids.push(s);
+                }
+            }
+            if !ids.is_empty() {
+                attrs["sourceIds"] = json!(ids);
+            }
+        }
+        return;
+    }
+    // `get_mut`, not indexing: indexing a node without content would add `"content": null`.
+    if let Some(children) = node.get_mut("content").and_then(Value::as_array_mut) {
+        for c in children {
+            fill_places(c, ev);
+        }
+    }
+}
+
 /// One document's body and settings, if the table and the document exist.
 pub fn document_body(conn: &Connection, id: &str) -> rusqlite::Result<Option<(String, Value, Value)>> {
     if !has_documents(conn)? {

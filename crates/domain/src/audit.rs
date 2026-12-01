@@ -46,7 +46,26 @@ pub const fn migration(version: u32) -> Migration {
 
 /// Append one audit row for an event (used by trusted core code that changes records outside the
 /// command pipeline, such as the task scheduler). Call inside the transaction that made the change.
+///
+/// Called outside a transaction, the row is still appended under the write lock: reading the
+/// last hash and inserting the row that links to it must not be split, or another connection's
+/// row can slip in between and two rows end up linking to the same predecessor (a broken chain
+/// that was never tampered with).
 pub fn append(conn: &Connection, command_type: &str, ev: &csm::EventEnvelope) -> rusqlite::Result<()> {
+    if conn.is_autocommit() {
+        conn.execute_batch("BEGIN IMMEDIATE")?;
+        return match append_linked(conn, command_type, ev) {
+            Ok(()) => conn.execute_batch("COMMIT"),
+            Err(e) => {
+                let _ = conn.execute_batch("ROLLBACK");
+                Err(e)
+            }
+        };
+    }
+    append_linked(conn, command_type, ev)
+}
+
+fn append_linked(conn: &Connection, command_type: &str, ev: &csm::EventEnvelope) -> rusqlite::Result<()> {
     let actor =
         serde_json::to_string(&ev.actor).map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
     let prev: String = conn
@@ -264,4 +283,66 @@ struct AuditRow {
     record_id: Option<String>,
     revision: Option<Revision>,
     payload: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use csm::{Actor, EventEnvelope, Id};
+
+    fn event(n: usize) -> EventEnvelope {
+        EventEnvelope {
+            event_id: Id::new(),
+            event_type: "test.appended".into(),
+            schema_version: 1,
+            occurred_at: csm::now_ms(),
+            project_id: None,
+            record_id: Some(format!("r{n}")),
+            revision: None,
+            actor: Actor::System,
+            correlation_id: "c".into(),
+            causation_id: None,
+            payload: serde_json::json!({ "n": n }),
+        }
+    }
+
+    fn open(path: &std::path::Path) -> Connection {
+        let c = Connection::open(path).expect("open");
+        c.pragma_update(None, "journal_mode", "WAL").expect("wal");
+        c.busy_timeout(std::time::Duration::from_secs(10)).expect("busy");
+        c
+    }
+
+    /// A background job appending outside a transaction while the pipeline appends inside its
+    /// own (two connections, as with extraction during an import) keeps one unbroken chain.
+    #[test]
+    fn appends_outside_a_transaction_racing_appends_inside_one_keep_the_chain_whole() {
+        let d = tempfile::tempdir().expect("tmp");
+        let path = d.path().join("p.sqlite");
+        open(&path).execute_batch(SQL).expect("schema");
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                let c = open(&path);
+                for n in 0..150 {
+                    append(&c, "assets", &event(n)).expect("autocommit append");
+                }
+            });
+            s.spawn(|| {
+                let mut c = open(&path);
+                for n in 0..150 {
+                    let tx = c
+                        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+                        .expect("tx");
+                    append(&tx, "pipeline", &event(1000 + n)).expect("tx append");
+                    tx.commit().expect("commit");
+                }
+            });
+        });
+        let check = verify_chain(&open(&path)).expect("verify");
+        assert_eq!(check.rows, 300);
+        assert_eq!(
+            check.broken_at, None,
+            "no two rows may link to the same predecessor"
+        );
+    }
 }
