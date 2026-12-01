@@ -9,8 +9,9 @@
 //! * [`Supervisor`]: keeps a long-lived child running, restarting it with exponential backoff and
 //!   giving up after repeated failures (used for `llama-server` in M4).
 //!
-//! On Linux (development and CI only) the timeout and output cap apply; memory and CPU limits are
-//! Windows-only, the target platform.
+//! On Linux the timeout and output cap apply and children die with Folio; memory and CPU limits
+//! are Windows-only. On macOS the timeout, output cap and a kernel CPU-time limit apply; there is
+//! no enforced memory limit and no parent-death signal (see `macos.rs`, ADR-0028).
 
 use std::io::{Read, Write};
 use std::path::PathBuf;
@@ -23,6 +24,8 @@ use std::time::{Duration, Instant};
 pub mod hardware;
 #[cfg(windows)]
 mod job;
+#[cfg(target_os = "macos")]
+mod macos;
 #[cfg(target_os = "linux")]
 mod pdeath;
 
@@ -86,6 +89,8 @@ pub fn run_limited(
     }
     #[cfg(target_os = "linux")]
     pdeath::die_with_parent(&mut cmd);
+    #[cfg(target_os = "macos")]
+    macos::limit(&mut cmd, Some(limits.cpu_time));
     let mut child = cmd.spawn().map_err(|e| RunError::Spawn(e.to_string()))?;
 
     // Windows: put the child in a Job Object before it does any real work. (A child could run a
@@ -398,6 +403,9 @@ fn supervise(
         }
         #[cfg(target_os = "linux")]
         pdeath::die_with_parent(&mut cmd);
+        // A long-lived server legitimately uses a lot of CPU time: no CPU limit here.
+        #[cfg(target_os = "macos")]
+        macos::limit(&mut cmd, None);
         let started = Instant::now();
         sh.starts.fetch_add(1, Ordering::SeqCst);
         match cmd.spawn() {

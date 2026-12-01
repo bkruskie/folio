@@ -22,7 +22,17 @@ const PDFIUM: (&str, &str) = (
     "pdfium.dll",
     "fb898a1f5ace57805834f390407500bdb6ef93eff326a252ad334a8aae809d8e",
 );
-#[cfg(not(windows))]
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+const PDFIUM: (&str, &str) = (
+    "libpdfium.dylib",
+    "33c98063af28c0b7cbf8227f4422bf5c15942df2455cf7f0a5dce3dc601d52b0",
+);
+#[cfg(all(target_os = "macos", target_arch = "x86_64"))]
+const PDFIUM: (&str, &str) = (
+    "libpdfium.dylib",
+    "bbd84063a8d475c4b433056cce13451c65c2ef41e643cccbf22ba9dcc220a90d",
+);
+#[cfg(not(any(windows, target_os = "macos")))]
 const PDFIUM: (&str, &str) = (
     "libpdfium.so",
     "224f8ece41f7e35891f11c10073b7b7062d7a18e9ef870586162a85c46130f7d",
