@@ -27,7 +27,9 @@ use storage::Database;
 use crate::models::ModelRuntime;
 
 mod capture_ingest;
+mod glass;
 pub use capture_ingest::PAIRING_TTL;
+pub use glass::{set_child, set_pdfium, READ_FIGURE};
 
 /// Event stream name for the app database. A project's stream is named by its project ID.
 pub const APP_STREAM: &str = "app";
@@ -47,6 +49,7 @@ pub const RUNTIME_UNLOAD: &str = "runtime.unload";
 /// Commands only trusted code may run. Refused when they come from the window.
 const HOST_ONLY: &[&str] = &[
     assets::IMPORT,
+    domain::vision::PROJECTOR_SET,
     models::REGISTER,
     models::SET_IMAGE,
     domain::capture::ENABLE,
@@ -148,6 +151,7 @@ impl CoreHost {
         domain::provenance::grant(&mut policy);
         domain::learning::grant(&mut policy);
         domain::capture::grant(&mut policy);
+        domain::vision::grant(&mut policy);
         let mut core = Core::new(db, policy).with_data_root(&dirs.data);
         settings::register(&mut core);
         project::register(&mut core);
@@ -159,6 +163,7 @@ impl CoreHost {
         domain::provenance::register(&mut core);
         domain::learning::register(&mut core);
         domain::capture::register(&mut core);
+        domain::vision::register(&mut core);
         // Tidy anything a crash left half-made (never touches registered projects).
         match project::reconcile(core.app_db().conn(), &dirs.data) {
             Ok(r) if r != project::Reconciled::default() => tracing::warn!(
@@ -459,6 +464,9 @@ impl CoreHost {
                 &cmd.correlation_id,
             ));
         }
+        if let Some(r) = self.vision_command(&cmd) {
+            return r;
+        }
         self.run(&cmd)
     }
 
@@ -504,11 +512,14 @@ impl CoreHost {
                             &cmd.correlation_id,
                         )
                     })?;
-                let status = self.models.load(
+                // A vision model starts with its projector, so Glass Screen can read pictures.
+                let projector = self.projector_for(core.app_db().conn(), p.model_id);
+                let status = self.models.load_with_projector(
                     &m,
                     p.context,
                     runtime::hardware::memory_available(),
                     runtime::hardware::inference_threads(),
+                    projector,
                 )?;
                 encode(status)?
             }
@@ -659,6 +670,9 @@ impl CoreHost {
     /// Read-only queries the window may make. Unknown names are refused.
     pub fn query(&self, name: &str, args: &Value) -> Result<Value, ErrorEnvelope> {
         if let Some(r) = self.package_query(name, args) {
+            return r;
+        }
+        if let Some(r) = self.vision_query(name, args) {
             return r;
         }
         let core = self.core.lock().map_err(|_| stopped())?;

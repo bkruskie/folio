@@ -30,6 +30,7 @@ fn main() {
             "restore_backup",
             "identify_file_dialog",
             "pick_label_image",
+            "pick_projector_dialog",
             "smoke_import_fixture",
             "journey_import",
             "capture_set_enabled",

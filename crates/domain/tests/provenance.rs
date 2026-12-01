@@ -39,7 +39,11 @@ fn line_extractor() -> Extractor {
             }
             offset += len + 1;
         }
-        Ok(Extracted { text, segments, ..Default::default() })
+        Ok(Extracted {
+            text,
+            segments,
+            ..Default::default()
+        })
     })
 }
 

@@ -82,6 +82,13 @@ export interface Queries {
   "backups.verify": { ok: boolean; package: PackageInfo | null; reason: string | null };
   /** For the offline indicator. */
   "network.status": NetworkStatus;
+  // Glass Screen: pictures, PDF pages and figures.
+  "asset.visual": import("../contracts/AssetVisual").AssetVisual | null;
+  "asset.image": { data_url: string };
+  "asset.page_image": { data_url: string };
+  "figures.list": import("../contracts/FigureView").FigureView[];
+  "figure.readings": import("../contracts/ModelReading").ModelReading[];
+  "vision.status": import("./vision.ts").VisionStatus;
 }
 
 /** Queries that take arguments. */
@@ -97,6 +104,11 @@ export interface QueryArgs {
   "provenance.trace": { id: string };
   "backups.list": { project_id: string };
   "backups.verify": { project_id: string; file: string };
+  "asset.visual": { asset_id: string };
+  "asset.image": { asset_id: string };
+  "asset.page_image": { asset_id: string; page: number; max_px?: number };
+  "figures.list": { asset_id?: string };
+  "figure.readings": { evidence_id: string };
 }
 type ArgsFor<Q extends keyof Queries> = Q extends keyof QueryArgs ? [args: QueryArgs[Q]] : [];
 
@@ -130,6 +142,8 @@ export interface CoreTransport {
   openModelsFolder?(): Promise<void>;
   /** Choose a label picture for a model in the native picker (desktop only). */
   pickLabelImage?(modelId: string): Promise<void>;
+  /** Pair a model with its vision projector (mmproj GGUF) in the native picker (desktop only). */
+  pickProjectorDialog?(modelId: string): Promise<void>;
   /** GGUF files dropped on the window were registered (their IDs). */
   onModelDropped?(cb: (d: { ids: string[] }) => void): Subscription;
   /** Model runtime state, pushed when it changes (loading, ready, restarting, gave up…). */

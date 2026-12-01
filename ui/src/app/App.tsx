@@ -20,6 +20,8 @@ import { CaptureBadge, CaptureControl } from "./CaptureControl.tsx";
 import type { PackagesApi } from "../data/packages.ts";
 import { ProjectActions } from "./ProjectActions.tsx";
 import { OfflineIndicator } from "./OfflineIndicator.tsx";
+import type { VisionApi } from "../data/vision.ts";
+import { GlassScreen, isVisual } from "./GlassScreen.tsx";
 import "./app.css";
 
 export interface AppProps {
@@ -31,6 +33,8 @@ export interface AppProps {
   capture?: CaptureApi | null;
   /** Project files, backups and the network indicator (ADR-0030). */
   packages?: PackagesApi | null;
+  /** Glass Screen: pictures, PDF pages and figures. */
+  vision?: VisionApi | null;
   /** Why there is no core (browser preview). */
   unavailable?: string;
 }
@@ -42,7 +46,7 @@ const KIND_WORD: Record<EvidenceKind, string> = {
   quote: "Quote", paraphrase: "Paraphrase", statistic: "Statistic", figure: "Figure", observation: "Your observation",
 };
 
-export function App({ projects, sources, research, provenance, capture, packages, unavailable }: AppProps) {
+export function App({ projects, sources, research, provenance, capture, packages, vision, unavailable }: AppProps) {
   const [list, setList] = useState<ProjectSummary[]>([]);
   const [openId, setOpenId] = useState<string | null>(null);
   const [assets, setAssets] = useState<AssetSummary[]>([]);
@@ -192,7 +196,10 @@ export function App({ projects, sources, research, provenance, capture, packages
           {open && insights && provenance ? <Insights api={provenance} projectId={open.id} onClose={() => setInsights(false)} />
             : !open ? <div className="fo-empty"><p>Open a project or start a new one. Each project keeps its own sources, evidence and record.</p></div>
             : !reading ? <div className="fo-empty"><p>Choose a source to read it. Select a passage to save it as evidence, with its exact place.</p></div>
-            : <Reader text={reading} onPick={setPicked} picked={picked} onSave={save} />}
+            : <>
+              {vision && open && isVisual(reading.asset.media_type) ? <GlassScreen api={vision} projectId={open.id} asset={reading.asset} onNotice={setNotice} /> : null}
+              <Reader text={reading} onPick={setPicked} picked={picked} onSave={save} />
+            </>}
         </main>
 
         {open ? (

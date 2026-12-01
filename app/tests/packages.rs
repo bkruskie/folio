@@ -37,7 +37,11 @@ fn text_extractor() -> assets::Extractor {
                 page: None,
             },
         )];
-        Ok(assets::Extracted { text, segments, ..Default::default() })
+        Ok(assets::Extracted {
+            text,
+            segments,
+            ..Default::default()
+        })
     })
 }
 
