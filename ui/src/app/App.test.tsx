@@ -1,7 +1,7 @@
 // The workspace against a fake core: it shows only what the core answers, opens a project, reads
 // a source page by page, and saves a selected passage by its exact character positions.
 import { describe, expect, test } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
 import { App } from "./App.tsx";
@@ -10,6 +10,7 @@ import { sourcesFrom } from "../data/sources.ts";
 import { researchFrom } from "../data/research.ts";
 import type { CommandEnvelope } from "../contracts/CommandEnvelope";
 import type { CoreTransport } from "../data/transport.ts";
+import type { EventDelivery } from "../contracts/EventDelivery";
 import type { EvidenceView } from "../contracts/EvidenceView";
 import type { ClaimView } from "../contracts/ClaimView";
 
@@ -150,5 +151,30 @@ describe("Folio workspace", () => {
     window.getSelection()!.addRange(r);
     p2.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
     await waitFor(() => expect(screen.queryByRole("toolbar")).toBeNull());
+  });
+
+  test("the record count in the status bar follows the paper, the assistant and Glass Screen", async () => {
+    const { t } = fakeCore();
+    let extra = 0;
+    const listeners: ((d: EventDelivery) => void)[] = [];
+    const query = t.query as (name: string, args?: unknown) => Promise<unknown>;
+    t.query = (async (name: string, args?: unknown) =>
+      name === "record.verify" ? { events: 3 + extra, fingerprint: "f".repeat(64), broken_at: null } : query(name, args)) as CoreTransport["query"];
+    t.subscribe = (cb) => { listeners.push(cb); return Object.assign(() => {}, { ready: Promise.resolve() }); };
+    const projects = projectsFrom(t) as { kind: "core" } & ProjectsApi;
+    const user = userEvent.setup();
+    render(<App projects={projects} sources={sourcesFrom(t)} research={researchFrom(t)} />);
+    await user.click(await screen.findByRole("button", { name: "Autonomous Cyber Defense" }));
+    await waitFor(() => expect(screen.getByTestId("record")).toHaveTextContent("Record intact · 3 events"));
+    let seq = 0;
+    const emit = (event_type: string) => act(() => {
+      seq += 1;
+      for (const l of listeners) l({ stream: PID, sequence: seq, event: { event_type } as EventDelivery["event"] });
+    });
+    for (const [type, total] of [["document.saved", 4], ["ai.suggestion.accepted", 5], ["figure.read_suggested", 6]] as const) {
+      extra = total - 3;
+      await emit(type);
+      await waitFor(() => expect(screen.getByTestId("record")).toHaveTextContent(`Record intact · ${total} events`));
+    }
   });
 });

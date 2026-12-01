@@ -30,6 +30,11 @@ export function OfflineIndicator({ api, watch }: { api?: PackagesApi | null | un
               <p>{status.summary}</p>
               <p className="fo-muted">Requests to the internet this session: {status.outbound_requests}</p>
               <p className="fo-muted">{status.loopback_services.length ? `Running on this computer only: ${status.loopback_services.join(", ")}` : "Nothing is listening for connections."}</p>
+              <p className="fo-muted" data-testid="net-capture">
+                {status.capture_listening
+                  ? `Folio Capture receiver: listening on 127.0.0.1${status.capture_port != null ? `:${status.capture_port}` : ""}, for this computer only.`
+                  : "Folio Capture receiver: off."}
+              </p>
               <label className="fo-check">
                 <input type="checkbox" checked={status.strict_isolation} onChange={async (e) => {
                   try { await api.setStrict(status, e.target.checked); await load(); } catch (err) { setProblem(failureText(err)); void load(); }

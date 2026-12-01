@@ -112,6 +112,16 @@ export function App({ projects, sources, research, provenance, capture, packages
     const b = research.watch(() => void loadProject());
     return () => { a(); b(); };
   }, [sources, research, loadProject]);
+  useEffect(() => {
+    // The paper, the assistant and Glass Screen add to the record too: refresh its count.
+    if (!research || !openId) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const stop = research.watchRecord(() => {
+      clearTimeout(timer);
+      timer = setTimeout(() => { research.verifyRecord().then(setRecord, () => {}); }, 150);
+    });
+    return () => { clearTimeout(timer); stop(); };
+  }, [research, openId]);
 
   const create = async () => {
     if (!projects || !newName.trim()) return;
