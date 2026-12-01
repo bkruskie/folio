@@ -68,14 +68,30 @@ export interface PlacementRequest {
   page?: string | null;
 }
 
+/** A figure's label and credit, rendered by the core from its structure (`figure.caption`). */
+export interface FigureCaption {
+  label: string;
+  title: string;
+  credit_runs: { text: string; italic: boolean }[] | null;
+  credit: string | null;
+  missing: string[];
+  note: string | null;
+  /** APA: label and title above the figure, the note below. */
+  above: boolean;
+  /** IEEE: credited as "Reproduced from [n]" (numbered with the reference list on export). */
+  by_reference: boolean;
+}
+
 export interface Placement {
   asset_id: string;
   evidence_id: string | null;
   source_id: string | null;
   /** From the student's own description; empty when they have not written one. */
   alt: string;
-  /** ProseMirror blocks to insert in order. */
+  /** The block to insert: one `image` node carrying the figure's structure. */
   nodes: Record<string, unknown>[];
+  /** The label at that place (preview only; the paper numbers figures by order). */
+  label: string;
   missing: string[];
   note: string | null;
   credit: string | null;

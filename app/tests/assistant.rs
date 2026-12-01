@@ -12,7 +12,9 @@ use std::time::Duration;
 use serde_json::{json, Value};
 
 use csm::kinds;
-use folio_app::host::{CoreHost, DataDirs, ASSIST_ASK, ASSIST_START, ASSIST_STOP, MODELS_TEST};
+use folio_app::host::{
+    CoreHost, DataDirs, ASSIST_ASK, ASSIST_REVIEW_COMMENTS, ASSIST_START, ASSIST_STOP, MODELS_TEST,
+};
 
 // -- a fake local runtime on 127.0.0.1 --------------------------------------------------
 
@@ -592,4 +594,121 @@ fn folios_own_runtime_embeds_passages_with_the_assigned_embedding_model() {
             .as_str()
             .is_some_and(|l| l.ends_with("(Folio)")));
     }
+}
+
+#[test]
+fn review_uses_the_projects_assignment_and_its_findings_become_comments_the_student_decides() {
+    let d = tempfile::tempdir().expect("tmp");
+    let review = json!({ "findings": [
+        { "kind": "evidence", "severity": "concern", "paragraph": 1,
+          "text": "The claim about permits cites no source.", "passages": [], "quote": "permits are easy" },
+        { "kind": "requirement", "severity": "problem", "paragraph": 0,
+          "text": "Only one source is used.", "passages": [], "quote": "" }],
+        "not_found": false });
+    let scripted = inference::backends::Scripted {
+        model: "scripted-1b".into(),
+        reply: Mutex::new(vec![review.to_string()]),
+    };
+    let h = CoreHost::open(&DataDirs::under(d.path()))
+        .expect("host")
+        .with_assistant_backend(Arc::new(scripted));
+    let (h, pid) = open(d.path(), h);
+    // The student writes the assignment details once, for the project.
+    assert_eq!(
+        h.query("assignment.get", &Value::Null).expect("get")["revision"],
+        0
+    );
+    h.execute(command(
+        "assignment.set",
+        Some(&pid),
+        json!({ "expected_revision": 0, "details": { "instructions": "Use at least two sources.",
+                "research_question": "", "discipline": "Geology", "citation_style": "chicago17", "formatting": "" } }),
+        None,
+    ))
+    .expect("assignment set");
+    let a = h.query("assignment.get", &Value::Null).expect("get");
+    assert_eq!(
+        (a["revision"].clone(), a["details"]["citation_style"].clone()),
+        (json!(1), json!("chicago17"))
+    );
+    let (doc, _) = h
+        .execute(command(
+            "document.create",
+            Some(&pid),
+            json!({ "name": "Essay" }),
+            None,
+        ))
+        .expect("doc");
+    assert_eq!(
+        doc["settings"]["style"], "chicago17",
+        "a new paper starts in the required style"
+    );
+    let doc_id = doc["summary"]["id"].as_str().expect("id").to_string();
+    let seg = csm::Id::<kinds::Segment>::new().to_string();
+    h.execute(command(
+        "document.save",
+        Some(&pid),
+        json!({ "body": { "type": "doc", "content": [{ "type": "paragraph", "attrs": { "segmentId": seg },
+                 "content": [{ "type": "text", "text": "In my view permits are easy to get." }] }] }, "origins": [] }),
+        Some((&doc_id, 1)),
+    ))
+    .expect("saved");
+    let rs = start(&h, &pid, "review");
+    let (out, _) = h
+        .ask_command(
+            command(
+                ASSIST_ASK,
+                Some(&pid),
+                json!({ "session_id": rs, "question": "Review my paper", "scope": [] }),
+                None,
+            ),
+            &mut |_| {},
+        )
+        .expect("reviewed");
+    let message = out["message_id"].as_str().expect("message").to_string();
+    let m = last_reply(&h, &rs);
+    assert_eq!(m["paper"]["instructions_from"], "project");
+    assert!(m["paper"]["instructions"]
+        .as_str()
+        .is_some_and(|i| i.starts_with("Use at least two sources.") && i.contains("Discipline: Geology")));
+
+    // The student turns both findings into comments: the paragraph one is proposed by the
+    // assistant; the whole-paper one is refused with the reason.
+    let (r, _) = h
+        .execute(command(
+            ASSIST_REVIEW_COMMENTS,
+            Some(&pid),
+            json!({ "session_id": rs, "message_id": message, "findings": [0, 1] }),
+            None,
+        ))
+        .expect("proposed");
+    assert_eq!(r["proposed"].as_array().map(Vec::len), Some(1));
+    assert!(r["refused"][0]["reason"]
+        .as_str()
+        .is_some_and(|x| x.contains("as a whole")));
+    let list = h
+        .query("comments.list", &json!({ "document_id": doc_id }))
+        .expect("comments");
+    let c = &list[0];
+    assert_eq!(
+        (c["status"].clone(), c["author"].clone()),
+        (json!("suggested"), json!("assistant"))
+    );
+    assert_eq!(c["quote"], "permits are easy");
+    assert!(c["text"].as_str().is_some_and(|t| t.starts_with("Concern")));
+    // The window cannot propose as the assistant directly.
+    assert!(h
+        .execute(command(
+            "comment.propose",
+            Some(&pid),
+            json!({ "message_id": message, "finding": 0 }),
+            None
+        ))
+        .is_err());
+    // The student keeps it.
+    let cid = c["id"].as_str().expect("id");
+    let (kept, _) = h
+        .execute(command("comment.keep", Some(&pid), json!({}), Some((cid, 1))))
+        .expect("kept");
+    assert_eq!(kept["status"], "open");
 }

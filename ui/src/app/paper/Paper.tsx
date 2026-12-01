@@ -34,6 +34,7 @@ import "./paper.css";
 import "./review.css";
 
 type Panel = "history" | "versions" | "comments" | "compare";
+let lastPanel: Panel | null = "history";
 
 export interface PaperProps {
   api: DocumentsApi;
@@ -164,7 +165,9 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
   const [state, setState] = useState<SaveState>({ kind: "saved" });
   const [words, setWords] = useState(view.summary.words);
   const [revision, setRevision] = useState(view.summary.revision);
-  const [panel, setPanel] = useState<Panel | null>("history");
+  // The open side panel survives the editor reloading (e.g. after restoring a passage).
+  const [panel, setPanelState] = useState<Panel | null>(() => lastPanel);
+  const setPanel = (p: Panel | null) => { lastPanel = p; setPanelState(p); };
   const [settings, setSettings] = useState<DocumentSettings>(view.settings);
   const [titlePage, setTitlePage] = useState(false);
   const [placing, setPlacing] = useState(false);
@@ -227,6 +230,16 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
   useEffect(() => {
     (editor.storage as unknown as { image: ImageStorage }).image.resolve = (a) => api.imageUrl({ evidenceId: a.evidenceId, assetId: a.assetId });
   }, [editor, api]);
+  // A figure's label (numbered by its place) and its credit are rendered by the core in the
+  // paper's current style; a change of style redraws every figure.
+  useEffect(() => {
+    const image = (editor.storage as unknown as { image: ImageStorage }).image;
+    image.caption = (a, number) => api.figureCaption(settings.style, number, {
+      assetId: a.assetId, alt: a.alt, evidenceId: a.evidenceId, sourceId: a.sourceId,
+      figure: a.figure, figureTitle: a.figureTitle, figurePage: a.figurePage,
+    });
+    for (const v of image.views) v();
+  }, [editor, api, settings.style]);
 
   const startComment = () => {
     const sel = selectedRange(editor.state.doc, editor.state.selection.from, editor.state.selection.to);
@@ -268,6 +281,12 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
       onReplaced(await api.restore(projectId, summary.current, rev));
     } catch (e) { onProblem(e); }
   };
+  // Reject one change: the passage as it was in an older version, saved as a new version.
+  const restorePassage = async (from: number, segmentId: string) => {
+    await saver.flush();
+    if (saver.current.kind === "failed") throw new Error("Save the paper first, then try again.");
+    onReplaced(await api.restorePassage(projectId, summary.current, from, segmentId));
+  };
   const reload = async () => {
     try { onReplaced(await api.get(view.summary.id)); } catch (e) { onProblem(e); }
   };
@@ -291,7 +310,7 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
         {panel === "history" ? <PassageHistory api={api} documentId={view.summary.id} segment={segment} revision={revision} /> : null}
         {panel === "versions" ? <Versions api={api} documentId={view.summary.id} revision={revision} onRestore={restore} /> : null}
         {panel === "comments" ? <CommentsPanel api={api} projectId={projectId} documentId={view.summary.id} editor={editor} refresh={revision * 1000 + commentsKey} onProblem={onProblem} /> : null}
-        {panel === "compare" ? <ComparePanel api={api} documentId={view.summary.id} revision={revision} /> : null}
+        {panel === "compare" ? <ComparePanel api={api} documentId={view.summary.id} revision={revision} onRestorePassage={restorePassage} /> : null}
       </div>
       <div className="fo-paper-status">
         <span>{words === 1 ? "1 word" : `${words} words`} at the last save</span>

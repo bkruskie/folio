@@ -464,6 +464,51 @@ impl CoreHost {
         })
     }
 
+    /// `assistant.review_comments`: the student asks for some Review findings to become
+    /// comments on the paper. Each is proposed by the assistant of that session
+    /// (`comment.propose` with the exchange and the finding's index); Folio reads the finding,
+    /// its paragraph and its label from the record. They stay suggestions until the student
+    /// keeps them. Returns the comments proposed and, per finding, why one was not.
+    pub(super) fn review_comments(
+        &self,
+        cmd: &CommandEnvelope,
+    ) -> Result<(Value, Vec<EventDelivery>), ErrorEnvelope> {
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Ask {
+            session_id: Id<kinds::AiSession>,
+            message_id: String,
+            findings: Vec<u32>,
+        }
+        let p: Ask = serde_json::from_value(cmd.payload.clone())
+            .map_err(|_| refuse("Say which review findings to turn into comments."))?;
+        if p.findings.is_empty() || p.findings.len() > 100 {
+            return Err(refuse("Choose between 1 and 100 findings."));
+        }
+        let project = {
+            let core = self.core.lock().map_err(|_| stopped())?;
+            core.open_project_id().ok_or_else(no_project)?
+        };
+        let mut proposed = Vec::new();
+        let mut refused = Vec::new();
+        let mut events = Vec::new();
+        for f in p.findings {
+            let c = CommandEnvelope::new(
+                domain::comments::PROPOSE,
+                Some(project),
+                json!({ "message_id": p.message_id, "finding": f }),
+            );
+            match self.run_as_assistant(p.session_id, &c) {
+                Ok((v, ev)) => {
+                    proposed.push(v);
+                    events.extend(ev);
+                }
+                Err(e) => refused.push(json!({ "finding": f, "reason": e.summary })),
+            }
+        }
+        Ok((json!({ "proposed": proposed, "refused": refused }), events))
+    }
+
     /// `assistant.stop`: close the connection of the answer being written in that session.
     pub(super) fn stop_answer(
         &self,

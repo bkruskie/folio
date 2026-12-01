@@ -101,6 +101,10 @@ export interface Queries {
   "figure.placement": import("./review.ts").Placement;
   /** A saved figure's region drawn by Folio, as a data URL. */
   "figure.image": { data_url: string };
+  /** A figure's label (numbered by its place) and its credit in the paper's style, now. */
+  "figure.caption": import("./review.ts").FigureCaption;
+  /** The project's assignment details (instructions, question, discipline, style, format). */
+  "assignment.get": import("../contracts/AssignmentView").AssignmentView;
   /** The six-step citation check in a style, with findings and fixes. */
   "citations.check": CitationCheck;
   /** The reference list in a style (all sources, or only those cited). */
@@ -152,6 +156,7 @@ export interface QueryArgs {
   "document.compare": { document_id: string; from: number; to: number };
   "figure.placement": import("./review.ts").PlacementRequest;
   "figure.image": { evidence_id: string };
+  "figure.caption": { style: string; number: number; attrs: Record<string, unknown> };
   "citations.check": { style?: CitationStyle };
   "references.list": { style?: CitationStyle; cited_only?: boolean };
   "citations.report": { style?: CitationStyle; format?: "markdown" | "html"; title?: string };

@@ -456,24 +456,33 @@ fn a_figure_is_placed_with_its_style_caption_credit_and_the_students_alt_text() 
     let p = paperfigures::placement(fx.conn(), &req("apa7", "Blame by year", Some("45"))).expect("placed");
     assert_eq!(p.alt, "");
     assert_eq!(p.source_id.as_deref(), Some(src_id.as_str()));
-    assert_eq!(
-        p.nodes.len(),
-        3,
-        "APA: label and title above, picture, note below"
-    );
-    assert_eq!(
-        p.nodes[0]["content"][0],
-        json!({ "type": "text", "text": "Figure 2", "marks": [{ "type": "bold" }] })
-    );
-    assert_eq!(p.nodes[0]["content"][2]["marks"][0]["type"], "italic");
-    assert_eq!(
-        p.nodes[1]["attrs"]["evidenceId"],
-        json!(f.evidence_id.to_string())
-    );
-    assert_eq!(p.nodes[1]["attrs"]["sourceId"], json!(src_id));
+    // One image carrying the figure's structure; label and credit are not stored as text.
+    assert_eq!(p.nodes.len(), 1);
+    let img = &p.nodes[0];
+    assert_eq!(img["attrs"]["figure"], json!(true));
+    assert_eq!(img["attrs"]["figureTitle"], "Blame by year");
+    assert_eq!(img["attrs"]["figurePage"], "45");
+    assert_eq!(img["attrs"]["evidenceId"], json!(f.evidence_id.to_string()));
+    assert_eq!(img["attrs"]["sourceId"], json!(src_id));
+    assert_eq!(p.label, "Figure 2");
     assert_eq!(
         p.credit.as_deref(),
         Some("Note. From Machines and blame (p. 45), by B. Abbott, 2019, Harbor Press.")
+    );
+    // As shown and exported (APA): label in bold and title in italics above, note below.
+    let body = doc(vec![p.nodes[0].clone()]);
+    let x = paperfigures::expand(fx.conn(), &body, csm::CitationStyle::Apa7).expect("expanded");
+    let c = x["content"].as_array().expect("content");
+    assert_eq!(c.len(), 3);
+    assert_eq!(
+        c[0]["content"][0],
+        json!({ "type": "text", "text": "Figure 1", "marks": [{ "type": "bold" }] })
+    );
+    assert_eq!(c[0]["content"][2]["marks"][0]["type"], "italic");
+    assert_eq!(c[1]["type"], "image");
+    assert_eq!(
+        documents::plain_text(&c[2]),
+        "Note. From Machines and blame (p. 45), by B. Abbott, 2019, Harbor Press."
     );
     // The student's description becomes the alt text.
     fx.run(
@@ -485,26 +494,36 @@ fn a_figure_is_placed_with_its_style_caption_credit_and_the_students_alt_text() 
     .expect("described");
     let p = paperfigures::placement(fx.conn(), &req("mla9", "Blame by year", None)).expect("placed");
     assert_eq!(p.alt, "Bar chart of blame by year");
-    assert_eq!(p.nodes.len(), 2, "MLA: picture, then one caption");
-    let cap = documents::plain_text(&p.nodes[1]);
+    let x = paperfigures::expand(fx.conn(), &doc(p.nodes.clone()), csm::CitationStyle::Mla9).expect("x");
+    assert_eq!(
+        x["content"].as_array().expect("c").len(),
+        2,
+        "MLA: picture, then one caption"
+    );
+    let cap = documents::plain_text(&x["content"][1]);
     assert!(
-        cap.starts_with("Fig. 2. Blame by year. Source: Abbott, Bea. "),
+        cap.starts_with("Fig. 1. Blame by year. Source: Abbott, Bea. "),
         "{cap}"
     );
     // IEEE credits through a citation the export numbers.
     let p = paperfigures::placement(fx.conn(), &req("ieee", "", Some("45"))).expect("placed");
-    let content = p.nodes[1]["content"].as_array().expect("content");
+    let x = paperfigures::expand(fx.conn(), &doc(p.nodes.clone()), csm::CitationStyle::Ieee).expect("x");
+    let content = x["content"][1]["content"].as_array().expect("content");
     assert_eq!(content[1]["type"], "citation");
     assert_eq!(content[1]["attrs"]["sourceIds"], json!([src_id]));
     assert_eq!(content[1]["attrs"]["locator"], "45");
+    assert!(
+        documents::validate(&x).is_ok(),
+        "what export receives is valid paper content"
+    );
 
-    // The nodes are valid paper content and save (references checked by the core).
+    // The node is valid paper content and saves (references checked by the core).
     let d = fx.paper(vec![para(&seg(), "Blame moves to design.")]);
     let mut blocks = vec![para(&seg(), "Blame moves to design.")];
     blocks.extend(p.nodes.clone());
     let saved = fx.save(&d, doc(blocks));
     assert_eq!(saved.summary.revision, Revision(3));
-    // A figure id that is not in the project is refused on save.
+    // A figure id that is not in the project is refused on save; so is a title that is not text.
     let mut bad = p.nodes[0].clone();
     bad["attrs"]["evidenceId"] = json!(Id::<kinds::Evidence>::new().to_string());
     let e = fx
@@ -520,6 +539,16 @@ fn a_figure_is_placed_with_its_style_caption_credit_and_the_students_alt_text() 
         "{}",
         e.summary
     );
+    let mut bad = p.nodes[0].clone();
+    bad["attrs"]["figureTitle"] = json!(7);
+    assert!(fx
+        .run(
+            &user(),
+            documents::SAVE,
+            json!({ "body": doc(vec![bad]), "origins": [] }),
+            Some((saved.summary.id.to_string(), saved.summary.revision.0)),
+        )
+        .is_err());
 
     // A picture with no source record: placed, with no credit and the reason given.
     let bare = fx.import("bare.png");
@@ -535,8 +564,13 @@ fn a_figure_is_placed_with_its_style_caption_credit_and_the_students_alt_text() 
         },
     )
     .expect("placed");
-    assert_eq!(p.nodes.len(), 2, "label, picture, and no invented credit");
     assert!(p.credit.is_none() && p.note.is_some());
+    let x = paperfigures::expand(fx.conn(), &doc(p.nodes.clone()), csm::CitationStyle::Apa7).expect("x");
+    assert_eq!(
+        x["content"].as_array().expect("c").len(),
+        2,
+        "label, picture, and no invented credit"
+    );
 }
 
 #[test]
@@ -574,4 +608,242 @@ fn two_versions_compare_passage_by_passage_with_words_marked() {
     assert!(compare::compare(fx.conn(), d.summary.id, 2, 9)
         .expect("read")
         .is_none());
+}
+
+// Editor wave 4: figures numbered by order with credits in the current style; the citation
+// check counts a figure's source; one passage restored from an older version.
+
+fn picture_source(fx: &mut Fx, file: &str, title: &str, family: &str) -> (Id<kinds::SourceAsset>, String) {
+    let asset = fx.import(file);
+    let src = fx
+        .run(
+            &user(),
+            research::SOURCE_CREATE,
+            json!({ "kind": "book", "asset_id": asset, "fields": {
+                "title": title, "authors": [{ "family": family, "given": "Bea" }],
+                "issued": "2019", "publisher": "Harbor Press" } }),
+            None,
+        )
+        .expect("source");
+    (asset, src["id"].as_str().expect("id").to_string())
+}
+
+fn place(fx: &Fx, asset: Id<kinds::SourceAsset>, title: &str) -> Value {
+    paperfigures::placement(
+        fx.conn(),
+        &PlacementRequest {
+            evidence_id: None,
+            asset_id: Some(asset.to_string()),
+            style: Some("apa7".into()),
+            number: 1,
+            title: title.into(),
+            page: None,
+        },
+    )
+    .expect("placed")
+    .nodes[0]
+        .clone()
+}
+
+/// The labels of the expanded paper's captions that start with the style's figure word.
+fn labels(fx: &Fx, body: &Value, style: csm::CitationStyle) -> Vec<String> {
+    let x = paperfigures::expand(fx.conn(), body, style).expect("expanded");
+    documents::text_segments(&x)
+        .into_iter()
+        .map(|(_, t)| t)
+        .filter(|t| t.starts_with("Fig"))
+        .collect()
+}
+
+#[test]
+fn figures_renumber_by_order_and_credits_follow_the_current_style() {
+    let mut fx = Fx::new();
+    let (a_asset, a_src) = picture_source(&mut fx, "a.png", "Machines and blame", "Abbott");
+    let (b_asset, _) = picture_source(&mut fx, "b.png", "Design and duty", "Baker");
+    let fig_a = place(&fx, a_asset, "Blame by year");
+    let fig_b = place(&fx, b_asset, "Duty by sector");
+    let (p1, p2) = (seg(), seg());
+    let d = fx.paper(vec![
+        para(&p1, "Intro."),
+        fig_a.clone(),
+        para(&p2, "Middle."),
+        fig_b.clone(),
+    ]);
+    // Nothing about the label or the credit is stored as text in the paper.
+    let stored = documents::get(fx.conn(), d.summary.id)
+        .expect("get")
+        .expect("doc");
+    let all: String = documents::text_segments(&stored.body)
+        .into_iter()
+        .map(|(_, t)| t)
+        .collect();
+    assert!(!all.contains("Figure") && !all.contains("Harbor"), "{all}");
+    assert_eq!(
+        labels(&fx, &stored.body, csm::CitationStyle::Apa7),
+        vec!["Figure 1\nBlame by year", "Figure 2\nDuty by sector"]
+    );
+    // Moved: B comes first and is Figure 1.
+    let d = fx.save(
+        &d,
+        doc(vec![
+            fig_b.clone(),
+            para(&p1, "Intro."),
+            fig_a.clone(),
+            para(&p2, "Middle."),
+        ]),
+    );
+    assert_eq!(
+        labels(&fx, &d.body, csm::CitationStyle::Apa7),
+        vec!["Figure 1\nDuty by sector", "Figure 2\nBlame by year"]
+    );
+    // Removed: A alone is Figure 1.
+    let d = fx.save(&d, doc(vec![para(&p1, "Intro."), fig_a.clone()]));
+    assert_eq!(
+        labels(&fx, &d.body, csm::CitationStyle::Apa7),
+        vec!["Figure 1\nBlame by year"]
+    );
+    // The style changes: the same figure is labelled and credited in the new style.
+    let mla = labels(&fx, &d.body, csm::CitationStyle::Mla9);
+    assert!(
+        mla[0].starts_with("Fig. 1. Blame by year. Source: Abbott, Bea. "),
+        "{mla:?}"
+    );
+    let chicago = labels(&fx, &d.body, csm::CitationStyle::Chicago17AuthorDate);
+    assert!(
+        chicago[0].starts_with("Figure 1. Blame by year. Source: Abbott, Bea."),
+        "{chicago:?}"
+    );
+    // The window's view of one figure says the same.
+    let cap = paperfigures::caption_for(
+        fx.conn(),
+        &paperfigures::CaptionRequest {
+            style: Some("mla9".into()),
+            number: 3,
+            attrs: fig_a["attrs"].clone(),
+        },
+    )
+    .expect("caption");
+    assert_eq!(cap.label, "Fig. 3.");
+    assert!(cap.credit.expect("credit").starts_with("Source: Abbott"));
+    assert!(!cap.above);
+
+    // An older paper's figure (image + written caption) keeps its words and still counts.
+    let old_img = json!({ "type": "image", "attrs": { "segmentId": seg(), "assetId": b_asset.to_string(), "alt": "" } });
+    let old_cap = json!({ "type": "caption", "attrs": { "segmentId": seg() }, "content": [{ "type": "text", "text": "Figure 1. Written by hand." }] });
+    let d = fx.save(&d, doc(vec![old_img, old_cap, fig_a.clone()]));
+    assert_eq!(
+        labels(&fx, &d.body, csm::CitationStyle::Apa7),
+        vec!["Figure 1. Written by hand.", "Figure 2\nBlame by year"]
+    );
+
+    // The citation check counts a figure's source as cited (it is credited in the paper).
+    let check = domain::citecheck::check(fx.conn(), csm::CitationStyle::Apa7).expect("check");
+    assert!(
+        !check
+            .findings
+            .iter()
+            .any(|f| f.kind == "never_cited" && f.record_id.as_deref() == Some(a_src.as_str())),
+        "{:?}",
+        check.findings
+    );
+    let refs = domain::citecheck::references(fx.conn(), csm::CitationStyle::Apa7, true).expect("refs");
+    assert!(refs.iter().any(|r| r.source_id.to_string() == a_src));
+}
+
+#[test]
+fn one_passage_is_restored_from_an_older_version_as_a_new_version() {
+    let mut fx = Fx::new();
+    let (a, b, c) = (seg(), seg(), seg());
+    let d = fx.paper(vec![
+        para(&a, "Speed removes the human."),
+        para(&b, "Critics object."),
+        para(&c, "Third."),
+    ]);
+    let x = seg();
+    let d = fx.save(
+        &d,
+        doc(vec![
+            para(&a, "Speed removes every human."),
+            para(&x, "A new point."),
+            para(&c, "Third."),
+        ]),
+    );
+    assert_eq!(d.summary.revision, Revision(3));
+    let restore = |fx: &mut Fx, d: &DocumentView, seg: &str, from: u64| {
+        fx.run(
+            &user(),
+            documents::RESTORE_PASSAGE,
+            json!({ "revision": from, "segment_id": seg }),
+            Some((d.summary.id.to_string(), d.summary.revision.0)),
+        )
+        .map(|v| serde_json::from_value::<DocumentView>(v).expect("view"))
+    };
+    let texts = |d: &DocumentView| -> Vec<String> {
+        documents::text_segments(&d.body)
+            .into_iter()
+            .map(|(_, t)| t)
+            .collect()
+    };
+    // Reject the edit: the older words come back, as a new version.
+    let d = restore(&mut fx, &d, &a, 2).expect("text restored");
+    assert_eq!(d.summary.revision, Revision(4));
+    assert_eq!(
+        texts(&d),
+        vec!["Speed removes the human.", "A new point.", "Third."]
+    );
+    let h = documents::segment_history(fx.conn(), d.summary.id, &a).expect("history");
+    let last = h.versions.last().expect("last");
+    assert_eq!(last.revision, 4);
+    assert_eq!(
+        last.origins,
+        vec![csm::ChangeOrigin::Restored { from_revision: 2 }]
+    );
+    // Reject the deletion: the removed passage is put back where it stood.
+    let d = restore(&mut fx, &d, &b, 2).expect("put back");
+    assert_eq!(
+        texts(&d),
+        vec![
+            "Speed removes the human.",
+            "Critics object.",
+            "A new point.",
+            "Third."
+        ]
+    );
+    // Reject the insertion: the added passage is taken out.
+    let d = restore(&mut fx, &d, &x, 2).expect("taken out");
+    assert_eq!(
+        texts(&d),
+        vec!["Speed removes the human.", "Critics object.", "Third."]
+    );
+    assert_eq!(d.summary.revision, Revision(6));
+    // Nothing earlier was rewritten: version 3 still reads as it did.
+    let v3 = documents::version(fx.conn(), d.summary.id, 3)
+        .expect("v")
+        .expect("v3");
+    assert_eq!(
+        documents::plain_text(&v3.body["content"][0]),
+        "Speed removes every human."
+    );
+    assert_eq!(fx.events("passage.restored"), 3);
+    assert_eq!(fx.events("document.passage_restored"), 3);
+    // Already as it was; a later version; a stale revision: refused, nothing changed.
+    assert!(restore(&mut fx, &d, &a, 2)
+        .expect_err("same")
+        .summary
+        .contains("already"));
+    assert!(restore(&mut fx, &d, &a, 6).is_err());
+    let mut stale = d.clone();
+    stale.summary.revision = Revision(5);
+    assert_eq!(
+        restore(&mut fx, &stale, &a, 3).expect_err("stale").code,
+        ErrorCode::ConflictStaleRevision
+    );
+    assert_eq!(
+        documents::get(fx.conn(), d.summary.id)
+            .expect("g")
+            .expect("d")
+            .summary
+            .revision,
+        Revision(6)
+    );
 }

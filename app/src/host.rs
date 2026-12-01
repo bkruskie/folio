@@ -76,7 +76,12 @@ pub const ASSISTANT_MAY: &[&str] = &[
     research::EVIDENCE_PROPOSE,
     domain::claims::SUGGEST_KIND,
     domain::claims::PROPOSE_LINK,
+    domain::comments::PROPOSE,
 ];
+/// Turn Review findings into comments the assistant proposes on the paper (a session action:
+/// the student asks; Folio reads each finding from the recorded exchange and proposes it as the
+/// assistant of that session). Payload: `{ session_id, message_id, findings: [index] }`.
+pub const ASSIST_REVIEW_COMMENTS: &str = "assistant.review_comments";
 /// Characters of source text given to a model when its context size is not known.
 const DEFAULT_PASSAGE_BUDGET: usize = 6_000;
 
@@ -179,6 +184,7 @@ impl CoreHost {
         domain::capture::grant(&mut policy);
         domain::documents::grant(&mut policy);
         domain::comments::grant(&mut policy);
+        domain::assignment::grant(&mut policy);
         assistant::grant(&mut policy);
         domain::vision::grant(&mut policy);
         domain::annotations::grant(&mut policy);
@@ -196,6 +202,7 @@ impl CoreHost {
         domain::capture::register(&mut core);
         domain::documents::register(&mut core);
         domain::comments::register(&mut core);
+        domain::assignment::register(&mut core);
         assistant::register(&mut core);
         domain::vision::register(&mut core);
         domain::annotations::register(&mut core);
@@ -622,6 +629,10 @@ impl CoreHost {
                 drop(core);
                 return self.stop_answer(cmd);
             }
+            ASSIST_REVIEW_COMMENTS => {
+                drop(core);
+                return self.review_comments(cmd);
+            }
             REBUILD_SEARCH => {
                 let id = core.open_project_id().ok_or_else(no_project)?;
                 let mut conn = self.project_conn(id)?;
@@ -858,6 +869,13 @@ impl CoreHost {
                         "export",
                     )
                 })?;
+            // Figures are numbered by their place and credited in the paper's style now.
+            let body = domain::paperfigures::expand(
+                conn,
+                &body,
+                export::Settings::from_json(&settings).citation_style(),
+            )
+            .map_err(|why| ErrorEnvelope::new(ErrorCode::ValidationPayload, why, "export"))?;
             let sources: Vec<cite::Source> = research::sources(conn)
                 .map_err(|_| internal("Could not read the sources."))?
                 .into_iter()
@@ -1214,6 +1232,26 @@ impl CoreHost {
                         encode(domain::documents::segment_history(db.conn(), id, seg).map_err(read)?)
                     }
                 }
+            }
+            // The project's assignment details (instructions, question, discipline, style, format).
+            "assignment.get" => {
+                let db = core.project_db().ok_or_else(no_project)?;
+                encode(
+                    domain::assignment::get(db.conn())
+                        .map_err(|_| internal("Could not read the assignment details."))?,
+                )
+            }
+            // A figure's label and credit as the paper shows them now (numbered by its place).
+            "figure.caption" => {
+                let db = core.project_db().ok_or_else(no_project)?;
+                let req: domain::paperfigures::CaptionRequest = serde_json::from_value(args.clone())
+                    .map_err(|_| {
+                        ErrorEnvelope::new(ErrorCode::ValidationPayload, "Which figure?", "query")
+                    })?;
+                encode(
+                    domain::paperfigures::caption_for(db.conn(), &req)
+                        .map_err(|why| ErrorEnvelope::new(ErrorCode::ValidationPayload, why, "query"))?,
+                )
             }
             // A figure or picture made ready for the paper: image and caption(s) in the style.
             "figure.placement" => {

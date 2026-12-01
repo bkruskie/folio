@@ -178,6 +178,61 @@ pub struct RestoreDocument {
     pub revision: u64,
 }
 
+/// `document.restore_passage` (student; target: the document and the revision you saw): bring
+/// one passage back as it was in an earlier version (track changes: reject a change). The
+/// passage's text in `revision` replaces its current text; a passage removed since is put back
+/// where it stood; a passage added since is taken out. A new version is written with origin
+/// `restored`; history is never rewritten.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct RestorePassage {
+    #[ts(type = "number")]
+    pub revision: u64,
+    pub segment_id: String,
+}
+
+/// The assignment a project is for, as the student wrote it (project information). Empty
+/// stays empty; nothing is filled in by Folio or the assistant.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct AssignmentDetails {
+    #[serde(default)]
+    pub instructions: String,
+    #[serde(default)]
+    pub research_question: String,
+    #[serde(default)]
+    pub discipline: String,
+    /// The citation style the assignment requires (new papers start in it); none if not said.
+    #[serde(default)]
+    pub citation_style: Option<DocumentStyle>,
+    #[serde(default)]
+    pub formatting: String,
+}
+
+/// The project's assignment details with their revision (0: never set).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct AssignmentView {
+    pub details: AssignmentDetails,
+    #[ts(type = "number")]
+    pub revision: u64,
+    #[ts(type = "number | null")]
+    pub updated_at: Option<TimestampMs>,
+}
+
+/// `assignment.set` (student): replace the project's assignment details. `expected_revision`
+/// is the revision the student saw (0 when never set); a stale one is refused.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct SetAssignment {
+    pub details: AssignmentDetails,
+    #[ts(type = "number")]
+    pub expected_revision: u64,
+}
+
 /// What happened to a segment in one version.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]

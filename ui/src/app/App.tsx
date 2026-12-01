@@ -22,6 +22,7 @@ import { ProjectActions } from "./ProjectActions.tsx";
 import { OfflineIndicator } from "./OfflineIndicator.tsx";
 import type { DocumentsApi } from "../data/documents.ts";
 import { Paper } from "./paper/Paper.tsx";
+import { ProjectDetailsDialog } from "./ProjectDetails.tsx";
 import type { CitationsApi } from "../data/citations.ts";
 import { CitationCheck } from "./CitationCheck.tsx";
 import type { AssistantApi } from "../data/assistant.ts";
@@ -79,6 +80,7 @@ export function App({ projects, sources, research, provenance, capture, packages
   const [insights, setInsights] = useState(false);
   const [citeView, setCiteView] = useState(false);
   const [mapsView, setMapsView] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
 
   const fail = useCallback((e: unknown) => setProblem(failureText(e)), []);
   const open = list.find((p) => p.id === openId) ?? null;
@@ -180,6 +182,8 @@ export function App({ projects, sources, research, provenance, capture, packages
                 {provenance ? <> · <button className="fo-link" aria-pressed={insights} onClick={() => { setInsights((v) => !v); setMapsView(false); }}>Project insights</button></> : null}
                 {maps ? <> · <button className="fo-link" aria-pressed={mapsView} onClick={() => { setMapsView((v) => !v); setInsights(false); setCiteView(false); }}>Maps</button></> : null}
                 {citations ? <> · <button className="fo-link" aria-pressed={citeView} onClick={() => { setCiteView((v) => !v); setInsights(false); setMapsView(false); }}>Citation check</button></> : null}
+                {documents ? <> · <button className="fo-link" onClick={() => setDetailsOpen(true)}>Project details</button></> : null}
+                {documents && detailsOpen ? <ProjectDetailsDialog api={documents} projectId={open.id} onClose={() => setDetailsOpen(false)} /> : null}
               </div>
               <div className="fo-label">Sources</div>
               {assets.length === 0 ? <p className="fo-muted">No files yet. Import a PDF, Word export, text, Markdown or JSON file.</p> : null}

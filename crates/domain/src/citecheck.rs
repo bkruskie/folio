@@ -263,6 +263,59 @@ pub struct DocInfo {
     pub name: String,
     pub style: Option<String>,
     pub citations: Vec<DocCitation>,
+    /// Sources credited by figures placed in the paper (an image's `sourceId`), in order.
+    pub figure_sources: Vec<String>,
+    /// Every source the paper cites or credits, in the order it first appears.
+    pub source_order: Vec<String>,
+}
+
+/// Sources credited by figures (`image` nodes naming a `sourceId`), in document order.
+pub fn figure_sources_in_body(body: &Value) -> Vec<String> {
+    fn walk(v: &Value, out: &mut Vec<String>) {
+        if v.get("type").and_then(Value::as_str) == Some("image") {
+            if let Some(s) = v.pointer("/attrs/sourceId").and_then(Value::as_str) {
+                out.push(s.to_string());
+            }
+        }
+        for x in v.get("content").and_then(Value::as_array).into_iter().flatten() {
+            walk(x, out);
+        }
+    }
+    let mut out = Vec::new();
+    walk(body, &mut out);
+    out
+}
+
+/// Sources cited (citation nodes) or credited (figures), in the order they appear.
+fn source_order_in_body(body: &Value) -> Vec<String> {
+    fn walk(v: &Value, out: &mut Vec<String>) {
+        match v.get("type").and_then(Value::as_str) {
+            Some("citation") => {
+                for s in v
+                    .pointer("/attrs/sourceIds")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                {
+                    if let Some(s) = s.as_str() {
+                        out.push(s.to_string());
+                    }
+                }
+            }
+            Some("image") => {
+                if let Some(s) = v.pointer("/attrs/sourceId").and_then(Value::as_str) {
+                    out.push(s.to_string());
+                }
+            }
+            _ => {}
+        }
+        for x in v.get("content").and_then(Value::as_array).into_iter().flatten() {
+            walk(x, out);
+        }
+    }
+    let mut out = Vec::new();
+    walk(body, &mut out);
+    out
 }
 
 fn has_documents(conn: &Connection) -> rusqlite::Result<bool> {
@@ -296,6 +349,8 @@ pub fn documents(conn: &Connection) -> rusqlite::Result<Vec<DocInfo>> {
         let body: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
         out.push(DocInfo {
             citations: citations_in_body(&id, &name, &body),
+            figure_sources: figure_sources_in_body(&body),
+            source_order: source_order_in_body(&body),
             style: settings.get("style").and_then(Value::as_str).map(str::to_string),
             id,
             name,
@@ -399,10 +454,8 @@ fn citation_order(sources: &[SourceView], docs: &[DocInfo], claim_sources: &[Str
         }
     };
     for d in docs {
-        for c in &d.citations {
-            for s in &c.source_ids {
-                add(s);
-            }
+        for s in &d.source_order {
+            add(s);
         }
     }
     for s in claim_sources {
@@ -896,6 +949,14 @@ pub fn check(conn: &Connection, style: CitationStyle) -> rusqlite::Result<Citati
             }
         }
     }
+    // A figure placed in a paper credits its source: that source is cited (and listed).
+    for d in &docs {
+        for sid in &d.figure_sources {
+            if cx.sources.contains_key(sid) {
+                cited.insert(sid.clone());
+            }
+        }
+    }
     if styles_seen.len() > 1 {
         let list = styles_seen.keys().cloned().collect::<Vec<_>>().join(", ");
         findings.push(finding(
@@ -985,6 +1046,7 @@ pub fn references(
         for c in &d.citations {
             cited.extend(c.source_ids.iter().cloned());
         }
+        cited.extend(d.figure_sources.iter().cloned());
     }
     for c in &claims {
         for l in &c.links {

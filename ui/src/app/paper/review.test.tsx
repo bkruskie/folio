@@ -85,16 +85,14 @@ describe("comment ranges", () => {
 describe("figures", () => {
   const placement = (evidence: string | null): Placement => ({
     asset_id: "ast_01a232ba910774afa1d223b5757c9fff", evidence_id: evidence, source_id: "src_01a232ba910774afa1d223b5757c9fff",
-    alt: "", missing: [], note: null, credit: "Note. From Machines and blame, by B. Abbott, 2019, Harbor Press.",
+    alt: "", missing: [], note: null, credit: "Note. From Machines and blame, by B. Abbott, 2019, Harbor Press.", label: "Figure 1",
     nodes: [
-      { type: "caption", attrs: { segmentId: "seg_01a232ba910774afa1d223b5757c9001" }, content: [{ type: "text", text: "Figure 1", marks: [{ type: "bold" }] }] },
-      { type: "image", attrs: { segmentId: "seg_01a232ba910774afa1d223b5757c9002", assetId: "ast_01a232ba910774afa1d223b5757c9fff", alt: "", evidenceId: evidence, sourceId: "src_01a232ba910774afa1d223b5757c9fff" } },
-      { type: "caption", attrs: { segmentId: "seg_01a232ba910774afa1d223b5757c9003" }, content: [
-        { type: "text", text: "Note", marks: [{ type: "italic" }] }, { type: "text", text: ". From Machines and blame." }] },
+      { type: "image", attrs: { segmentId: "seg_01a232ba910774afa1d223b5757c9002", assetId: "ast_01a232ba910774afa1d223b5757c9fff", alt: "",
+        evidenceId: evidence, sourceId: "src_01a232ba910774afa1d223b5757c9fff", figure: true, figureTitle: "Blame by year", figurePage: "45" } },
     ],
   });
 
-  test("a figure goes in after the cursor's passage with the student's alt text, kept in the contract", async () => {
+  test("a figure goes in after the cursor's passage with the student's alt text and its structure, no caption text", async () => {
     const e = await make({ type: "doc", content: [
       { type: "paragraph", attrs: { segmentId: A }, content: [{ type: "text", text: "Blame moves." }] },
       { type: "paragraph", attrs: { segmentId: B }, content: [{ type: "text", text: "Later." }] },
@@ -103,15 +101,15 @@ describe("figures", () => {
     expect(figureNumberAt(e.state.doc, e.state.doc.child(0).nodeSize)).toBe(1);
     insertPlacement(e, placement("evd_01a232ba910774afa1d223b5757c9fff"), "Bar chart of blame by year");
     const json = e.getJSON();
-    expect(json.content!.map((n) => n.type)).toEqual(["paragraph", "caption", "image", "caption", "paragraph"]);
-    const img = json.content![2]!;
-    expect(img.attrs).toMatchObject({ alt: "Bar chart of blame by year", evidenceId: "evd_01a232ba910774afa1d223b5757c9fff", sourceId: "src_01a232ba910774afa1d223b5757c9fff" });
+    expect(json.content!.map((n) => n.type)).toEqual(["paragraph", "image", "paragraph"]);
+    const img = json.content![1]!;
+    expect(img.attrs).toMatchObject({
+      alt: "Bar chart of blame by year", evidenceId: "evd_01a232ba910774afa1d223b5757c9fff", sourceId: "src_01a232ba910774afa1d223b5757c9fff",
+      figure: true, figureTitle: "Blame by year", figurePage: "45",
+    });
     expect(img.attrs!.segmentId).toMatch(/^seg_/);
-    expect(json.content![3]!.content![0]).toEqual({ type: "text", text: "Note", marks: [{ type: "italic" }] });
-    // The captions' words came from saved evidence, and the next figure is number 2.
-    const origins = pendingOrigins(e);
-    expect(origins.some((o) => o.origin.type === "pasted_internal" && o.origin.ref_id === "evd_01a232ba910774afa1d223b5757c9fff")).toBe(true);
-    expect(origins.some((o) => o.origin.type === "typed")).toBe(false);
+    // No passage was written, so no origin is claimed; the next figure is number 2.
+    expect(pendingOrigins(e).some((o) => o.origin.type === "typed")).toBe(false);
     expect(figureNumberAt(e.state.doc, e.state.doc.content.size)).toBe(2);
   });
 
@@ -119,7 +117,7 @@ describe("figures", () => {
     const e = await make({ type: "doc", content: [{ type: "paragraph", attrs: { segmentId: A }, content: [{ type: "text", text: "Text." }] }] });
     e.commands.setTextSelection(2);
     insertPlacement(e, placement(null), "");
-    expect(e.getJSON().content!.map((n) => n.type)).toEqual(["paragraph", "caption", "image", "caption"]);
+    expect(e.getJSON().content!.map((n) => n.type)).toEqual(["paragraph", "image"]);
     expect(pendingOrigins(e)).toEqual([]);
   });
 });

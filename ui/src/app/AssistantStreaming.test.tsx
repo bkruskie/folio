@@ -46,6 +46,7 @@ function fakeCore(script: Script, report?: ModelTestReport) {
         return s;
       }
       if (cmd.command_type === "assistant.stop") { const s = stopped; stopped = null; s?.(); return { stopped: Boolean(s) }; }
+      if (cmd.command_type === "assistant.review_comments") return { proposed: [{}], refused: [] };
       return {};
     },
     assistantAsk: async (cmd) => {
@@ -136,7 +137,7 @@ describe("Assistant streaming and modes", () => {
     const user = userEvent.setup();
     render(<AssistantPanel api={assistantFrom(t)} projectId={PID} assets={[]} />);
     await user.click(screen.getByRole("tab", { name: "Review" }));
-    await user.type(screen.getByLabelText(/Assignment instructions/), "Use two sources.");
+    await user.type(screen.getByLabelText(/Other instructions for this question only/), "Use two sources.");
     await user.click(screen.getByRole("button", { name: "Review my paper" }));
     const ask = sent.find((c) => c.command_type === "assistant.ask")!;
     expect(ask.payload).toMatchObject({ session_id: SID, instructions: "Use two sources." });
@@ -149,6 +150,12 @@ describe("Assistant streaming and modes", () => {
     expect(within(f).getByText("Problem")).toBeInTheDocument();
     expect(within(f).getByText("Whole paper")).toBeInTheDocument();
     expect(screen.queryByLabelText("Suggested wording")).not.toBeInTheDocument();
+    // The paragraph finding can become a comment the assistant proposes, when the student asks.
+    expect(within(f).getAllByRole("button", { name: "Suggest as a comment" })).toHaveLength(1);
+    await user.click(within(f).getByRole("button", { name: "Suggest as a comment" }));
+    expect(await within(f).findByText(/1 comment suggested on your paper/)).toBeInTheDocument();
+    const rc = sent.find((c) => c.command_type === "assistant.review_comments")!;
+    expect(rc.payload).toEqual({ session_id: SID, message_id: "msg_01a232ba910774afa1d223b5757c9f02", findings: [0] });
   });
 
   test("testing a role shows the time measured and only the figures the runtime reported", async () => {

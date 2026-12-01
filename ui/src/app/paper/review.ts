@@ -9,10 +9,62 @@ import { Extension, Node, mergeAttributes } from "@tiptap/core";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import type { FigureCaption } from "../../data/review.ts";
 
-export interface ImageAttrs { assetId: string; alt: string; evidenceId: string | null; sourceId: string | null }
-/** How the paper turns an image's ids into something to show (set by the paper). */
-export interface ImageStorage { resolve: ((a: ImageAttrs) => Promise<string>) | null }
+export interface ImageAttrs {
+  assetId: string; alt: string; evidenceId: string | null; sourceId: string | null;
+  /** A figure stored as structure: numbered by its place, credited in the paper's style. */
+  figure: boolean; figureTitle: string | null; figurePage: string | null;
+}
+/** How the paper turns an image's ids into something to show, and a figure's structure into
+ *  its label and credit (set by the paper; the core renders both). */
+export interface ImageStorage {
+  resolve: ((a: ImageAttrs) => Promise<string>) | null;
+  caption: ((a: ImageAttrs, number: number) => Promise<FigureCaption>) | null;
+  /** Figure views to redraw when the order of figures or the paper's style changes. */
+  views: Set<() => void>;
+}
+
+/** The figure's label and credit as DOM: APA above (label, title) and below (note); other
+ *  styles one line below. The words are the core's (crates/cite). */
+export function drawCaption(c: FigureCaption, above: HTMLElement, below: HTMLElement): void {
+  above.replaceChildren();
+  below.replaceChildren();
+  const runs = (el: HTMLElement) => {
+    for (const r of c.credit_runs ?? []) {
+      const n = r.italic ? document.createElement("em") : document.createElement("span");
+      n.textContent = r.text;
+      el.appendChild(n);
+    }
+  };
+  if (c.above) {
+    const label = document.createElement("strong");
+    label.textContent = c.label;
+    above.appendChild(label);
+    if (c.title) {
+      above.appendChild(document.createElement("br"));
+      const t = document.createElement("em");
+      t.textContent = c.title;
+      above.appendChild(t);
+    }
+    runs(below);
+  } else {
+    below.append(`${c.label} ${c.title ? `${c.title.replace(/\.$/, "")}. ` : ""}`);
+    if (c.by_reference && c.credit_runs) below.append("Reproduced from [reference number].");
+    else runs(below);
+  }
+  if (c.note) {
+    const n = document.createElement("div");
+    n.className = "fo-figure-status";
+    n.textContent = c.note;
+    below.appendChild(n);
+  } else if (c.missing.length) {
+    const n = document.createElement("div");
+    n.className = "fo-figure-status";
+    n.textContent = `The source has no ${c.missing.join(", ")}; the credit leaves it out.`;
+    below.appendChild(n);
+  }
+}
 
 export const FigureImage = Node.create<object, ImageStorage>({
   name: "image",
@@ -21,7 +73,7 @@ export const FigureImage = Node.create<object, ImageStorage>({
   draggable: true,
   selectable: true,
   addStorage() {
-    return { resolve: null };
+    return { resolve: null, caption: null, views: new Set() };
   },
   addAttributes() {
     const plain = (name: string, html: string, fallback: string | null) => ({
@@ -34,6 +86,13 @@ export const FigureImage = Node.create<object, ImageStorage>({
       alt: plain("alt", "alt", ""),
       evidenceId: plain("evidenceId", "data-evidence", null),
       sourceId: plain("sourceId", "data-source", null),
+      figure: {
+        default: false,
+        parseHTML: (el: HTMLElement) => el.hasAttribute("data-figure"),
+        renderHTML: (a: Record<string, unknown>) => (a.figure ? { "data-figure": "" } : {}),
+      },
+      figureTitle: plain("figureTitle", "data-figure-title", null),
+      figurePage: plain("figurePage", "data-figure-page", null),
     };
   },
   parseHTML() {
@@ -42,35 +101,108 @@ export const FigureImage = Node.create<object, ImageStorage>({
   renderHTML({ HTMLAttributes }) {
     return ["img", mergeAttributes(HTMLAttributes, { class: "fo-figure-img" })];
   },
+  addProseMirrorPlugins() {
+    const storage = this.storage;
+    // When the paper changes, every figure's number may change: redraw them.
+    return [new Plugin({
+      key: new PluginKey("folioFigureNumbers"),
+      view: () => ({
+        update: (view, prev) => { if (!view.state.doc.eq(prev.doc)) for (const v of storage.views) v(); },
+      }),
+    })];
+  },
   addNodeView() {
-    return ({ node, editor }) => {
-      const a = node.attrs as ImageAttrs;
+    return ({ node: initial, editor, getPos }) => {
+      let node = initial;
+      const storage = (editor.storage as unknown as { image: ImageStorage }).image;
       const dom = document.createElement("div");
       dom.className = "fo-figure";
       dom.setAttribute("data-segment-id", String(node.attrs.segmentId ?? ""));
+      const above = document.createElement("div");
+      above.className = "fo-figure-caption";
       const img = document.createElement("img");
-      img.alt = a.alt ?? "";
       img.className = "fo-figure-img";
-      dom.appendChild(img);
+      const below = document.createElement("div");
+      below.className = "fo-figure-caption";
       const status = document.createElement("div");
       status.className = "fo-figure-status";
-      status.textContent = "Loading the picture…";
-      dom.appendChild(status);
-      if (!a.alt) {
-        const warn = document.createElement("div");
-        warn.className = "fo-figure-status";
-        warn.textContent = "No alt text yet: describe the figure in Glass Screen (Your description) and place it again.";
-        dom.appendChild(warn);
+      const alt = document.createElement("div");
+      alt.className = "fo-figure-status";
+      const tools = document.createElement("div");
+      tools.className = "fo-figure-tools";
+      dom.append(above, img, status, alt, below, tools);
+
+      const a = () => node.attrs as ImageAttrs;
+      const position = () => (typeof getPos === "function" ? getPos() : undefined);
+      let drawn = "";
+      const drawCaptionNow = () => {
+        if (!a().figure) { above.replaceChildren(); below.replaceChildren(); return; }
+        const pos = position();
+        const number = pos == null ? 1 : figureNumberAt(editor.state.doc, pos);
+        const key = `${number}:${JSON.stringify(a())}`;
+        if (!storage.caption) { below.textContent = "Captions are shown in the desktop app."; return; }
+        if (key === drawn) return;
+        drawn = key;
+        storage.caption(a(), number).then(
+          (c) => { if (drawn === key) drawCaption(c, above, below); },
+          () => { if (drawn === key) below.textContent = "Folio could not write this figure's caption."; },
+        );
+      };
+      const redraw = () => { drawn = ""; drawCaptionNow(); };
+      const drawAll = () => {
+        img.alt = a().alt ?? "";
+        alt.textContent = a().alt ? "" : "No alt text yet: describe the figure in Glass Screen (Your description) and place it again.";
+        drawCaptionNow();
+      };
+      // The student's title is edited here; the label and credit are never typed.
+      if (node.attrs.figure) {
+        const edit = document.createElement("button");
+        edit.type = "button";
+        edit.className = "fo-link";
+        edit.textContent = "Edit title";
+        edit.addEventListener("click", () => {
+          const input = document.createElement("input");
+          input.className = "fo-figure-title-input";
+          input.setAttribute("aria-label", "Figure title");
+          input.maxLength = 500;
+          input.value = a().figureTitle ?? "";
+          const done = (save: boolean) => {
+            const pos = position();
+            if (save && pos != null && input.value.trim() !== (a().figureTitle ?? "")) {
+              editor.view.dispatch(editor.state.tr.setNodeAttribute(pos, "figureTitle", input.value.trim()));
+            }
+            tools.replaceChildren(edit);
+          };
+          input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); done(true); } if (e.key === "Escape") done(false); });
+          input.addEventListener("blur", () => done(true));
+          tools.replaceChildren(input);
+          input.focus();
+        });
+        tools.appendChild(edit);
       }
-      const resolve = (editor.storage as unknown as { image: ImageStorage }).image.resolve;
-      if (!resolve) status.textContent = "Pictures are shown in the desktop app.";
+
+      status.textContent = "Loading the picture…";
+      if (!storage.resolve) status.textContent = "Pictures are shown in the desktop app.";
       else {
-        resolve(a).then(
+        storage.resolve(a()).then(
           (url) => { img.src = url; status.remove(); },
           () => { status.textContent = "This picture could not be shown."; },
         );
       }
-      return { dom };
+      drawAll();
+      storage.views.add(redraw);
+      return {
+        dom,
+        update: (next) => {
+          if (next.type !== node.type || next.attrs.assetId !== node.attrs.assetId || next.attrs.evidenceId !== node.attrs.evidenceId) return false;
+          node = next;
+          drawAll();
+          return true;
+        },
+        stopEvent: (e) => e.target instanceof HTMLInputElement || (e.target instanceof HTMLButtonElement && tools.contains(e.target)),
+        ignoreMutation: () => true,
+        destroy: () => { storage.views.delete(redraw); },
+      };
     };
   },
 });
@@ -207,7 +339,7 @@ export const CommentMarks = Extension.create({
 // ---------------------------------------------------------------------------------------------
 // Placing a figure
 
-/** The number the next figure gets when placed at `pos`: the pictures before it, plus one. */
+/** A figure's number at `pos`: the pictures before it, plus one (counted, never stored). */
 export function figureNumberAt(doc: PMNode, pos: number): number {
   let n = 0;
   doc.descendants((node, p) => {

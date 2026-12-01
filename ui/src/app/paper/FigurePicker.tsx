@@ -1,5 +1,7 @@
-// Place a Glass Screen figure (or a whole picture source) in the paper: the picture, its label
-// and the student's title, and the credit written by the citation engine in the paper's style.
+// Place a Glass Screen figure (or a whole picture source) in the paper: one image node carrying
+// the student's title, the printed page and the source it credits. Its label is numbered by its
+// place and its credit written by the citation engine in the paper's style whenever the paper
+// is shown or exported, so figures renumber when moved and credits follow a change of style.
 // The alt text is the student's own description; a model's reading is shown only as a
 // suggestion, and goes into the alt text only if the student copies it.
 import { useEffect, useMemo, useState } from "react";
@@ -110,7 +112,7 @@ export function FigurePicker({ api, editor, evidence, style, onDone, onProblem }
           </>
       ) : (
         <form className="fo-figure-form" onSubmit={(e) => { e.preventDefault(); void insert(); }}>
-          <div className="fo-muted">{choice.kind === "figure" ? choice.label : choice.a.name} · Figure {number}
+          <div className="fo-muted">{choice.kind === "figure" ? choice.label : choice.a.name} · {preview?.label ?? `Figure ${number}`} here (numbered by its place)
             {" "}<button type="button" className="fo-link" onClick={() => setChoice(null)}>Choose another</button></div>
           <label className="fo-field"><span>Title</span>
             <input value={title} maxLength={500} onChange={(e) => setTitle(e.target.value)} placeholder="What the figure shows" autoFocus /></label>
