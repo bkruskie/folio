@@ -210,7 +210,10 @@ jobs:
           npm run build
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Library crates
-        run: cargo test --workspace --exclude folio
+        run: |
+          cargo test --workspace --exclude folio --exclude inference
+          # No model server on macOS yet: run the inference tests that need none.
+          cargo test -p inference --lib --test backends --test streaming
       - name: App tests that need no model server (packages, backups, network, restore)
         run: cargo test -p folio --test packages --test network --test backup_restore --test commands_allowed --test journey_mode
       - name: Contracts regenerate identically on macOS
