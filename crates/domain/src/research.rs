@@ -95,7 +95,7 @@ pub fn grant(policy: &mut Policy) {
     // Values read from a file or fetched online are recorded by Folio itself, never by the window.
     policy.grant(SOURCE_DETECTED, &[ActorClass::System]);
     // The assistant may only propose.
-    policy.grant(EVIDENCE_PROPOSE, &[ActorClass::Assistant]);
+    policy.grant(EVIDENCE_PROPOSE, &[ActorClass::Assistant, ActorClass::System]);
 }
 
 pub fn register(core: &mut Core) {
@@ -934,8 +934,17 @@ fn evidence_observe(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, 
 
 fn evidence_propose(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvelope> {
     let p: ProposeEvidence = decode(ctx, payload, "The proposed evidence")?;
-    let csm::Actor::Assistant { session_id } = ctx.actor().clone() else {
-        return Err(ctx.error(ErrorCode::AuthDenied, "Only the assistant proposes evidence."));
+    // The assistant proposes inside a session; Folio itself proposes a passage the student
+    // selected in their browser (Folio Capture). Either way it waits for the student.
+    let author = match ctx.actor().clone() {
+        csm::Actor::Assistant { session_id } => EvidenceAuthor::Assistant { session_id },
+        csm::Actor::System => EvidenceAuthor::Capture,
+        _ => {
+            return Err(ctx.error(
+                ErrorCode::AuthDenied,
+                "Only the assistant or Folio Capture proposes evidence.",
+            ))
+        }
     };
     if p.kind == EvidenceKind::Observation {
         return Err(invalid(
@@ -964,7 +973,7 @@ fn evidence_propose(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, 
                 QuoteCheck::NotFound
             }),
             note,
-            author: EvidenceAuthor::Assistant { session_id },
+            author,
             state: EvidenceState::Proposed,
         },
     )

@@ -32,6 +32,13 @@ pub const UNARCHIVE: &str = "project.unarchive";
 pub const OPEN: &str = "project.open";
 pub const DELETE: &str = "project.delete";
 pub const RESTORE: &str = "project.restore";
+/// Copy a project (database snapshot and files) as a new project.
+pub const DUPLICATE: &str = "project.duplicate";
+/// Register a project unpacked and checked by trusted code (`archive::unpack`) from a `.folio`
+/// package or a backup. Host-only: the window never names folders.
+pub const IMPORT_UNPACKED: &str = "project.import_unpacked";
+/// Record that a package of a project was written (an export or an automatic backup). Host-only.
+pub const PACKAGE_WRITTEN: &str = "project.package_written";
 
 const PROJECTS_DIR: &str = "projects";
 const STAGING: &str = ".staging";
@@ -62,9 +69,21 @@ pub const REGISTRY_V1: Migration = Migration {
 
 /// Only the user manages projects. Agents and capabilities never create, delete or restore them.
 pub fn grant(policy: &mut Policy) {
-    for c in [CREATE, RENAME, ARCHIVE, UNARCHIVE, OPEN, DELETE, RESTORE] {
+    for c in [
+        CREATE,
+        RENAME,
+        ARCHIVE,
+        UNARCHIVE,
+        OPEN,
+        DELETE,
+        RESTORE,
+        DUPLICATE,
+        IMPORT_UNPACKED,
+    ] {
         policy.grant(c, &[ActorClass::User]);
     }
+    // Automatic backups are Folio's own act; exports are the student's.
+    policy.grant(PACKAGE_WRITTEN, &[ActorClass::User, ActorClass::System]);
 }
 
 pub fn register(core: &mut Core) {
@@ -79,7 +98,10 @@ pub fn register(core: &mut Core) {
         .register(app(UNARCHIVE, unarchive))
         .register(app(OPEN, mark_opened))
         .register(app(DELETE, delete))
-        .register(app(RESTORE, restore));
+        .register(app(RESTORE, restore))
+        .register(app(DUPLICATE, duplicate))
+        .register(app(IMPORT_UNPACKED, import_unpacked))
+        .register(app(PACKAGE_WRITTEN, package_written));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -595,6 +617,214 @@ fn restore(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnve
     let summary = summary_of(ctx, meta.project_id)?;
     emit(ctx, "project.restored", &summary)?;
     to_value(ctx, &summary)
+}
+
+/// A new, unused staging folder for trusted code to unpack a package into. Leftovers are tidied
+/// by [`reconcile`] at start-up.
+pub fn new_staging(root: &Path) -> PathBuf {
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or_default();
+    projects_dir(root).join(STAGING).join(format!("unpacked-{stamp}"))
+}
+
+fn valid_staging(s: &str) -> bool {
+    s.strip_prefix("unpacked-")
+        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// A name not used by any project: `name`, else `name (suffix)`, `name (suffix 2)`…
+fn free_name(ctx: &HandlerCtx<'_>, name: &str, suffix: &str) -> Result<String, ErrorEnvelope> {
+    if ensure_name_free(ctx, name, None).is_ok() {
+        return Ok(name.to_string());
+    }
+    for n in 1..1000 {
+        let base: String = name.chars().take(NAME_MAX - suffix.len() - 8).collect();
+        let candidate = if n == 1 {
+            format!("{base} ({suffix})")
+        } else {
+            format!("{base} ({suffix} {n})")
+        };
+        if ensure_name_free(ctx, &candidate, None).is_ok() {
+            return Ok(candidate);
+        }
+    }
+    Err(ctx.error(
+        ErrorCode::ValidationPayload,
+        "Choose a different name. Nothing was changed.",
+    ))
+}
+
+/// Register a checked folder as a new project inside the command's transaction and move it into
+/// place; undone if the command does not commit. Never overwrites an existing project.
+fn adopt_folder(
+    ctx: &mut HandlerCtx<'_>,
+    staging: &Path,
+    id: Id<kinds::Project>,
+    name: &str,
+) -> Result<ProjectSummary, ErrorEnvelope> {
+    let root = root(ctx)?;
+    let fin = project_dir(&root, id);
+    if fin.exists() {
+        return Err(ctx.error(
+            ErrorCode::StorageIo,
+            "A project folder with this identity already exists. Nothing was changed.",
+        ));
+    }
+    let now = csm::now_ms();
+    ctx.tx()
+        .execute(
+            "INSERT INTO projects (id, name, name_key, status, revision, created_at, updated_at)
+             VALUES (?1, ?2, ?3, 'active', 1, ?4, ?4)",
+            params![id.to_string(), name, name_key(name), now],
+        )
+        .map_err(|e| write_err(ctx, e))?;
+    fs::rename(staging, &fin).map_err(|e| {
+        tracing::error!(error = %e, "could not move a project into place");
+        ctx.error(
+            ErrorCode::StorageIo,
+            "Could not place the project's files. Nothing was changed.",
+        )
+    })?;
+    let undo = fin.clone();
+    ctx.on_abort(move || {
+        let _ = remove_tree(&undo);
+    });
+    summary_of(ctx, id)
+}
+
+fn duplicate(ctx: &mut HandlerCtx<'_>, _payload: &Value) -> Result<Value, ErrorEnvelope> {
+    let from = target_project(ctx)?;
+    let root = root(ctx)?;
+    let id: Id<kinds::Project> = Id::new();
+    let staging = projects_dir(&root).join(STAGING).join(id.to_string());
+    let src = project_dir(&root, from.id);
+    let copied = (|| -> std::io::Result<()> {
+        fs::create_dir_all(staging.join("backups"))?;
+        // A consistent snapshot of the database, even while the project is open.
+        let s = Connection::open(src.join(DB_FILE)).map_err(std::io::Error::other)?;
+        let mut d = Connection::open(staging.join(DB_FILE)).map_err(std::io::Error::other)?;
+        rusqlite::backup::Backup::new(&s, &mut d)
+            .and_then(|b| b.run_to_completion(256, std::time::Duration::ZERO, None))
+            .map_err(std::io::Error::other)?;
+        drop(d);
+        if src.join("blobs").is_dir() {
+            copy_tree(&src.join("blobs"), &staging.join("blobs"))?;
+        } else {
+            fs::create_dir_all(staging.join("blobs"))?;
+        }
+        Ok(())
+    })();
+    if let Err(e) = copied {
+        let _ = remove_tree(&staging);
+        tracing::error!(error = %e, "could not copy a project");
+        return Err(ctx.error(
+            ErrorCode::StorageIo,
+            "Could not copy the project's files. Nothing was created.",
+        ));
+    }
+    let name = free_name(ctx, &from.name, "copy").inspect_err(|_| {
+        let _ = remove_tree(&staging);
+    })?;
+    let summary = adopt_folder(ctx, &staging, id, &name).inspect_err(|_| {
+        let _ = remove_tree(&staging);
+    })?;
+    let body = json!({ "project": summary, "from": from.id });
+    ctx.emit(
+        "project.duplicated",
+        Some(id.to_string()),
+        Some(summary.revision),
+        body.clone(),
+    );
+    Ok(body)
+}
+
+fn import_unpacked(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvelope> {
+    let bad = |ctx: &HandlerCtx<'_>| {
+        ctx.error(
+            ErrorCode::ValidationPayload,
+            "The import request was incomplete. Nothing was imported.",
+        )
+    };
+    let staging_name = payload["staging"]
+        .as_str()
+        .filter(|s| valid_staging(s))
+        .ok_or_else(|| bad(ctx))?;
+    let wanted_id: Id<kinds::Project> = payload["project_id"]
+        .as_str()
+        .and_then(|s| s.parse().ok())
+        .ok_or_else(|| bad(ctx))?;
+    let name = valid_name(ctx, payload["name"].as_str().unwrap_or(""))?;
+    let from = match payload["from"].as_str() {
+        Some(f @ ("package" | "backup")) => f.to_string(),
+        _ => return Err(bad(ctx)),
+    };
+    let fingerprint = payload["fingerprint"]
+        .as_str()
+        .unwrap_or("")
+        .chars()
+        .take(64)
+        .collect::<String>();
+    let root = root(ctx)?;
+    let staging = projects_dir(&root).join(STAGING).join(staging_name);
+    if !staging.join(DB_FILE).is_file() {
+        return Err(ctx.error(
+            ErrorCode::NotFoundRecord,
+            "The unpacked project is gone. Nothing was imported.",
+        ));
+    }
+    // Never overwrite: a project with this identity already here is imported as a new one.
+    let id = if summary_of(ctx, wanted_id).is_ok() || project_dir(&root, wanted_id).exists() {
+        Id::new()
+    } else {
+        wanted_id
+    };
+    let suffix = if from == "backup" { "restored" } else { "imported" };
+    let name = free_name(ctx, &name, suffix)?;
+    let summary = adopt_folder(ctx, &staging, id, &name)?;
+    let body =
+        json!({ "project": summary, "from": from, "original_id": wanted_id, "fingerprint": fingerprint });
+    ctx.emit(
+        "project.imported",
+        Some(id.to_string()),
+        Some(summary.revision),
+        body.clone(),
+    );
+    Ok(body)
+}
+
+fn package_written(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvelope> {
+    let p: csm::PackageInfo = decode(ctx, &payload["package"])?;
+    let kind = match payload["kind"].as_str() {
+        Some(k @ ("export" | "backup")) => k,
+        _ => {
+            return Err(ctx.error(
+                ErrorCode::ValidationPayload,
+                "Say whether this was an export or a backup.",
+            ))
+        }
+    };
+    let file_name: String = payload["file_name"]
+        .as_str()
+        .unwrap_or("")
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(200)
+        .collect();
+    summary_of(ctx, p.project_id)?;
+    // The file's name only, never its folder; the password never reaches a command.
+    let body = json!({
+        "project_id": p.project_id, "file_name": file_name, "bytes": p.bytes, "encrypted": p.encrypted,
+        "events": p.events, "fingerprint": p.fingerprint, "record_intact": p.record_intact,
+    });
+    let event = if kind == "export" {
+        "project.exported"
+    } else {
+        "project.backed_up"
+    };
+    ctx.emit(event, Some(p.project_id.to_string()), None, body.clone());
+    Ok(body)
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -40,7 +40,7 @@ const MAX_NOTE: usize = 2_000;
 
 /// Project-database migration: relevance decisions and suggestions.
 pub const CITECHECK_V1: Migration = Migration {
-    version: 9,
+    version: 12,
     name: "citation_relevance",
     sql: "
         CREATE TABLE citation_relevance (
