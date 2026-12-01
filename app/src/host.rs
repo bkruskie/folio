@@ -1151,6 +1151,27 @@ impl CoreHost {
                 })?;
                 encode(domain::provenance::trace(db.conn(), id)?)
             }
+            // Research maps (Phase 5): read-only graphs and a timeline of existing records.
+            "maps.evidence" | "maps.argument" | "maps.sources" => {
+                let db = core.project_db().ok_or_else(no_project)?;
+                let g = match name {
+                    "maps.evidence" => domain::maps::evidence_map(db.conn()),
+                    "maps.argument" => domain::maps::argument_map(db.conn()),
+                    _ => domain::maps::source_map(db.conn()),
+                };
+                encode(g.map_err(|_| internal("Could not draw this map."))?)
+            }
+            "maps.timeline" => {
+                let db = core.project_db().ok_or_else(no_project)?;
+                let limit = args["writing_limit"]
+                    .as_u64()
+                    .map(|n| n.clamp(1, 20_000) as u32)
+                    .unwrap_or(domain::maps::DEFAULT_WRITING_LIMIT);
+                encode(
+                    domain::maps::timeline(db.conn(), csm::now_ms(), limit)
+                        .map_err(|_| internal("Could not draw the timeline."))?,
+                )
+            }
             "learning.view" => {
                 let db = core.project_db().ok_or_else(no_project)?;
                 encode(
@@ -2483,6 +2504,67 @@ mod tests {
                 .expect_err("no session")
                 .code,
             ErrorCode::NotFoundRecord
+        );
+    }
+
+    #[test]
+    fn the_research_maps_are_read_only_queries_of_the_open_project() {
+        let (_d, h) = host();
+        assert!(h.query("maps.evidence", &Value::Null).is_err(), "no project open");
+        let (created, _) = h
+            .execute(command("project.create", json!({"name": "Maps"}), None, 1))
+            .expect("create");
+        let id = created["id"].as_str().expect("id").to_string();
+        h.execute(command("project.open", json!({}), Some((&id, None)), 2))
+            .expect("open");
+        let (src, _) = h
+            .execute(in_project(
+                command(
+                    "source.create",
+                    json!({"kind": "book", "fields": {"title": "Machines and blame"}}),
+                    None,
+                    3,
+                ),
+                &id,
+            ))
+            .expect("source");
+        let src = src["id"].as_str().expect("id").to_string();
+        let (claim, _) = h
+            .execute(in_project(
+                command(
+                    "claim.create",
+                    json!({"text": "Blame follows design.", "kind": "argument", "evidence": []}),
+                    None,
+                    4,
+                ),
+                &id,
+            ))
+            .expect("claim");
+        let claim = claim["id"].as_str().expect("id").to_string();
+        let before = h.query("record.verify", &Value::Null).expect("verify")["events"].clone();
+
+        let ev = h.query("maps.evidence", &Value::Null).expect("evidence map");
+        assert_eq!(ev["nodes"][0]["id"], json!(claim));
+        assert_eq!(ev["nodes"][0]["kind"], json!("claim"));
+        let arg = h.query("maps.argument", &Value::Null).expect("argument map");
+        assert_eq!(arg["nodes"][0]["claim_kind"], json!("argument"));
+        let sm = h.query("maps.sources", &Value::Null).expect("source map");
+        assert_eq!(sm["nodes"][0]["id"], json!(src));
+        assert_eq!(sm["nodes"][0]["flags"], json!(["not_cited"]));
+        assert!(sm["notes"][0].as_str().expect("note").starts_with("No paper yet"));
+        let tl = h
+            .query("maps.timeline", &json!({"writing_limit": 10}))
+            .expect("timeline");
+        assert!(tl["items"]
+            .as_array()
+            .expect("items")
+            .iter()
+            .any(|i| i["lane"] == json!("sources") && i["record_id"] == json!(src)));
+        assert_eq!(tl["truncated"], json!(false));
+        // Reading a map writes nothing to the record.
+        assert_eq!(
+            h.query("record.verify", &Value::Null).expect("verify")["events"],
+            before
         );
     }
 
