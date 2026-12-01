@@ -156,6 +156,69 @@ fn export_source_json_dialog(app: tauri::AppHandle, asset_id: String) {
         });
 }
 
+/// Event the window hears after a paper export: `{ ok: true, file_name, bytes, format }` or
+/// `{ ok: false, summary }`. Carries the file's name only, never its folder.
+pub const DOCUMENT_EXPORTED: &str = "document://exported";
+
+/// Opens the system's save dialog and writes a paper as DOCX, PDF, HTML, Markdown or plain text
+/// where the user chose. The window names the document and the format, never a path. If the
+/// editor has not created the document yet, says "No document yet" without opening a dialog.
+#[tauri::command]
+fn export_document_dialog(
+    app: tauri::AppHandle,
+    host: tauri::State<'_, CoreHost>,
+    document_id: String,
+    format: String,
+) -> Result<(), String> {
+    use tauri_plugin_dialog::DialogExt;
+    let Some(fmt) = export::Format::parse(&format) else {
+        return Err("Folio cannot export to that format.".into());
+    };
+    // Check there is something to export before asking where to put it.
+    let (name, _) = host.export_document(&document_id, fmt).map_err(|e| e.summary)?;
+    let safe: String = name
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || c == ' ' || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let safe = if safe.trim().is_empty() {
+        "Paper".to_string()
+    } else {
+        safe.trim().to_string()
+    };
+    let handle = app.clone();
+    app.dialog()
+        .file()
+        .set_title("Export your paper")
+        .set_file_name(format!("{safe}.{}", fmt.extension()))
+        .add_filter(fmt.label(), &[fmt.extension()])
+        .save_file(move |picked| {
+            let Some(path) = picked.and_then(|p| p.into_path().ok()) else {
+                return;
+            };
+            let Some(host) = handle.try_state::<CoreHost>() else {
+                return;
+            };
+            let file_name = path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let said = match host.export_document_to(&document_id, fmt, &path) {
+                Ok(bytes) => {
+                    json!({ "ok": true, "file_name": file_name, "bytes": bytes, "format": fmt.extension() })
+                }
+                Err(e) => json!({ "ok": false, "summary": e.summary }),
+            };
+            let _ = handle.emit(DOCUMENT_EXPORTED, said);
+        });
+    Ok(())
+}
+
 /// Event the window listens on for model runtime state (`RuntimeStatus`).
 pub const RUNTIME_EVENT: &str = "runtime://status";
 
@@ -476,6 +539,7 @@ pub fn run() {
             import_dialog,
             add_model_dialog,
             export_source_json_dialog,
+            export_document_dialog,
             identify_file_dialog,
             open_models_folder,
             pick_label_image,

@@ -22,6 +22,7 @@ fn main() {
             "add_model_dialog",
             "open_models_folder",
             "export_source_json_dialog",
+            "export_document_dialog",
             "identify_file_dialog",
             "pick_label_image",
             "smoke_import_fixture",

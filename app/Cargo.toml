@@ -29,6 +29,8 @@ obs = { path = "../crates/obs" }
 runtime = { path = "../crates/runtime" }
 extractor = { path = "../crates/extractor" }
 inference = { path = "../crates/inference" }
+cite = { path = "../crates/cite" }
+export = { path = "../crates/export" }
 rusqlite.workspace = true
 sha2.workspace = true
 hex.workspace = true
