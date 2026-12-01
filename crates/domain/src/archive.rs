@@ -315,7 +315,8 @@ pub fn export(
         }
         tx.commit()?;
         drop(out);
-        fs::File::open(&part)?.sync_all()?;
+        // Windows flushes only through a handle opened for writing (FlushFileBuffers).
+        fs::OpenOptions::new().write(true).open(&part)?.sync_all()?;
         fs::rename(&part, dest)?;
         Ok(PackageInfo {
             format: FORMAT.into(),
