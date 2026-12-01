@@ -421,6 +421,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "cite"
+version = "0.1.0"
+dependencies = [
+ "csm",
+]
+
+[[package]]
 name = "combine"
 version = "4.6.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -825,6 +832,7 @@ version = "0.1.0"
 dependencies = [
  "argon2",
  "chacha20poly1305",
+ "cite",
  "csm",
  "extractor",
  "getrandom 0.3.4",
@@ -931,6 +939,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "export"
+version = "0.1.0"
+dependencies = [
+ "cite",
+ "csm",
+ "extractor",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "extractor"
 version = "0.1.0"
 dependencies = [
@@ -1011,8 +1030,10 @@ checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
 name = "folio"
 version = "0.1.0"
 dependencies = [
+ "cite",
  "csm",
  "domain",
+ "export",
  "extractor",
  "getrandom 0.3.4",
  "hex",

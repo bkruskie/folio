@@ -22,6 +22,7 @@ fn main() {
             "add_model_dialog",
             "open_models_folder",
             "export_source_json_dialog",
+            "export_document_dialog",
             "export_package_dialog",
             "import_package_dialog",
             "import_package_unlock",

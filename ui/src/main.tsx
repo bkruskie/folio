@@ -11,6 +11,7 @@ import { provenanceFrom, type ProvenanceApi } from "./data/provenance.ts";
 import { captureFrom, type CaptureApi } from "./data/capture.ts";
 import { packagesFrom, type PackagesApi } from "./data/packages.ts";
 import { documentsFrom, type DocumentsApi } from "./data/documents.ts";
+import { citationsFrom, type CitationsApi } from "./data/citations.ts";
 import { watchStateMotion } from "./motion/watch.ts";
 
 const root = document.getElementById("root");
@@ -27,6 +28,7 @@ let provenance: ProvenanceApi | null = null;
 let capture: CaptureApi | null = null;
 let packages: PackagesApi | null = null;
 let documents: DocumentsApi | null = null;
+let citations: CitationsApi | null = null;
 if (core.kind === "connected") {
   const { tauriTransport } = await import("./data/tauri.ts");
   settings = settingsFrom(tauriTransport);
@@ -37,6 +39,7 @@ if (core.kind === "connected") {
   capture = captureFrom(tauriTransport);
   packages = packagesFrom(tauriTransport);
   documents = documentsFrom(tauriTransport);
+  citations = citationsFrom(tauriTransport);
 }
 
 watchStateMotion(document.body);
@@ -44,7 +47,7 @@ watchStateMotion(document.body);
 createRoot(root).render(
   <StrictMode>
     {projects?.kind === "core"
-      ? <App projects={projects} sources={sources} research={research} provenance={provenance} capture={capture} packages={packages} documents={documents} />
+      ? <App projects={projects} sources={sources} research={research} provenance={provenance} capture={capture} packages={packages} documents={documents} citations={citations} />
       : <App unavailable={core.kind === "unavailable" ? core.reason : "The Folio core is not connected."} />}
   </StrictMode>,
 );

@@ -145,6 +145,7 @@ impl CoreHost {
         models::grant(&mut policy);
         research::grant(&mut policy);
         domain::claims::grant(&mut policy);
+        domain::citecheck::grant(&mut policy);
         domain::provenance::grant(&mut policy);
         domain::learning::grant(&mut policy);
         domain::capture::grant(&mut policy);
@@ -157,6 +158,7 @@ impl CoreHost {
         models::register(&mut core);
         research::register(&mut core);
         domain::claims::register(&mut core);
+        domain::citecheck::register(&mut core);
         domain::provenance::register(&mut core);
         domain::learning::register(&mut core);
         domain::capture::register(&mut core);
@@ -620,6 +622,93 @@ impl CoreHost {
         Ok(text.len() as u64)
     }
 
+    /// A paper written out in `format`, read from the editor's `documents` table: its body,
+    /// settings, the sources it may cite and the bytes of its images. "No document yet" when the
+    /// table or the document does not exist.
+    pub fn export_document(
+        &self,
+        document_id: &str,
+        format: export::Format,
+    ) -> Result<(String, Vec<u8>), ErrorEnvelope> {
+        let core = self.core.lock().map_err(|_| stopped())?;
+        let db = core.project_db().ok_or_else(no_project)?;
+        let conn = db.conn();
+        let (name, settings, body) = domain::citecheck::document_body(conn, document_id)
+            .map_err(|_| internal("Could not read the document."))?
+            .ok_or_else(|| {
+                ErrorEnvelope::new(
+                    ErrorCode::NotFoundRecord,
+                    "No document yet. Write your paper in the editor first; nothing was exported.",
+                    "export",
+                )
+            })?;
+        let sources: Vec<cite::Source> = research::sources(conn)
+            .map_err(|_| internal("Could not read the sources."))?
+            .into_iter()
+            .map(|s| cite::Source {
+                key: s.id.to_string(),
+                kind: s.kind,
+                fields: s.fields,
+            })
+            .collect();
+        let mut files = export::Assets::new();
+        let mut ids = Vec::new();
+        image_ids(&body, &mut ids);
+        if let (Some(root), Some(pid)) = (core.data_root(), core.open_project_id()) {
+            let blobs = storage::BlobStore::open(&project::project_dir(root, pid).join("blobs")).ok();
+            for id in ids {
+                let Ok(aid) = id.parse::<Id<kinds::SourceAsset>>() else {
+                    continue;
+                };
+                let Ok(Some(a)) = assets::get(conn, aid) else {
+                    continue;
+                };
+                if let Some(bytes) = blobs.as_ref().and_then(|b| b.read(&a.sha256).ok()) {
+                    files.insert(
+                        id,
+                        export::Asset {
+                            media_type: a.media_type,
+                            bytes,
+                        },
+                    );
+                }
+            }
+        }
+        let bytes = export::render(
+            &body,
+            &export::Settings::from_json(&settings),
+            &sources,
+            &files,
+            format,
+        )
+        .map_err(|e| {
+            ErrorEnvelope::new(
+                ErrorCode::ValidationPayload,
+                format!("{e} Nothing was exported."),
+                "export",
+            )
+        })?;
+        Ok((name, bytes))
+    }
+
+    /// Write an export at a path the user chose in the save dialog. Written beside, then renamed.
+    pub fn export_document_to(
+        &self,
+        document_id: &str,
+        format: export::Format,
+        path: &Path,
+    ) -> Result<u64, ErrorEnvelope> {
+        let (_, bytes) = self.export_document(document_id, format)?;
+        let fail = |_| internal("The file could not be saved there. Nothing was changed.");
+        let part = path.with_extension(format!("{}.{}.part", format.extension(), std::process::id()));
+        std::fs::write(&part, &bytes).map_err(fail)?;
+        if let Err(e) = std::fs::rename(&part, path) {
+            let _ = std::fs::remove_file(&part);
+            return Err(fail(e));
+        }
+        Ok(bytes.len() as u64)
+    }
+
     fn project_conn(&self, id: Id<kinds::Project>) -> Result<rusqlite::Connection, ErrorEnvelope> {
         project::connect(&self.dirs.data, id).map_err(|_| internal("Could not open the project's database."))
     }
@@ -698,6 +787,36 @@ impl CoreHost {
             "claims.list" => {
                 let db = core.project_db().ok_or_else(no_project)?;
                 encode(domain::claims::list(db.conn()).map_err(|_| internal("Could not read the claims."))?)
+            }
+            // The six-step citation check, reference lists and the verification report.
+            "citations.check" => {
+                let db = core.project_db().ok_or_else(no_project)?;
+                encode(
+                    domain::citecheck::check(db.conn(), style_arg(args)?)
+                        .map_err(|_| internal("Could not check the citations."))?,
+                )
+            }
+            "references.list" => {
+                let db = core.project_db().ok_or_else(no_project)?;
+                let cited_only = args["cited_only"].as_bool().unwrap_or(false);
+                encode(
+                    domain::citecheck::references(db.conn(), style_arg(args)?, cited_only)
+                        .map_err(|_| internal("Could not build the reference list."))?,
+                )
+            }
+            "citations.report" => {
+                let db = core.project_db().ok_or_else(no_project)?;
+                let style = style_arg(args)?;
+                let check = domain::citecheck::check(db.conn(), style)
+                    .map_err(|_| internal("Could not check the citations."))?;
+                let refs = domain::citecheck::references(db.conn(), style, true)
+                    .map_err(|_| internal("Could not build the reference list."))?;
+                let fmt = match args["format"].as_str() {
+                    Some("html") => export::ReportFormat::Html,
+                    _ => export::ReportFormat::Markdown,
+                };
+                let name = args["title"].as_str().unwrap_or("this project");
+                Ok(json!({ "text": export::citation_report(name, &check, &refs, fmt) }))
             }
             // The process record (ADR provenance): work sessions, milestones, research use,
             // timeline, traces, learning, and the deterministic reports. All read-only.
@@ -1014,6 +1133,30 @@ impl CoreHost {
 
 /// A source's extracted content as structured JSON: what it is, and every passage with its exact
 /// place (page, lines, characters). Locators index into `text`, which is kept exactly.
+/// The citation style a query asks for (`{style}`), APA 7 when none is given.
+fn style_arg(args: &Value) -> Result<csm::CitationStyle, ErrorEnvelope> {
+    match args["style"].as_str() {
+        None => Ok(csm::CitationStyle::Apa7),
+        Some(s) => csm::CitationStyle::parse(s).ok_or_else(|| {
+            ErrorEnvelope::new(ErrorCode::ValidationPayload, "Unknown citation style.", "query")
+        }),
+    }
+}
+
+/// Asset ids of every image in a document body.
+fn image_ids(v: &Value, out: &mut Vec<String>) {
+    if v["type"] == "image" {
+        if let Some(id) = v["attrs"]["assetId"].as_str() {
+            out.push(id.to_string());
+        }
+    }
+    if let Some(c) = v["content"].as_array() {
+        for x in c {
+            image_ids(x, out);
+        }
+    }
+}
+
 pub fn source_json(t: &csm::AssetText) -> Value {
     json!({
         "format": "folio.source/1",
@@ -1786,5 +1929,105 @@ mod tests {
         )
         .expect("w");
         assert!(h.query("model.label_image", &json!({"model_id": id})).is_err());
+    }
+
+    #[test]
+    fn citations_are_checked_listed_and_a_paper_exports_once_the_editor_has_one() {
+        let (_d, h) = host();
+        let (created, _) = h
+            .execute(command("project.create", json!({"name": "Essay"}), None, 1))
+            .expect("create");
+        let id = created["id"].as_str().expect("id").to_string();
+        h.execute(command("project.open", json!({}), Some((&id, None)), 2))
+            .expect("open");
+        let (src, _) = h
+            .execute(in_project(
+                command(
+                    "source.create",
+                    json!({"kind": "book", "fields": {"title": "Machines and blame",
+                        "authors": [{"family": "Abbott", "given": "Bea"}], "issued": "2019", "publisher": "Harbor Press"}}),
+                    None,
+                    3,
+                ),
+                &id,
+            ))
+            .expect("source");
+        let src = src["id"].as_str().expect("id").to_string();
+
+        let refs = h
+            .query("references.list", &json!({"style": "apa7"}))
+            .expect("refs");
+        assert_eq!(
+            refs[0]["text"],
+            json!("Abbott, B. (2019). Machines and blame. Harbor Press.")
+        );
+        assert_eq!(
+            refs[0]["runs"][1],
+            json!({"text": "Machines and blame", "italic": true})
+        );
+        assert!(h
+            .query("references.list", &json!({"style": "chicago99"}))
+            .is_err());
+        let check = h
+            .query("citations.check", &json!({"style": "mla9"}))
+            .expect("check");
+        assert_eq!(check["findings"][0]["kind"], json!("never_cited"));
+        let report = h
+            .query(
+                "citations.report",
+                &json!({"format": "markdown", "title": "Essay"}),
+            )
+            .expect("report");
+        assert!(report["text"]
+            .as_str()
+            .expect("text")
+            .starts_with("# Citation check: Essay"));
+
+        // Before the editor has made the document, exporting says so plainly.
+        let e = h
+            .export_document("doc_1", export::Format::Pdf)
+            .expect_err("no document");
+        assert!(e.summary.starts_with("No document yet"), "{}", e.summary);
+
+        // A minimal stand-in for the editor's table.
+        {
+            let core = h.core.lock().expect("core");
+            let conn = core.project_db().expect("open").conn();
+            conn.execute_batch(
+                "CREATE TABLE documents (id TEXT PRIMARY KEY, name TEXT NOT NULL, status TEXT NOT NULL,
+                 settings TEXT NOT NULL, body TEXT NOT NULL, created_at INTEGER NOT NULL DEFAULT 0)",
+            )
+            .expect("table");
+            let body = json!({"type": "doc", "content": [{"type": "paragraph", "content": [
+                {"type": "text", "text": "Blame follows design "},
+                {"type": "citation", "attrs": {"citationId": "c", "claimId": null, "evidenceIds": [], "sourceIds": [src], "locator": "12"}}]}]});
+            conn.execute(
+                "INSERT INTO documents (id, name, status, settings, body) VALUES ('doc_1', 'Essay', 'active', ?1, ?2)",
+                [json!({"style": "apa7", "title": "Essay", "author": "Mara Jensen"}).to_string(), body.to_string()],
+            )
+            .expect("doc");
+        }
+        let (name, txt) = h.export_document("doc_1", export::Format::Text).expect("text");
+        assert_eq!(name, "Essay");
+        let txt = String::from_utf8(txt).expect("utf8");
+        assert!(
+            txt.contains("Blame follows design (Abbott, 2019, p. 12)"),
+            "{txt}"
+        );
+        assert!(txt.contains("Abbott, B. (2019). Machines and blame. Harbor Press."));
+        let d = tempfile::tempdir().expect("tmp");
+        let out = d.path().join("essay.docx");
+        let n = h
+            .export_document_to("doc_1", export::Format::Docx, &out)
+            .expect("docx");
+        let bytes = std::fs::read(&out).expect("written");
+        assert_eq!(bytes.len() as u64, n);
+        assert!(export::read_stored(&bytes)
+            .expect("zip")
+            .iter()
+            .any(|(k, _)| k == "word/document.xml"));
+        let check = h.query("citations.check", &json!({})).expect("check");
+        assert_eq!(check["units"][0]["origin"], json!("document"));
+        assert_eq!(check["units"][0]["in_text"], json!("(Abbott, 2019, p. 12)"));
     }
 }

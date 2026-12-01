@@ -21,6 +21,7 @@ pub mod audit;
 pub mod authz;
 pub mod backups;
 pub mod capture;
+pub mod citecheck;
 pub mod claims;
 pub mod documents;
 pub mod fileintel;
