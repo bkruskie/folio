@@ -126,6 +126,7 @@ impl CoreHost {
         assets::grant(&mut policy);
         models::grant(&mut policy);
         research::grant(&mut policy);
+        domain::claims::grant(&mut policy);
         let mut core = Core::new(db, policy).with_data_root(&dirs.data);
         settings::register(&mut core);
         project::register(&mut core);
@@ -133,6 +134,7 @@ impl CoreHost {
         assets::register(&mut core);
         models::register(&mut core);
         research::register(&mut core);
+        domain::claims::register(&mut core);
         // Tidy anything a crash left half-made (never touches registered projects).
         match project::reconcile(core.app_db().conn(), &dirs.data) {
             Ok(r) if r != project::Reconciled::default() => tracing::warn!(
@@ -659,6 +661,11 @@ impl CoreHost {
                     research::evidence(db.conn(), state)
                         .map_err(|_| internal("Could not read the evidence."))?,
                 )
+            }
+            // Claims with their links and standing, computed now by stated rules.
+            "claims.list" => {
+                let db = core.project_db().ok_or_else(no_project)?;
+                encode(domain::claims::list(db.conn()).map_err(|_| internal("Could not read the claims."))?)
             }
             // Recompute the project's record (hash chain) and say where it breaks, if anywhere.
             "record.verify" => {

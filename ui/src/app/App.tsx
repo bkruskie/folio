@@ -8,7 +8,9 @@ import type { EvidenceKind } from "../contracts/EvidenceKind";
 import type { EvidenceView } from "../contracts/EvidenceView";
 import type { ProjectSummary } from "../contracts/ProjectSummary";
 import type { ProjectsApi } from "../data/projects.ts";
-import { placeOf, type ResearchApi } from "../data/research.ts";
+import { CLAIM_KINDS, claimLabel, placeOf, type ResearchApi } from "../data/research.ts";
+import type { ClaimKind } from "../contracts/ClaimKind";
+import type { ClaimView } from "../contracts/ClaimView";
 import type { SourcesApi } from "../data/sources.ts";
 import { failureText } from "../data/transport.ts";
 import "./app.css";
@@ -34,6 +36,7 @@ export function App({ projects, sources, research, unavailable }: AppProps) {
   const [assets, setAssets] = useState<AssetSummary[]>([]);
   const [reading, setReading] = useState<AssetText | null>(null);
   const [evidence, setEvidence] = useState<EvidenceView[]>([]);
+  const [claims, setClaims] = useState<ClaimView[]>([]);
   const [record, setRecord] = useState<{ events: number; broken_at: number | null } | null>(null);
   const [picked, setPicked] = useState<Picked | null>(null);
   const [newName, setNewName] = useState("");
@@ -54,16 +57,17 @@ export function App({ projects, sources, research, unavailable }: AppProps) {
   const loadProject = useCallback(async () => {
     if (!sources || !research || !openId) return;
     try {
-      const [a, ev, rec] = await Promise.all([sources.list(), research.evidence(), research.verifyRecord()]);
+      const [a, ev, cl, rec] = await Promise.all([sources.list(), research.evidence(), research.claims(), research.verifyRecord()]);
       setAssets(a);
       setEvidence(ev);
+      setClaims(cl);
       setRecord(rec);
     } catch (e) { fail(e); }
   }, [sources, research, openId, fail]);
 
   useEffect(() => { void loadProjects(); }, [loadProjects]);
   useEffect(() => {
-    if (!openId) { setAssets([]); setEvidence([]); setReading(null); setRecord(null); return; }
+    if (!openId) { setAssets([]); setEvidence([]); setClaims([]); setReading(null); setRecord(null); return; }
     void loadProject();
   }, [openId, loadProject]);
   useEffect(() => {
@@ -187,11 +191,15 @@ export function App({ projects, sources, research, unavailable }: AppProps) {
                 </li>
               ))}
             </ul>
+            <ClaimsPanel claims={claims} evidence={evidence} onCreate={async (text, kind, ev) => {
+              if (!research || !openId) return false;
+              try { await research.createClaim(openId, text, kind, ev); await loadProject(); return true; } catch (e) { fail(e); return false; }
+            }} />
           </aside>
         ) : null}
       </div>
       <footer className="fo-status">
-        <span>{open ? `${assets.length} sources · ${evidence.length} evidence` : `${list.length} projects`}</span>
+        <span>{open ? `${assets.length} sources · ${evidence.length} evidence · ${claims.length} claims` : `${list.length} projects`}</span>
         <span className="fo-grow" />
         {record ? (
           <span data-testid="record">{record.broken_at == null ? `Record intact · ${record.events} events` : `Record altered at event ${record.broken_at}`}</span>
@@ -282,5 +290,68 @@ function Reader({ text, picked, onPick, onSave }: {
         ))}
       </div>
     </div>
+  );
+}
+
+/** Claims: what kind of statement each one is (the student's call), what it rests on, whether it
+ *  is contested, and what it still needs. Standing is the core's, computed by stated rules. */
+function ClaimsPanel({ claims, evidence, onCreate }: {
+  claims: ClaimView[]; evidence: EvidenceView[];
+  onCreate: (text: string, kind: ClaimKind, evidence: string[]) => Promise<boolean>;
+}) {
+  const [text, setText] = useState("");
+  const [kind, setKind] = useState<ClaimKind>("paraphrase");
+  const [picked, setPicked] = useState<string[]>([]);
+  const usable = evidence.filter((e) => e.state === "accepted");
+  const words = (id: string) => evidence.find((e) => e.id === id)?.text ?? "";
+  const submit = async () => {
+    if (await onCreate(text.trim(), kind, picked)) { setText(""); setPicked([]); }
+  };
+  return (
+    <section className="fo-claims" aria-label="Claims">
+      <div className="fo-label">Claims</div>
+      <ul className="fo-evidence">
+        {claims.filter((c) => !c.withdrawn).map((c) => (
+          <li key={c.id} className="fo-ev">
+            <div className="fo-ev-words">{c.text}</div>
+            <div className="fo-ev-meta">
+              <span className="fo-tag" data-tone="info">{claimLabel(c.kind)}</span>
+              {c.kind_basis === "suggested" ? <span className="fo-tag" data-tone="warn">Kind suggested, not confirmed</span> : null}
+              {c.suggested_kind ? <span className="fo-tag">Assistant suggests: {claimLabel(c.suggested_kind)}</span> : null}
+              {c.kind === "quotation" && c.standing.found_word_for_word > 0 ? <span className="fo-tag" data-tone="ok">Found word for word</span> : null}
+              {c.standing.contested ? <span className="fo-tag" data-tone="danger">Contested</span> : null}
+              {c.standing.tentative ? <span className="fo-tag" data-tone="warn">Tentative</span> : null}
+            </div>
+            <div className="fo-muted">
+              {c.standing.evidence === 0 ? "Rests on no evidence" : `Rests on ${c.standing.evidence} evidence from ${c.standing.sources} ${c.standing.sources === 1 ? "source" : "sources"}`}
+            </div>
+            {c.standing.gaps.length ? (
+              <ul className="fo-gaps">{c.standing.gaps.map((g) => <li key={g}>{g}</li>)}</ul>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+      <form className="fo-claim-form" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+        <label htmlFor="fo-claim-text" className="fo-label">New claim</label>
+        <textarea id="fo-claim-text" value={text} onChange={(e) => setText(e.target.value)} rows={3} maxLength={4000} placeholder="What does your paper assert?" />
+        <label htmlFor="fo-claim-kind" className="fo-muted">What kind of statement is it?</label>
+        <select id="fo-claim-kind" value={kind} onChange={(e) => setKind(e.target.value as ClaimKind)}>
+          {CLAIM_KINDS.map((k) => <option key={k.kind} value={k.kind}>{k.label} — {k.hint}</option>)}
+        </select>
+        {usable.length ? (
+          <fieldset className="fo-rests">
+            <legend className="fo-muted">It rests on</legend>
+            {usable.map((e) => (
+              <label key={e.id}>
+                <input type="checkbox" checked={picked.includes(e.id)}
+                  onChange={(ev) => setPicked((p) => ev.target.checked ? [...p, e.id] : p.filter((x) => x !== e.id))} />
+                <span>{words(e.id).length > 70 ? words(e.id).slice(0, 70) + "…" : words(e.id)}</span>
+              </label>
+            ))}
+          </fieldset>
+        ) : null}
+        <button type="submit" className="fo-primary" disabled={!text.trim()}>Add claim</button>
+      </form>
+    </section>
   );
 }

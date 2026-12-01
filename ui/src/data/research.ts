@@ -1,6 +1,8 @@
 // Research client: the project's sources and evidence. The core's `research` module owns them;
 // this only asks it. Every change is a command the core checks again (who may do it, whether
 // the words are really in the source, whether the revision is current).
+import type { ClaimKind } from "../contracts/ClaimKind";
+import type { ClaimView } from "../contracts/ClaimView";
 import type { EvidenceKind } from "../contracts/EvidenceKind";
 import type { EvidenceView } from "../contracts/EvidenceView";
 import type { SourceFields } from "../contracts/SourceFields";
@@ -19,6 +21,10 @@ export interface ResearchApi {
   capture(projectId: string, assetId: string, charStart: number, charEnd: number, kind: EvidenceKind, note?: string): Promise<EvidenceView>;
   observe(projectId: string, text: string): Promise<EvidenceView>;
   decide(projectId: string, e: EvidenceView, accept: boolean, reason?: string): Promise<EvidenceView>;
+  claims(): Promise<ClaimView[]>;
+  /** A claim, what kind of statement it is (your call), and the evidence it rests on. The core
+   *  refuses a quotation that is not word for word, or a source kind with no evidence. */
+  createClaim(projectId: string, text: string, kind: ClaimKind, evidence: string[]): Promise<ClaimView>;
   /** The project's record recomputed from its hash chain. */
   verifyRecord(): Promise<{ events: number; fingerprint: string; broken_at: number | null }>;
   /** Called when sources or evidence may have changed (or events were missed). */
@@ -38,11 +44,13 @@ export function researchFrom(t: CoreTransport): ResearchApi {
     observe: (p, text) => run("evidence.observe", p, { text }),
     decide: (p, e, accept, reason) =>
       run("evidence.decide", p, reason ? { accept, reason } : { accept }, { record_id: e.id, expected_revision: e.revision }),
+    claims: () => t.query("claims.list"),
+    createClaim: (p, text, kind, evidence) => run("claim.create", p, { text, kind, evidence }),
     verifyRecord: () => t.query("record.verify"),
     watch: (onChanged) => {
       if (!t.subscribe) return subscription(() => {});
       const client = new EventClient({
-        onEvent: (d) => { if (/^(source|evidence|asset)\./.test(d.event.event_type)) onChanged(); },
+        onEvent: (d) => { if (/^(source|evidence|asset|claim)\./.test(d.event.event_type)) onChanged(); },
         onGap: () => onChanged(),
       });
       return t.subscribe((d) => client.receive(d));
@@ -59,3 +67,19 @@ export function placeOf(e: { locator: { page: number | null; line_start: number;
   if (l.page != null) return `Page ${l.page}`;
   return l.line_start === l.line_end ? `Line ${l.line_start}` : `Lines ${l.line_start}–${l.line_end}`;
 }
+
+/** Each kind of statement, in the words a student sees, and what it must rest on. */
+export const CLAIM_KINDS: { kind: ClaimKind; label: string; hint: string }[] = [
+  { kind: "quotation", label: "Quotation", hint: "The source's exact words" },
+  { kind: "paraphrase", label: "Paraphrase", hint: "One source's idea in your words" },
+  { kind: "summary", label: "Summary", hint: "A condensed account of a source" },
+  { kind: "statistic", label: "Statistic", hint: "A figure from a source" },
+  { kind: "synthesis", label: "Synthesis", hint: "Combines two or more sources" },
+  { kind: "interpretation", label: "Interpretation", hint: "Your reading of what a source means" },
+  { kind: "inference", label: "Inference", hint: "Follows from evidence you name" },
+  { kind: "assumption", label: "Assumption", hint: "Taken as given, and labelled so" },
+  { kind: "hypothesis", label: "Hypothesis or conjecture", hint: "Tentative; to be tested" },
+  { kind: "argument", label: "Your argument", hint: "Your own position" },
+  { kind: "observation", label: "Your observation", hint: "From your own notes or interviews" },
+];
+export const claimLabel = (k: ClaimKind): string => CLAIM_KINDS.find((c) => c.kind === k)?.label ?? k;

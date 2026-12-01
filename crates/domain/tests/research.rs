@@ -12,7 +12,7 @@ use csm::{
 use domain::assets::{self, Extracted, Extractor};
 use domain::migrations::APP;
 use domain::scheduler::{Scheduler, SchedulerConfig};
-use domain::{project, research, tasks, Core, Policy, Session};
+use domain::{claims, project, research, tasks, Core, Policy, Session};
 use serde_json::{json, Value};
 use storage::Database;
 
@@ -72,11 +72,13 @@ impl Fx {
         assets::grant(&mut policy);
         tasks::grant(&mut policy);
         research::grant(&mut policy);
+        claims::grant(&mut policy);
         let mut core = Core::new(db, policy).with_data_root(dir.path());
         project::register(&mut core);
         assets::register(&mut core);
         tasks::register(&mut core);
         research::register(&mut core);
+        claims::register(&mut core);
         let r = core
             .execute(
                 &user(),
@@ -563,4 +565,346 @@ fn the_record_is_a_hash_chain_that_shows_where_it_was_tampered_with() {
     .expect("tamper");
     let bad = domain::audit::verify_chain(conn).expect("verify");
     assert_eq!(bad.broken_at, Some(3));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Claims: what kind of statement each one is, what bears on it, and how Folio knows.
+
+impl Fx {
+    /// Capture `words` from an imported file as accepted evidence; returns its id.
+    fn evidence(&mut self, asset: Id<kinds::SourceAsset>, body: &str, words: &str, kind: &str) -> String {
+        let at = body[..body.find(words).expect("words in body")].chars().count() as u32;
+        let v = self
+            .run(
+                &user(),
+                research::EVIDENCE_CAPTURE,
+                json!({ "asset_id": asset, "char_start": at, "char_end": at + words.chars().count() as u32, "kind": kind }),
+                None,
+            )
+            .expect("captured");
+        v["id"].as_str().expect("id").to_string()
+    }
+    fn claim(
+        &mut self,
+        text: &str,
+        kind: &str,
+        evidence: &[&str],
+    ) -> Result<csm::ClaimView, csm::ErrorEnvelope> {
+        self.run(
+            &user(),
+            claims::CREATE,
+            json!({ "text": text, "kind": kind, "evidence": evidence }),
+            None,
+        )
+        .map(|v| serde_json::from_value(v).expect("claim view"))
+    }
+}
+
+const SURVEY: &str =
+    "Attribution of the incident took eleven days.\nNobody reviewed the automated response.\n";
+
+#[test]
+fn each_kind_of_claim_must_rest_on_what_it_says_it_rests_on() {
+    let mut fx = Fx::new();
+    let article = fx.import("lindqvist.txt", ARTICLE);
+    let survey = fx.import("survey.txt", SURVEY);
+    let quote = "The engineer who sets the threshold has made the decision.";
+    let ev_quote = fx.evidence(article, ARTICLE, quote, "quote");
+    let ev_survey = fx.evidence(
+        survey,
+        SURVEY,
+        "Nobody reviewed the automated response.",
+        "paraphrase",
+    );
+    let obs = fx
+        .run(
+            &user(),
+            research::EVIDENCE_OBSERVE,
+            json!({ "text": "My own note." }),
+            None,
+        )
+        .expect("obs")["id"]
+        .as_str()
+        .expect("id")
+        .to_string();
+
+    // A quotation must be found word for word in what it cites.
+    let e = fx
+        .claim(
+            "The engineer who sets the threshold made the decision.",
+            "quotation",
+            &[&ev_quote],
+        )
+        .expect_err("altered");
+    assert!(e.summary.contains("word for word"), "{}", e.summary);
+    let q = fx
+        .claim(quote, "quotation", &[&ev_quote])
+        .expect("exact quotation");
+    assert_eq!(
+        (
+            q.standing.evidence,
+            q.standing.found_word_for_word,
+            q.standing.gaps.len()
+        ),
+        (1, 1, 0)
+    );
+    assert_eq!(q.kind_basis, csm::Basis::Declared);
+    // Source kinds need evidence, and an observation of yours is not a source.
+    assert!(fx
+        .claim("Responsibility moves to design time.", "paraphrase", &[])
+        .is_err());
+    assert!(fx
+        .claim("Responsibility moves to design time.", "paraphrase", &[&obs])
+        .is_err());
+    // A synthesis needs two different sources.
+    let e = fx
+        .claim("Design and review both fail.", "synthesis", &[&ev_quote])
+        .expect_err("one source");
+    assert!(e.summary.contains("two sources"), "{}", e.summary);
+    let syn = fx
+        .claim(
+            "Design-time responsibility meets unreviewed responses.",
+            "synthesis",
+            &[&ev_quote, &ev_survey],
+        )
+        .expect("two");
+    assert_eq!(syn.standing.sources, 2);
+    // Your own kinds need nothing, and hypotheses and assumptions are tentative.
+    let hyp = fx
+        .claim("Attribution delays will grow with automation.", "hypothesis", &[])
+        .expect("hypothesis");
+    assert!(hyp.standing.tentative && hyp.standing.gaps.is_empty());
+    // An inference must say what it rests on: until it does, that is a gap, shown in words.
+    let inf = fx
+        .claim("So no one was accountable in practice.", "inference", &[])
+        .expect("inference");
+    assert_eq!(inf.standing.gaps, vec!["Say what this inference rests on."]);
+    let inf = fx
+        .claim(
+            "So no one was accountable in practice.",
+            "inference",
+            &[&ev_survey],
+        )
+        .expect("inference with basis");
+    assert!(inf
+        .links
+        .iter()
+        .all(|l| l.relation == csm::ClaimRelation::RestsOn));
+    assert!(inf.standing.gaps.is_empty());
+}
+
+#[test]
+fn a_challenged_claim_is_contested_with_the_challenge_listed_never_hidden() {
+    let mut fx = Fx::new();
+    let article = fx.import("lindqvist.txt", ARTICLE);
+    let ev = fx.evidence(article, ARTICLE, "fixed, documented and audited", "paraphrase");
+    let a = fx
+        .claim(
+            "Responsibility can be fixed at design time.",
+            "paraphrase",
+            &[&ev],
+        )
+        .expect("a");
+    let b = fx
+        .claim("Thresholds cannot anticipate every adversary.", "argument", &[])
+        .expect("b");
+    // B challenges A.
+    let link = json!({ "relation": "challenges", "to": { "type": "claim", "id": b.id } });
+    fx.run(
+        &user(),
+        claims::LINK,
+        link,
+        Some((a.id.to_string(), a.revision.0)),
+    )
+    .expect("link");
+    let a1 = claims::get(fx.conn(), a.id).expect("get").expect("a");
+    assert!(a1.standing.contested);
+    assert_eq!(a1.standing.unanswered_challenges, 1);
+    assert_eq!(
+        a1.standing.evidence, 1,
+        "a challenge never lowers what supports it"
+    );
+    assert!(a1
+        .standing
+        .gaps
+        .iter()
+        .any(|g| g.starts_with("Answer or acknowledge the challenge")));
+    // C answers B (C challenges the challenger): still contested, no longer unanswered.
+    let c = fx
+        .claim(
+            "Treat attribution confidence as a threshold input.",
+            "argument",
+            &[],
+        )
+        .expect("c");
+    let reply = json!({ "relation": "challenges", "to": { "type": "claim", "id": b.id } });
+    fx.run(
+        &user(),
+        claims::LINK,
+        reply,
+        Some((c.id.to_string(), c.revision.0)),
+    )
+    .expect("reply");
+    let a2 = claims::get(fx.conn(), a.id).expect("get").expect("a");
+    assert!(a2.standing.contested);
+    assert_eq!(
+        (a2.standing.unanswered_challenges, a2.standing.gaps.len()),
+        (0, 0)
+    );
+    // A claim cannot bear on itself, and links are never deleted.
+    let selfie = json!({ "relation": "supports", "to": { "type": "claim", "id": a.id } });
+    assert!(fx
+        .run(
+            &user(),
+            claims::LINK,
+            selfie,
+            Some((a.id.to_string(), a2.revision.0))
+        )
+        .is_err());
+    assert!(fx.conn().execute("DELETE FROM claim_links", []).is_err());
+    assert!(fx.conn().execute("DELETE FROM claims", []).is_err());
+}
+
+#[test]
+fn the_assistant_only_suggests_kinds_and_links_and_the_student_decides() {
+    let mut fx = Fx::new();
+    let article = fx.import("lindqvist.txt", ARTICLE);
+    let ev = fx.evidence(article, ARTICLE, "fixed, documented and audited", "paraphrase");
+    let a = fx
+        .claim(
+            "Responsibility can be fixed when thresholds are set.",
+            "argument",
+            &[],
+        )
+        .expect("a");
+    let ai = assistant();
+
+    // A suggested kind is shown as a suggestion; the declared kind does not change.
+    fx.run(
+        &ai,
+        claims::SUGGEST_KIND,
+        json!({ "kind": "paraphrase" }),
+        Some((a.id.to_string(), 0)),
+    )
+    .expect("suggest");
+    let a1 = claims::get(fx.conn(), a.id).expect("get").expect("a");
+    assert_eq!(
+        (a1.kind, a1.suggested_kind, a1.kind_basis),
+        (
+            csm::ClaimKind::Argument,
+            Some(csm::ClaimKind::Paraphrase),
+            csm::Basis::Declared
+        )
+    );
+
+    // A proposed link is suggested and does not count until the student accepts it.
+    let e = fx
+        .run(
+            &ai,
+            claims::PROPOSE_LINK,
+            json!({ "relation": "supports", "to": { "type": "evidence", "id": ev } }),
+            Some((a.id.to_string(), 0)),
+        )
+        .expect_err("no reason");
+    assert_eq!(e.code, ErrorCode::ValidationPayload, "the assistant must say why");
+    fx.run(
+        &ai,
+        claims::PROPOSE_LINK,
+        json!({ "relation": "supports", "to": { "type": "evidence", "id": ev }, "reason": "Page 2 says responsibility is fixed at design time." }),
+        Some((a.id.to_string(), 0)),
+    )
+    .expect("proposed");
+    let a2 = claims::get(fx.conn(), a.id).expect("get").expect("a");
+    let l = &a2.links[0];
+    assert_eq!(
+        (l.basis, l.state),
+        (csm::Basis::Suggested, EvidenceState::Proposed)
+    );
+    assert_eq!(a2.standing.evidence, 0, "a suggestion is not support");
+
+    // Only the student decides, creates, labels or withdraws.
+    for (cmd, payload, target) in [
+        (claims::DECIDE_LINK, json!({ "accept": true }), l.id.to_string()),
+        (
+            claims::CREATE,
+            json!({ "text": "x", "kind": "argument" }),
+            String::new(),
+        ),
+        (
+            claims::SET_KIND,
+            json!({ "kind": "paraphrase" }),
+            a.id.to_string(),
+        ),
+        (claims::WITHDRAW, json!({}), a.id.to_string()),
+    ] {
+        let t = (!target.is_empty()).then_some((target, a2.revision.0));
+        assert_eq!(
+            fx.run(&ai, cmd, payload, t).expect_err("assistant").code,
+            ErrorCode::AuthDenied,
+            "{cmd}"
+        );
+    }
+    let e = fx
+        .run(
+            &user(),
+            claims::DECIDE_LINK,
+            json!({ "accept": false }),
+            Some((l.id.to_string(), 0)),
+        )
+        .expect_err("reason");
+    assert_eq!(e.code, ErrorCode::ValidationPayload);
+    fx.run(
+        &user(),
+        claims::DECIDE_LINK,
+        json!({ "accept": true }),
+        Some((l.id.to_string(), 0)),
+    )
+    .expect("accept");
+    let a3 = claims::get(fx.conn(), a.id).expect("get").expect("a");
+    let l = &a3.links[0];
+    assert_eq!(
+        (l.basis, l.state, a3.standing.evidence),
+        (csm::Basis::Declared, EvidenceState::Accepted, 1)
+    );
+    assert!(l.suggested_by.is_some(), "who first suggested it is kept");
+
+    // The student confirms the kind; then withdraws the claim (kept, never deleted).
+    let a4: csm::ClaimView = serde_json::from_value(
+        fx.run(
+            &user(),
+            claims::SET_KIND,
+            json!({ "kind": "paraphrase" }),
+            Some((a.id.to_string(), a3.revision.0)),
+        )
+        .expect("set"),
+    )
+    .expect("view");
+    assert_eq!((a4.kind, a4.suggested_kind), (csm::ClaimKind::Paraphrase, None));
+    fx.run(
+        &user(),
+        claims::WITHDRAW,
+        json!({}),
+        Some((a.id.to_string(), a4.revision.0)),
+    )
+    .expect("withdraw");
+    assert!(claims::get(fx.conn(), a.id).expect("get").expect("a").withdrawn);
+    let audit: Vec<String> = fx
+        .conn()
+        .prepare("SELECT event_type FROM audit WHERE event_type LIKE 'claim.%' ORDER BY seq")
+        .expect("q")
+        .query_map([], |r| r.get(0))
+        .expect("rows")
+        .collect::<Result<_, _>>()
+        .expect("audit");
+    assert_eq!(
+        audit,
+        [
+            "claim.created",
+            "claim.kind_suggested",
+            "claim.link_proposed",
+            "claim.link_accepted",
+            "claim.kind_set",
+            "claim.withdrawn"
+        ]
+    );
 }

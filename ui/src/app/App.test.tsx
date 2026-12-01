@@ -11,6 +11,7 @@ import { researchFrom } from "../data/research.ts";
 import type { CommandEnvelope } from "../contracts/CommandEnvelope";
 import type { CoreTransport } from "../data/transport.ts";
 import type { EvidenceView } from "../contracts/EvidenceView";
+import type { ClaimView } from "../contracts/ClaimView";
 
 const PID = "prj_01a232ba910774afa1d223b5757c9fff";
 const AID = "ast_01a232ba910774afa1d223b5757c9fff";
@@ -22,6 +23,7 @@ function fakeCore() {
   const sent: CommandEnvelope[] = [];
   let open: string | null = null;
   const evidence: EvidenceView[] = [];
+  const claims: ClaimView[] = [];
   const project = { id: PID, name: "Autonomous Cyber Defense", status: "active", revision: 1, created_at: 0, updated_at: 0, last_opened_at: null, folder_present: true };
   const asset = { id: AID, name: "lindqvist.pdf", media_type: "application/pdf", size: 10, sha256: "ab".repeat(32), retention: "kept", extraction: "extracted", extraction_error: null, segments: 2, revision: 1, created_at: 0 };
   const t: CoreTransport = {
@@ -38,6 +40,16 @@ function fakeCore() {
         evidence.push(e);
         return e;
       }
+      if (cmd.command_type === "claim.create") {
+        const p = cmd.payload as { text: string; kind: ClaimView["kind"]; evidence: string[] };
+        const c: ClaimView = {
+          id: "clm_01a232ba910774afa1d223b5757c9fff", text: p.text, kind: p.kind, kind_basis: "declared", suggested_kind: null,
+          withdrawn: false, links: [], revision: 1, created_at: 0,
+          standing: { evidence: p.evidence.length, found_word_for_word: 1, sources: 1, contested: false, unanswered_challenges: 0, tentative: false, gaps: [] },
+        };
+        claims.push(c);
+        return c;
+      }
       return {};
     },
     query: (async (name: string) => {
@@ -46,6 +58,7 @@ function fakeCore() {
         case "project.current": return open;
         case "assets.list": return [asset];
         case "evidence.list": return evidence;
+        case "claims.list": return claims;
         case "record.verify": return { events: 3 + evidence.length, fingerprint: "f".repeat(64), broken_at: null };
         case "asset.text": return {
           asset, text: TEXT,
@@ -106,6 +119,16 @@ describe("Folio workspace", () => {
     expect(await screen.findByText("“threshold”")).toBeInTheDocument();
     expect(screen.getByText("Found word for word")).toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("Saved as quote: Page 2.");
+
+    // A claim: the student says what kind of statement it is and what it rests on.
+    await user.type(screen.getByLabelText("New claim"), "threshold");
+    await user.selectOptions(screen.getByLabelText("What kind of statement is it?"), "quotation");
+    await user.click(screen.getByRole("checkbox", { name: "threshold" }));
+    await user.click(screen.getByRole("button", { name: "Add claim" }));
+    const made = sent.find((c) => c.command_type === "claim.create")!;
+    expect(made.payload).toEqual({ text: "threshold", kind: "quotation", evidence: ["evd_01a232ba910774afa1d223b5757c9fff"] });
+    const claimsPanel = await screen.findByRole("region", { name: "Claims" });
+    expect(await within(claimsPanel).findByText("Rests on 1 evidence from 1 source")).toBeInTheDocument();
 
     const results = await axe.run(container, { rules: { "color-contrast": { enabled: false } } });
     expect(results.violations.filter((v) => v.impact === "serious" || v.impact === "critical")).toEqual([]);

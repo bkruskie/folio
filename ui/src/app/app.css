@@ -6,7 +6,7 @@ html, body { margin: 0; }
   --fo-ink: #2a2724; --fo-muted: #6b645b; --fo-accent: #2e5a88; --fo-accent-ink: #ffffff;
   --fo-ok-bg: #ddebd8; --fo-ok: #24501f; --fo-warn-bg: #fbebd5; --fo-warn: #7a4510;
   --fo-danger-bg: #f6ded8; --fo-danger: #7a2418; --fo-info-bg: #e8eef5; --fo-info: #24496f;
-  min-height: 100vh; display: flex; flex-direction: column; background: var(--fo-bg); color: var(--fo-ink);
+  height: 100vh; display: flex; flex-direction: column; background: var(--fo-bg); color: var(--fo-ink);
   font: 13px/1.5 Inter, "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
 }
 .fo-app button { font: inherit; cursor: pointer; }
@@ -21,10 +21,10 @@ html, body { margin: 0; }
 .fo-link { background: none; border: 0; color: var(--fo-accent); text-decoration: underline; padding: 0; font-size: 12px; }
 .fo-banner { padding: 8px 16px; background: var(--fo-danger-bg); color: var(--fo-danger); display: flex; gap: 10px; }
 .fo-banner--ok { background: var(--fo-ok-bg); color: var(--fo-ok); }
-.fo-body { flex: 1; display: flex; flex-wrap: wrap; min-height: 0; }
-.fo-left { flex: 0 0 256px; box-sizing: border-box; padding: 14px 10px; background: #f8f4ec; border-right: 1px solid var(--fo-line); }
-.fo-center { flex: 999 1 520px; min-width: 0; background: #efe9de; }
-.fo-right { flex: 0 0 340px; box-sizing: border-box; padding: 14px; background: var(--fo-panel); border-left: 1px solid var(--fo-line); overflow: auto; }
+.fo-body { flex: 1; display: flex; flex-wrap: wrap; min-height: 0; overflow: auto; }
+.fo-left { flex: 0 0 256px; max-height: 100%; overflow: auto; box-sizing: border-box; padding: 14px 10px; background: #f8f4ec; border-right: 1px solid var(--fo-line); }
+.fo-center { flex: 999 1 520px; min-width: 0; max-height: 100%; overflow: auto; background: #efe9de; }
+.fo-right { flex: 0 0 340px; max-height: 100%; box-sizing: border-box; padding: 14px; background: var(--fo-panel); border-left: 1px solid var(--fo-line); overflow: auto; }
 .fo-label { font-size: 11px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; color: var(--fo-muted); padding: 8px 8px 6px; display: block; }
 .fo-list { list-style: none; margin: 0; padding: 0; }
 .fo-nav { width: 100%; display: flex; justify-content: space-between; gap: 8px; text-align: left; background: none; border: 0; border-radius: 6px; padding: 6px 8px; color: inherit; }
@@ -55,3 +55,9 @@ html, body { margin: 0; }
 .fo-tag[data-tone="danger"] { background: var(--fo-danger-bg); color: var(--fo-danger); }
 .fo-tag[data-tone="info"] { background: var(--fo-info-bg); color: var(--fo-info); }
 .fo-status { display: flex; gap: 18px; padding: 6px 14px; border-top: 1px solid var(--fo-line); background: #f8f4ec; color: #4a443d; font-size: 11.5px; flex-wrap: wrap; }
+.fo-claims { margin-top: 18px; border-top: 1px solid var(--fo-line); padding-top: 6px; }
+.fo-gaps { margin: 0; padding-left: 16px; color: var(--fo-warn); font-size: 12px; }
+.fo-claim-form { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
+.fo-claim-form textarea, .fo-claim-form select { border: 1px solid #d9d0c1; border-radius: 7px; padding: 7px 9px; background: #fff; font: inherit; color: inherit; }
+.fo-rests { border: 1px solid #e6dfd2; border-radius: 8px; padding: 6px 10px; margin: 0; display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+.fo-rests label { display: flex; gap: 6px; align-items: flex-start; }

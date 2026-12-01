@@ -38,9 +38,11 @@ pub use project::{
     ProjectSummary, RenameProject, RestoreProject,
 };
 pub use research::{
-    AddObservation, Author, CaptureEvidence, CreateSource, DecideEvidence, DetectedFields, EvidenceAuthor,
-    EvidenceKind, EvidenceState, EvidenceView, FieldOrigin, FieldState, ProposeEvidence, QuoteCheck,
-    SourceFields, SourceKind, SourceView, UpdateSource, VerifyFields,
+    AddObservation, Author, Basis, CaptureEvidence, ClaimKind, ClaimLinkView, ClaimRelation, ClaimStanding,
+    ClaimView, CreateClaim, CreateSource, DecideEvidence, DecideLink, DetectedFields, EvidenceAuthor,
+    EvidenceKind, EvidenceState, EvidenceView, FieldOrigin, FieldState, LinkClaim, LinkTarget,
+    ProposeEvidence, QuoteCheck, SetKind, SourceFields, SourceKind, SourceView, SuggestKind, UpdateSource,
+    VerifyFields,
 };
 pub use search::{SearchHit, SearchResults, MATCH_END, MATCH_START};
 pub use settings::{AppearanceSettings, MotionPreference, SetAppearance, ThemePreference};

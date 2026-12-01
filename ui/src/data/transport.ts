@@ -18,6 +18,7 @@ import type { RuntimeStatus } from "../contracts/RuntimeStatus";
 import type { SourceView } from "../contracts/SourceView";
 import type { EvidenceView } from "../contracts/EvidenceView";
 import type { EvidenceState } from "../contracts/EvidenceState";
+import type { ClaimView } from "../contracts/ClaimView";
 
 /** Every read-only query the core answers, and what it returns. */
 export interface Queries {
@@ -45,6 +46,8 @@ export interface Queries {
   "sources.list": SourceView[];
   /** Evidence, oldest first; `state` narrows it. */
   "evidence.list": EvidenceView[];
+  /** Claims with their links and standing, computed now by stated rules. */
+  "claims.list": ClaimView[];
   /** The project's record recomputed: how many events, its fingerprint, and where it breaks. */
   "record.verify": { events: number; fingerprint: string; broken_at: number | null };
 }

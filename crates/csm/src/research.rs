@@ -361,3 +361,257 @@ pub struct DecideEvidence {
     #[serde(default)]
     pub reason: Option<String>,
 }
+
+// ---------------------------------------------------------------------------------------------
+// Claims: what the paper asserts, what kind of statement each one is, and what bears on it.
+
+/// What kind of statement a claim is. Declared by the student; the assistant may only suggest.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum ClaimKind {
+    /// The source's exact words. Must be found word for word in the evidence it cites.
+    Quotation,
+    /// One source's idea in the student's words.
+    Paraphrase,
+    /// A condensed account of a source.
+    Summary,
+    /// A figure taken from a source.
+    Statistic,
+    /// Combines two or more sources.
+    Synthesis,
+    /// The student's reading of what a source means.
+    Interpretation,
+    /// Follows from cited evidence or claims; says what it rests on.
+    Inference,
+    /// Taken as given, and labelled so.
+    Assumption,
+    /// Tentative by definition: a hypothesis or conjecture to be tested.
+    Hypothesis,
+    /// The student's own position.
+    Argument,
+    /// The student's own observation (interview, experiment, field note).
+    Observation,
+}
+
+impl ClaimKind {
+    pub const ALL: [ClaimKind; 11] = [
+        Self::Quotation,
+        Self::Paraphrase,
+        Self::Summary,
+        Self::Statistic,
+        Self::Synthesis,
+        Self::Interpretation,
+        Self::Inference,
+        Self::Assumption,
+        Self::Hypothesis,
+        Self::Argument,
+        Self::Observation,
+    ];
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Quotation => "quotation",
+            Self::Paraphrase => "paraphrase",
+            Self::Summary => "summary",
+            Self::Statistic => "statistic",
+            Self::Synthesis => "synthesis",
+            Self::Interpretation => "interpretation",
+            Self::Inference => "inference",
+            Self::Assumption => "assumption",
+            Self::Hypothesis => "hypothesis",
+            Self::Argument => "argument",
+            Self::Observation => "observation",
+        }
+    }
+    pub fn parse(s: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|k| k.as_str() == s)
+    }
+    /// Kinds that must rest on evidence from a source.
+    pub fn needs_source(self) -> bool {
+        matches!(
+            self,
+            Self::Quotation
+                | Self::Paraphrase
+                | Self::Summary
+                | Self::Statistic
+                | Self::Synthesis
+                | Self::Interpretation
+        )
+    }
+    /// Kinds that are tentative whatever supports them.
+    pub fn tentative(self) -> bool {
+        matches!(self, Self::Assumption | Self::Hypothesis)
+    }
+}
+
+/// How Folio knows a label or a link: it saw it happen, the student said so, or the assistant
+/// suggested it and the student has not confirmed it yet. Reports never present a suggestion as
+/// fact.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Basis {
+    Observed,
+    Declared,
+    Suggested,
+}
+
+/// How one thing bears on a claim.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum ClaimRelation {
+    /// The evidence or claim supports this claim.
+    Supports,
+    /// The evidence or claim challenges this claim. A claim with an accepted challenge is contested.
+    Challenges,
+    /// The evidence or claim limits or adds a condition to this claim.
+    Qualifies,
+    /// This claim follows from the evidence or claim (inferences say what they rest on).
+    RestsOn,
+}
+
+impl ClaimRelation {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Supports => "supports",
+            Self::Challenges => "challenges",
+            Self::Qualifies => "qualifies",
+            Self::RestsOn => "rests_on",
+        }
+    }
+    pub fn parse(s: &str) -> Option<Self> {
+        Some(match s {
+            "supports" => Self::Supports,
+            "challenges" => Self::Challenges,
+            "qualifies" => Self::Qualifies,
+            "rests_on" => Self::RestsOn,
+            _ => return None,
+        })
+    }
+}
+
+/// What a link points at.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "snake_case")]
+#[ts(export)]
+pub enum LinkTarget {
+    Evidence {
+        #[ts(type = "string")]
+        id: crate::Id<crate::kinds::Evidence>,
+    },
+    Claim {
+        #[ts(type = "string")]
+        id: crate::Id<crate::kinds::Claim>,
+    },
+}
+
+/// A link between a claim and something that bears on it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ClaimLinkView {
+    #[ts(type = "string")]
+    pub id: crate::Id<crate::kinds::Relationship>,
+    pub relation: ClaimRelation,
+    pub target: LinkTarget,
+    /// Declared (the student made it or accepted it) or suggested (waiting for the student).
+    pub basis: Basis,
+    /// Set when the assistant first proposed it, even after the student accepted it.
+    #[ts(type = "string | null")]
+    pub suggested_by: Option<crate::Id<crate::kinds::AiSession>>,
+    pub state: EvidenceState,
+    pub reason: Option<String>,
+    #[ts(type = "number")]
+    pub created_at: TimestampMs,
+}
+
+/// Where a claim stands, computed from its links each time it is read, by stated rules.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ClaimStanding {
+    /// Accepted evidence that supports it or that it rests on.
+    pub evidence: u32,
+    /// Of those, quotations found word for word in their source.
+    pub found_word_for_word: u32,
+    /// Distinct sources among the supporting evidence.
+    pub sources: u32,
+    /// True when an accepted link challenges it. Challenges are listed, never folded in.
+    pub contested: bool,
+    /// Challenges no accepted claim answers (a reply is a claim that challenges the challenger).
+    pub unanswered_challenges: u32,
+    /// Hypotheses and assumptions are tentative whatever supports them.
+    pub tentative: bool,
+    /// What this claim still needs, in words. Empty is said as "nothing missing found".
+    pub gaps: Vec<String>,
+}
+
+/// A claim in the project.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ClaimView {
+    #[ts(type = "string")]
+    pub id: crate::Id<crate::kinds::Claim>,
+    pub text: String,
+    pub kind: ClaimKind,
+    /// Declared by the student, or only suggested by the assistant (then `kind` is the suggestion
+    /// and the student has not confirmed it).
+    pub kind_basis: Basis,
+    /// The assistant's suggested kind, when it differs from what the student declared.
+    pub suggested_kind: Option<ClaimKind>,
+    pub withdrawn: bool,
+    pub links: Vec<ClaimLinkView>,
+    pub standing: ClaimStanding,
+    pub revision: Revision,
+    #[ts(type = "number")]
+    pub created_at: TimestampMs,
+}
+
+/// `claim.create` (student): a claim, its kind, and the evidence it rests on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct CreateClaim {
+    pub text: String,
+    pub kind: ClaimKind,
+    /// Accepted evidence that supports it (or that an inference rests on).
+    #[serde(default)]
+    #[ts(as = "Vec<String>")]
+    pub evidence: Vec<crate::Id<crate::kinds::Evidence>>,
+}
+
+/// `claim.link` (student) or `claim.propose_link` (assistant; target: the claim).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct LinkClaim {
+    pub relation: ClaimRelation,
+    pub to: LinkTarget,
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+/// `claim.suggest_kind` (assistant; target: the claim): a suggested kind, shown as a suggestion.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct SuggestKind {
+    pub kind: ClaimKind,
+}
+
+/// `claim.set_kind` (student; target: the claim and revision): declare or confirm its kind.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct SetKind {
+    pub kind: ClaimKind,
+}
+
+/// `claim.decide_link` (student; target: the link): accept or reject an assistant's link.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct DecideLink {
+    pub accept: bool,
+    #[serde(default)]
+    pub reason: Option<String>,
+}

@@ -3,6 +3,7 @@
 // Usage: node e2e/screens.mjs <bridge url> <out folder>
 import { chromium } from "playwright";
 import { mkdirSync, readFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
 
 const [url, out] = process.argv.slice(2);
 mkdirSync(out, { recursive: true });
@@ -64,6 +65,39 @@ await dragOver("Most respondents could not name who approved the response thresh
 await page.getByRole("toolbar").getByRole("button", { name: "Paraphrase" }).click();
 await page.getByText("Paraphrase", { exact: true }).first().waitFor();
 await shot("08-json-source-and-evidence-list");
+
+// Claims: the student says what kind of statement each is and what it rests on; the core checks.
+const quote = "The engineer who sets the threshold has made the decision.";
+const addClaim = async (text, kind, rests) => {
+  await page.getByLabel("New claim").fill(text);
+  await page.getByLabel("What kind of statement is it?").selectOption(kind);
+  for (const r of rests) await page.getByRole("checkbox", { name: new RegExp(r) }).check();
+  await page.getByRole("button", { name: "Add claim" }).click();
+  await page.waitForTimeout(400);
+};
+await addClaim("The engineer who set the threshold made the decision.", "quotation", ["The engineer"]);
+await page.getByRole("alert").waitFor();
+await shot("10-altered-quotation-refused");
+await page.getByRole("alert").getByRole("button", { name: "Dismiss" }).click();
+await page.getByLabel("New claim").fill("");
+await addClaim(quote, "quotation", []);
+await addClaim("Responsibility is fixed at design time, yet in practice no one reviewed the automated response.", "synthesis", ["The engineer", "Most respondents"]);
+await addClaim("Attribution delays will grow as responses become more automated.", "hypothesis", []);
+
+// A counter-argument through the same command pipeline the window uses (there is no button for
+// linking yet): it challenges the synthesis, which the core then reports as contested.
+const v7 = () => { const t = Date.now().toString(16).padStart(12, "0"); const r = randomBytes(10).toString("hex"); return t + "7" + r.slice(0, 3) + ((parseInt(r[3], 16) & 3) | 8).toString(16) + r.slice(4, 19); };
+const command = (type, project, payload, target = null) => ({ contract_version: "1.0", command_id: "cmd_" + v7(), command_type: type, project_id: project, target, idempotency_key: null, correlation_id: v7(), payload });
+const project = await invoke("query", { name: "project.current", args: null });
+const counter = await invoke("execute_command", { command: command("claim.create", project, { text: "Thresholds cannot anticipate every adversary.", kind: "argument", evidence: [] }) });
+const claims = await invoke("query", { name: "claims.list", args: null });
+const synthesis = claims.find((c) => c.kind === "synthesis");
+await invoke("execute_command", { command: command("claim.link", project, { relation: "challenges", to: { type: "claim", id: counter.id } }, { record_id: synthesis.id, expected_revision: synthesis.revision }) });
+await page.getByText("Contested").waitFor();
+await page.locator(".fo-right").evaluate((el) => { el.scrollTop = 0; });
+await shot("11-claims-kinds-and-standing");
+await page.locator(".fo-right").evaluate((el) => { el.scrollTop = el.scrollHeight; });
+await shot("12-claims-contested-and-gaps");
 
 // The structured JSON of the PDF, as the core gives it (shown in the page for the screenshot).
 const pdfId = await page.evaluate(async () => {

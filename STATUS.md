@@ -1,6 +1,6 @@
 # Status (2026-12-01)
 
-**Totals:** 269 Rust tests passing (`cargo test --workspace`, Linux), clippy clean with `-D warnings`; 36 UI tests + 4 event-client tests; UI typecheck, contrast and motion checks pass; release desktop self-test passed.
+**Totals:** 284 Rust tests passing (`cargo test --workspace`, Linux), clippy clean with `-D warnings`; 36 UI tests + 4 event-client tests; UI typecheck, contrast and motion checks pass; release desktop self-test passed.
 
 Only what was actually run is marked done. "Linux" means verified in the Linux cloud workspace.
 Windows and macOS have not been run yet for Folio (Blueprint's Windows CI history does not count).
@@ -25,13 +25,15 @@ Windows and macOS have not been run yet for Folio (Blueprint's Windows CI histor
 | Part | State | Tests |
 |---|---|---|
 | Research store (ADR-0023) | **Done, first slice**: sources with per-field origin and verification, missing fields listed per kind (APA 7 core elements), DOI/ISBN/date checks; evidence captured by position (exact by construction, page and lines), observations, assistant proposals searched word for word, decisions with reasons; evidence words fixed by triggers | 8 integration + 3 unit (in the 11 above) |
+| Claims (ADR-0027) | **Done, first slice**: eleven kinds (quotation … hypothesis/conjecture, argument, observation), rules enforced on writing (exact quotations, evidence for source kinds, two sources for a synthesis), supports/challenges/qualifies/rests-on links, assistant suggestions that count for nothing until accepted, observed/declared/suggested basis, computed standing (contested, unanswered challenges, tentative, gaps in words); UI panel to add claims and see their standing | 3 integration (in research suite) + UI |
 | JSON (ADR-0025) | **Done**: `.json` import; any source exported as `folio.source/1` JSON with every passage's page, lines and characters | extractor + host |
 | Workspace UI | **First slice**: projects (create, open, close), sources list, reader by page, select a passage → save as quote, paraphrase or statistic at its exact place, evidence list with checks, record status; browser preview says the core is absent | 36 UI tests incl. axe; selection → exact characters |
 
 ## Not done yet (in order)
 
 1. One encrypted `.folio` file per project (today: a folder with a database and blobs).
-2. Rich editor (TipTap/ProseMirror) with citations bound to evidence; text-segment provenance events.
+2. Rich editor (TipTap/ProseMirror) with claims and citations anchored to text segments; text-segment provenance events, snapshots and lasting segment IDs.
+   Then the rest of the provenance outline: source-inspection events (opened, pages viewed, highlighted, set aside), AI suggestion lifecycle (generated, viewed, accepted, partly accepted, modified, incorporated, later removed), student position snapshots, reflections and optional knowledge checks, active vs idle time with a configurable threshold, milestones.
 3. Citation check (six steps), APA 7 formatting, reference list, DOCX/PDF export.
 4. Assistant: modes, recorded sessions with model and token figures, suggestions that need acceptance; Blueprint's prompt-injection defences return here.
 5. Glass Screen: vision model support in the bundled server (image input), figure evidence.
