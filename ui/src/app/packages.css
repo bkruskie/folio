@@ -4,13 +4,13 @@
 .fo-pkg-row { padding: 6px 0; border-bottom: 1px solid var(--fo-line); display: flex; flex-direction: column; gap: 4px; }
 .fo-pkg-name { font-weight: 600; }
 .fo-pkg-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
-.fo-pkg-form { display: flex; flex-direction: column; gap: 4px; padding: 8px; border: 1px solid var(--fo-line); border-radius: 7px; background: var(--fo-paper); }
-.fo-pkg-form input[type="password"], .fo-pkg-form input[inputmode] { font: inherit; padding: 4px 6px; border: 1px solid var(--fo-line); border-radius: 5px; color: var(--fo-ink); background: var(--fo-paper); }
+.fo-pkg-form { display: flex; flex-direction: column; gap: 4px; padding: 8px; border: 1px solid var(--fo-line); border-radius: var(--fo-radius-md); background: var(--fo-paper); }
+.fo-pkg-form input[type="password"], .fo-pkg-form input[inputmode] { font: inherit; padding: 4px 6px; border: 1px solid var(--fo-line); border-radius: var(--fo-radius-sm); color: var(--fo-ink); background: var(--fo-paper); }
 .fo-check { display: flex; gap: 6px; align-items: center; }
 .fo-warn { color: var(--fo-danger); font-size: 12px; margin: 0; }
 .fo-backups { display: flex; flex-direction: column; gap: 6px; padding-left: 4px; }
 .fo-backup { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; padding: 4px 0; }
 .fo-offline-wrap { position: relative; }
 .fo-app button.fo-offline { font-size: 12px; }
-.fo-net { position: absolute; right: 0; top: calc(100% + 6px); z-index: 5; width: 300px; padding: 10px 12px; background: var(--fo-paper); color: var(--fo-ink); border: 1px solid var(--fo-line); border-radius: 8px; box-shadow: 0 8px 24px rgba(60,45,20,.12); }
+.fo-net { position: absolute; right: 0; top: calc(100% + 6px); z-index: 5; width: 300px; padding: 10px 12px; background: var(--fo-paper); color: var(--fo-ink); border: 1px solid var(--fo-line); border-radius: var(--fo-radius-lg); box-shadow: var(--fo-elev-popover); }
 .fo-net p { margin: 0 0 6px; }

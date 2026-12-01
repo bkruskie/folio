@@ -1,0 +1,95 @@
+// Side panel handles (collapse and resize) and the distraction-free writing mode toggle.
+// Both only change presentation (layout.ts); nothing here touches records.
+import { useEffect, useRef, useSyncExternalStore, type KeyboardEvent, type PointerEvent } from "react";
+import { Maximize2, Minimize2, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen } from "lucide-react";
+import {
+  PANEL_LIMITS, layoutSnapshot, setCollapsed, setPanelWidth, setWriting, subscribeLayout, type Side,
+} from "./layout.ts";
+import "./layout.css";
+
+export function useLayout() {
+  return useSyncExternalStore(subscribeLayout, layoutSnapshot, layoutSnapshot);
+}
+
+const NAME: Record<Side, string> = { left: "project panel", right: "side panel" };
+const STEP = 16;
+
+/** Sits between a side panel and the page: a button to hide or show the panel, and a separator
+ *  that resizes it by dragging or with the arrow keys (Home/End for smallest/largest). */
+export function PanelHandle({ side }: { side: Side }) {
+  const layout = useLayout();
+  const panel = layout[side];
+  const drag = useRef<{ x: number; w: number } | null>(null);
+  // Moving right widens the left panel and narrows the right one.
+  const sign = side === "left" ? 1 : -1;
+  const { min, max } = PANEL_LIMITS[side];
+  const Icon = side === "left"
+    ? (panel.collapsed ? PanelLeftOpen : PanelLeftClose)
+    : (panel.collapsed ? PanelRightOpen : PanelRightClose);
+
+  const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    drag.current = { x: e.clientX, w: panel.width };
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    e.preventDefault();
+  };
+  const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
+    if (!drag.current) return;
+    setPanelWidth(side, drag.current.w + sign * (e.clientX - drag.current.x));
+  };
+  const onPointerUp = (e: PointerEvent<HTMLDivElement>) => {
+    drag.current = null;
+    e.currentTarget.releasePointerCapture?.(e.pointerId);
+  };
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    const by = e.shiftKey ? STEP * 4 : STEP;
+    if (e.key === "ArrowLeft") setPanelWidth(side, panel.width - sign * by);
+    else if (e.key === "ArrowRight") setPanelWidth(side, panel.width + sign * by);
+    else if (e.key === "Home") setPanelWidth(side, min);
+    else if (e.key === "End") setPanelWidth(side, max);
+    else return;
+    e.preventDefault();
+  };
+
+  return (
+    <div className="fo-handle" data-side={side} data-collapsed={panel.collapsed || undefined}>
+      <button type="button" className="fo-handle-toggle" aria-expanded={!panel.collapsed}
+        aria-label={panel.collapsed ? `Show the ${NAME[side]}` : `Hide the ${NAME[side]}`}
+        title={panel.collapsed ? `Show the ${NAME[side]}` : `Hide the ${NAME[side]}`}
+        onClick={() => setCollapsed(side, !panel.collapsed)}>
+        <Icon size={15} aria-hidden="true" />
+      </button>
+      {panel.collapsed ? null : (
+        <div className="fo-handle-grip" role="separator" tabIndex={0} aria-orientation="vertical"
+          aria-label={`Resize the ${NAME[side]}`} aria-valuemin={min} aria-valuemax={max} aria-valuenow={panel.width}
+          aria-valuetext={`${panel.width} pixels wide`}
+          onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
+          onKeyDown={onKeyDown} />
+      )}
+    </div>
+  );
+}
+
+/** Distraction-free writing: hides the side panels and keeps the paper. Esc leaves it. */
+export function WritingModeToggle() {
+  const { writing } = useLayout();
+  useEffect(() => {
+    if (!writing) return;
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key === "Escape" && !e.defaultPrevented) setWriting(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [writing]);
+  // Leaving the project (the toggle unmounts) leaves writing mode too.
+  useEffect(() => () => setWriting(false), []);
+  const Icon = writing ? Minimize2 : Maximize2;
+  return (
+    <button type="button" className="fo-writing-toggle" aria-pressed={writing}
+      title={writing ? "Leave writing mode (Esc)" : "Writing mode: hide the side panels"}
+      onClick={() => setWriting(!writing)}>
+      <Icon size={14} aria-hidden="true" />
+      <span>{writing ? "Leave writing mode" : "Writing mode"}</span>
+    </button>
+  );
+}

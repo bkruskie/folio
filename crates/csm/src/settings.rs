@@ -6,15 +6,16 @@ use ts_rs::TS;
 
 use crate::Revision;
 
-/// Colour theme. `System` follows the Windows app-mode setting; `Dark` is the default.
+/// Colour theme. `System` follows the OS light/dark setting; `Light` is the default.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
 pub enum ThemePreference {
     System,
-    /// The default (owner decision, 2026-11-12): Folio starts dark until you choose otherwise.
-    #[default]
     Dark,
+    /// The default: Folio's warm cream theme (Folio brief, "Default theme"), until you choose
+    /// otherwise.
+    #[default]
     Light,
 }
 

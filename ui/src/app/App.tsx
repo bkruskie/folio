@@ -28,6 +28,8 @@ import type { AssistantApi } from "../data/assistant.ts";
 import { AssistantPanel } from "./AssistantPanel.tsx";
 import type { VisionApi } from "../data/vision.ts";
 import { GlassScreen, isVisual } from "./GlassScreen.tsx";
+import { PanelHandle, WritingModeToggle } from "./WorkspaceLayout.tsx";
+import { AppearanceMenu } from "./AppearanceMenu.tsx";
 import "./app.css";
 
 export interface AppProps {
@@ -206,6 +208,7 @@ export function App({ projects, sources, research, provenance, capture, packages
           )}
           {capture ? <CaptureControl api={capture} /> : null}
         </nav>
+        <PanelHandle side="left" />
 
         <main className="fo-center">
           {open && documents && !(insights && provenance) && !(citeView && citations) ? (
@@ -225,6 +228,7 @@ export function App({ projects, sources, research, provenance, capture, packages
             </>}
         </main>
 
+        {open ? <PanelHandle side="right" /> : null}
         {open ? (
           <aside className="fo-right" aria-label={rightTab === "assistant" ? "Assistant panel" : "Evidence"}>
             {assistant ? (
@@ -291,6 +295,8 @@ function TopBar({ project, onImport, capture, packages }: { project: ProjectSumm
       <span className="fo-grow" />
       {project ? <span className="fo-muted">{project.name}</span> : null}
       {onImport ? <button className="fo-primary" onClick={onImport}>Import files</button> : null}
+      {project ? <WritingModeToggle /> : null}
+      <AppearanceMenu />
       <OfflineIndicator api={packages} />
       {capture ? <CaptureBadge api={capture} /> : null}
     </header>
