@@ -108,3 +108,87 @@ fn the_window_has_no_network_shell_or_file_system_permission() {
         }
     }
 }
+
+/// Every `.rs` file Folio itself ships (tests and build scripts aside).
+fn shipped_sources() -> Vec<PathBuf> {
+    fn walk(dir: &std::path::Path, out: &mut Vec<PathBuf>) {
+        for e in std::fs::read_dir(dir).expect("dir").flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                if p.file_name().is_some_and(|n| n == "tests" || n == "target") {
+                    continue;
+                }
+                walk(&p, out);
+            } else if p.extension().is_some_and(|x| x == "rs") {
+                out.push(p);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(&root().join("app/src"), &mut out);
+    for e in std::fs::read_dir(root().join("crates"))
+        .expect("crates")
+        .flatten()
+    {
+        walk(&e.path().join("src"), &mut out);
+    }
+    out
+}
+
+/// Strict network isolation (ADR-0028) rests on this: the only sockets in Folio's own code are
+/// the model server's, opened on 127.0.0.1, and nothing resolves host names. A new socket, a
+/// UDP socket or a name lookup anywhere fails this test until it is reviewed here.
+#[test]
+fn every_socket_in_folio_is_on_loopback_and_nothing_resolves_names() {
+    const ALLOWED: &[&str] = &["crates/inference/src/http.rs", "crates/inference/src/lib.rs"];
+    let sources = shipped_sources();
+    assert!(sources.len() > 40, "found the sources");
+    let mut socket_files = Vec::new();
+    for f in &sources {
+        let text = std::fs::read_to_string(f).expect("read");
+        let rel = f
+            .strip_prefix(root())
+            .unwrap_or(f)
+            .to_string_lossy()
+            .replace('\\', "/");
+        let rel = rel.trim_start_matches("./").to_string();
+        for banned in [
+            "UdpSocket",
+            "to_socket_addrs",
+            "ToSocketAddrs",
+            "lookup_host",
+            "getaddrinfo",
+        ] {
+            assert!(!text.contains(banned), "{rel} uses {banned}");
+        }
+        let uses_sockets = ["TcpStream", "TcpListener", "SocketAddr"]
+            .iter()
+            .any(|s| text.contains(s));
+        if !uses_sockets {
+            continue;
+        }
+        assert!(
+            ALLOWED.iter().any(|a| rel.ends_with(a)),
+            "{rel} opens a socket; only the model server may"
+        );
+        socket_files.push(rel.clone());
+        // Each place that makes an address or binds names loopback, on the same line.
+        for line in text.lines().filter(|l| !l.trim_start().starts_with("//")) {
+            let makes = line.contains("SocketAddr::from")
+                || line.contains("::bind(")
+                || line.contains("SocketAddr::new");
+            if makes {
+                assert!(
+                    line.contains("[127, 0, 0, 1]")
+                        || line.contains("\"127.0.0.1\"")
+                        || line.contains("Ipv4Addr::LOCALHOST"),
+                    "{rel}: not loopback: {line}"
+                );
+            }
+        }
+    }
+    assert!(
+        !socket_files.is_empty(),
+        "the model server's sockets were found and checked"
+    );
+}

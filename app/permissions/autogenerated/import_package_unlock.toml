@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-import-package-unlock"
+description = "Enables the import_package_unlock command without any pre-configured scope."
+commands.allow = ["import_package_unlock"]
+
+[[permission]]
+identifier = "deny-import-package-unlock"
+description = "Denies the import_package_unlock command without any pre-configured scope."
+commands.deny = ["import_package_unlock"]

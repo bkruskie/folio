@@ -42,7 +42,15 @@ pub const RUNTIME_LOAD: &str = "runtime.load";
 pub const RUNTIME_UNLOAD: &str = "runtime.unload";
 
 /// Commands only trusted code may run. Refused when they come from the window.
-const HOST_ONLY: &[&str] = &[assets::IMPORT, models::REGISTER, models::SET_IMAGE];
+const HOST_ONLY: &[&str] = &[
+    assets::IMPORT,
+    models::REGISTER,
+    models::SET_IMAGE,
+    project::IMPORT_UNPACKED,
+    project::PACKAGE_WRITTEN,
+];
+
+mod packages;
 
 /// Re-read the models folder and register any GGUF file found there (a session action).
 pub const SCAN_MODELS: &str = "models.scan";
@@ -75,6 +83,8 @@ pub struct CoreHost {
     session: Session,
     dirs: DataDirs,
     models: Arc<ModelRuntime>,
+    /// Dropping this stops the automatic backup thread.
+    backup_stop: Mutex<Option<std::sync::mpsc::Sender<()>>>,
 }
 
 /// The open project's projections: the search index follows its events.
@@ -153,6 +163,7 @@ impl CoreHost {
             session: Session::new(Actor::User),
             dirs: dirs.clone(),
             models: Arc::new(ModelRuntime::new(None, None, dirs.logs.clone())),
+            backup_stop: Mutex::new(None),
         })
     }
 
@@ -631,6 +642,9 @@ impl CoreHost {
 
     /// Read-only queries the window may make. Unknown names are refused.
     pub fn query(&self, name: &str, args: &Value) -> Result<Value, ErrorEnvelope> {
+        if let Some(r) = self.package_query(name, args) {
+            return r;
+        }
         let core = self.core.lock().map_err(|_| stopped())?;
         match name {
             "settings.appearance" => {
