@@ -43,6 +43,7 @@ pub const APP: &[Migration] = &[
     crate::models::BENCHMARKS_V1,
     crate::models::APPEARANCE_V1,
     crate::models::NICKNAME_V1,
+    crate::capture::CAPTURE_APP_V1,
 ];
 
 /// Every project database.
@@ -55,6 +56,9 @@ pub const PROJECT: &[Migration] = &[
     crate::project::VISITS_V1,
     crate::research::RESEARCH_V1,
     crate::claims::CLAIMS_V1,
+    crate::provenance::PROVENANCE_V1,
+    crate::learning::LEARNING_V1,
+    crate::capture::CAPTURES_V1,
     crate::documents::DOCUMENTS_V1,
 ];
 

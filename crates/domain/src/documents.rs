@@ -52,7 +52,7 @@ const EVENT_TEXT: usize = 2_000;
 
 /// Project-database migration: documents, their versions and segment history.
 pub const DOCUMENTS_V1: Migration = Migration {
-    version: 9,
+    version: 12,
     name: "documents",
     sql: "
         CREATE TABLE documents (
