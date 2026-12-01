@@ -1,5 +1,5 @@
-//! Just enough image reading to place pictures: sizes of JPEG and PNG files, PNG chunk access
-//! for PDF embedding, and base64 for HTML.
+//! Just enough image reading to place pictures: sizes of JPEG and PNG files, and base64 for
+//! HTML. (PNGs for PDF are decoded in `pdf`.)
 
 /// Pixel width and height.
 pub fn size(bytes: &[u8]) -> Option<(u32, u32)> {
@@ -57,9 +57,6 @@ pub fn jpeg_info(b: &[u8]) -> Option<JpegInfo> {
 pub struct PngHeader {
     pub width: u32,
     pub height: u32,
-    pub bit_depth: u8,
-    pub color_type: u8,
-    pub interlace: u8,
 }
 
 const PNG_SIG: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
@@ -72,33 +69,7 @@ pub fn png_header(b: &[u8]) -> Option<PngHeader> {
     Some(PngHeader {
         width: u(16),
         height: u(20),
-        bit_depth: b[24],
-        color_type: b[25],
-        interlace: b[28],
     })
-}
-
-/// The concatenated IDAT data (a zlib stream) and the palette, if any.
-pub fn png_chunks(b: &[u8]) -> Option<(Vec<u8>, Option<Vec<u8>>)> {
-    if b.len() < 8 || b[..8] != PNG_SIG {
-        return None;
-    }
-    let mut i = 8;
-    let mut idat = Vec::new();
-    let mut plte = None;
-    while i + 8 <= b.len() {
-        let len = u32::from_be_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]) as usize;
-        let ty = &b[i + 4..i + 8];
-        let data = b.get(i + 8..i + 8 + len)?;
-        match ty {
-            b"IDAT" => idat.extend_from_slice(data),
-            b"PLTE" => plte = Some(data.to_vec()),
-            b"IEND" => break,
-            _ => {}
-        }
-        i += 12 + len;
-    }
-    (!idat.is_empty()).then_some((idat, plte))
 }
 
 pub fn base64(data: &[u8]) -> String {

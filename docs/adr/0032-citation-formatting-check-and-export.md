@@ -118,7 +118,8 @@ path chosen in the save dialog.
 * Golden tests: the DOCX is unzipped and its XML checked. The PDF is read back with PDFium for
   words, page order and page numbers. Samples were also checked by eye, and the DOCX opens in
   LibreOffice.
-* Not yet done:
+* Not yet done (the PDF fonts, page-foot notes, links, Word lists and PNG items are done in
+  ADR-0035):
   * PNGs with alpha channels and 16-bit PNGs are not placed in PDFs.
   * PDF footnotes are endnotes, not page-bottom notes.
   * DOCX lists use a marker and a tab rather than Word numbering.
