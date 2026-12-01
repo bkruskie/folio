@@ -1,6 +1,6 @@
 # Status (2026-12-01)
 
-**Totals:** 284 Rust tests passing (`cargo test --workspace`, Linux), clippy clean with `-D warnings`; 36 UI tests + 4 event-client tests; UI typecheck, contrast and motion checks pass; release desktop self-test passed.
+**Totals:** 56 Rust test binaries passing (`cargo test --workspace`, Linux), clippy clean with `-D warnings`; 74 UI tests; UI typecheck, contrast and motion checks pass; release desktop self-test passed.
 
 Only what was actually run is marked done. "Linux" means verified in the Linux cloud workspace.
 Windows and macOS have not been run yet for Folio (Blueprint's Windows CI history does not count).
@@ -38,15 +38,20 @@ Windows and macOS have not been run yet for Folio (Blueprint's Windows CI histor
 
 ## Not done yet (in order)
 
-1. One encrypted `.folio` file per project (today: a folder with a database and blobs).
-2. Rich editor (TipTap/ProseMirror) with claims and citations anchored to text segments; text-segment provenance events, snapshots and lasting segment IDs.
-   Then the rest of the provenance outline: source-inspection events (opened, pages viewed, highlighted, set aside), AI suggestion lifecycle (generated, viewed, accepted, partly accepted, modified, incorporated, later removed), student position snapshots, reflections and optional knowledge checks, active vs idle time with a configurable threshold, milestones.
-3. Citation check (six steps), APA 7 formatting, reference list, DOCX/PDF export.
-4. Assistant: modes, recorded sessions with model and token figures, suggestions that need acceptance; Blueprint's prompt-injection defences return here.
-5. Glass Screen: vision model support in the bundled server (image input), figure evidence.
-6. Folio Capture browser extension (page snapshots as fixed paged documents).
-7. Provenance views, AI usage statement, argument map, learning records.
-8. Folio design tokens (the UI uses its own warm palette in `app.css`; `ui/tokens` still holds Blueprint's generator values), dark theme, macOS PDFium pin, macOS/Windows verification.
+Wave 2, in progress on agent branches: wiring the parts together (AI statement from real
+sessions, Glass Screen readings as assistant sessions, inserting accepted suggestions, paste
+matching, Capture in the network indicator); evidence/argument/source maps and the contribution
+timeline; export polish (embedded fonts, footnotes per page, links, Word numbering, PNG alpha);
+Folio design tokens, dark theme, writing mode and resizable panels.
+
+Then:
+1. Editor: comments and annotations, images and captions from figure evidence, title-page settings UI, track changes.
+2. Real-model runs: the assistant against a real GGUF, Ollama and LM Studio; Glass Screen with a real vision model and projector; streaming and cancel.
+3. Embedding-based retrieval for the assistant (search is word matching today).
+4. Mixed PDFs (some scanned pages) read page by page with OCR.
+5. Source viewer annotations/highlights; source-inspection events (pages viewed, set aside).
+6. Instructor viewer (PDF report exists first); signed releases; macOS model server build.
+7. Performance baseline, larger-project tests, and a full offline verification pass.
 
 ## Removed from Blueprint (not needed for Folio)
 
