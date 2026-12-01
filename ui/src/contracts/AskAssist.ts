@@ -8,4 +8,12 @@ export type AskAssist = { session_id: string, question: string,
 /**
  * Limit retrieval to these files (empty: the whole project).
  */
-scope: Array<string>, };
+scope: Array<string>, 
+/**
+ * Review mode: the paper to review (default: the most recently saved active paper).
+ */
+document_id?: string | null, 
+/**
+ * Review mode: the assignment instructions to review against, as the student gives them.
+ */
+instructions?: string, };

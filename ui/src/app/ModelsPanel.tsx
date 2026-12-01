@@ -4,7 +4,9 @@ import { useEffect, useState } from "react";
 import type { BackendKind } from "../contracts/BackendKind";
 import type { ModelRoles } from "../contracts/ModelRoles";
 import type { RoleModel } from "../contracts/RoleModel";
+import type { ModelListing } from "../contracts/ModelListing";
 import { BACKEND_WORD, type AssistantApi, type Connection } from "../data/assistant.ts";
+import { RoleTest } from "./RoleTest.tsx";
 import { failureText } from "../data/transport.ts";
 
 const ROLES: { key: keyof ModelRoles; label: string }[] = [
@@ -22,9 +24,12 @@ export function ModelsPanel({ api, onClose }: { api: AssistantApi; onClose: () =
   const [found, setFound] = useState<Partial<Record<Local, Connection>>>({});
   const [problem, setProblem] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  const [registered, setRegistered] = useState<ModelListing[]>([]);
+  const [changed, setChanged] = useState(false);
 
   useEffect(() => {
     api.roles().then((v) => { setRoles(v.roles); setRevision(v.revision); }).catch((e) => setProblem(failureText(e)));
+    api.models().then(setRegistered).catch(() => setRegistered([]));
   }, [api]);
 
   const test = async (b: Local) => {
@@ -32,11 +37,11 @@ export function ModelsPanel({ api, onClose }: { api: AssistantApi; onClose: () =
     try { setFound((f) => ({ ...f, [b]: undefined })); const c = await api.test(b); setFound((f) => ({ ...f, [b]: c })); }
     catch (e) { setProblem(failureText(e)); }
   };
-  const set = (key: keyof ModelRoles, r: RoleModel | null) => { setSaved(false); setRoles((x) => ({ ...x, [key]: r })); };
+  const set = (key: keyof ModelRoles, r: RoleModel | null) => { setSaved(false); setChanged(true); setRoles((x) => ({ ...x, [key]: r })); };
   const save = async () => {
     if (revision == null) return;
     setProblem(null);
-    try { const v = await api.setRoles(roles, revision); setRoles(v.roles); setRevision(v.revision); setSaved(true); }
+    try { const v = await api.setRoles(roles, revision); setRoles(v.roles); setRevision(v.revision); setSaved(true); setChanged(false); }
     catch (e) { setProblem(failureText(e)); }
   };
 
@@ -88,13 +93,24 @@ export function ModelsPanel({ api, onClose }: { api: AssistantApi; onClose: () =
                 <datalist id={`${id}-list`}>{offered.map((m) => <option key={m} value={m} />)}</datalist>
               </>
             ) : null}
+            {r && r.backend === "built_in" && key === "embeddings" ? (
+              <>
+                <label htmlFor={`${id}-file`} className="fo-muted">Embedding model (Folio runs it beside the loaded model)</label>
+                <select id={`${id}-file`} value={r.model} onChange={(e) => set(key, { ...r, model: e.target.value })}>
+                  <option value="">Choose a registered model…</option>
+                  {registered.map((m) => <option key={m.model.id} value={m.model.id}>{m.model.name}</option>)}
+                </select>
+              </>
+            ) : null}
+            {key === "embeddings" && !r ? <span className="fo-muted">Not assigned: the assistant chooses passages by word matching only.</span> : null}
+            <RoleTest api={api} role={key} dirty={changed} />
           </fieldset>
         );
       })}
       <div className="fo-composer-row">
         <span className="fo-grow" />
         {saved ? <span className="fo-muted" role="status">Saved</span> : null}
-        <button className="fo-primary" disabled={revision == null || Object.values(roles).some((r) => r && r.backend !== "built_in" && !r.model.trim())} onClick={() => void save()}>
+        <button className="fo-primary" disabled={revision == null || Object.entries(roles).some(([k, r]) => r && (r.backend !== "built_in" || k === "embeddings") && !r.model.trim())} onClick={() => void save()}>
           Save roles
         </button>
       </div>

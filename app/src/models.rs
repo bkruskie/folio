@@ -62,7 +62,19 @@ pub struct ModelRuntime {
     logs: PathBuf,
     loaded: Mutex<Option<Loaded>>,
     sink: Mutex<Option<StatusSink>>,
+    /// A second server in embedding mode, for the embeddings role (started on first use).
+    embedder: Mutex<Option<Embedder>>,
 }
+
+struct Embedder {
+    model_id: Id<kinds::ModelProfile>,
+    file: (u64, i64),
+    context: u64,
+    server: Arc<LlamaServer>,
+}
+
+/// Context the embedding server is started with: passages are short, so a small one suffices.
+pub const EMBED_CONTEXT: u64 = 2048;
 
 fn refuse(summary: &str) -> ErrorEnvelope {
     ErrorEnvelope::new(ErrorCode::ValidationPayload, summary, "runtime")
@@ -97,7 +109,90 @@ impl ModelRuntime {
             logs,
             loaded: Mutex::new(None),
             sink: Mutex::new(None),
+            embedder: Mutex::new(None),
         }
+    }
+
+    /// The embedding server for `model` (an embedding GGUF), started in embedding mode on first
+    /// use and kept running; a different model (or a changed file) replaces it. Returns its
+    /// endpoint and the context it was started with. Loopback only, like the chat server.
+    pub fn embedding_endpoint(
+        &self,
+        model: &ModelRecord,
+        available_bytes: u64,
+        threads: u32,
+    ) -> Result<(inference::Endpoint, u64), ErrorEnvelope> {
+        let (Some(dir), Some(manifest)) = (self.dir.clone(), self.manifest.clone()) else {
+            return Err(refuse(
+                "The local model server is not included in this build of Folio.",
+            ));
+        };
+        if model.summary.file_state != ModelFileState::Present {
+            return Err(refuse(
+                "The embedding model's file moved or changed since it was registered. Register it again.",
+            ));
+        }
+        let file = (model.summary.file_size, model.file_mtime_ms);
+        let mut slot = self
+            .embedder
+            .lock()
+            .map_err(|_| refuse("The embedding server is unavailable."))?;
+        let reuse = slot
+            .as_ref()
+            .is_some_and(|e| e.model_id == model.summary.id && e.file == file);
+        if !reuse {
+            if let Some(old) = slot.take() {
+                match Arc::try_unwrap(old.server) {
+                    Ok(s) => s.stop(),
+                    Err(shared) => shared.kill_current(),
+                }
+            }
+            let context = model
+                .summary
+                .trained_context
+                .map_or(EMBED_CONTEXT, |t| t.min(EMBED_CONTEXT))
+                .max(models::MIN_CONTEXT.min(EMBED_CONTEXT));
+            let a = models::admission(model, context, available_bytes);
+            if !a.fits {
+                return Err(refuse(&format!(
+                    "The embedding model needs about {} and {} is free. Choose a smaller embedding model.",
+                    gb(a.estimate.total_bytes),
+                    gb(a.available_bytes)
+                )));
+            }
+            let cfg = ServerConfig {
+                dir,
+                manifest,
+                model: PathBuf::from(&model.summary.path),
+                context_tokens: u32::try_from(context).unwrap_or(u32::MAX),
+                threads: threads.max(1),
+                memory_limit_bytes: usize::try_from(
+                    a.estimate.total_bytes + a.estimate.total_bytes / 4 + (512 << 20),
+                )
+                .unwrap_or(usize::MAX),
+                log_file: Some(self.logs.join("llama-server-embed.log")),
+                restart: RestartPolicy::default(),
+                embedding: true,
+                projector: None,
+            };
+            *slot = Some(Embedder {
+                model_id: model.summary.id,
+                file,
+                context,
+                server: Arc::new(LlamaServer::start(cfg)),
+            });
+        }
+        let e = slot
+            .as_ref()
+            .ok_or_else(|| refuse("The embedding server is unavailable."))?;
+        let (server, context) = (e.server.clone(), e.context);
+        drop(slot);
+        let ep = server.wait_ready(Duration::from_secs(120)).map_err(|h| {
+            refuse(&format!(
+                "The embedding model did not start ({h:?}). Check that it is an embedding model."
+            ))
+        })?;
+        Ok((ep, context))
     }
 
     /// Where state changes are reported (the shell emits them to the window).
@@ -344,6 +439,12 @@ impl ModelRuntime {
 impl Drop for ModelRuntime {
     fn drop(&mut self) {
         self.unload();
+        if let Some(e) = self.embedder.lock().ok().and_then(|mut e| e.take()) {
+            match Arc::try_unwrap(e.server) {
+                Ok(s) => s.stop(),
+                Err(shared) => shared.kill_current(),
+            }
+        }
     }
 }
 

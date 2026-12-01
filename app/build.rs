@@ -38,6 +38,8 @@ fn main() {
             "capture_pairing_code",
             "app_ready",
             "smoke_report",
+            "assistant_ask",
+            "test_model_role",
         ]),
     ))
     .expect("tauri build script");

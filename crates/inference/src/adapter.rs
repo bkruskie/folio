@@ -339,12 +339,21 @@ pub fn chat(
         }
         true
     });
+    // On a cancel, what arrived but was not yet passed on still goes to the caller, so a stopped
+    // answer keeps every piece the server sent.
+    let cancelled = matches!(streamed, Err(HttpError::Cancelled)) || cancel.is_cancelled();
+    if cancelled && !pending.is_empty() {
+        on_batch(&TokenBatch {
+            text: std::mem::take(&mut pending),
+            pieces_total: pieces,
+        });
+    }
     match streamed {
         Err(HttpError::Cancelled) => return Err(InferError::Cancelled),
         Err(e) => return Err(InferError::Http(e)),
         Ok(()) => {}
     }
-    if cancel.is_cancelled() {
+    if cancelled {
         return Err(InferError::Cancelled);
     }
     if let Some(m) = server_error {

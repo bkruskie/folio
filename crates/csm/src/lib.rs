@@ -30,9 +30,11 @@ pub mod vision;
 
 pub use asset::{AssetSummary, AssetText, ExtractionState, Retention, TextLocator, TextSegment};
 pub use assistant::{
-    AiMessageView, AiSessionView, AskAssist, AssistMode, BackendKind, CheckedAnswer, CheckedStatement,
-    ModelRoles, ModelRolesView, ModelUsed, Passage, RoleModel, StartAssist, StatementLabel, SuggestionState,
-    SuggestionStep, SuggestionView, Usage,
+    AiMessageView, AiSessionView, AskAssist, AssistDelta, AssistMode, BackendKind, CheckedAnswer,
+    CheckedStatement, ExchangeOutcome, LearningQuestion, ModelRoles, ModelRolesView, ModelTestReport,
+    ModelUsed, PaperContext, PaperParagraph, Passage, PassageWhy, QuestionKind, RankSource, RetrievalMethod,
+    RetrievalNote, ReviewFinding, ReviewKind, ReviewSeverity, RoleModel, StartAssist, StatementLabel,
+    StopAssist, SuggestionState, SuggestionStep, SuggestionView, Usage,
 };
 pub use citations::{
     CheckFinding, CheckStep, CitationCheck, CitationStyle, CitationUnit, DecideRelevance, FindingSeverity,
