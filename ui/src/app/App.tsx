@@ -13,12 +13,17 @@ import type { ClaimKind } from "../contracts/ClaimKind";
 import type { ClaimView } from "../contracts/ClaimView";
 import type { SourcesApi } from "../data/sources.ts";
 import { failureText } from "../data/transport.ts";
+import type { PackagesApi } from "../data/packages.ts";
+import { ProjectActions } from "./ProjectActions.tsx";
+import { OfflineIndicator } from "./OfflineIndicator.tsx";
 import "./app.css";
 
 export interface AppProps {
   projects?: ProjectsApi;
   sources?: SourcesApi | null;
   research?: ResearchApi | null;
+  /** Project files, backups and the network indicator (ADR-0028). */
+  packages?: PackagesApi | null;
   /** Why there is no core (browser preview). */
   unavailable?: string;
 }
@@ -30,7 +35,7 @@ const KIND_WORD: Record<EvidenceKind, string> = {
   quote: "Quote", paraphrase: "Paraphrase", statistic: "Statistic", figure: "Figure", observation: "Your observation",
 };
 
-export function App({ projects, sources, research, unavailable }: AppProps) {
+export function App({ projects, sources, research, packages, unavailable }: AppProps) {
   const [list, setList] = useState<ProjectSummary[]>([]);
   const [openId, setOpenId] = useState<string | null>(null);
   const [assets, setAssets] = useState<AssetSummary[]>([]);
@@ -126,7 +131,7 @@ export function App({ projects, sources, research, unavailable }: AppProps) {
 
   return (
     <div className="shell fo-app">
-      <TopBar project={open} onImport={open && sources?.importDialog ? () => void sources.importDialog!().catch(fail) : undefined} />
+      <TopBar project={open} packages={packages} onImport={open && sources?.importDialog ? () => void sources.importDialog!().catch(fail) : undefined} />
       {problem ? <div className="fo-banner" role="alert">{problem} <button className="fo-link" onClick={() => setProblem(null)}>Dismiss</button></div> : null}
       {notice ? <div className="fo-banner fo-banner--ok" role="status">{notice} <button className="fo-link" onClick={() => setNotice(null)}>Dismiss</button></div> : null}
       <div className="fo-body">
@@ -163,6 +168,7 @@ export function App({ projects, sources, research, unavailable }: AppProps) {
                 <input id="fo-new-name" value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Title of your paper" maxLength={200} />
                 <button type="submit" className="fo-primary" disabled={!newName.trim()}>Create</button>
               </form>
+              {packages ? <ProjectActions projects={list} api={packages} onChanged={() => void loadProjects()} onProblem={setProblem} onNotice={setNotice} /> : null}
             </>
           )}
         </nav>
@@ -220,7 +226,7 @@ function stateWord(a: AssetSummary): string {
   }
 }
 
-function TopBar({ project, onImport }: { project: ProjectSummary | null; onImport?: (() => void) | undefined }) {
+function TopBar({ project, onImport, packages }: { project: ProjectSummary | null; onImport?: (() => void) | undefined; packages?: PackagesApi | null | undefined }) {
   return (
     <header className="fo-top">
       <span className="fo-wordmark">Folio</span>
@@ -228,7 +234,7 @@ function TopBar({ project, onImport }: { project: ProjectSummary | null; onImpor
       <span className="fo-grow" />
       {project ? <span className="fo-muted">{project.name}</span> : null}
       {onImport ? <button className="fo-primary" onClick={onImport}>Import files</button> : null}
-      <span className="fo-offline" title="Folio works without the internet. Nothing leaves this computer.">Offline · Local only</span>
+      <OfflineIndicator api={packages} />
     </header>
   );
 }
