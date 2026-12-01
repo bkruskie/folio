@@ -343,6 +343,21 @@ fn walk(node: &Value, depth: usize, top: bool, w: &mut Walk) -> Result<(), Strin
                 return Err("An image refers to a malformed file id.".into());
             }
             w.refs.assets.insert(a.to_string());
+            // A figure placed from Glass Screen names its evidence and the source it credits.
+            match attrs.get("evidenceId") {
+                None | Some(Value::Null) => {}
+                Some(Value::String(e)) if id_ok::<kinds::Evidence>(e) => {
+                    w.refs.evidence.insert(e.clone());
+                }
+                _ => return Err("An image refers to a malformed figure id.".into()),
+            }
+            match attrs.get("sourceId") {
+                None | Some(Value::Null) => {}
+                Some(Value::String(s)) if id_ok::<kinds::Source>(s) => {
+                    w.refs.sources.insert(s.clone());
+                }
+                _ => return Err("An image refers to a malformed source id.".into()),
+            }
         }
         _ => {}
     }

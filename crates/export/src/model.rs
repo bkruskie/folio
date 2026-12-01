@@ -313,6 +313,14 @@ fn first_citation_order(body: &Value, out: &mut Vec<String>, seen: &mut HashSet<
             }
         }
     }
+    // A figure reproduced from a source credits it, so the source is in the reference list.
+    if body.get("type").and_then(Value::as_str) == Some("image") {
+        if let Some(id) = body.pointer("/attrs/sourceId").and_then(Value::as_str) {
+            if seen.insert(id.to_string()) {
+                out.push(id.to_string());
+            }
+        }
+    }
     if let Some(c) = body.get("content").and_then(Value::as_array) {
         for x in c {
             first_citation_order(x, out, seen);
@@ -583,9 +591,12 @@ impl Builder<'_> {
                     out.push(Block::Table(Table { rows, header }));
                 }
                 "image" => out.push(Block::Image {
+                    // A figure (a region of a picture or page) is supplied under its evidence
+                    // id; a whole picture under its file id.
                     asset_id: n
-                        .pointer("/attrs/assetId")
+                        .pointer("/attrs/evidenceId")
                         .and_then(Value::as_str)
+                        .or_else(|| n.pointer("/attrs/assetId").and_then(Value::as_str))
                         .unwrap_or("")
                         .to_string(),
                     alt: n

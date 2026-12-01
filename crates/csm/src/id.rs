@@ -164,7 +164,7 @@ kinds! {
     Task = "tsk", TaskAttempt = "tka", Event = "evt", Image = "img",
     ModelProfile = "mdl", HardwareProfile = "hwp", AuditEvent = "aud", Command = "cmd",
     Session = "wss", Reflection = "rfl", Milestone = "mst",
-    Segment = "seg",
+    Segment = "seg", Comment = "cmt",
     Highlight = "hlt",
 }
 

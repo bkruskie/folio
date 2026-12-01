@@ -58,7 +58,7 @@ p{margin:0}
 .center{text-align:center}
 .ref{padding-left:.5in;text-indent:-.5in}
 .quote{padding-left:.5in}
-.caption{font-style:italic}
+.caption{margin:.25em 0}
 h1,h2,h3{font-size:12pt;margin:0;font-weight:bold}
 h1{text-align:center}
 h3{font-style:italic}

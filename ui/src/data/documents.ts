@@ -11,6 +11,10 @@ import type { SegmentOriginReport } from "../contracts/SegmentOriginReport";
 import { makeCommand } from "./contractCheck.ts";
 import { EventClient } from "./eventClient.ts";
 import { subscription, type CoreTransport, type Subscription } from "./transport.ts";
+import type { AssetSummary } from "../contracts/AssetSummary";
+import type { FigureView } from "../contracts/FigureView";
+import type { ModelReading } from "../contracts/ModelReading";
+import type { CommentView, Comparison, Placement, PlacementRequest } from "./review.ts";
 
 export interface DocumentsApi {
   list(): Promise<DocumentSummary[]>;
@@ -28,6 +32,26 @@ export interface DocumentsApi {
   restore(projectId: string, d: DocumentSummary, revision: number): Promise<DocumentView>;
   /** Called when documents may have changed (or events were missed). */
   watch(onChanged: () => void): Subscription;
+  // Reviewing the paper (ADR: comments, figures, compare).
+  /** Every comment on a paper, anchored against the paper as it is now. */
+  comments(id: string): Promise<CommentView[]>;
+  /** Comment on words of a passage; the range is in the core's plain text of that passage, in
+   *  the paper as saved at `d.revision`. */
+  addComment(projectId: string, d: DocumentSummary, segmentId: string, start: number, end: number, text: string): Promise<CommentView>;
+  reply(projectId: string, c: CommentView, text: string): Promise<CommentView>;
+  /** resolve / reopen (open ↔ resolved); keep / dismiss (an assistant's suggestion). */
+  setCommentState(projectId: string, c: CommentView, action: "resolve" | "reopen" | "keep" | "dismiss"): Promise<CommentView>;
+  /** Two versions compared passage by passage. */
+  compare(id: string, from: number, to: number): Promise<Comparison>;
+  /** Saved figures (all sources) and picture files, for placing in the paper. */
+  figures(): Promise<FigureView[]>;
+  pictures(): Promise<AssetSummary[]>;
+  /** A model's readings of a figure (suggestions; shown only for the student to copy from). */
+  readings(evidenceId: string): Promise<ModelReading[]>;
+  /** The image and caption(s) for a figure or picture, in the paper's style. */
+  placement(req: PlacementRequest): Promise<Placement>;
+  /** A figure's region or a picture file, as a data URL, for showing in the paper. */
+  imageUrl(a: { evidenceId: string | null; assetId: string }): Promise<string>;
 }
 
 export function documentsFrom(t: CoreTransport): DocumentsApi {
@@ -46,10 +70,24 @@ export function documentsFrom(t: CoreTransport): DocumentsApi {
     setSettings: (p, d, settings) => run("document.settings.set", p, { settings }, on(d)),
     save: (p, d, body, origins) => run("document.save", p, { body, origins }, on(d)),
     restore: (p, d, revision) => run("document.restore", p, { revision }, on(d)),
+    comments: (document_id) => t.query("comments.list", { document_id }),
+    addComment: (p, d, segment_id, start, end, text) =>
+      t.execute(makeCommand("comment.add", p, { document_id: d.id, revision: d.revision, segment_id, start, end, text })) as Promise<CommentView>,
+    reply: (p, c, text) =>
+      t.execute(makeCommand("comment.reply", p, { text }, { record_id: c.id, expected_revision: c.revision })) as Promise<CommentView>,
+    setCommentState: (p, c, action) =>
+      t.execute(makeCommand(`comment.${action}`, p, {}, { record_id: c.id, expected_revision: c.revision })) as Promise<CommentView>,
+    compare: (document_id, from, to) => t.query("document.compare", { document_id, from, to }),
+    figures: () => t.query("figures.list", {}),
+    pictures: async () => (await t.query("assets.list")).filter((a) => /^image\/(png|jpeg|webp)$/.test(a.media_type)),
+    readings: (evidence_id) => t.query("figure.readings", { evidence_id }),
+    placement: (req) => t.query("figure.placement", req),
+    imageUrl: async ({ evidenceId, assetId }) =>
+      (evidenceId ? await t.query("figure.image", { evidence_id: evidenceId }) : await t.query("asset.image", { asset_id: assetId })).data_url,
     watch: (onChanged) => {
       if (!t.subscribe) return subscription(() => {});
       const client = new EventClient({
-        onEvent: (d) => { if (/^document\./.test(d.event.event_type)) onChanged(); },
+        onEvent: (d) => { if (/^(document|comment)\./.test(d.event.event_type)) onChanged(); },
         onGap: () => onChanged(),
       });
       return t.subscribe((d) => client.receive(d));

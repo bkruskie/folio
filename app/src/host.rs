@@ -174,6 +174,7 @@ impl CoreHost {
         domain::learning::grant(&mut policy);
         domain::capture::grant(&mut policy);
         domain::documents::grant(&mut policy);
+        domain::comments::grant(&mut policy);
         assistant::grant(&mut policy);
         domain::vision::grant(&mut policy);
         domain::annotations::grant(&mut policy);
@@ -190,6 +191,7 @@ impl CoreHost {
         domain::learning::register(&mut core);
         domain::capture::register(&mut core);
         domain::documents::register(&mut core);
+        domain::comments::register(&mut core);
         assistant::register(&mut core);
         domain::vision::register(&mut core);
         domain::annotations::register(&mut core);
@@ -926,48 +928,68 @@ impl CoreHost {
         document_id: &str,
         format: export::Format,
     ) -> Result<(String, Vec<u8>), ErrorEnvelope> {
-        let core = self.core.lock().map_err(|_| stopped())?;
-        let db = core.project_db().ok_or_else(no_project)?;
-        let conn = db.conn();
-        let (name, settings, body) = domain::citecheck::document_body(conn, document_id)
-            .map_err(|_| internal("Could not read the document."))?
-            .ok_or_else(|| {
-                ErrorEnvelope::new(
-                    ErrorCode::NotFoundRecord,
-                    "No document yet. Write your paper in the editor first; nothing was exported.",
-                    "export",
-                )
-            })?;
-        let sources: Vec<cite::Source> = research::sources(conn)
-            .map_err(|_| internal("Could not read the sources."))?
-            .into_iter()
-            .map(|s| cite::Source {
-                key: s.id.to_string(),
-                kind: s.kind,
-                fields: s.fields,
-            })
-            .collect();
-        let mut files = export::Assets::new();
-        let mut ids = Vec::new();
-        image_ids(&body, &mut ids);
-        if let (Some(root), Some(pid)) = (core.data_root(), core.open_project_id()) {
-            let blobs = storage::BlobStore::open(&project::project_dir(root, pid).join("blobs")).ok();
-            for id in ids {
-                let Ok(aid) = id.parse::<Id<kinds::SourceAsset>>() else {
-                    continue;
-                };
-                let Ok(Some(a)) = assets::get(conn, aid) else {
-                    continue;
-                };
-                if let Some(bytes) = blobs.as_ref().and_then(|b| b.read(&a.sha256).ok()) {
+        let (name, settings, body, sources, mut files, figures) = {
+            let core = self.core.lock().map_err(|_| stopped())?;
+            let db = core.project_db().ok_or_else(no_project)?;
+            let conn = db.conn();
+            let (name, settings, body) = domain::citecheck::document_body(conn, document_id)
+                .map_err(|_| internal("Could not read the document."))?
+                .ok_or_else(|| {
+                    ErrorEnvelope::new(
+                        ErrorCode::NotFoundRecord,
+                        "No document yet. Write your paper in the editor first; nothing was exported.",
+                        "export",
+                    )
+                })?;
+            let sources: Vec<cite::Source> = research::sources(conn)
+                .map_err(|_| internal("Could not read the sources."))?
+                .into_iter()
+                .map(|s| cite::Source {
+                    key: s.id.to_string(),
+                    kind: s.kind,
+                    fields: s.fields,
+                })
+                .collect();
+            let mut files = export::Assets::new();
+            let mut ids = Vec::new();
+            let mut figures = Vec::new();
+            image_ids(&body, &mut ids, &mut figures);
+            if let (Some(root), Some(pid)) = (core.data_root(), core.open_project_id()) {
+                let blobs = storage::BlobStore::open(&project::project_dir(root, pid).join("blobs")).ok();
+                for id in ids {
+                    let Ok(aid) = id.parse::<Id<kinds::SourceAsset>>() else {
+                        continue;
+                    };
+                    let Ok(Some(a)) = assets::get(conn, aid) else {
+                        continue;
+                    };
+                    if let Some(bytes) = blobs.as_ref().and_then(|b| b.read(&a.sha256).ok()) {
+                        files.insert(
+                            id,
+                            export::Asset {
+                                media_type: a.media_type,
+                                bytes,
+                            },
+                        );
+                    }
+                }
+            }
+            (name, settings, body, sources, files, figures)
+        };
+        // A figure is a region of a picture or page: cut out in the extractor child, as Glass
+        // Screen shows it. One that cannot be drawn is left out and labelled by the export.
+        for id in figures {
+            match self.figure_export_png(&id) {
+                Ok(bytes) => {
                     files.insert(
                         id,
                         export::Asset {
-                            media_type: a.media_type,
+                            media_type: "image/png".into(),
                             bytes,
                         },
                     );
                 }
+                Err(e) => tracing::warn!(error = %e.summary, "a figure could not be drawn for export"),
             }
         }
         let bytes = export::render(
@@ -1221,7 +1243,8 @@ impl CoreHost {
                         .map_err(|_| internal("Could not read the documents."))?,
                 )
             }
-            "document.get" | "document.versions" | "document.version" | "segment.history" => {
+            "document.get" | "document.versions" | "document.version" | "segment.history"
+            | "comments.list" | "document.compare" => {
                 let db = core.project_db().ok_or_else(no_project)?;
                 let id: Id<kinds::Document> = args["document_id"]
                     .as_str()
@@ -1239,6 +1262,21 @@ impl CoreHost {
                             .ok_or_else(missing)?,
                     ),
                     "document.versions" => encode(domain::documents::versions(db.conn(), id).map_err(read)?),
+                    // Comments on the paper, each anchored against the paper as it is now.
+                    "comments.list" => encode(domain::comments::list(db.conn(), id).map_err(read)?),
+                    // Two versions compared passage by passage (read-only track changes).
+                    "document.compare" => {
+                        let rev = |k: &str| {
+                            args[k].as_u64().ok_or_else(|| {
+                                ErrorEnvelope::new(ErrorCode::ValidationPayload, "Which versions?", "query")
+                            })
+                        };
+                        encode(
+                            domain::compare::compare(db.conn(), id, rev("from")?, rev("to")?)
+                                .map_err(read)?
+                                .ok_or_else(missing)?,
+                        )
+                    }
                     "document.version" => {
                         let rev = args["revision"].as_u64().ok_or_else(|| {
                             ErrorEnvelope::new(ErrorCode::ValidationPayload, "Which version?", "query")
@@ -1259,6 +1297,18 @@ impl CoreHost {
                         encode(domain::documents::segment_history(db.conn(), id, seg).map_err(read)?)
                     }
                 }
+            }
+            // A figure or picture made ready for the paper: image and caption(s) in the style.
+            "figure.placement" => {
+                let db = core.project_db().ok_or_else(no_project)?;
+                let req: domain::paperfigures::PlacementRequest = serde_json::from_value(args.clone())
+                    .map_err(|_| {
+                        ErrorEnvelope::new(ErrorCode::ValidationPayload, "Which figure?", "query")
+                    })?;
+                encode(
+                    domain::paperfigures::placement(db.conn(), &req)
+                        .map_err(|why| ErrorEnvelope::new(ErrorCode::ValidationPayload, why, "query"))?,
+                )
             }
             // Recompute the project's record (hash chain) and say where it breaks, if anywhere.
             "record.verify" => {
@@ -1514,16 +1564,18 @@ fn style_arg(args: &Value) -> Result<csm::CitationStyle, ErrorEnvelope> {
     }
 }
 
-/// Asset ids of every image in a document body.
-fn image_ids(v: &Value, out: &mut Vec<String>) {
+/// Asset ids of every whole picture in a document body, and evidence ids of every figure.
+fn image_ids(v: &Value, out: &mut Vec<String>, figures: &mut Vec<String>) {
     if v["type"] == "image" {
-        if let Some(id) = v["attrs"]["assetId"].as_str() {
+        if let Some(e) = v["attrs"]["evidenceId"].as_str() {
+            figures.push(e.to_string());
+        } else if let Some(id) = v["attrs"]["assetId"].as_str() {
             out.push(id.to_string());
         }
     }
     if let Some(c) = v["content"].as_array() {
         for x in c {
-            image_ids(x, out);
+            image_ids(x, out, figures);
         }
     }
 }

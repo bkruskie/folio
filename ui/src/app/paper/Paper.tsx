@@ -24,7 +24,16 @@ import {
   findKey, findMatches, forgetOrigins, pendingOrigins, type CitationAttrs, type CitationStorage,
 } from "./extensions.ts";
 import { insertSuggestion, setPaperTarget, type PaperTarget } from "./paperTarget.ts";
+import { Caption, CommentMarks, FigureImage, rangeOf, selectedRange, type ImageStorage, type Selected } from "./review.ts";
+import { CommentBar, CommentsPanel } from "./CommentsPanel.tsx";
+import { ComparePanel } from "./ComparePanel.tsx";
+import { FigurePicker } from "./FigurePicker.tsx";
+import { TitlePageDialog } from "./TitlePageDialog.tsx";
+import type { DocumentSettings } from "../../contracts/DocumentSettings";
 import "./paper.css";
+import "./review.css";
+
+type Panel = "history" | "versions" | "comments" | "compare";
 
 export interface PaperProps {
   api: DocumentsApi;
@@ -44,6 +53,7 @@ export function paperExtensions() {
     TableKit.configure({ table: { resizable: false } }),
     Placeholder.configure({ placeholder: "Start writing…" }),
     SegmentIds, OriginTracker, Citation, Footnote, PageBreak, FindHighlight,
+    FigureImage, Caption, CommentMarks,
   ];
 }
 
@@ -154,7 +164,13 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
   const [state, setState] = useState<SaveState>({ kind: "saved" });
   const [words, setWords] = useState(view.summary.words);
   const [revision, setRevision] = useState(view.summary.revision);
-  const [panel, setPanel] = useState<"history" | "versions" | null>("history");
+  const [panel, setPanel] = useState<Panel | null>("history");
+  const [settings, setSettings] = useState<DocumentSettings>(view.settings);
+  const [titlePage, setTitlePage] = useState(false);
+  const [placing, setPlacing] = useState(false);
+  const [commenting, setCommenting] = useState<Selected | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [commentsKey, setCommentsKey] = useState(0);
   const [segment, setSegment] = useState<string | null>(null);
   const [finding, setFinding] = useState(false);
   const [citing, setCiting] = useState(false);
@@ -207,6 +223,44 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
     s.citation.label = (a: CitationAttrs) => citationLabel(a, evidence, claims);
   }, [editor, evidence, claims]);
 
+  // Pictures in the paper are drawn by the core (a figure's region, or the picture file).
+  useEffect(() => {
+    (editor.storage as unknown as { image: ImageStorage }).image.resolve = (a) => api.imageUrl({ evidenceId: a.evidenceId, assetId: a.assetId });
+  }, [editor, api]);
+
+  const startComment = () => {
+    const sel = selectedRange(editor.state.doc, editor.state.selection.from, editor.state.selection.to);
+    if (typeof sel === "string") { setNotice(sel); return; }
+    setNotice(null);
+    setCommenting(sel);
+  };
+  // The comment names the words as the core will read them from the saved paper: save first,
+  // then check the words are still where they were.
+  const addComment = async (text: string) => {
+    const sel = commenting;
+    if (!sel) return;
+    try {
+      await saver.flush();
+      if (saver.current.kind === "failed") return;
+      const r = rangeOf(editor.state.doc, sel.segmentId, sel.start, sel.end);
+      const now = r ? selectedRange(editor.state.doc, r.from, r.to) : null;
+      if (!now || typeof now === "string" || now.quote !== sel.quote) { setNotice("The passage changed. Select the words again."); setCommenting(null); return; }
+      await api.addComment(projectId, summary.current, sel.segmentId, sel.start, sel.end, text);
+      setCommenting(null);
+      setPanel("comments");
+      setCommentsKey((k) => k + 1);
+    } catch (e) { onProblem(e); }
+  };
+  const saveSettings = async (next: DocumentSettings) => {
+    await saver.flush();
+    if (saver.current.kind === "failed") throw new Error("Save the paper first, then try again.");
+    const v = await api.setSettings(projectId, summary.current, next);
+    summary.current = v.summary;
+    setSettings(v.settings);
+    setRevision(v.summary.revision);
+    onSaved(v.summary);
+  };
+
   const restore = async (rev: number) => {
     try {
       await saver.flush();
@@ -221,7 +275,12 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
   return (
     <div className="fo-paper-main">
       <Toolbar editor={editor} onFind={() => setFinding((f) => !f)} onCite={() => setCiting((c) => !c)} onNote={() => setNoting((n) => !n)}
+        onComment={startComment} onFigure={() => setPlacing((p) => !p)} onTitlePage={() => setTitlePage(true)}
         panel={panel} setPanel={setPanel} />
+      {notice ? <div className="fo-findbar" role="status"><span>{notice}</span><button className="fo-link" onClick={() => setNotice(null)}>Close</button></div> : null}
+      {commenting ? <CommentBar quote={commenting.quote} onSubmit={(t) => void addComment(t)} onCancel={() => setCommenting(null)} /> : null}
+      {placing ? <FigurePicker api={api} editor={editor} evidence={evidence} style={settings.style} onDone={() => setPlacing(false)} onProblem={onProblem} /> : null}
+      {titlePage ? <TitlePageDialog settings={settings} onSave={saveSettings} onClose={() => setTitlePage(false)} /> : null}
       {finding ? <FindBar editor={editor} onClose={() => setFinding(false)} /> : null}
       {citing ? <CitePicker editor={editor} evidence={evidence} claims={claims} onDone={() => setCiting(false)} /> : null}
       {noting ? <FootnoteBar editor={editor} onDone={() => setNoting(false)} /> : null}
@@ -231,6 +290,8 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
         </div>
         {panel === "history" ? <PassageHistory api={api} documentId={view.summary.id} segment={segment} revision={revision} /> : null}
         {panel === "versions" ? <Versions api={api} documentId={view.summary.id} revision={revision} onRestore={restore} /> : null}
+        {panel === "comments" ? <CommentsPanel api={api} projectId={projectId} documentId={view.summary.id} editor={editor} refresh={revision * 1000 + commentsKey} onProblem={onProblem} /> : null}
+        {panel === "compare" ? <ComparePanel api={api} documentId={view.summary.id} revision={revision} /> : null}
       </div>
       <div className="fo-paper-status">
         <span>{words === 1 ? "1 word" : `${words} words`} at the last save</span>
@@ -250,9 +311,10 @@ export function citationLabel(a: CitationAttrs, evidence: EvidenceView[], claims
   return a.sourceIds.length ? "source" : "cite";
 }
 
-function Toolbar({ editor, onFind, onCite, onNote, panel, setPanel }: {
+function Toolbar({ editor, onFind, onCite, onNote, onComment, onFigure, onTitlePage, panel, setPanel }: {
   editor: Editor; onFind: () => void; onCite: () => void; onNote: () => void;
-  panel: "history" | "versions" | null; setPanel: (p: "history" | "versions" | null) => void;
+  onComment: () => void; onFigure: () => void; onTitlePage: () => void;
+  panel: Panel | null; setPanel: (p: Panel | null) => void;
 }) {
   const s = useEditorState({
     editor,
@@ -298,6 +360,8 @@ function Toolbar({ editor, onFind, onCite, onNote, panel, setPanel }: {
       <span className="fo-sep" />
       {btn("Cite a claim or evidence", undefined, onCite, "Cite…")}
       {btn("Add a footnote", undefined, onNote, "Footnote…")}
+      {btn("Place a figure", undefined, onFigure, "Figure…")}
+      {btn("Comment on the selected words", undefined, onComment, "Comment")}
       <span className="fo-sep" />
       {btn("Undo", undefined, () => editor.chain().focus().undo().run(), "Undo", !s.undo)}
       {btn("Redo", undefined, () => editor.chain().focus().redo().run(), "Redo", !s.redo)}
@@ -305,6 +369,9 @@ function Toolbar({ editor, onFind, onCite, onNote, panel, setPanel }: {
       <span className="fo-grow" />
       {btn("Passage history", panel === "history", () => setPanel(panel === "history" ? null : "history"), "History")}
       {btn("Versions", panel === "versions", () => setPanel(panel === "versions" ? null : "versions"), "Versions")}
+      {btn("Comments", panel === "comments", () => setPanel(panel === "comments" ? null : "comments"), "Comments")}
+      {btn("Compare versions", panel === "compare", () => setPanel(panel === "compare" ? null : "compare"), "Compare")}
+      {btn("Title page and style", undefined, onTitlePage, "Title page…")}
     </div>
   );
 }

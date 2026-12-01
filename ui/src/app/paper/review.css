@@ -1,0 +1,47 @@
+/* Reviewing the paper: figures and captions on the page, comment highlights and the comment
+   list, version comparison, the title-page dialog. Colours come from Folio's tokens only. */
+.fo-prose .fo-figure { margin: 12pt 0; text-align: center; text-indent: 0; }
+.fo-prose .fo-figure-img { max-width: 100%; max-height: 6in; display: inline-block; }
+.fo-prose .fo-figure.ProseMirror-selectednode { outline: 2px solid var(--fo-accent); }
+.fo-prose .fo-figure-status { font: var(--fo-type-body-sm-size)/1.4 var(--fo-font-ui); color: var(--fo-muted); }
+.fo-prose p.fo-caption { text-indent: 0; line-height: 2; }
+.fo-prose .fo-comment-mark { background: var(--fo-highlight); border-bottom: 2px solid var(--fo-warn); }
+.fo-prose .fo-comment-suggested { background: var(--fo-info-bg); border-bottom: 2px dashed var(--fo-info); }
+.fo-prose .fo-comment-active { outline: 2px solid var(--fo-accent); }
+
+.fo-comment { display: flex; flex-direction: column; gap: 4px; }
+.fo-comment[data-active] { border-color: var(--fo-accent); }
+.fo-comment[data-status="suggested"] { border-style: dashed; }
+.fo-comment-quote { text-align: left; background: none; border: 0; padding: 0; color: var(--fo-ink); font: italic 13px/1.4 var(--fo-font-serif); cursor: pointer; }
+.fo-comment-quote:disabled { cursor: default; color: var(--fo-muted); text-decoration: line-through; }
+.fo-comment-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.fo-comment-actions button, .fo-reply button, .fo-compare-head button, .fo-suggested button {
+  background: var(--fo-paper); border: 1px solid var(--fo-field-line); border-radius: var(--fo-radius-md); padding: 2px 8px; color: var(--fo-ink);
+}
+.fo-compare-head button[aria-pressed="true"] { background: var(--fo-info-bg); border-color: var(--fo-accent); color: var(--fo-info); }
+.fo-replies { list-style: none; margin: 0; padding: 0 0 0 10px; border-left: 2px solid var(--fo-line); display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+.fo-reply { display: flex; gap: 6px; align-items: flex-end; }
+.fo-reply textarea { flex: 1; font: inherit; color: var(--fo-ink); background: var(--fo-paper); border: 1px solid var(--fo-field-line); border-radius: var(--fo-radius-md); padding: 4px 6px; }
+.fo-findbar input[aria-label="Comment"] { flex: 1 1 320px; }
+
+.fo-side-wide { flex-basis: 460px; }
+.fo-compare-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
+.fo-compare-pick { display: inline-flex; gap: 6px; align-items: center; }
+.fo-compare-pick select { font: inherit; padding: 2px 6px; border: 1px solid var(--fo-field-line); border-radius: var(--fo-radius-md); background: var(--fo-paper); color: var(--fo-ink); }
+.fo-compare { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.fo-compare li { background: var(--fo-paper); border: 1px solid var(--fo-line); border-radius: var(--fo-radius-lg); padding: 6px 10px; }
+.fo-compare li[data-kind="heading"] .fo-hist-text { font-weight: 700; }
+.fo-compare-sides { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.fo-ins { background: var(--fo-ok-bg); color: var(--fo-ink); text-decoration: underline; text-decoration-color: var(--fo-ok); }
+.fo-del { background: var(--fo-danger-bg); color: var(--fo-ink); text-decoration: line-through; text-decoration-color: var(--fo-danger); }
+
+.fo-figure-form { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
+.fo-field { display: flex; flex-direction: column; gap: 2px; }
+.fo-field input, .fo-field textarea, .fo-field select { font: inherit; color: var(--fo-ink); background: var(--fo-paper); border: 1px solid var(--fo-field-line); border-radius: var(--fo-radius-md); padding: 5px 8px; }
+.fo-suggested { border: 1px dashed var(--fo-field-line); border-radius: var(--fo-radius-md); padding: 6px 8px; background: var(--fo-sunken); }
+.fo-figure-preview { border-top: 1px solid var(--fo-line); padding-top: 6px; }
+
+.fo-dialog-backdrop { position: fixed; inset: 0; background: var(--fo-scrim); display: flex; align-items: center; justify-content: center; z-index: 50; }
+.fo-dialog { background: var(--fo-panel); color: var(--fo-ink); border: 1px solid var(--fo-line); border-radius: var(--fo-radius-lg); box-shadow: var(--fo-elev-popover); padding: 18px 20px; width: min(480px, 92vw); max-height: 90vh; overflow: auto; display: flex; flex-direction: column; gap: 8px; }
+.fo-dialog h2 { margin: 0; font-size: var(--fo-type-heading-size); }
+.fo-dialog-actions { display: flex; justify-content: flex-end; gap: 10px; align-items: center; }

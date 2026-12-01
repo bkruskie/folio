@@ -610,3 +610,59 @@ fn style_names_round_trip() {
         Some(CitationStyle::Chicago17AuthorDate)
     );
 }
+
+#[test]
+fn figure_labels_and_credits_follow_the_style() {
+    assert_eq!(figure_label(CitationStyle::Apa7, 2), "Figure 2");
+    assert_eq!(figure_label(CitationStyle::Mla9, 2), "Fig. 2.");
+    assert_eq!(figure_label(CitationStyle::Ieee, 3), "Fig. 3.");
+    assert_eq!(figure_label(CitationStyle::Chicago17Notes, 1), "Figure 1.");
+
+    // APA 7 copyright attribution for a figure from a journal article.
+    let a = figure_credit(CitationStyle::Apa7, &article(), Some("120"));
+    assert_eq!(
+        a.text(),
+        "Note. From \u{201C}Thermal tolerance of reef-building corals,\u{201D} by A. M. Lindqvist and C. Okafor, 2021, Marine Biology Letters, 14(2), p. 120 (https://doi.org/10.1234/mbl.2021.014)."
+    );
+    assert!(a.runs[0].italic && a.runs[0].text == "Note", "{:?}", a.runs);
+    assert!(a
+        .runs
+        .iter()
+        .any(|r| r.italic && r.text == "Marine Biology Letters, 14"));
+    assert!(a.complete());
+    // From a book: the page follows the italic title.
+    let b = figure_credit(CitationStyle::Apa7, &book(), Some("45"));
+    assert_eq!(
+        b.text(),
+        "Note. From The coral reef crisis (p. 45), by T. Reyes, 2019, Harbor Press."
+    );
+    // MLA: "Source:" and the whole works-cited entry.
+    let m = figure_credit(CitationStyle::Mla9, &book(), None);
+    assert!(m.text().starts_with("Source: Reyes, Tomás. "), "{}", m.text());
+    assert!(m
+        .runs
+        .iter()
+        .any(|r| r.italic && r.text.contains("The coral reef crisis")));
+    // Chicago: the page is added to the entry.
+    let c = figure_credit(CitationStyle::Chicago17AuthorDate, &book(), Some("45"));
+    assert!(c.text().starts_with("Source: Reyes, Tomás. "), "{}", c.text());
+    assert!(c.text().ends_with(", 45."), "{}", c.text());
+
+    // Nothing is invented: no author, no date.
+    let bare = src(
+        "x",
+        SourceKind::WebPage,
+        SourceFields {
+            title: Some("Bleaching map".into()),
+            url: Some("https://example.org/map".into()),
+            ..Default::default()
+        },
+    );
+    let n = figure_credit(CitationStyle::Apa7, &bare, None);
+    assert_eq!(
+        n.text(),
+        "Note. From Bleaching map, n.d. (https://example.org/map)."
+    );
+    assert!(n.missing.contains(&"author".to_string()), "{:?}", n.missing);
+    assert!(!n.complete());
+}
