@@ -63,7 +63,9 @@ export function layoutColumns(nodes: MapNode[], edges: MapEdge[], colOf: (n: Map
   return { boxes, columns: cols, width, height: height + 20 };
 }
 
-/** The curve for an edge: side to side between columns, an arc on the left within one. */
+/** The curve for an edge: side to side between columns, an arc on the left within one. An edge
+ *  that skips a column runs along the gap between two rows, so it never passes behind a box in
+ *  the columns between (where it would look as if that box were the one it came from). */
 export function edgePath(a: Box, b: Box): string {
   const ay = a.y + a.h / 2, by = b.y + b.h / 2;
   if (a.col === b.col) {
@@ -71,6 +73,14 @@ export function edgePath(a: Box, b: Box): string {
     return `M ${a.x} ${ay} C ${a.x - bend} ${ay}, ${b.x - bend} ${by}, ${b.x} ${by}`;
   }
   const [x1, x2] = a.col < b.col ? [a.x + a.w, b.x] : [a.x, b.x + b.w];
+  if (Math.abs(a.col - b.col) > 1) {
+    // Rows line up across columns, so the gap under the lower of the two rows is free everywhere.
+    const lane = Math.max(a.y, b.y) + NODE_H + ROW_GAP / 2;
+    const d = x2 > x1 ? 1 : -1;
+    const turn = COL_GAP / 2;
+    return `M ${x1} ${ay} C ${x1 + d * turn * 0.7} ${ay}, ${x1 + d * turn * 0.3} ${lane}, ${x1 + d * turn} ${lane} `
+      + `L ${x2 - d * turn} ${lane} C ${x2 - d * turn * 0.3} ${lane}, ${x2 - d * turn * 0.7} ${by}, ${x2} ${by}`;
+  }
   const mid = (x1 + x2) / 2;
   return `M ${x1} ${ay} C ${mid} ${ay}, ${mid} ${by}, ${x2} ${by}`;
 }

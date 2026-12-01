@@ -235,7 +235,33 @@ pub enum AssetError {
 }
 
 /// Change an asset's extraction state, refusing anything [`ExtractionState::can_become`] forbids.
+/// The change, its event and its audit row are one transaction (opened here when the caller has
+/// none, as the extraction job does).
 pub fn set_extraction(
+    conn: &Connection,
+    actor: &Actor,
+    correlation: &str,
+    id: Id<kinds::SourceAsset>,
+    to: ExtractionState,
+    error: Option<&str>,
+) -> Result<AssetSummary, AssetError> {
+    if !conn.is_autocommit() {
+        return change_extraction(conn, actor, correlation, id, to, error);
+    }
+    conn.execute_batch("BEGIN IMMEDIATE")?;
+    match change_extraction(conn, actor, correlation, id, to, error) {
+        Ok(a) => {
+            conn.execute_batch("COMMIT")?;
+            Ok(a)
+        }
+        Err(e) => {
+            let _ = conn.execute_batch("ROLLBACK");
+            Err(e)
+        }
+    }
+}
+
+fn change_extraction(
     conn: &Connection,
     actor: &Actor,
     correlation: &str,

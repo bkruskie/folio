@@ -28,3 +28,5 @@
 .fo-refs li { font: 15px/1.9 var(--fo-font-serif); padding-left: 2em; text-indent: -2em; }
 .fo-ref-missing { color: var(--fo-danger); font: 12px/1.5 var(--fo-font-ui); text-indent: 0; }
 .fo-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.fo-cc-exported { flex-basis: 100%; font-size: 13px; color: var(--fo-ink); }
+.fo-cc .fo-row-actions { flex-wrap: wrap; align-items: center; }

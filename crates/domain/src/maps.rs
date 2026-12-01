@@ -290,22 +290,21 @@ fn live(l: &ClaimLinkView) -> bool {
 }
 
 /// The claim edges (target → claim), in claim then link order, with unanswered challenges marked
-/// by the same rule as the claim's standing: a challenge is answered when another claim
-/// challenges the challenger.
+/// by the same rule as the claim's standing (`claims::standing`): a link on X pointing at Y with
+/// `challenges` reads "Y challenges X", and a challenge from claim B is answered when B itself
+/// carries an accepted challenge from a claim (someone challenged the challenger).
 fn claim_edges(claims: &[ClaimView], keep: impl Fn(bool, &str) -> bool) -> Vec<MapEdge> {
-    let mut challenged_by: HashMap<String, Vec<String>> = HashMap::new();
-    for c in claims {
-        for l in c
-            .links
-            .iter()
-            .filter(|l| l.state == EvidenceState::Accepted && l.relation == ClaimRelation::Challenges)
-        {
-            challenged_by
-                .entry(target_id(&l.target).1)
-                .or_default()
-                .push(c.id.to_string());
-        }
-    }
+    let challenged: HashSet<String> = claims
+        .iter()
+        .filter(|c| {
+            c.links.iter().any(|l| {
+                l.state == EvidenceState::Accepted
+                    && l.relation == ClaimRelation::Challenges
+                    && matches!(l.target, LinkTarget::Claim { .. })
+            })
+        })
+        .map(|c| c.id.to_string())
+        .collect();
     let mut out = Vec::new();
     for c in claims {
         let cid = c.id.to_string();
@@ -314,11 +313,19 @@ fn claim_edges(claims: &[ClaimView], keep: impl Fn(bool, &str) -> bool) -> Vec<M
             if !keep(is_ev, &tid) {
                 continue;
             }
+            // A challenge from evidence is answered when the student qualifies the challenged
+            // claim with another claim (as in the standing).
             let unanswered = l.state == EvidenceState::Accepted
                 && l.relation == ClaimRelation::Challenges
-                && !challenged_by
-                    .get(&tid)
-                    .is_some_and(|by| by.iter().any(|x| *x != cid));
+                && if is_ev {
+                    !c.links.iter().any(|q| {
+                        q.state == EvidenceState::Accepted
+                            && q.relation == ClaimRelation::Qualifies
+                            && matches!(q.target, LinkTarget::Claim { .. })
+                    })
+                } else {
+                    !challenged.contains(&tid)
+                };
             out.push(MapEdge {
                 id: l.id.to_string(),
                 from: tid,

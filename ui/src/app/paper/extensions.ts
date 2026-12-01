@@ -183,7 +183,14 @@ export interface CitationAttrs {
 }
 
 /** How a citation reads in the paper; set by the paper from the project's claims and evidence. */
-export interface CitationStorage { label: (a: CitationAttrs) => string }
+/** `label` is set by the paper once it knows the evidence and claims; `views` repaints every
+ *  citation on the page, since a paper opened with citations draws them before that. */
+export interface CitationStorage { label: (a: CitationAttrs) => string; views: Set<() => void> }
+
+/** Repaint every citation with the current label (after the paper sets or changes it). */
+export function refreshCitations(s: CitationStorage): void {
+  for (const paint of s.views) paint();
+}
 
 export const Citation = Node.create<object, CitationStorage>({
   name: "citation",
@@ -192,7 +199,7 @@ export const Citation = Node.create<object, CitationStorage>({
   atom: true,
   selectable: true,
   addStorage() {
-    return { label: () => "cite" };
+    return { label: () => "cite", views: new Set<() => void>() };
   },
   addAttributes() {
     const json = (name: string, fallback: unknown) => ({
@@ -219,8 +226,11 @@ export const Citation = Node.create<object, CitationStorage>({
     return ({ node, editor, HTMLAttributes }) => {
       const dom = document.createElement("span");
       for (const [k, v] of Object.entries(mergeAttributes(HTMLAttributes, { class: "fo-cite" }))) if (v != null) dom.setAttribute(k, String(v));
-      dom.textContent = (editor.storage as unknown as { citation: CitationStorage }).citation.label(node.attrs as CitationAttrs);
-      return { dom };
+      const s = (editor.storage as unknown as { citation: CitationStorage }).citation;
+      const paint = () => { dom.textContent = s.label(node.attrs as CitationAttrs); };
+      paint();
+      s.views.add(paint);
+      return { dom, destroy: () => { s.views.delete(paint); } };
     };
   },
   renderText({ node }) {

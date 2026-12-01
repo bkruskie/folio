@@ -205,7 +205,7 @@
   }
 }
 /* Light islands: the paper stays a light page in dark mode. */
-:root[data-theme="dark"] :is(.fo-sheet, .fo-page, .fo-report, .fo-map-scroll, .fo-map-details) {
+:root[data-theme="dark"] :is(.fo-sheet, .fo-page, .fo-report, .fo-map-scroll, .fo-map-details, .fo-map-legend) {
   color-scheme: light;
   --fo-bg: #F3EEE4;
   --fo-chrome: #F8F4EC;
@@ -249,7 +249,7 @@
   color: var(--fo-ink);
 }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme]) :is(.fo-sheet, .fo-page, .fo-report, .fo-map-scroll, .fo-map-details) {
+  :root:not([data-theme]) :is(.fo-sheet, .fo-page, .fo-report, .fo-map-scroll, .fo-map-details, .fo-map-legend) {
     color-scheme: light;
     --fo-bg: #F3EEE4;
     --fo-chrome: #F8F4EC;

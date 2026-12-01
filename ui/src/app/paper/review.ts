@@ -11,8 +11,14 @@ import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 
 export interface ImageAttrs { assetId: string; alt: string; evidenceId: string | null; sourceId: string | null }
-/** How the paper turns an image's ids into something to show (set by the paper). */
-export interface ImageStorage { resolve: ((a: ImageAttrs) => Promise<string>) | null }
+/** How the paper turns an image's ids into something to show (set by the paper). `views` draws
+ *  again every picture still waiting, since a paper opened with figures draws them before that. */
+export interface ImageStorage { resolve: ((a: ImageAttrs) => Promise<string>) | null; views: Set<() => void> }
+
+/** Draw every picture that has not been drawn yet (after the paper sets `resolve`). */
+export function refreshImages(s: ImageStorage): void {
+  for (const draw of s.views) draw();
+}
 
 export const FigureImage = Node.create<object, ImageStorage>({
   name: "image",
@@ -21,7 +27,7 @@ export const FigureImage = Node.create<object, ImageStorage>({
   draggable: true,
   selectable: true,
   addStorage() {
-    return { resolve: null };
+    return { resolve: null, views: new Set<() => void>() };
   },
   addAttributes() {
     const plain = (name: string, html: string, fallback: string | null) => ({
@@ -62,15 +68,21 @@ export const FigureImage = Node.create<object, ImageStorage>({
         warn.textContent = "No alt text yet: describe the figure in Glass Screen (Your description) and place it again.";
         dom.appendChild(warn);
       }
-      const resolve = (editor.storage as unknown as { image: ImageStorage }).image.resolve;
-      if (!resolve) status.textContent = "Pictures are shown in the desktop app.";
-      else {
-        resolve(a).then(
+      const s = (editor.storage as unknown as { image: ImageStorage }).image;
+      let asked = false;
+      const draw = () => {
+        if (asked) return;
+        if (!s.resolve) { status.textContent = "Pictures are shown in the desktop app."; return; }
+        asked = true;
+        s.views.delete(draw);
+        s.resolve(a).then(
           (url) => { img.src = url; status.remove(); },
           () => { status.textContent = "This picture could not be shown."; },
         );
-      }
-      return { dom };
+      };
+      s.views.add(draw);
+      draw();
+      return { dom, destroy: () => { s.views.delete(draw); } };
     };
   },
 });

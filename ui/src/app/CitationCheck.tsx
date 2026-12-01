@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { CitationCheck as Check } from "../contracts/CitationCheck";
 import type { CitationStyle } from "../contracts/CitationStyle";
+import type { DocumentSummary } from "../contracts/DocumentSummary";
 import type { CitationUnit } from "../contracts/CitationUnit";
 import type { ReferenceEntry } from "../contracts/ReferenceEntry";
 import { EXPORT_FORMATS, STEP_MARK, STYLES, type CitationsApi } from "../data/citations.ts";
@@ -78,6 +79,29 @@ export function CitationCheck({ api, projectId, projectName, documentId, onClose
   const [refs, setRefs] = useState<ReferenceEntry[]>([]);
   const [problem, setProblem] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // Which paper to export: the one given, else the project's active papers (chosen when several).
+  const [papers, setPapers] = useState<DocumentSummary[]>([]);
+  const [exported, setExported] = useState<string | null>(null);
+  const [paperId, setPaperId] = useState<string | null>(documentId ?? null);
+  useEffect(() => {
+    if (documentId || !api.papers || !api.exportDocument) return;
+    let live = true;
+    api.papers().then((all) => {
+      if (!live) return;
+      const active = all.filter((d) => d.status === "active").sort((a, b) => b.updated_at - a.updated_at);
+      setPapers(active);
+      setPaperId((cur) => cur && active.some((d) => d.id === cur) ? cur : active[0]?.id ?? null);
+    }, () => { if (live) setPapers([]); });
+    return () => { live = false; };
+  }, [api, documentId]);
+  // The file is written after the save dialog closes; say what happened when it has.
+  useEffect(() => {
+    if (!api.onExported) return;
+    const stop = api.onExported((r) => setExported(r.ok
+      ? `Saved ${r.file_name} (${r.bytes.toLocaleString()} bytes).`
+      : `The paper was not exported: ${r.summary}`));
+    return () => stop();
+  }, [api]);
 
   const load = useCallback(async () => {
     try {
@@ -98,8 +122,8 @@ export function CitationCheck({ api, projectId, projectName, documentId, onClose
   };
 
   const doExport = async (f: ExportFormat) => {
-    if (!api.exportDocument || !documentId) return;
-    try { await api.exportDocument(documentId, f); setNotice(null); } catch (e) { setNotice(failureText(e)); }
+    if (!api.exportDocument || !paperId) return;
+    try { setExported(null); await api.exportDocument(paperId, f); } catch (e) { setExported(failureText(e)); }
   };
 
   const copyReport = async () => {
@@ -163,11 +187,18 @@ export function CitationCheck({ api, projectId, projectName, documentId, onClose
           </ul>
           <h3>References preview</h3>
           <ReferenceList refs={refs} />
-          {api.exportDocument && documentId ? (
+          {api.exportDocument && paperId ? (
             <div className="fo-row-actions" role="group" aria-label="Export your paper">
+              {papers.length > 1 ? <>
+                <label className="fo-muted" htmlFor="fo-cc-paper">Paper</label>
+                <select id="fo-cc-paper" value={paperId} onChange={(e) => setPaperId(e.target.value)}>
+                  {papers.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+                </select>
+              </> : null}
               {EXPORT_FORMATS.map((f) => <button key={f.id} className="fo-secondary" onClick={() => void doExport(f.id)}>Export {f.label}</button>)}
+              <span className="fo-cc-exported" role="status">{exported}</span>
             </div>
-          ) : null}
+          ) : api.exportDocument && !documentId && api.papers ? <p className="fo-muted">Start a paper to export it.</p> : null}
         </>
       ) : !problem ? <p className="fo-muted">Checking…</p> : null}
     </section>

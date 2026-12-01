@@ -4,7 +4,8 @@
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { Editor, type JSONContent } from "@tiptap/core";
 import { paperExtensions, citationLabel, originWords } from "./Paper.tsx";
-import { ORIGIN_META, ensureSegmentIds, forgetOrigins, pasteOrigin, pendingOrigins } from "./extensions.ts";
+import { ORIGIN_META, ensureSegmentIds, forgetOrigins, pasteOrigin, pendingOrigins, refreshCitations, type CitationStorage } from "./extensions.ts";
+import { refreshImages, type ImageStorage } from "./review.ts";
 import { Autosaver, saveLabel, type SaveState } from "./autosave.ts";
 import { insertSuggestion, keptWords } from "./paperTarget.ts";
 
@@ -225,5 +226,36 @@ describe("citations", () => {
     expect(e.view.dom.querySelector(".fo-cite")?.textContent).toBe("line 2");
     const cite = e.getJSON().content?.[0]?.content?.find((n) => n.type === "citation");
     expect((cite as { attrs?: { evidenceIds?: string[] } } | undefined)?.attrs?.evidenceIds).toEqual(["evd_01a232ba910774afa1d223b5757c9fff"]);
+  });
+});
+
+describe("a paper opened with citations and figures already in it", () => {
+  test("its citations and pictures are drawn again once the paper knows the evidence and the core", async () => {
+    const e = await make({ type: "doc", content: [
+      { type: "paragraph", attrs: { segmentId: "seg_01a2339dc7d276f1a18ceb94f8806533" }, content: [
+        { type: "text", text: "As she puts it " },
+        { type: "citation", attrs: { citationId: "cit_01a2339dc7d276f1a18ceb94f8806534", claimId: null, evidenceIds: ["evd_1"], sourceIds: [], locator: null } },
+      ] },
+      { type: "image", attrs: { segmentId: "seg_01a2339dc7d276f1a18ceb94f8806535", assetId: "ast_1", alt: "A chart", evidenceId: null, sourceId: null } },
+    ] });
+    const cite = () => e.view.dom.querySelector(".fo-cite")!.textContent;
+    const status = () => e.view.dom.querySelector(".fo-figure-status")?.textContent ?? null;
+    // Drawn before the paper has set anything: the placeholders.
+    expect(cite()).toBe("cite");
+    expect(status()).toBe("Pictures are shown in the desktop app.");
+
+    const s = e.storage as unknown as { citation: CitationStorage; image: ImageStorage };
+    s.citation.label = () => "p. 2";
+    refreshCitations(s.citation);
+    expect(cite()).toBe("p. 2");
+
+    const asked: string[] = [];
+    s.image.resolve = async (a) => { asked.push(a.assetId); return "data:image/png;base64,iVBORw0KGgo="; };
+    refreshImages(s.image);
+    refreshImages(s.image); // drawn once, not asked again
+    await new Promise((r) => setTimeout(r, 0));
+    expect(asked).toEqual(["ast_1"]);
+    expect(e.view.dom.querySelector<HTMLImageElement>(".fo-figure-img")!.src).toMatch(/^data:image\/png/);
+    expect(status()).toBeNull();
   });
 });

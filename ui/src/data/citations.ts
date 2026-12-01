@@ -2,11 +2,15 @@
 // relevance decisions and paper exports. The core decides everything; this only asks.
 import type { CitationCheck } from "../contracts/CitationCheck";
 import type { CitationStyle } from "../contracts/CitationStyle";
+import type { DocumentSummary } from "../contracts/DocumentSummary";
 import type { ReferenceEntry } from "../contracts/ReferenceEntry";
 import type { Relevance } from "../contracts/Relevance";
 import type { StepStatus } from "../contracts/StepStatus";
 import { makeCommand } from "./contractCheck.ts";
-import type { CoreTransport, ExportFormat } from "./transport.ts";
+import type { CoreTransport, ExportFormat, Subscription } from "./transport.ts";
+
+/** What the desktop app says after a paper export: the file name chosen, or why it failed. */
+export type ExportOutcome = { ok: true; file_name: string; bytes: number; format: string } | { ok: false; summary: string };
 
 export const STYLES: { id: CitationStyle; label: string }[] = [
   { id: "apa7", label: "APA 7" },
@@ -40,6 +44,10 @@ export interface CitationsApi {
   decide(projectId: string, claimId: string, evidenceId: string, relevance: Relevance, note?: string): Promise<unknown>;
   /** Desktop only: export a paper through the save dialog. */
   exportDocument?: ((documentId: string, format: ExportFormat) => Promise<void>) | undefined;
+  /** The project's papers, so the student can say which one to export. */
+  papers?: (() => Promise<DocumentSummary[]>) | undefined;
+  /** Desktop only: the outcome of an export, once the file is written (or not). */
+  onExported?: ((cb: (r: ExportOutcome) => void) => Subscription) | undefined;
 }
 
 export function citationsFrom(t: CoreTransport): CitationsApi {
@@ -50,5 +58,7 @@ export function citationsFrom(t: CoreTransport): CitationsApi {
     decide: (projectId, claim_id, evidence_id, relevance, note) =>
       t.execute(makeCommand("citation.relevance.decide", projectId, note ? { claim_id, evidence_id, relevance, note } : { claim_id, evidence_id, relevance })),
     exportDocument: t.exportDocumentDialog ? (id, f) => t.exportDocumentDialog!(id, f) : undefined,
+    papers: () => t.query("documents.list"),
+    onExported: t.onDocumentExported ? (cb) => t.onDocumentExported!(cb) : undefined,
   };
 }

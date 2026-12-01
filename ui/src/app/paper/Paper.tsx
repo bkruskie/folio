@@ -21,10 +21,10 @@ import { failureText } from "../../data/transport.ts";
 import { Autosaver, saveLabel, type SaveState } from "./autosave.ts";
 import {
   Citation, FindHighlight, Footnote, ORIGIN_META, OriginTracker, PageBreak, SegmentIds,
-  findKey, findMatches, forgetOrigins, pendingOrigins, type CitationAttrs, type CitationStorage,
+  findKey, findMatches, forgetOrigins, pendingOrigins, refreshCitations, type CitationAttrs, type CitationStorage,
 } from "./extensions.ts";
 import { insertSuggestion, setPaperTarget, type PaperTarget } from "./paperTarget.ts";
-import { Caption, CommentMarks, FigureImage, rangeOf, selectedRange, type ImageStorage, type Selected } from "./review.ts";
+import { Caption, CommentMarks, FigureImage, rangeOf, refreshImages, selectedRange, type ImageStorage, type Selected } from "./review.ts";
 import { CommentBar, CommentsPanel } from "./CommentsPanel.tsx";
 import { ComparePanel } from "./ComparePanel.tsx";
 import { FigurePicker } from "./FigurePicker.tsx";
@@ -221,11 +221,14 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
   useEffect(() => {
     const s = editor.storage as unknown as { citation: CitationStorage };
     s.citation.label = (a: CitationAttrs) => citationLabel(a, evidence, claims);
+    refreshCitations(s.citation);
   }, [editor, evidence, claims]);
 
   // Pictures in the paper are drawn by the core (a figure's region, or the picture file).
   useEffect(() => {
-    (editor.storage as unknown as { image: ImageStorage }).image.resolve = (a) => api.imageUrl({ evidenceId: a.evidenceId, assetId: a.assetId });
+    const s = (editor.storage as unknown as { image: ImageStorage }).image;
+    s.resolve = (a) => api.imageUrl({ evidenceId: a.evidenceId, assetId: a.assetId });
+    refreshImages(s);
   }, [editor, api]);
 
   const startComment = () => {

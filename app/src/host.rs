@@ -858,6 +858,9 @@ impl CoreHost {
                         "export",
                     )
                 })?;
+            // Citations print the page and source their evidence carries, as the check reads them.
+            let body = domain::citecheck::with_evidence_places(conn, &body)
+                .map_err(|_| internal("Could not read the evidence."))?;
             let sources: Vec<cite::Source> = research::sources(conn)
                 .map_err(|_| internal("Could not read the sources."))?
                 .into_iter()

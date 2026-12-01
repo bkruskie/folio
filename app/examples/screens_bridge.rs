@@ -192,6 +192,47 @@ fn invoke(cmd: &str, args: &Value, root: &Path) -> Result<Value, Value> {
             }
             Ok(Value::Null)
         }
+        // As the app's `assistant_ask`: the answer's pieces go out as `assistant://delta` events
+        // while it is written (this request blocks; Stop arrives on another connection).
+        "assistant_ask" => {
+            let command = args["command"].clone();
+            let session_id = command["payload"]["session_id"].as_str().unwrap_or_default().to_string();
+            let (result, evs) = host
+                .ask_command(command, &mut |t| {
+                    emit(folio_app::ASSIST_DELTA, json!({ "session_id": session_id, "text": t }))
+                })
+                .map_err(env)?;
+            emit_all(evs);
+            Ok(result)
+        }
+        "test_model_role" => host
+            .test_role(args["role"].as_str().unwrap_or(""))
+            .map(|r| serde_json::to_value(r).unwrap_or(Value::Null))
+            .map_err(env),
+        // The save dialog cannot be driven by a script: the bridge saves where the student would
+        // have picked, `<data folder>/exports/<name>.<ext>`, through the same host call, and tells
+        // the window as the app does (`document://exported`).
+        "export_document_dialog" => {
+            let id = args["documentId"].as_str().unwrap_or("").to_string();
+            let fmt = export::Format::parse(args["format"].as_str().unwrap_or(""))
+                .ok_or_else(|| json!("Folio cannot export to that format."))?;
+            let (name, _) = host.export_document(&id, fmt).map_err(|e| json!(e.summary))?;
+            let safe: String = name
+                .chars()
+                .map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' || c == '_' { c } else { '_' })
+                .collect();
+            let dir = root.join("exports");
+            std::fs::create_dir_all(&dir).map_err(|e| json!(e.to_string()))?;
+            let file_name = format!("{}.{}", safe.trim(), fmt.extension());
+            let said = match host.export_document_to(&id, fmt, &dir.join(&file_name)) {
+                Ok(bytes) => json!({ "ok": true, "file_name": file_name, "bytes": bytes, "format": fmt.extension() }),
+                Err(e) => json!({ "ok": false, "summary": e.summary }),
+            };
+            emit(folio_app::DOCUMENT_EXPORTED, said);
+            Ok(Value::Null)
+        }
+        // Folio Capture's loopback receiver is not started by the bridge.
+        "capture_set_enabled" => Err(json!("Folio Capture is not available in the screens bridge.")),
         // Native dialogs and the file manager: nothing to drive in a script.
         "import_dialog"
         | "export_source_json_dialog"
