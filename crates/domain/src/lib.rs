@@ -17,6 +17,7 @@
 
 pub mod archive;
 pub mod assets;
+pub mod assistant;
 pub mod audit;
 pub mod authz;
 pub mod backups;

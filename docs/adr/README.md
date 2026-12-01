@@ -34,5 +34,6 @@
 | [0030](0030-folio-packages-encryption-backups.md) | `.folio` packages, optional encryption, backups, network isolation, macOS | accepted (built; macOS not yet run) |
 | [0031](0031-documents-versions-and-writing-provenance.md) | Papers, versions and segment-level writing provenance | accepted (built, first slice) |
 | [0032](0032-citation-formatting-check-and-export.md) | Citation styles, the six-step citation check, paper export | accepted (built, first slice) |
+| [0033](0033-local-assistant-grounding.md) | Local assistant: adapters, recorded sessions, checked grounding, suggestion lifecycle | accepted (built, first slice) |
 
 ADRs 0001–0022 and 0026 were written for Blueprint and carry over with its code. ADR-0001 says "Windows first"; Folio targets Windows, macOS and Linux (owner decision, 1 Dec 2026) and needs an amendment.

@@ -61,3 +61,38 @@ html, body { margin: 0; }
 .fo-claim-form textarea, .fo-claim-form select { border: 1px solid #d9d0c1; border-radius: 7px; padding: 7px 9px; background: #fff; font: inherit; color: inherit; }
 .fo-rests { border: 1px solid #e6dfd2; border-radius: 8px; padding: 6px 10px; margin: 0; display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
 .fo-rests label { display: flex; gap: 6px; align-items: flex-start; }
+
+/* Assistant (right panel). Tones reuse the tag colours above, all 4.5:1 or better. */
+.fo-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.fo-secondary { background: #fff; color: var(--fo-ink); border: 1px solid #d9d0c1; border-radius: 7px; padding: 5px 10px; }
+.fo-right-tabs { display: flex; gap: 4px; margin-bottom: 8px; border-bottom: 1px solid var(--fo-line); }
+.fo-right-tabs button, .fo-mode { background: none; border: 0; border-bottom: 2px solid transparent; padding: 6px 8px; color: var(--fo-muted); }
+.fo-right-tabs button[aria-selected="true"], .fo-mode[aria-selected="true"] { color: var(--fo-ink); border-bottom-color: var(--fo-accent); font-weight: 600; }
+.fo-assist { display: flex; flex-direction: column; gap: 8px; }
+.fo-assist-head { display: flex; justify-content: space-between; align-items: center; }
+.fo-modes { display: flex; flex-wrap: wrap; gap: 2px; }
+.fo-assist-hint { margin: 0; }
+.fo-assist-problem { background: var(--fo-danger-bg); color: var(--fo-danger); border-radius: 8px; padding: 6px 10px; font-size: 12px; }
+.fo-thread { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.fo-turn { display: flex; flex-direction: column; gap: 6px; }
+.fo-asked { align-self: flex-end; background: var(--fo-info-bg); color: var(--fo-info); border-radius: 10px 10px 2px 10px; padding: 6px 10px; max-width: 90%; }
+.fo-answer { background: #fff; border: 1px solid #e6dfd2; border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
+.fo-notfound { background: var(--fo-warn-bg); color: var(--fo-warn); border-radius: 6px; padding: 5px 8px; font-weight: 600; font-size: 12px; }
+.fo-statements { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.fo-statement { display: flex; flex-direction: column; gap: 4px; }
+.fo-statement[data-supported="false"] > div:first-child { color: #4a443d; }
+.fo-quote { font: italic 13.5px/1.5 "Source Serif 4", Georgia, serif; }
+.fo-ref { background: var(--fo-info-bg); color: var(--fo-info); border: 0; border-radius: 4px; padding: 0 5px; font-size: 11px; font-weight: 600; }
+.fo-ref[aria-pressed="true"] { background: var(--fo-info); color: #fff; }
+.fo-passage { margin: 0; border-left: 3px solid var(--fo-accent); padding: 4px 10px; background: var(--fo-panel); }
+.fo-passage blockquote { margin: 0 0 4px; font: 13.5px/1.55 "Source Serif 4", Georgia, serif; white-space: pre-wrap; }
+.fo-raw { white-space: pre-wrap; font-size: 11.5px; margin: 4px 0 0; }
+.fo-suggestion { border: 1px dashed #b9ad98; border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; background: #fffdf8; }
+.fo-suggestion textarea, .fo-composer textarea, .fo-composer select, .fo-role select, .fo-role input { border: 1px solid #d9d0c1; border-radius: 7px; padding: 6px 8px; background: #fff; font: inherit; color: inherit; }
+.fo-composer { display: flex; flex-direction: column; gap: 6px; }
+.fo-composer-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.fo-assist-foot { display: flex; gap: 8px; flex-wrap: wrap; font-size: 11.5px; color: var(--fo-muted); border-top: 1px solid var(--fo-line); padding-top: 6px; }
+.fo-danger-link { color: var(--fo-danger); }
+.fo-conn { display: flex; gap: 8px; align-items: center; padding: 4px 8px; }
+.fo-role { border: 1px solid #e6dfd2; border-radius: 8px; padding: 6px 10px; margin: 0; display: flex; flex-direction: column; gap: 4px; }
+.fo-role legend { font-weight: 600; font-size: 12px; padding: 0 4px; }

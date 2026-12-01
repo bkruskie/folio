@@ -8,8 +8,8 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 
 use csm::{
-    AppearanceSettings, BackupSettings, ErrorCode, ErrorEnvelope, Revision, SetAppearance, SetBackupSettings,
-    SetNetwork,
+    AppearanceSettings, BackupSettings, ErrorCode, ErrorEnvelope, ModelRoles, ModelRolesView, Revision,
+    SetAppearance, SetBackupSettings, SetNetwork,
 };
 use storage::Migration;
 
@@ -23,6 +23,9 @@ const KEY_BACKUPS: &str = "backups";
 const KEY_NETWORK: &str = "network";
 pub const APPEARANCE_CHANGED: &str = "settings.appearance.changed";
 const KEY_APPEARANCE: &str = "appearance";
+pub const SET_MODEL_ROLES: &str = "settings.model_roles.set";
+pub const MODEL_ROLES_CHANGED: &str = "settings.model_roles.changed";
+const KEY_MODEL_ROLES: &str = "model_roles";
 
 /// App-database migration, appended after the core migrations.
 pub const SETTINGS_V1: Migration = Migration {
@@ -43,6 +46,7 @@ pub fn grant(policy: &mut Policy) {
     policy.grant(SET_APPEARANCE, &[ActorClass::User]);
     policy.grant(SET_BACKUPS, &[ActorClass::User]);
     policy.grant(SET_NETWORK, &[ActorClass::User]);
+    policy.grant(SET_MODEL_ROLES, &[ActorClass::User]);
 }
 
 /// Register the settings commands with the core.
@@ -62,6 +66,107 @@ pub fn register(core: &mut Core) {
         scope: Scope::App,
         handler: set_network,
     });
+    core.register(CommandSpec {
+        command_type: SET_MODEL_ROLES,
+        scope: Scope::App,
+        handler: set_model_roles,
+    });
+}
+
+/// Which local model does which job (writing/research, reasoning, vision, embeddings).
+/// Unassigned roles stay empty; revision 0 if never saved.
+pub fn model_roles(conn: &Connection) -> Result<ModelRolesView, ErrorEnvelope> {
+    let row: Option<(String, u64)> = conn
+        .query_row(
+            "SELECT value, revision FROM settings WHERE key = ?1",
+            [KEY_MODEL_ROLES],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()
+        .map_err(|_| ErrorEnvelope::new(ErrorCode::StorageIo, "Could not read settings.", "settings"))?;
+    match row {
+        None => Ok(ModelRolesView {
+            roles: ModelRoles::default(),
+            revision: Revision(0),
+        }),
+        Some((value, revision)) => Ok(ModelRolesView {
+            roles: serde_json::from_str(&value).map_err(|_| {
+                ErrorEnvelope::new(
+                    ErrorCode::StorageCorrupt,
+                    "Saved model roles could not be read.",
+                    "settings",
+                )
+            })?,
+            revision: Revision(revision),
+        }),
+    }
+}
+
+fn set_model_roles(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvelope> {
+    let wanted: ModelRoles = serde_json::from_value(payload.clone()).map_err(|_| {
+        ctx.error(
+            ErrorCode::ValidationPayload,
+            "The model roles were not understood. Nothing was changed.",
+        )
+    })?;
+    for r in [
+        &wanted.writing,
+        &wanted.reasoning,
+        &wanted.vision,
+        &wanted.embeddings,
+    ]
+    .into_iter()
+    .flatten()
+    {
+        if (r.backend != csm::BackendKind::BuiltIn && r.model.trim().is_empty())
+            || r.model.chars().count() > 300
+            || r.port == Some(0)
+        {
+            return Err(ctx.error(
+                ErrorCode::ValidationPayload,
+                "Each assigned role needs a model name and, if given, a port. Nothing was changed.",
+            ));
+        }
+    }
+    let expected = match ctx.target() {
+        Some(t) if t.record_id == KEY_MODEL_ROLES => t.expected_revision,
+        _ => None,
+    };
+    let current = model_roles(ctx.tx())?;
+    if expected != Some(current.revision) {
+        return Err(ctx.error(
+            ErrorCode::ConflictStaleRevision,
+            "Model roles were changed elsewhere since you opened them. Nothing was changed.",
+        ));
+    }
+    let next = Revision(current.revision.0 + 1);
+    let value = serde_json::to_string(&wanted)
+        .map_err(|_| ctx.error(ErrorCode::InternalInvariant, "Could not encode settings."))?;
+    ctx.tx()
+        .execute(
+            "INSERT INTO settings (key, value, revision, updated_at) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT (key) DO UPDATE SET value = excluded.value, revision = excluded.revision,
+                                             updated_at = excluded.updated_at",
+            params![KEY_MODEL_ROLES, value, next.0, csm::now_ms()],
+        )
+        .map_err(|_| {
+            ctx.error(
+                ErrorCode::StorageIo,
+                "Could not save settings. Nothing was changed.",
+            )
+        })?;
+    let body = serde_json::to_value(ModelRolesView {
+        roles: wanted,
+        revision: next,
+    })
+    .map_err(|_| ctx.error(ErrorCode::InternalInvariant, "Could not encode settings."))?;
+    ctx.emit(
+        MODEL_ROLES_CHANGED,
+        Some(KEY_MODEL_ROLES.to_string()),
+        Some(next),
+        body.clone(),
+    );
+    Ok(body)
 }
 
 /// Current appearance settings; the defaults (revision 0) if never saved.

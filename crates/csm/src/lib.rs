@@ -9,6 +9,7 @@
 //! so the UI cannot drift from the core.
 
 pub mod asset;
+pub mod assistant;
 pub mod citations;
 pub mod document;
 pub mod envelope;
@@ -26,6 +27,11 @@ pub mod settings;
 pub mod task;
 
 pub use asset::{AssetSummary, AssetText, ExtractionState, Retention, TextLocator, TextSegment};
+pub use assistant::{
+    AiMessageView, AiSessionView, AskAssist, AssistMode, BackendKind, CheckedAnswer, CheckedStatement,
+    ModelRoles, ModelRolesView, ModelUsed, Passage, RoleModel, StartAssist, StatementLabel, SuggestionState,
+    SuggestionStep, SuggestionView, Usage,
+};
 pub use citations::{
     CheckFinding, CheckStep, CitationCheck, CitationStyle, CitationUnit, DecideRelevance, FindingSeverity,
     ReferenceEntry, Relevance, StepStatus, TextRun,

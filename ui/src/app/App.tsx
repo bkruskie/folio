@@ -24,6 +24,8 @@ import type { DocumentsApi } from "../data/documents.ts";
 import { Paper } from "./paper/Paper.tsx";
 import type { CitationsApi } from "../data/citations.ts";
 import { CitationCheck } from "./CitationCheck.tsx";
+import type { AssistantApi } from "../data/assistant.ts";
+import { AssistantPanel } from "./AssistantPanel.tsx";
 import "./app.css";
 
 export interface AppProps {
@@ -38,6 +40,7 @@ export interface AppProps {
   documents?: DocumentsApi | null;
   /** The six-step citation check and reference lists. */
   citations?: CitationsApi | null;
+  assistant?: AssistantApi | null;
   /** Why there is no core (browser preview). */
   unavailable?: string;
 }
@@ -49,8 +52,9 @@ const KIND_WORD: Record<EvidenceKind, string> = {
   quote: "Quote", paraphrase: "Paraphrase", statistic: "Statistic", figure: "Figure", observation: "Your observation",
 };
 
-export function App({ projects, sources, research, provenance, capture, packages, documents, citations, unavailable }: AppProps) {
+export function App({ projects, sources, research, provenance, capture, packages, documents, citations, assistant, unavailable }: AppProps) {
   const [centerTab, setCenterTab] = useState<"paper" | "source">("paper");
+  const [rightTab, setRightTab] = useState<"evidence" | "assistant">("evidence");
   const [list, setList] = useState<ProjectSummary[]>([]);
   const [openId, setOpenId] = useState<string | null>(null);
   const [assets, setAssets] = useState<AssetSummary[]>([]);
@@ -215,7 +219,16 @@ export function App({ projects, sources, research, provenance, capture, packages
         </main>
 
         {open ? (
-          <aside className="fo-right" aria-label="Evidence">
+          <aside className="fo-right" aria-label={rightTab === "assistant" ? "Assistant panel" : "Evidence"}>
+            {assistant ? (
+              <div role="tablist" aria-label="Right panel" className="fo-right-tabs">
+                <button role="tab" aria-selected={rightTab === "evidence"} onClick={() => setRightTab("evidence")}>Evidence</button>
+                <button role="tab" aria-selected={rightTab === "assistant"} onClick={() => setRightTab("assistant")}>Assistant</button>
+              </div>
+            ) : null}
+            {assistant && rightTab === "assistant" && openId ? (
+              <AssistantPanel api={assistant} projectId={openId} assets={assets} onOpenSource={(id) => { const a = assets.find((x) => x.id === id); if (a) void read(a); }} />
+            ) : <>
             <div className="fo-label">Evidence</div>
             {evidence.length === 0 ? <p className="fo-muted">Nothing saved yet.</p> : null}
             <ul className="fo-evidence">
@@ -236,6 +249,7 @@ export function App({ projects, sources, research, provenance, capture, packages
               if (!research || !openId) return false;
               try { await research.createClaim(openId, text, kind, ev); await loadProject(); return true; } catch (e) { fail(e); return false; }
             }} />
+            </>}
           </aside>
         ) : null}
       </div>

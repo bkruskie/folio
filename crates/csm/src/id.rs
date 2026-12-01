@@ -160,7 +160,7 @@ kinds! {
     SourceAsset = "ast", AssetVersion = "asv", DerivedArtifact = "dra", ImportJob = "imp", Capture = "cap",
     Source = "src", Evidence = "evd", Claim = "clm", Citation = "cit", Note = "nte", Concept = "cpt",
     Question = "qst", Relationship = "rel",
-    AiSession = "ais", AiSuggestion = "sug", Reference = "ref",
+    AiSession = "ais", AiSuggestion = "sug", Reference = "ref", Message = "msg",
     Task = "tsk", TaskAttempt = "tka", Event = "evt",
     ModelProfile = "mdl", HardwareProfile = "hwp", AuditEvent = "aud", Command = "cmd",
     Session = "wss", Reflection = "rfl", Milestone = "mst",

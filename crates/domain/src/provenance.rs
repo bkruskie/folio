@@ -919,6 +919,10 @@ impl<'c> Walk<'c> {
                 let versions: Vec<(Option<String>, i64)> = st
                     .query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?
                     .collect::<Result<_, _>>()?;
+                if versions.is_empty() {
+                    self.not_available
+                        .push("This passage has no recorded history in this project.".into());
+                }
                 let mut prev = id.to_string();
                 for (i, (text, _)) in versions.iter().enumerate() {
                     let vid = format!("{id}#v{}", i + 1);

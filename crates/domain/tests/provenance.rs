@@ -483,7 +483,7 @@ fn a_trace_walks_from_evidence_to_its_file_and_source() {
     assert!(t.nodes.iter().any(|n| n.id == src));
     let t = prov::trace(fx.conn(), &src).expect("source trace");
     assert!(t.nodes.iter().any(|n| n.id == ev));
-    // The editor's history is not in this project yet: said plainly, not invented.
+    // A passage with no recorded history: said plainly, not invented.
     let seg = prov::trace(fx.conn(), "seg_0000");
     assert!(seg.is_err() || !seg.expect("t").not_available.is_empty());
     assert!(prov::trace(fx.conn(), "nope").is_err());
@@ -502,9 +502,10 @@ fn the_ai_statement_says_unknown_when_the_record_does_not_know() {
     // An assistant table with a session whose runtime reported no tokens and no version.
     fx.conn()
         .execute_batch(
-            "CREATE TABLE ai_sessions (id TEXT PRIMARY KEY, model TEXT, model_version TEXT, backend TEXT,
-               started_at INTEGER, ended_at INTEGER, input_tokens INTEGER, output_tokens INTEGER, mode TEXT);
-             INSERT INTO ai_sessions VALUES ('ais_1', 'qwen2.5-7b-instruct', NULL, 'llama.cpp', 0, 90000, NULL, NULL, 'explain');",
+            // The assistant's own table (assistant module); written directly here to set up the case.
+            "INSERT INTO ai_sessions (id, mode, model, backend, model_name, model_version, started_at, ended_at,
+                 input_tokens, output_tokens, revision)
+             VALUES ('ais_1', 'explain', '{}', 'llama.cpp', 'qwen2.5-7b-instruct', NULL, 0, 90000, NULL, NULL, 1);",
         )
         .expect("assistant table");
     let s = provreport::ai_statement(fx.conn(), "Paper", csm::now_ms()).expect("statement");

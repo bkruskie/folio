@@ -99,6 +99,12 @@ export interface Queries {
   "references.list": ReferenceEntry[];
   /** The citation verification report as Markdown or HTML. */
   "citations.report": { text: string };
+  /** Assistant sessions with every message (contents gone where the student deleted them). */
+  "ai.sessions": import("../contracts/AiSessionView").AiSessionView[];
+  "ai.suggestions": import("../contracts/SuggestionView").SuggestionView[];
+  "models.roles": import("../contracts/ModelRolesView").ModelRolesView;
+  /** A connection test of a runtime on this computer (127.0.0.1 only). */
+  "runtime.connections": { reachable: boolean; port: number; models: string[]; reason?: string };
 }
 
 /** Queries that take arguments. */
@@ -121,6 +127,7 @@ export interface QueryArgs {
   "citations.check": { style?: CitationStyle };
   "references.list": { style?: CitationStyle; cited_only?: boolean };
   "citations.report": { style?: CitationStyle; format?: "markdown" | "html"; title?: string };
+  "runtime.connections": { backend: "ollama" | "lm_studio"; address?: string };
 }
 type ArgsFor<Q extends keyof Queries> = Q extends keyof QueryArgs ? [args: QueryArgs[Q]] : [];
 
