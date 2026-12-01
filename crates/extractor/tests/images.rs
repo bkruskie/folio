@@ -6,8 +6,8 @@ use std::path::PathBuf;
 
 use base64::Engine;
 use extractor::{
-    extract_full, image_info, parse_response, render_page, render_request_bytes, request_bytes_with,
-    Response, THUMBNAIL_PX,
+    extract_full, image_info, parse_response, region_request_bytes, render_page, render_region,
+    render_request_bytes, request_bytes_with, Response, THUMBNAIL_PX,
 };
 use runtime::{run_limited, Limits, RunError};
 
@@ -208,4 +208,96 @@ fn a_scanned_pdf_is_refused_with_a_code_and_its_pages_can_be_drawn_in_the_child(
         }
         other => panic!("expected a page, got {other:?}"),
     }
+}
+
+#[test]
+fn a_region_is_cut_from_its_own_pixels_and_small_regions_are_enlarged_for_reading() {
+    // Left half red, right half blue: the right-hand region must come back blue.
+    let img = image::RgbImage::from_fn(800, 400, |x, _| {
+        if x < 400 {
+            image::Rgb([255, 0, 0])
+        } else {
+            image::Rgb([0, 0, 255])
+        }
+    });
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::ImageRgb8(img)
+        .write_to(&mut png, image::ImageFormat::Png)
+        .expect("encode");
+    let png = png.into_inner();
+    let (out, w, h) =
+        render_region("image/png", &png, None, None, [0.5, 0.0, 0.5, 1.0], 2000).expect("region");
+    let got = image::load_from_memory(&out).expect("png").to_rgb8();
+    assert_eq!((got.width(), got.height()), (w, h));
+    assert_eq!((w, h), (1200, 1200), "a 400px region is enlarged 3x for reading");
+    assert_eq!(got.get_pixel(w / 2, h / 2).0, [0, 0, 255]);
+    // A tiny region is enlarged so OCR can read it; a big one is capped.
+    let (_, w, _) = render_region("image/png", &png, None, None, [0.0, 0.0, 0.1, 0.1], 2000).expect("small");
+    assert_eq!(w, 240);
+    let (_, w, _) = render_region("image/png", &png, None, None, [0.0, 0.0, 1.0, 1.0], 300).expect("capped");
+    assert_eq!(w, 300);
+    // Regions outside the picture, empty or not numbers are refused.
+    for r in [
+        [0.6, 0.0, 0.5, 0.5],
+        [0.0, 0.0, 0.0, 0.5],
+        [f32::NAN, 0.0, 0.5, 0.5],
+        [-0.1, 0.0, 0.5, 0.5],
+    ] {
+        assert!(
+            render_region("image/png", &png, None, None, r, 2000).is_err(),
+            "{r:?}"
+        );
+    }
+    // A PDF page region, drawn in the child.
+    let pdf = extractor::sample_pdf_with_image(&["Figure 1"], (153.0, 396.0, 306.0, 198.0));
+    let out = run_limited(
+        &exe(),
+        &[],
+        &region_request_bytes(
+            "application/pdf",
+            &pdf,
+            Some(&pdfium()),
+            Some(1),
+            [0.25, 0.25, 0.5, 0.25],
+            1000,
+        ),
+        &Limits {
+            memory_bytes: 1024 * 1024 * 1024,
+            cpu_time: std::time::Duration::from_secs(60),
+            wall_time: std::time::Duration::from_secs(90),
+            max_output_bytes: 32 * 1024 * 1024,
+        },
+    )
+    .expect("child ran");
+    match parse_response(&out).expect("answer") {
+        Response::Rendered {
+            png, width, height, ..
+        } => {
+            let img = decode_b64_png(&png);
+            assert_eq!((img.width(), img.height()), (width, height));
+            assert!(width <= 1000 && height < width, "{width}x{height}");
+        }
+        other => panic!("expected a region, got {other:?}"),
+    }
+    // A hostile picture asked for a region is refused in the child, never crashing the parent.
+    let out = run_limited(
+        &exe(),
+        &[],
+        &region_request_bytes(
+            "image/png",
+            &[0x89, b'P', b'N', b'G', 0, 0],
+            None,
+            None,
+            [0.0, 0.0, 1.0, 1.0],
+            500,
+        ),
+        &Limits {
+            memory_bytes: 512 * 1024 * 1024,
+            cpu_time: std::time::Duration::from_secs(20),
+            wall_time: std::time::Duration::from_secs(30),
+            max_output_bytes: 1024 * 1024,
+        },
+    )
+    .expect("child ran");
+    assert!(matches!(parse_response(&out), Ok(Response::Refused { .. })));
 }

@@ -31,7 +31,7 @@ pub const MAX_INPUT_BYTES: usize = 256 * 1024 * 1024;
 pub const MAX_SEGMENT_CHARS: usize = 2000;
 pub const MAX_SEGMENTS: usize = 200_000;
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Request {
     pub version: u32,
     pub media_type: String,
@@ -47,6 +47,9 @@ pub struct Request {
     /// For `render_page`: the longest side in pixels (capped).
     #[serde(default)]
     pub max_px: Option<u32>,
+    /// For `render_region`: `[x, y, w, h]` as fractions of the picture or page, origin top left.
+    #[serde(default)]
+    pub region: Option<[f32; 4]>,
 }
 
 /// Largest image accepted, in pixels per side and in total (decompression-bomb guard).
@@ -341,12 +344,12 @@ fn bind(lib: &std::path::Path) -> Result<&'static pdfium_render::prelude::Pdfium
 }
 
 /// One PDF page as PNG, its longest side at most `max_px` (capped at 4,000).
-pub fn render_page(
+fn page_image(
     bytes: &[u8],
     lib: &std::path::Path,
     page: u32,
     max_px: u32,
-) -> Result<(Vec<u8>, u32, u32), String> {
+) -> Result<image::DynamicImage, String> {
     use pdfium_render::prelude::*;
     let pdfium = bind(lib).map_err(|r| r.reason)?;
     let doc = pdfium
@@ -368,16 +371,107 @@ pub fn render_page(
         .map_err(|_| "That page could not be drawn.".to_string())?
         .as_image()
         .map_err(|_| "That page could not be drawn.".to_string())?;
-    let (w, h) = (img.width(), img.height());
+    Ok(img)
+}
+
+fn png_of(img: &image::DynamicImage) -> Result<(Vec<u8>, u32, u32), String> {
     let mut out = std::io::Cursor::new(Vec::new());
     img.write_to(&mut out, image::ImageFormat::Png)
-        .map_err(|_| "That page could not be encoded.".to_string())?;
-    Ok((out.into_inner(), w, h))
+        .map_err(|_| "The picture could not be encoded.".to_string())?;
+    Ok((out.into_inner(), img.width(), img.height()))
+}
+
+/// Draw one PDF page as PNG, its longest side at most `max_px` (capped).
+pub fn render_page(
+    bytes: &[u8],
+    lib: &std::path::Path,
+    page: u32,
+    max_px: u32,
+) -> Result<(Vec<u8>, u32, u32), String> {
+    png_of(&page_image(bytes, lib, page, max_px)?)
+}
+
+/// Cut a region (`[x, y, w, h]`, fractions, origin top left) out of a picture or a PDF page and
+/// return it as PNG, its longest side at most `max_px`. Small regions are enlarged (up to 3x) so
+/// OCR and vision models can read them.
+pub fn render_region(
+    media_type: &str,
+    bytes: &[u8],
+    pdfium: Option<&std::path::Path>,
+    page: Option<u32>,
+    region: [f32; 4],
+    max_px: u32,
+) -> Result<(Vec<u8>, u32, u32), String> {
+    let [x, y, w, h] = region;
+    let ok = |v: f32| v.is_finite() && (0.0..=1.0).contains(&v);
+    if !(ok(x) && ok(y) && ok(w) && ok(h)) || w <= 0.0 || h <= 0.0 || x + w > 1.0001 || y + h > 1.0001 {
+        return Err("That region is not inside the picture.".into());
+    }
+    let max_px = max_px.clamp(64, MAX_RENDER_PX);
+    let img = if media_type == "application/pdf" {
+        let lib = pdfium.ok_or("PDF support files are missing from this installation.")?;
+        page_image(bytes, lib, page.unwrap_or(1), MAX_RENDER_PX)?
+    } else {
+        decode_image(media_type, bytes)?
+    };
+    let (iw, ih) = (img.width() as f32, img.height() as f32);
+    let cx = (x * iw).floor() as u32;
+    let cy = (y * ih).floor() as u32;
+    let cw = ((w * iw).round() as u32).clamp(1, img.width().saturating_sub(cx).max(1));
+    let ch = ((h * ih).round() as u32).clamp(1, img.height().saturating_sub(cy).max(1));
+    let crop = img.crop_imm(cx, cy, cw, ch);
+    let longest = cw.max(ch);
+    let target = if longest > max_px {
+        max_px
+    } else if longest < 600 {
+        (longest * 3).min(1200).min(max_px)
+    } else {
+        longest
+    };
+    let out = if target == longest {
+        crop
+    } else {
+        let scale = target as f32 / longest as f32;
+        let (nw, nh) = (
+            ((cw as f32 * scale).round() as u32).max(1),
+            ((ch as f32 * scale).round() as u32).max(1),
+        );
+        crop.resize_exact(nw, nh, image::imageops::FilterType::Triangle)
+    };
+    png_of(&out)
 }
 
 /// Decode an image under strict limits and describe it. Nothing but its pixels is trusted.
 pub fn image_info(media_type: &str, bytes: &[u8]) -> Result<ImageInfo, String> {
     use base64::Engine;
+    let (img, format) = decode_with_format(media_type, bytes)?;
+    let thumb = img.thumbnail(THUMBNAIL_PX, THUMBNAIL_PX);
+    let mut out = std::io::Cursor::new(Vec::new());
+    thumb
+        .write_to(&mut out, image::ImageFormat::Png)
+        .map_err(|_| "A thumbnail could not be made.".to_string())?;
+    Ok(ImageInfo {
+        format: match format {
+            image::ImageFormat::Png => "png",
+            image::ImageFormat::Jpeg => "jpeg",
+            _ => "webp",
+        }
+        .into(),
+        width: img.width(),
+        height: img.height(),
+        thumbnail_png: base64::engine::general_purpose::STANDARD.encode(out.into_inner()),
+    })
+}
+
+/// Decode a picture under strict limits (side, pixel count, allocation).
+pub fn decode_image(media_type: &str, bytes: &[u8]) -> Result<image::DynamicImage, String> {
+    decode_with_format(media_type, bytes).map(|(i, _)| i)
+}
+
+fn decode_with_format(
+    media_type: &str,
+    bytes: &[u8],
+) -> Result<(image::DynamicImage, image::ImageFormat), String> {
     use image::ImageReader;
     let format = match media_type {
         "image/png" => image::ImageFormat::Png,
@@ -411,22 +505,7 @@ pub fn image_info(media_type: &str, bytes: &[u8]) -> Result<ImageInfo, String> {
     let img = reader
         .decode()
         .map_err(|_| "This picture could not be read. It may be damaged.".to_string())?;
-    let thumb = img.thumbnail(THUMBNAIL_PX, THUMBNAIL_PX);
-    let mut out = std::io::Cursor::new(Vec::new());
-    thumb
-        .write_to(&mut out, image::ImageFormat::Png)
-        .map_err(|_| "A thumbnail could not be made.".to_string())?;
-    Ok(ImageInfo {
-        format: match format {
-            image::ImageFormat::Png => "png",
-            image::ImageFormat::Jpeg => "jpeg",
-            _ => "webp",
-        }
-        .into(),
-        width: w,
-        height: h,
-        thumbnail_png: base64::engine::general_purpose::STANDARD.encode(out.into_inner()),
-    })
+    Ok((img, format))
 }
 
 /// The child-process entry point: read a request from `input`, write a response to `output`.
@@ -465,6 +544,38 @@ pub fn serve(mut input: impl Read, mut output: impl Write) -> i32 {
         return fail(&mut output, "input too large");
     }
     let pdfium = req.pdfium.as_deref().map(std::path::Path::new);
+    if req.mode.as_deref() == Some("render_region") {
+        use base64::Engine;
+        let drawn = match req.region {
+            Some(region) => render_region(
+                &req.media_type,
+                &bytes,
+                pdfium,
+                req.page,
+                region,
+                req.max_px.unwrap_or(2000),
+            ),
+            None => Err("Say which region to draw.".to_string()),
+        };
+        let response = match drawn {
+            Ok((png, width, height)) => Response::Rendered {
+                version: PROTOCOL_VERSION,
+                png: base64::engine::general_purpose::STANDARD.encode(png),
+                width,
+                height,
+            },
+            Err(reason) => Response::Refused {
+                version: PROTOCOL_VERSION,
+                reason,
+                code: None,
+                pages: None,
+            },
+        };
+        return match serde_json::to_writer(&mut output, &response) {
+            Ok(()) => 0,
+            Err(_) => 1,
+        };
+    }
     if req.mode.as_deref() == Some("render_page") {
         use base64::Engine;
         let response = match (pdfium, req.media_type.as_str()) {
@@ -541,6 +652,7 @@ pub fn request_bytes_with(media_type: &str, file: &[u8], pdfium: Option<&std::pa
             mode: None,
             page: None,
             max_px: None,
+            region: None,
         },
         file,
     )
@@ -556,6 +668,30 @@ pub fn render_request_bytes(file: &[u8], pdfium: &std::path::Path, page: u32, ma
             mode: Some("render_page".into()),
             page: Some(page),
             max_px: Some(max_px),
+            region: None,
+        },
+        file,
+    )
+}
+
+/// Build the stdin bytes to cut a region out of a picture or PDF page as PNG.
+pub fn region_request_bytes(
+    media_type: &str,
+    file: &[u8],
+    pdfium: Option<&std::path::Path>,
+    page: Option<u32>,
+    region: [f32; 4],
+    max_px: u32,
+) -> Vec<u8> {
+    request_bytes_for(
+        &Request {
+            version: PROTOCOL_VERSION,
+            media_type: media_type.into(),
+            pdfium: pdfium.map(|p| p.to_string_lossy().into_owned()),
+            mode: Some("render_region".into()),
+            page,
+            max_px: Some(max_px),
+            region: Some(region),
         },
         file,
     )
