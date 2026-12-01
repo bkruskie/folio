@@ -44,5 +44,6 @@
 | [0040](0040-paper-comments-figures-title-page-compare.md) | Paper comments, figures with captions and credits, title page, version compare | accepted (built, first slice) |
 | [0041](0041-assistant-retrieval-streaming-learning-review.md) | Assistant: retrieval by meaning, streaming and Stop, role tests, Learning and Review modes | accepted (built, first slice) |
 | [0042](0042-assignment-details-review-comments-passage-restore-figure-numbering.md) | Assignment details, Review findings as comments, passage restore, figure numbering | accepted (built) |
+| [0043](0043-source-details-claim-links-figure-credits-on-the-source-map.md) | Source details form with detection, claim links in the UI, figure credits on the source map | accepted (built) |
 
 ADRs 0001–0022 and 0026 were written for Blueprint and carry over with its code. ADR-0001 says "Windows first"; Folio targets Windows, macOS and Linux (owner decision, 1 Dec 2026) and needs an amendment.
