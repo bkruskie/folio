@@ -50,6 +50,12 @@ export interface Queries {
   "claims.list": ClaimView[];
   /** The project's record recomputed: how many events, its fingerprint, and where it breaks. */
   "record.verify": { events: number; fingerprint: string; broken_at: number | null };
+  /** Assistant sessions with every message (contents gone where the student deleted them). */
+  "ai.sessions": import("../contracts/AiSessionView").AiSessionView[];
+  "ai.suggestions": import("../contracts/SuggestionView").SuggestionView[];
+  "models.roles": import("../contracts/ModelRolesView").ModelRolesView;
+  /** A connection test of a runtime on this computer (127.0.0.1 only). */
+  "runtime.connections": { reachable: boolean; port: number; models: string[]; reason?: string };
 }
 
 /** Queries that take arguments. */
@@ -61,6 +67,7 @@ export interface QueryArgs {
   "model.admission": { model_id: string; context: number };
   "model.label_image": { model_id: string };
   "evidence.list": { state?: EvidenceState };
+  "runtime.connections": { backend: "ollama" | "lm_studio"; address?: string };
 }
 type ArgsFor<Q extends keyof Queries> = Q extends keyof QueryArgs ? [args: QueryArgs[Q]] : [];
 

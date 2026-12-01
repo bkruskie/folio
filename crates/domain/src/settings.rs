@@ -101,7 +101,10 @@ fn set_model_roles(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, E
     .into_iter()
     .flatten()
     {
-        if r.model.trim().is_empty() || r.model.chars().count() > 300 || r.port == Some(0) {
+        if (r.backend != csm::BackendKind::BuiltIn && r.model.trim().is_empty())
+            || r.model.chars().count() > 300
+            || r.port == Some(0)
+        {
             return Err(ctx.error(
                 ErrorCode::ValidationPayload,
                 "Each assigned role needs a model name and, if given, a port. Nothing was changed.",

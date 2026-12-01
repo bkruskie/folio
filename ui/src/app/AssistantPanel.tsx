@@ -1,0 +1,261 @@
+// The assistant, in the right panel. Every answer shown here is the core's checked record of
+// it: each statement keeps the model's label, the passages it rests on, and what Folio found when
+// it checked them. Suggestions change nothing until the student accepts them.
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { AiMessageView } from "../contracts/AiMessageView";
+import type { AiSessionView } from "../contracts/AiSessionView";
+import type { AssetSummary } from "../contracts/AssetSummary";
+import type { AssistMode } from "../contracts/AssistMode";
+import type { CheckedAnswer } from "../contracts/CheckedAnswer";
+import type { Passage } from "../contracts/Passage";
+import type { SuggestionView } from "../contracts/SuggestionView";
+import { BACKEND_WORD, LABELS, MODES, usageText, type AssistantApi } from "../data/assistant.ts";
+import { failureText } from "../data/transport.ts";
+import { ModelsPanel } from "./ModelsPanel.tsx";
+
+export interface AssistantPanelProps {
+  api: AssistantApi;
+  projectId: string;
+  assets: AssetSummary[];
+  /** Open a source in the reader (from a passage reference). */
+  onOpenSource?: ((assetId: string) => void) | undefined;
+}
+
+const open = (s: AiSessionView) => s.ended_at == null && s.deleted_at == null;
+
+export function AssistantPanel({ api, projectId, assets, onOpenSource }: AssistantPanelProps) {
+  const [mode, setMode] = useState<AssistMode>("research");
+  const [sessions, setSessions] = useState<AiSessionView[]>([]);
+  const [suggestions, setSuggestions] = useState<SuggestionView[]>([]);
+  const [question, setQuestion] = useState("");
+  const [scope, setScope] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [showModels, setShowModels] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      const [s, g] = await Promise.all([api.sessions(), api.suggestions()]);
+      setSessions(s);
+      setSuggestions(g);
+    } catch (e) { setProblem(failureText(e)); }
+  }, [api]);
+
+  useEffect(() => {
+    void load();
+    const sub = api.watch(() => void load());
+    return () => sub();
+  }, [api, load]);
+
+  const current = useMemo(
+    () => [...sessions].reverse().find((s) => s.mode === mode && open(s)) ?? null,
+    [sessions, mode],
+  );
+
+  const ask = async () => {
+    const q = question.trim();
+    if (!q || busy) return;
+    setBusy(true);
+    setProblem(null);
+    try {
+      const s = current ?? (await api.start(projectId, mode));
+      await api.ask(projectId, s.id, q, scope ? [scope] : []);
+      setQuestion("");
+      await load();
+    } catch (e) { setProblem(failureText(e)); }
+    finally { setBusy(false); }
+  };
+
+  const act = async (f: () => Promise<unknown>) => {
+    setProblem(null);
+    try { await f(); await load(); } catch (e) { setProblem(failureText(e)); }
+  };
+
+  if (showModels) return <ModelsPanel api={api} onClose={() => setShowModels(false)} />;
+
+  const mine = current ? suggestions.filter((g) => g.session_id === current.id) : [];
+  const pairs = current ? exchanges(current.messages) : [];
+  const last = pairs.length ? pairs[pairs.length - 1]!.reply : null;
+
+  return (
+    <section className="fo-assist" aria-label="Assistant">
+      <div className="fo-assist-head">
+        <span className="fo-label">Assistant</span>
+        <button className="fo-link" onClick={() => setShowModels(true)}>Models</button>
+      </div>
+      <div role="tablist" aria-label="Mode" className="fo-modes">
+        {MODES.map((m) => (
+          <button key={m.mode} role="tab" aria-selected={m.mode === mode} title={m.hint} className="fo-mode" onClick={() => { setMode(m.mode); setConfirmDelete(false); }}>
+            {m.label}
+          </button>
+        ))}
+      </div>
+      <p className="fo-muted fo-assist-hint">{MODES.find((m) => m.mode === mode)!.hint}. Answers come only from your sources and are checked by Folio.</p>
+
+      {problem ? <div className="fo-assist-problem" role="alert">{problem}</div> : null}
+
+      <ol className="fo-thread" aria-label="Conversation">
+        {pairs.map(({ asked, reply }) => (
+          <li key={asked.id} className="fo-turn">
+            <div className="fo-asked">{asked.content ?? "(deleted)"}</div>
+            {reply ? <Reply msg={reply} onOpenSource={onOpenSource} /> : null}
+          </li>
+        ))}
+      </ol>
+
+      {mine.filter((g) => g.state !== "rejected" && g.state !== "incorporated").map((g) => (
+        <Suggestion key={g.id} s={g} onStep={(to, extra) => act(() => api.step(projectId, g, to, extra))} />
+      ))}
+
+      <form className="fo-composer" onSubmit={(e) => { e.preventDefault(); void ask(); }}>
+        <label htmlFor="fo-ask" className="fo-sr">Ask about your sources</label>
+        <textarea id="fo-ask" rows={3} value={question} maxLength={4000} placeholder="Ask about your sources…"
+          onChange={(e) => setQuestion(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void ask(); } }} />
+        <div className="fo-composer-row">
+          <label className="fo-muted" htmlFor="fo-scope">Search</label>
+          <select id="fo-scope" value={scope} onChange={(e) => setScope(e.target.value)}>
+            <option value="">All sources</option>
+            {assets.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+          </select>
+          <span className="fo-grow" />
+          <button type="submit" className="fo-primary" disabled={!question.trim() || busy}>{busy ? "Asking…" : "Ask"}</button>
+        </div>
+      </form>
+
+      <footer className="fo-assist-foot" data-testid="assist-footer">
+        {current ? (
+          <>
+            <span>{current.model.model} · {BACKEND_WORD[current.model.backend]}</span>
+            <span>{last?.usage ? usageText(last.usage) : usageText({ prompt_tokens: null, completion_tokens: null })}</span>
+            <span className="fo-grow" />
+            <button className="fo-link" onClick={() => void act(() => api.end(projectId, current))}>New session</button>
+            {confirmDelete ? (
+              <button className="fo-link fo-danger-link" onClick={() => { setConfirmDelete(false); void act(() => api.remove(projectId, current)); }}>
+                Delete its contents for good
+              </button>
+            ) : (
+              <button className="fo-link" onClick={() => setConfirmDelete(true)}>Delete session…</button>
+            )}
+          </>
+        ) : <span>No session yet. Asking starts one with the model assigned in Models.</span>}
+      </footer>
+    </section>
+  );
+}
+
+/** Messages as question-and-answer pairs, in order. */
+function exchanges(messages: AiMessageView[]): { asked: AiMessageView; reply: AiMessageView | null }[] {
+  const out: { asked: AiMessageView; reply: AiMessageView | null }[] = [];
+  for (const m of messages) {
+    if (m.role === "student") out.push({ asked: m, reply: null });
+    else if (out.length) out[out.length - 1]!.reply = m;
+  }
+  return out;
+}
+
+function Reply({ msg, onOpenSource }: { msg: AiMessageView; onOpenSource?: ((assetId: string) => void) | undefined }) {
+  const [shown, setShown] = useState<number | null>(null);
+  if (msg.content == null) return <div className="fo-muted">Deleted. The record keeps only that this exchange happened.</div>;
+  if (msg.error) return <div className="fo-assist-problem">The model did not answer: {msg.error}</div>;
+  const a: CheckedAnswer | null = msg.answer;
+  if (!a || a.unreadable) {
+    return (
+      <div className="fo-answer">
+        <div className="fo-notfound">Folio could not read this answer in the required form, so nothing in it is shown as checked.</div>
+        <details><summary className="fo-muted">What the model wrote</summary><pre className="fo-raw">{msg.content}</pre></details>
+      </div>
+    );
+  }
+  const passage = shown == null ? null : msg.context.find((p) => p.n === shown) ?? null;
+  return (
+    <div className="fo-answer">
+      {a.not_found ? <div className="fo-notfound" role="note">Not found in your sources.</div> : null}
+      <ul className="fo-statements">
+        {a.statements.map((s, i) => (
+          <li key={i} className="fo-statement" data-supported={s.supported}>
+            <div>{s.text}</div>
+            {s.quote ? <div className="fo-quote">“{s.quote}”</div> : null}
+            <div className="fo-ev-meta">
+              <span className="fo-tag" data-tone={LABELS[s.label].tone}>{LABELS[s.label].word}</span>
+              {s.quote_found === true ? <span className="fo-tag" data-tone="ok">Quote found word for word</span> : null}
+              {s.quote_found === false ? <span className="fo-tag" data-tone="danger">Quote not in the cited passage</span> : null}
+              {!s.supported ? <span className="fo-tag" data-tone="warn">Not supported by your sources</span> : null}
+              {s.passages.map((n) => (
+                <button key={n} className="fo-ref" aria-pressed={shown === n} aria-label={`Passage ${n}`} onClick={() => setShown(shown === n ? null : n)}>[{n}]</button>
+              ))}
+            </div>
+            {s.problems.length ? <ul className="fo-gaps">{s.problems.map((p) => <li key={p}>{p}</li>)}</ul> : null}
+          </li>
+        ))}
+      </ul>
+      {passage ? <PassageCard p={passage} onOpenSource={onOpenSource} /> : null}
+    </div>
+  );
+}
+
+function PassageCard({ p, onOpenSource }: { p: Passage; onOpenSource?: ((assetId: string) => void) | undefined }) {
+  const place = p.locator.page != null ? `page ${p.locator.page}` : p.locator.line_start === p.locator.line_end ? `line ${p.locator.line_start}` : `lines ${p.locator.line_start}–${p.locator.line_end}`;
+  return (
+    <figure className="fo-passage" aria-label={`Passage ${p.n}`}>
+      <blockquote>{p.text}</blockquote>
+      <figcaption className="fo-muted">
+        [{p.n}] {p.asset_name}, {place}
+        {onOpenSource ? <> · <button className="fo-link" onClick={() => onOpenSource(p.asset_id)}>Open source</button></> : null}
+      </figcaption>
+    </figure>
+  );
+}
+
+const STATE_WORD: Record<SuggestionView["state"], string> = {
+  generated: "New", viewed: "Suggested", accepted: "Accepted", partially_accepted: "Partly accepted",
+  modified: "Accepted, your edit", rejected: "Rejected", incorporated: "In your paper",
+};
+
+function Suggestion({ s, onStep }: {
+  s: SuggestionView;
+  onStep: (to: "viewed" | "accepted" | "partially_accepted" | "modified" | "rejected" | "incorporated", extra?: { span?: [number, number]; text?: string }) => Promise<void>;
+}) {
+  const box = useRef<HTMLTextAreaElement>(null);
+  const [picking, setPicking] = useState(false);
+  const marked = useRef(false);
+  useEffect(() => {
+    // Seeing it is a step of its own in the record.
+    if (s.state === "generated" && !marked.current) { marked.current = true; void onStep("viewed"); }
+  }, [s.state, onStep]);
+  if (s.text == null) return null;
+  const text = s.text;
+  const keepSelected = () => {
+    const el = box.current;
+    if (!el || el.selectionStart === el.selectionEnd) return;
+    // The core counts characters, not UTF-16 units.
+    const a = Array.from(text.slice(0, el.selectionStart)).length;
+    const b = Array.from(text.slice(0, el.selectionEnd)).length;
+    setPicking(false);
+    void onStep("partially_accepted", { span: [a, b] });
+  };
+  const decided = s.state !== "generated" && s.state !== "viewed";
+  return (
+    <section className="fo-suggestion" aria-label="Suggestion">
+      <div className="fo-ev-meta"><span className="fo-tag" data-tone="info">Suggestion · {STATE_WORD[s.state]}</span></div>
+      <textarea ref={box} readOnly aria-label="Suggested wording" value={text} rows={Math.min(6, 1 + Math.ceil(text.length / 48))} />
+      {s.accepted_span ? <div className="fo-muted">You kept: “{Array.from(text).slice(s.accepted_span[0], s.accepted_span[1]).join("")}”</div> : null}
+      {!decided ? (
+        picking ? (
+          <div className="fo-composer-row">
+            <span className="fo-muted">Select the words to keep, then</span>
+            <button className="fo-primary" onClick={keepSelected}>Keep the selected part</button>
+            <button className="fo-link" onClick={() => setPicking(false)}>Cancel</button>
+          </div>
+        ) : (
+          <div className="fo-composer-row">
+            <button className="fo-primary" onClick={() => void onStep("accepted")}>Accept</button>
+            <button className="fo-secondary" onClick={() => { setPicking(true); box.current?.focus(); }}>Accept part</button>
+            <button className="fo-secondary" onClick={() => void onStep("rejected")}>Reject</button>
+          </div>
+        )
+      ) : null}
+    </section>
+  );
+}
