@@ -34,10 +34,13 @@ fn scheduler(dir: &Path) -> Scheduler {
 
 fn enqueue(path: &Path, kind: &str, class: ResourceClass, n: usize) -> Vec<csm::TaskSummary> {
     let conn = storage::connect(path, APP_VERSION).expect("conn");
+    // tasks::enqueue runs inside the caller's transaction (as the pipeline does), so the
+    // scheduler never sees a task before its `task.queued` is recorded.
     (0..n)
         .map(|i| {
-            tasks::enqueue(
-                &conn,
+            let tx = conn.unchecked_transaction().expect("tx");
+            let t = tasks::enqueue(
+                &tx,
                 &Actor::User,
                 "test",
                 NewTask {
@@ -48,7 +51,9 @@ fn enqueue(path: &Path, kind: &str, class: ResourceClass, n: usize) -> Vec<csm::
                     input: json!({ "i": i }),
                 },
             )
-            .expect("enqueue")
+            .expect("enqueue");
+            tx.commit().expect("commit");
+            t
         })
         .collect()
 }
