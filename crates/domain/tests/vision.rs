@@ -527,7 +527,8 @@ fn a_figure_needs_a_real_region_of_a_picture_or_page() {
 fn a_project_from_before_pictures_keeps_its_files_and_evidence() {
     let dir = tempfile::tempdir().expect("tmp");
     let path = dir.path().join("p.sqlite");
-    let old = &domain::migrations::PROJECT[..8];
+    let all = domain::migrations::PROJECT;
+    let old = &all[..all.len() - 1];
     {
         let db = Database::open(&path, old, &dir.path().join("b")).expect("old db");
         db.conn()

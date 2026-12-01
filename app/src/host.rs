@@ -26,6 +26,9 @@ use storage::Database;
 
 use crate::models::ModelRuntime;
 
+mod capture_ingest;
+pub use capture_ingest::PAIRING_TTL;
+
 /// Event stream name for the app database. A project's stream is named by its project ID.
 pub const APP_STREAM: &str = "app";
 
@@ -42,7 +45,16 @@ pub const RUNTIME_LOAD: &str = "runtime.load";
 pub const RUNTIME_UNLOAD: &str = "runtime.unload";
 
 /// Commands only trusted code may run. Refused when they come from the window.
-const HOST_ONLY: &[&str] = &[assets::IMPORT, models::REGISTER, models::SET_IMAGE];
+const HOST_ONLY: &[&str] = &[
+    assets::IMPORT,
+    models::REGISTER,
+    models::SET_IMAGE,
+    domain::capture::ENABLE,
+    project::IMPORT_UNPACKED,
+    project::PACKAGE_WRITTEN,
+];
+
+mod packages;
 
 /// Re-read the models folder and register any GGUF file found there (a session action).
 pub const SCAN_MODELS: &str = "models.scan";
@@ -75,6 +87,12 @@ pub struct CoreHost {
     session: Session,
     dirs: DataDirs,
     models: Arc<ModelRuntime>,
+    /// Folio Capture's one-time pairing code and when it expires (memory only).
+    capture_pairing: Mutex<Option<(String, std::time::Instant)>>,
+    /// Whether the capture receiver is listening (set by the shell).
+    capture_listening: std::sync::atomic::AtomicBool,
+    /// Dropping this stops the automatic backup thread.
+    backup_stop: Mutex<Option<std::sync::mpsc::Sender<()>>>,
 }
 
 /// The open project's projections: the search index follows its events.
@@ -127,6 +145,9 @@ impl CoreHost {
         models::grant(&mut policy);
         research::grant(&mut policy);
         domain::claims::grant(&mut policy);
+        domain::provenance::grant(&mut policy);
+        domain::learning::grant(&mut policy);
+        domain::capture::grant(&mut policy);
         let mut core = Core::new(db, policy).with_data_root(&dirs.data);
         settings::register(&mut core);
         project::register(&mut core);
@@ -135,6 +156,9 @@ impl CoreHost {
         models::register(&mut core);
         research::register(&mut core);
         domain::claims::register(&mut core);
+        domain::provenance::register(&mut core);
+        domain::learning::register(&mut core);
+        domain::capture::register(&mut core);
         // Tidy anything a crash left half-made (never touches registered projects).
         match project::reconcile(core.app_db().conn(), &dirs.data) {
             Ok(r) if r != project::Reconciled::default() => tracing::warn!(
@@ -153,6 +177,9 @@ impl CoreHost {
             session: Session::new(Actor::User),
             dirs: dirs.clone(),
             models: Arc::new(ModelRuntime::new(None, None, dirs.logs.clone())),
+            capture_pairing: Mutex::new(None),
+            capture_listening: std::sync::atomic::AtomicBool::new(false),
+            backup_stop: Mutex::new(None),
         })
     }
 
@@ -631,6 +658,9 @@ impl CoreHost {
 
     /// Read-only queries the window may make. Unknown names are refused.
     pub fn query(&self, name: &str, args: &Value) -> Result<Value, ErrorEnvelope> {
+        if let Some(r) = self.package_query(name, args) {
+            return r;
+        }
         let core = self.core.lock().map_err(|_| stopped())?;
         match name {
             "settings.appearance" => {
@@ -666,6 +696,68 @@ impl CoreHost {
             "claims.list" => {
                 let db = core.project_db().ok_or_else(no_project)?;
                 encode(domain::claims::list(db.conn()).map_err(|_| internal("Could not read the claims."))?)
+            }
+            // The process record (ADR provenance): work sessions, milestones, research use,
+            // timeline, traces, learning, and the deterministic reports. All read-only.
+            "provenance.work" => {
+                let db = core.project_db().ok_or_else(no_project)?;
+                encode(
+                    domain::provenance::work_summary(db.conn(), csm::now_ms())
+                        .map_err(|_| internal("Could not read the work record."))?,
+                )
+            }
+            "provenance.milestones" => {
+                let db = core.project_db().ok_or_else(no_project)?;
+                encode(
+                    domain::provenance::milestones(db.conn())
+                        .map_err(|_| internal("Could not read the milestones."))?,
+                )
+            }
+            "provenance.sources" => {
+                let db = core.project_db().ok_or_else(no_project)?;
+                encode(
+                    domain::provenance::source_use(db.conn())
+                        .map_err(|_| internal("Could not read source use."))?,
+                )
+            }
+            "provenance.timeline" => {
+                let db = core.project_db().ok_or_else(no_project)?;
+                let after = args["after"].as_i64().unwrap_or(0);
+                let limit = args["limit"].as_u64().unwrap_or(500).min(2000) as u32;
+                encode(domain::provenance::timeline(db.conn(), after, limit)?)
+            }
+            "provenance.trace" => {
+                let db = core.project_db().ok_or_else(no_project)?;
+                let id = args["id"].as_str().ok_or_else(|| {
+                    ErrorEnvelope::new(ErrorCode::ValidationPayload, "What should be traced?", "query")
+                })?;
+                encode(domain::provenance::trace(db.conn(), id)?)
+            }
+            "learning.view" => {
+                let db = core.project_db().ok_or_else(no_project)?;
+                encode(
+                    domain::learning::view(db.conn())
+                        .map_err(|_| internal("Could not read the learning record."))?,
+                )
+            }
+            "provenance.ai_statement" | "provenance.report" => {
+                let db = core.project_db().ok_or_else(no_project)?;
+                let title = core
+                    .open_project_id()
+                    .and_then(|id| {
+                        project::list(core.app_db().conn(), core.data_root())
+                            .ok()?
+                            .into_iter()
+                            .find(|p| p.id == id)
+                            .map(|p| p.name)
+                    })
+                    .unwrap_or_else(|| "this project".into());
+                let r = if name == "provenance.ai_statement" {
+                    domain::provreport::ai_statement(db.conn(), &title, csm::now_ms())
+                } else {
+                    domain::provreport::project_report(db.conn(), &title, csm::now_ms())
+                };
+                encode(r.map_err(|_| internal("Could not write the report."))?)
             }
             // Recompute the project's record (hash chain) and say where it breaks, if anywhere.
             "record.verify" => {
@@ -714,6 +806,26 @@ impl CoreHost {
                     .and_then(|b| b.path_for(&asset.sha256))
                     .map_err(|_| missing())?;
                 encode(domain::fileintel::identify_path_as(&path, &asset.name).map_err(|_| missing())?)
+            }
+            // Folio Capture: the switch, paired extensions, and whether the receiver listens.
+            "capture.status" => {
+                let app = core.app_db().conn();
+                let enabled = domain::capture::enabled(app)
+                    .map_err(|_| internal("Could not read capture settings."))?;
+                let paired = domain::capture::paired_count(app)
+                    .map_err(|_| internal("Could not read capture settings."))?;
+                Ok(json!({
+                    "enabled": enabled,
+                    "paired": paired,
+                    "listening": self.capture_listening.load(std::sync::atomic::Ordering::SeqCst),
+                    "port": crate::capture_server::PORT,
+                }))
+            }
+            "captures.list" => {
+                let db = core.project_db().ok_or_else(no_project)?;
+                encode(
+                    domain::capture::list(db.conn()).map_err(|_| internal("Could not read the captures."))?,
+                )
             }
             "assets.list" => {
                 let db = core.project_db().ok_or_else(no_project)?;

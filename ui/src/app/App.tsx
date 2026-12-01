@@ -12,13 +12,25 @@ import { CLAIM_KINDS, claimLabel, placeOf, type ResearchApi } from "../data/rese
 import type { ClaimKind } from "../contracts/ClaimKind";
 import type { ClaimView } from "../contracts/ClaimView";
 import type { SourcesApi } from "../data/sources.ts";
+import type { ProvenanceApi } from "../data/provenance.ts";
+import { Insights, RecordingControl, useHeartbeat } from "./Insights.tsx";
 import { failureText } from "../data/transport.ts";
+import type { CaptureApi } from "../data/capture.ts";
+import { CaptureBadge, CaptureControl } from "./CaptureControl.tsx";
+import type { PackagesApi } from "../data/packages.ts";
+import { ProjectActions } from "./ProjectActions.tsx";
+import { OfflineIndicator } from "./OfflineIndicator.tsx";
 import "./app.css";
 
 export interface AppProps {
   projects?: ProjectsApi;
   sources?: SourcesApi | null;
   research?: ResearchApi | null;
+  provenance?: ProvenanceApi | null;
+  /** Folio Capture's switch and pairing (desktop only). */
+  capture?: CaptureApi | null;
+  /** Project files, backups and the network indicator (ADR-0030). */
+  packages?: PackagesApi | null;
   /** Why there is no core (browser preview). */
   unavailable?: string;
 }
@@ -30,7 +42,7 @@ const KIND_WORD: Record<EvidenceKind, string> = {
   quote: "Quote", paraphrase: "Paraphrase", statistic: "Statistic", figure: "Figure", observation: "Your observation",
 };
 
-export function App({ projects, sources, research, unavailable }: AppProps) {
+export function App({ projects, sources, research, provenance, capture, packages, unavailable }: AppProps) {
   const [list, setList] = useState<ProjectSummary[]>([]);
   const [openId, setOpenId] = useState<string | null>(null);
   const [assets, setAssets] = useState<AssetSummary[]>([]);
@@ -42,9 +54,11 @@ export function App({ projects, sources, research, unavailable }: AppProps) {
   const [newName, setNewName] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [insights, setInsights] = useState(false);
 
   const fail = useCallback((e: unknown) => setProblem(failureText(e)), []);
   const open = list.find((p) => p.id === openId) ?? null;
+  useHeartbeat(provenance, openId);
 
   const loadProjects = useCallback(async () => {
     if (!projects) return;
@@ -102,7 +116,11 @@ export function App({ projects, sources, research, unavailable }: AppProps) {
   const read = async (a: AssetSummary) => {
     if (!sources) return;
     setPicked(null);
-    try { setReading(await sources.text(a.id)); } catch (e) { fail(e); }
+    try {
+      setReading(await sources.text(a.id));
+      setInsights(false);
+      if (provenance && openId) void provenance.research(openId, { type: "source_opened", asset_id: a.id }).catch(() => {});
+    } catch (e) { fail(e); }
   };
   const save = async (kind: EvidenceKind) => {
     if (!research || !openId || !picked) return;
@@ -126,7 +144,7 @@ export function App({ projects, sources, research, unavailable }: AppProps) {
 
   return (
     <div className="shell fo-app">
-      <TopBar project={open} onImport={open && sources?.importDialog ? () => void sources.importDialog!().catch(fail) : undefined} />
+      <TopBar project={open} capture={capture} packages={packages} onImport={open && sources?.importDialog ? () => void sources.importDialog!().catch(fail) : undefined} />
       {problem ? <div className="fo-banner" role="alert">{problem} <button className="fo-link" onClick={() => setProblem(null)}>Dismiss</button></div> : null}
       {notice ? <div className="fo-banner fo-banner--ok" role="status">{notice} <button className="fo-link" onClick={() => setNotice(null)}>Dismiss</button></div> : null}
       <div className="fo-body">
@@ -136,6 +154,7 @@ export function App({ projects, sources, research, unavailable }: AppProps) {
               <div className="fo-project-head">
                 <div className="fo-project-title">{open.name}</div>
                 <button className="fo-link" onClick={() => void close()}>All projects</button>
+                {provenance ? <> · <button className="fo-link" aria-pressed={insights} onClick={() => setInsights((v) => !v)}>Project insights</button></> : null}
               </div>
               <div className="fo-label">Sources</div>
               {assets.length === 0 ? <p className="fo-muted">No files yet. Import a PDF, Word export, text, Markdown or JSON file.</p> : null}
@@ -163,12 +182,15 @@ export function App({ projects, sources, research, unavailable }: AppProps) {
                 <input id="fo-new-name" value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Title of your paper" maxLength={200} />
                 <button type="submit" className="fo-primary" disabled={!newName.trim()}>Create</button>
               </form>
+              {packages ? <ProjectActions projects={list} api={packages} onChanged={() => void loadProjects()} onProblem={setProblem} onNotice={setNotice} /> : null}
             </>
           )}
+          {capture ? <CaptureControl api={capture} /> : null}
         </nav>
 
         <main className="fo-center">
-          {!open ? <div className="fo-empty"><p>Open a project or start a new one. Each project keeps its own sources, evidence and record.</p></div>
+          {open && insights && provenance ? <Insights api={provenance} projectId={open.id} onClose={() => setInsights(false)} />
+            : !open ? <div className="fo-empty"><p>Open a project or start a new one. Each project keeps its own sources, evidence and record.</p></div>
             : !reading ? <div className="fo-empty"><p>Choose a source to read it. Select a passage to save it as evidence, with its exact place.</p></div>
             : <Reader text={reading} onPick={setPicked} picked={picked} onSave={save} />}
         </main>
@@ -187,7 +209,7 @@ export function App({ projects, sources, research, unavailable }: AppProps) {
                     {e.quote_check === "not_found" ? <span className="fo-tag" data-tone="danger">Not in the source</span> : null}
                     {e.state !== "accepted" ? <span className="fo-tag" data-tone="warn">{e.state === "proposed" ? "Waiting for you" : "Rejected"}</span> : null}
                   </div>
-                  {e.kind !== "observation" ? <div className="fo-muted">{placeOf(e)}{e.author.type === "assistant" ? " · proposed by the assistant" : ""}</div> : null}
+                  {e.kind !== "observation" ? <div className="fo-muted">{placeOf(e)}{e.author.type === "assistant" ? " · proposed by the assistant" : e.author.type === "capture" ? " · selected in your browser" : ""}</div> : null}
                 </li>
               ))}
             </ul>
@@ -204,6 +226,7 @@ export function App({ projects, sources, research, unavailable }: AppProps) {
         {record ? (
           <span data-testid="record">{record.broken_at == null ? `Record intact · ${record.events} events` : `Record altered at event ${record.broken_at}`}</span>
         ) : null}
+        {open && provenance ? <RecordingControl api={provenance} projectId={open.id} /> : null}
         <span>Saved on this computer</span>
       </footer>
     </div>
@@ -220,7 +243,7 @@ function stateWord(a: AssetSummary): string {
   }
 }
 
-function TopBar({ project, onImport }: { project: ProjectSummary | null; onImport?: (() => void) | undefined }) {
+function TopBar({ project, onImport, capture, packages }: { project: ProjectSummary | null; onImport?: (() => void) | undefined; capture?: CaptureApi | null | undefined; packages?: PackagesApi | null | undefined }) {
   return (
     <header className="fo-top">
       <span className="fo-wordmark">Folio</span>
@@ -228,7 +251,8 @@ function TopBar({ project, onImport }: { project: ProjectSummary | null; onImpor
       <span className="fo-grow" />
       {project ? <span className="fo-muted">{project.name}</span> : null}
       {onImport ? <button className="fo-primary" onClick={onImport}>Import files</button> : null}
-      <span className="fo-offline" title="Folio works without the internet. Nothing leaves this computer.">Offline · Local only</span>
+      <OfflineIndicator api={packages} />
+      {capture ? <CaptureBadge api={capture} /> : null}
     </header>
   );
 }

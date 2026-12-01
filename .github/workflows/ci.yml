@@ -1,6 +1,8 @@
 # Folio CI. Windows is the target platform (ADR-01), so it gets the full suite on every push and
 # pull request, plus the installer and a start-up self-test of the real app in WebView2.
 # Linux runs the same suite plus formatting, contract-drift and dependency audits.
+# macOS (Apple silicon and Intel) runs lint and every test that does not need the bundled model
+# server, which is not yet built for macOS (ADR-0028).
 name: ci
 
 on:
@@ -170,6 +172,47 @@ jobs:
         with:
           name: folio-windows-installer
           path: target/release/bundle/nsis/*.exe
+
+  macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            pdfium: macos-arm64
+          - runner: macos-15-intel
+            pdfium: macos-x64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pinned PDFium (ADR-0019, ADR-0028; hashes checked)
+        run: python3 tools/fetch_pdfium.py ${{ matrix.pdfium }}
+      - name: The tiny test model (source hash checked)
+        run: |
+          python3 -m pip install --break-system-packages numpy==2.3.4 pyyaml==6.0.3 || python3 -m pip install numpy==2.3.4 pyyaml==6.0.3
+          python3 tools/make_test_model.py
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - name: UI checks and build (the app embeds ui/dist)
+        working-directory: ui
+        run: |
+          npm ci
+          npm run typecheck
+          npm test
+          npm run build
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Library crates
+        run: cargo test --workspace --exclude folio
+      - name: App tests that need no model server (packages, backups, network, restore)
+        run: cargo test -p folio --test packages --test network --test backup_restore --test commands_allowed --test journey_mode
+      - name: Contracts regenerate identically on macOS
+        run: git diff --exit-code ui/src/contracts
 
   # Every green build of main is also published as a plain download: Releases → "Latest build".
   # One release, replaced each time, marked as a pre-release (internal builds are unsigned).

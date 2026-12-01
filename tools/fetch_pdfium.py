@@ -5,7 +5,10 @@ PDFium build 7999 from the pdfium-binaries project, taken from the pinned pypdfi
 on PyPI (GitHub release downloads are not reachable from every build environment). Both the wheel
 and the extracted library are checked against pinned SHA-256 hashes; any mismatch aborts.
 
-Usage: python3 tools/fetch_pdfium.py [windows|linux]   (default: this machine)
+The macOS wheels' hashes come from PyPI's JSON metadata for pypdfium2 5.13.0; the libraries'
+hashes from the wheels themselves (both checked when pinned, ADR-0028).
+
+Usage: python3 tools/fetch_pdfium.py [windows|linux|macos-arm64|macos-x64]   (default: this machine)
 """
 import hashlib
 import io
@@ -34,6 +37,22 @@ PINS = {
         "lib_sha256": "224f8ece41f7e35891f11c10073b7b7062d7a18e9ef870586162a85c46130f7d",
         "licenses": "linux_x64",
     },
+    "macos-arm64": {
+        "wheel": f"pypdfium2-{VERSION}-py3-none-macosx_13_0_arm64.whl",
+        "wheel_sha256": "da5c7b74eebf40b5c1fbe1de01aa1edc8827a79fb1efd999616bc20dcaf77ba4",
+        "member": "pypdfium2_raw/libpdfium.dylib",
+        "lib": "libpdfium.dylib",
+        "lib_sha256": "33c98063af28c0b7cbf8227f4422bf5c15942df2455cf7f0a5dce3dc601d52b0",
+        "licenses": "darwin_arm64",
+    },
+    "macos-x64": {
+        "wheel": f"pypdfium2-{VERSION}-py3-none-macosx_13_0_x86_64.whl",
+        "wheel_sha256": "2abedfb5c70992b19c780ed58d7f7b929e8ce8ee52c9140158f44317c90ec6c7",
+        "member": "pypdfium2_raw/libpdfium.dylib",
+        "lib": "libpdfium.dylib",
+        "lib_sha256": "bbd84063a8d475c4b433056cce13451c65c2ef41e643cccbf22ba9dcc220a90d",
+        "licenses": "darwin_x64",
+    },
 }
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEST = os.path.join(ROOT, "app", "resources", "pdfium")
@@ -48,8 +67,20 @@ def wheel_url(name: str) -> str:
     raise SystemExit(f"{name} is not on PyPI")
 
 
+def this_machine() -> str:
+    if os.name == "nt":
+        return "windows"
+    if sys.platform == "darwin":
+        import platform
+
+        return "macos-arm64" if platform.machine() in ("arm64", "aarch64") else "macos-x64"
+    return "linux"
+
+
 def main() -> None:
-    target = sys.argv[1] if len(sys.argv) > 1 else ("windows" if os.name == "nt" else "linux")
+    target = sys.argv[1] if len(sys.argv) > 1 else this_machine()
+    if target not in PINS:
+        raise SystemExit(f"unknown target {target}; use one of: {', '.join(PINS)}")
     pin = PINS[target]
     lib_path = os.path.join(DEST, pin["lib"])
     if os.path.exists(lib_path) and hashlib.sha256(open(lib_path, "rb").read()).hexdigest() == pin["lib_sha256"]:

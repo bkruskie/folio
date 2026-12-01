@@ -8,11 +8,14 @@
 //! * `import_dialog`: opens the native file picker; the chosen paths go straight to the core and
 //!   never through the window (drag-and-drop is handled the same way, in Rust);
 //! * `add_model_dialog`: the same for a GGUF model file (registered, never copied);
+//! * `capture_set_enabled`, `capture_pairing_code`: Folio Capture's switch and pairing code
+//!   (the receiver itself is in `capture_server`, loopback only, off by default);
 //! * `app_ready`: the UI finished its first render, so the window is shown (no blank flash);
 //! * `smoke_report`: used only by the start-up self-test (`--smoke-test <report.json>`).
 //!
 //! Nothing else from Tauri (file system, shell, HTTP, …) is enabled.
 
+pub mod capture_server;
 pub mod extract;
 pub mod host;
 pub mod models;
@@ -56,6 +59,76 @@ fn execute_command(
     // re-queries (ADR-0008).
     emit_all(&app, events);
     Ok(result)
+}
+
+/// Folio Capture's receiver, while the student has it on.
+static CAPTURE: std::sync::Mutex<Option<capture_server::Server>> = std::sync::Mutex::new(None);
+
+/// What the receiver asks of Folio, answered by the host; events go to the window as usual.
+struct AppBackend(tauri::AppHandle);
+impl capture_server::Backend for AppBackend {
+    fn pair(&self, code: &str, label: &str) -> Result<String, String> {
+        let h = self.0.try_state::<CoreHost>().ok_or("Folio is starting.")?;
+        let (token, events) = h.capture_pair(code, label)?;
+        emit_all(&self.0, events);
+        Ok(token)
+    }
+    fn authorized(&self, token: &str) -> bool {
+        self.0
+            .try_state::<CoreHost>()
+            .is_some_and(|h| h.capture_authorized(token))
+    }
+    fn ingest(&self, body: &[u8]) -> Result<Value, String> {
+        let h = self.0.try_state::<CoreHost>().ok_or("Folio is starting.")?;
+        let r = h.capture_ingest(body);
+        emit_all(&self.0, h.drain());
+        let (v, events) = r.map_err(|e| e.summary)?;
+        emit_all(&self.0, events);
+        Ok(v)
+    }
+    fn status(&self) -> Value {
+        self.0
+            .try_state::<CoreHost>()
+            .map(|h| h.capture_status())
+            .unwrap_or(Value::Null)
+    }
+}
+
+/// Open or close the receiver to match the switch.
+fn capture_listen(app: &tauri::AppHandle, on: bool) {
+    let Ok(mut slot) = CAPTURE.lock() else { return };
+    if on && slot.is_none() {
+        match capture_server::start(capture_server::PORT, std::sync::Arc::new(AppBackend(app.clone()))) {
+            Ok(s) => *slot = Some(s),
+            Err(e) => tracing::warn!(error = %e, "Folio Capture could not listen on its local port"),
+        }
+    } else if !on {
+        if let Some(s) = slot.take() {
+            s.stop();
+        }
+    }
+    if let Some(h) = app.try_state::<CoreHost>() {
+        h.set_capture_listening(slot.is_some());
+    }
+}
+
+/// The student's Folio Capture switch (only from Folio's own window, never the extension).
+#[tauri::command]
+fn capture_set_enabled(
+    app: tauri::AppHandle,
+    host: tauri::State<'_, CoreHost>,
+    enabled: bool,
+) -> Result<Value, ErrorEnvelope> {
+    let (result, events) = host.capture_set_enabled(enabled)?;
+    emit_all(&app, events);
+    capture_listen(&app, enabled);
+    Ok(result)
+}
+
+/// A fresh one-time pairing code to type into the extension.
+#[tauri::command]
+fn capture_pairing_code(host: tauri::State<'_, CoreHost>) -> Result<Value, ErrorEnvelope> {
+    host.capture_pairing_code()
 }
 
 #[tauri::command]
@@ -155,6 +228,217 @@ fn export_source_json_dialog(app: tauri::AppHandle, asset_id: String) {
             };
             let _ = handle.emit(SOURCE_EXPORTED, said);
         });
+}
+
+/// Events for `.folio` packages and backups (ADR-0030).
+pub const PACKAGE_EXPORTED: &str = "package://exported";
+pub const PACKAGE_IMPORTED: &str = "package://imported";
+pub const BACKUP_DONE: &str = "backup://done";
+
+/// A package picked in the open dialog that needs a password before it can be brought in. Only
+/// a random token goes to the window; the path stays here.
+#[derive(Default)]
+struct PendingPackage(std::sync::Mutex<Option<(String, std::path::PathBuf)>>);
+
+fn file_label(path: &std::path::Path) -> String {
+    path.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+fn package_failure(e: &csm::ErrorEnvelope) -> Value {
+    let password = e
+        .field_errors
+        .iter()
+        .find(|f| f.field == "password")
+        .map(|f| f.message.clone());
+    json!({ "ok": false, "summary": e.summary, "password": password })
+}
+
+/// Save the whole project as one `.folio` file at a place chosen in the system's save dialog.
+/// An optional password seals it; the password is used here and dropped (zeroized), never stored.
+#[tauri::command]
+fn export_package_dialog(app: tauri::AppHandle, project_id: String, password: Option<String>) {
+    use tauri_plugin_dialog::DialogExt;
+    let password = password.filter(|p| !p.is_empty()).map(zeroize::Zeroizing::new);
+    let Some(host) = app.try_state::<CoreHost>() else {
+        return;
+    };
+    let Ok(id) = project_id.parse::<csm::Id<csm::kinds::Project>>() else {
+        let _ = app.emit(
+            PACKAGE_EXPORTED,
+            json!({ "ok": false, "summary": "Which project?" }),
+        );
+        return;
+    };
+    let suggested = host
+        .query("projects.list", &json!({}))
+        .ok()
+        .and_then(|v| v.as_array().cloned())
+        .and_then(|l| l.into_iter().find(|p| p["id"] == json!(project_id)))
+        .and_then(|p| p["name"].as_str().map(str::to_string))
+        .map(|n| {
+            n.chars()
+                .map(|c| {
+                    if c.is_alphanumeric() || c == ' ' || c == '-' {
+                        c
+                    } else {
+                        '_'
+                    }
+                })
+                .collect::<String>()
+        })
+        .unwrap_or_else(|| "project".into());
+    let handle = app.clone();
+    app.dialog()
+        .file()
+        .set_title("Save this project as a Folio file")
+        .set_file_name(format!("{suggested}.folio"))
+        .add_filter("Folio project", &[domain::archive::EXTENSION])
+        .save_file(move |picked| {
+            let Some(path) = picked.and_then(|p| p.into_path().ok()) else {
+                return;
+            };
+            // Sealing takes a moment (the password is stretched on purpose): off the UI thread.
+            std::thread::spawn(move || {
+                let Some(host) = handle.try_state::<CoreHost>() else {
+                    return;
+                };
+                let said = match host.export_package(id, &path, password.as_deref().map(String::as_str)) {
+                    Ok((info, events)) => {
+                        emit_all(&handle, events);
+                        json!({ "ok": true, "file_name": file_label(&path), "package": info })
+                    }
+                    Err(e) => package_failure(&e),
+                };
+                let _ = handle.emit(PACKAGE_EXPORTED, said);
+            });
+        });
+}
+
+fn bring_in(handle: &tauri::AppHandle, path: std::path::PathBuf, password: Option<&str>) {
+    let Some(host) = handle.try_state::<CoreHost>() else {
+        return;
+    };
+    let said = match host.import_package(&path, password) {
+        Ok((result, events)) => {
+            emit_all(handle, events);
+            if let Some(p) = handle.try_state::<PendingPackage>() {
+                if let Ok(mut g) = p.0.lock() {
+                    g.take();
+                }
+            }
+            json!({ "ok": true, "file_name": file_label(&path), "project": result["project"] })
+        }
+        Err(e) => {
+            let mut v = package_failure(&e);
+            if v["password"].is_string() {
+                // Keep the file waiting for a (new) password; the window gets a token only.
+                let token = csm::Id::<csm::kinds::Project>::new().to_string();
+                if let Some(p) = handle.try_state::<PendingPackage>() {
+                    if let Ok(mut g) = p.0.lock() {
+                        *g = Some((token.clone(), path.clone()));
+                    }
+                }
+                v["token"] = json!(token);
+                v["file_name"] = json!(file_label(&path));
+            }
+            v
+        }
+    };
+    let _ = handle.emit(PACKAGE_IMPORTED, said);
+}
+
+/// Bring in a `.folio` file chosen in the system's open dialog, as a new project. If it is sealed,
+/// the window is asked for the password (see [`import_package_unlock`]).
+#[tauri::command]
+fn import_package_dialog(app: tauri::AppHandle) {
+    use tauri_plugin_dialog::DialogExt;
+    let handle = app.clone();
+    app.dialog()
+        .file()
+        .set_title("Open a Folio project file")
+        .add_filter("Folio project", &[domain::archive::EXTENSION])
+        .pick_file(move |picked| {
+            let Some(path) = picked.and_then(|p| p.into_path().ok()) else {
+                return;
+            };
+            std::thread::spawn(move || bring_in(&handle, path, None));
+        });
+}
+
+/// The password for the sealed file picked last. Wrong: the window is asked again.
+#[tauri::command]
+fn import_package_unlock(app: tauri::AppHandle, token: String, password: String) {
+    let password = zeroize::Zeroizing::new(password);
+    let path = app.try_state::<PendingPackage>().and_then(|p| {
+        p.0.lock()
+            .ok()
+            .and_then(|g| g.as_ref().filter(|(t, _)| *t == token).map(|(_, p)| p.clone()))
+    });
+    let Some(path) = path else {
+        let _ = app.emit(
+            PACKAGE_IMPORTED,
+            json!({ "ok": false, "summary": "Pick the file again. Nothing was changed." }),
+        );
+        return;
+    };
+    let handle = app.clone();
+    std::thread::spawn(move || bring_in(&handle, path, Some(password.as_str())));
+}
+
+/// Forget a sealed file that was waiting for its password.
+#[tauri::command]
+fn import_package_cancel(app: tauri::AppHandle) {
+    if let Some(p) = app.try_state::<PendingPackage>() {
+        if let Ok(mut g) = p.0.lock() {
+            g.take();
+        }
+    }
+}
+
+/// Make a backup of a project now (into Folio's own backups folder).
+#[tauri::command]
+fn back_up_now(app: tauri::AppHandle, project_id: String) {
+    let handle = app.clone();
+    std::thread::spawn(move || {
+        let Some(host) = handle.try_state::<CoreHost>() else {
+            return;
+        };
+        let said = match project_id.parse() {
+            Ok(id) => match host.back_up_now(&domain::Session::new(csm::Actor::User), id) {
+                Ok((entry, events)) => {
+                    emit_all(&handle, events);
+                    json!({ "ok": true, "action": "backup", "backup": entry })
+                }
+                Err(e) => json!({ "ok": false, "action": "backup", "summary": e.summary }),
+            },
+            Err(_) => json!({ "ok": false, "action": "backup", "summary": "Which project?" }),
+        };
+        let _ = handle.emit(BACKUP_DONE, said);
+    });
+}
+
+/// Restore a backup (by its file name in Folio's backups folder) as a new project.
+#[tauri::command]
+fn restore_backup(app: tauri::AppHandle, project_id: String, file: String) {
+    let handle = app.clone();
+    std::thread::spawn(move || {
+        let Some(host) = handle.try_state::<CoreHost>() else {
+            return;
+        };
+        let said = match project_id.parse() {
+            Ok(id) => match host.restore_backup(id, &file) {
+                Ok((result, events)) => {
+                    emit_all(&handle, events);
+                    json!({ "ok": true, "action": "restore", "project": result["project"] })
+                }
+                Err(e) => json!({ "ok": false, "action": "restore", "summary": e.summary }),
+            },
+            Err(_) => json!({ "ok": false, "action": "restore", "summary": "Which project?" }),
+        };
+        let _ = handle.emit(BACKUP_DONE, said);
+    });
 }
 
 /// Event the window listens on for model runtime state (`RuntimeStatus`).
@@ -477,11 +761,19 @@ pub fn run() {
             import_dialog,
             add_model_dialog,
             export_source_json_dialog,
+            export_package_dialog,
+            import_package_dialog,
+            import_package_unlock,
+            import_package_cancel,
+            back_up_now,
+            restore_backup,
             identify_file_dialog,
             open_models_folder,
             pick_label_image,
             smoke_import_fixture,
             journey_import,
+            capture_set_enabled,
+            capture_pairing_code,
             app_ready,
             smoke_report
         ])
@@ -560,6 +852,7 @@ pub fn run() {
                 .with_runtime(rt);
             // Journeys: a slower model, so a run can be paused or redirected part-way.
             app.manage(host);
+            app.manage(PendingPackage::default());
             // Background work: recover interrupted tasks, then start the scheduler. Every change
             // it makes is delivered to the window as it happens.
             let handle = app.handle().clone();
@@ -582,6 +875,19 @@ pub fn run() {
                     "tasks left running by the last session were interrupted"
                 ),
                 Err(e) => tracing::error!(error = %e, "background work could not start"),
+            }
+            // Automatic backups on their own schedule (user settings decide whether and how often).
+            let handle = app.handle().clone();
+            app.state::<CoreHost>()
+                .start_backups(std::sync::Arc::new(move || {
+                    if let Some(h) = handle.try_state::<CoreHost>() {
+                        emit_all(&handle, h.run_due_backups());
+                    }
+                }));
+
+            // Folio Capture listens only if the student turned it on (never in the self-test).
+            if smoke_report_path.is_none() && app.state::<CoreHost>().capture_enabled() {
+                capture_listen(app.handle(), true);
             }
 
             if smoke_report_path.is_some() {
@@ -606,6 +912,7 @@ pub fn run() {
                 if let tauri::RunEvent::Exit = event {
                     if let Some(host) = handle.try_state::<CoreHost>() {
                         host.stop_background();
+                        host.stop_backups();
                         host.runtime().unload();
                     }
                     if let Some(smoke) = handle.try_state::<SmokeMode>() {

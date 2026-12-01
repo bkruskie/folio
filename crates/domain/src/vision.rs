@@ -50,7 +50,7 @@ pub const NOT_VISIBLE: &str = "A model's reading cannot become a statistic: that
 /// (`text_origin`: a text layer, OCR, or none). Migrations run with foreign keys off, so the
 /// rebuild keeps every reference to `assets (id)` intact.
 pub const VISION_V1: Migration = Migration {
-    version: 9,
+    version: 12,
     name: "vision_figures",
     sql: "
         CREATE TABLE assets_v2 (
@@ -133,7 +133,7 @@ pub const VISION_V1: Migration = Migration {
 
 /// App-database migration: vision projectors paired with registered models.
 pub const PROJECTORS_V1: Migration = Migration {
-    version: 10,
+    version: 11,
     name: "vision projectors",
     sql: "
         CREATE TABLE model_projectors (

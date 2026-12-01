@@ -21,6 +21,7 @@ tauri-build = { version = "=2.7.4", features = [] }
 serde_json.workspace = true
 
 [dependencies]
+zeroize = "1"
 tauri = { version = "=2.12.5", features = [] }
 csm = { path = "../crates/csm" }
 domain = { path = "../crates/domain" }
@@ -33,6 +34,7 @@ rusqlite.workspace = true
 sha2.workspace = true
 hex.workspace = true
 base64 = "0.22"
+getrandom = "=0.3.4"
 tauri-plugin-dialog = "=2.8.3"
 serde.workspace = true
 serde_json.workspace = true

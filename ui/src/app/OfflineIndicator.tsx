@@ -1,0 +1,45 @@
+// The offline indicator, read from the core: whether strict isolation is on, what (if anything)
+import "./packages.css";
+// is listening on this computer, and the count of outbound requests (0: Folio has no client).
+import { useCallback, useEffect, useState } from "react";
+import type { NetworkStatus } from "../contracts/NetworkStatus";
+import type { PackagesApi } from "../data/packages.ts";
+import { failureText } from "../data/transport.ts";
+
+export function OfflineIndicator({ api, watch }: { api?: PackagesApi | null | undefined; watch?: unknown }) {
+  const [status, setStatus] = useState<NetworkStatus | null>(null);
+  const [open, setOpen] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const load = useCallback(async () => {
+    if (!api) return;
+    try { setStatus(await api.network()); setProblem(null); } catch (e) { setProblem(failureText(e)); }
+  }, [api]);
+  useEffect(() => { void load(); }, [load, watch]);
+
+  if (!api) return <span className="fo-offline" title="Folio works without the internet. Nothing leaves this computer.">Offline · Local only</span>;
+  const label = status ? (status.strict_isolation ? "Offline · Strict isolation" : "Offline · Local only") : "Offline · Local only";
+  return (
+    <span className="fo-offline-wrap">
+      <button className="fo-offline" aria-expanded={open} aria-controls="fo-net" onClick={() => { setOpen(!open); void load(); }}
+        title={status?.summary ?? "Folio works without the internet."}>{label}</button>
+      {open ? (
+        <div id="fo-net" className="fo-net" role="dialog" aria-label="Network">
+          {problem ? <p className="fo-warn" role="alert">{problem}</p> : null}
+          {status ? (
+            <>
+              <p>{status.summary}</p>
+              <p className="fo-muted">Requests to the internet this session: {status.outbound_requests}</p>
+              <p className="fo-muted">{status.loopback_services.length ? `Running on this computer only: ${status.loopback_services.join(", ")}` : "Nothing is listening for connections."}</p>
+              <label className="fo-check">
+                <input type="checkbox" checked={status.strict_isolation} onChange={async (e) => {
+                  try { await api.setStrict(status, e.target.checked); await load(); } catch (err) { setProblem(failureText(err)); void load(); }
+                }} />
+                <span>Strict network isolation</span>
+              </label>
+            </>
+          ) : null}
+        </div>
+      ) : null}
+    </span>
+  );
+}
