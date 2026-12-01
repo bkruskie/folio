@@ -28,6 +28,8 @@ import type { AssistantApi } from "../data/assistant.ts";
 import { AssistantPanel } from "./AssistantPanel.tsx";
 import type { VisionApi } from "../data/vision.ts";
 import { GlassScreen, isVisual } from "./GlassScreen.tsx";
+import type { MapsApi } from "../data/maps.ts";
+import { Maps, scrollToPassage, scrollToSegment } from "./Maps.tsx";
 import "./app.css";
 
 export interface AppProps {
@@ -45,6 +47,8 @@ export interface AppProps {
   assistant?: AssistantApi | null;
   /** Glass Screen: pictures, PDF pages and figures. */
   vision?: VisionApi | null;
+  /** Research maps: evidence, argument, source maps and the contribution timeline. */
+  maps?: MapsApi | null;
   /** Why there is no core (browser preview). */
   unavailable?: string;
 }
@@ -56,7 +60,7 @@ const KIND_WORD: Record<EvidenceKind, string> = {
   quote: "Quote", paraphrase: "Paraphrase", statistic: "Statistic", figure: "Figure", observation: "Your observation",
 };
 
-export function App({ projects, sources, research, provenance, capture, packages, documents, citations, assistant, vision, unavailable }: AppProps) {
+export function App({ projects, sources, research, provenance, capture, packages, documents, citations, assistant, vision, maps, unavailable }: AppProps) {
   const [centerTab, setCenterTab] = useState<"paper" | "source">("paper");
   const [rightTab, setRightTab] = useState<"evidence" | "assistant">("evidence");
   const [list, setList] = useState<ProjectSummary[]>([]);
@@ -72,6 +76,7 @@ export function App({ projects, sources, research, provenance, capture, packages
   const [notice, setNotice] = useState<string | null>(null);
   const [insights, setInsights] = useState(false);
   const [citeView, setCiteView] = useState(false);
+  const [mapsView, setMapsView] = useState(false);
 
   const fail = useCallback((e: unknown) => setProblem(failureText(e)), []);
   const open = list.find((p) => p.id === openId) ?? null;
@@ -172,8 +177,9 @@ export function App({ projects, sources, research, provenance, capture, packages
               <div className="fo-project-head">
                 <div className="fo-project-title">{open.name}</div>
                 <button className="fo-link" onClick={() => void close()}>All projects</button>
-                {provenance ? <> · <button className="fo-link" aria-pressed={insights} onClick={() => setInsights((v) => !v)}>Project insights</button></> : null}
-                {citations ? <> · <button className="fo-link" aria-pressed={citeView} onClick={() => { setCiteView((v) => !v); setInsights(false); }}>Citation check</button></> : null}
+                {provenance ? <> · <button className="fo-link" aria-pressed={insights} onClick={() => { setInsights((v) => !v); setMapsView(false); }}>Project insights</button></> : null}
+                {maps ? <> · <button className="fo-link" aria-pressed={mapsView} onClick={() => { setMapsView((v) => !v); setInsights(false); setCiteView(false); }}>Maps</button></> : null}
+                {citations ? <> · <button className="fo-link" aria-pressed={citeView} onClick={() => { setCiteView((v) => !v); setInsights(false); setMapsView(false); }}>Citation check</button></> : null}
               </div>
               <div className="fo-label">Sources</div>
               {assets.length === 0 ? <p className="fo-muted">No files yet. Import a PDF, Word export, text, Markdown or JSON file.</p> : null}
@@ -208,13 +214,18 @@ export function App({ projects, sources, research, provenance, capture, packages
         </nav>
 
         <main className="fo-center">
-          {open && documents && !(insights && provenance) && !(citeView && citations) ? (
+          {open && documents && !(insights && provenance) && !(citeView && citations) && !(mapsView && maps) ? (
             <div className="fo-center-tabs" role="tablist" aria-label="Workspace">
               <button role="tab" aria-selected={centerTab === "paper"} onClick={() => setCenterTab("paper")}>Paper</button>
               <button role="tab" aria-selected={centerTab === "source"} onClick={() => setCenterTab("source")}>Source</button>
             </div>
           ) : null}
-          {open && citeView && citations ? <CitationCheck api={citations} projectId={open.id} projectName={open.name} onClose={() => setCiteView(false)} />
+          {open && mapsView && maps ? <Maps api={maps} projectId={open.id} onClose={() => setMapsView(false)}
+              onOpenClaim={(id) => { setRightTab("evidence"); scrollToSegment(null, `fo-claim-${id}`); }}
+              onOpenPassage={(assetId, at) => { const a = assets.find((x) => x.id === assetId); if (a) { setMapsView(false); void read(a).then(() => scrollToPassage(at)); } }}
+              onOpenSection={(_doc, segment) => { setMapsView(false); setCenterTab("paper"); scrollToSegment(segment); }}
+              onOpenAssistant={assistant ? () => setRightTab("assistant") : undefined} />
+            : open && citeView && citations ? <CitationCheck api={citations} projectId={open.id} projectName={open.name} onClose={() => setCiteView(false)} />
             : open && insights && provenance ? <Insights api={provenance} projectId={open.id} onClose={() => setInsights(false)} />
             : !open ? <div className="fo-empty"><p>Open a project or start a new one. Each project keeps its own sources, evidence and record.</p></div>
             : documents && centerTab === "paper" ? <Paper api={documents} projectId={open.id} evidence={evidence} claims={claims} onProblem={fail} />
@@ -376,7 +387,7 @@ function ClaimsPanel({ claims, evidence, onCreate }: {
       <div className="fo-label">Claims</div>
       <ul className="fo-evidence">
         {claims.filter((c) => !c.withdrawn).map((c) => (
-          <li key={c.id} className="fo-ev">
+          <li key={c.id} id={`fo-claim-${c.id}`} tabIndex={-1} className="fo-ev">
             <div className="fo-ev-words">{c.text}</div>
             <div className="fo-ev-meta">
               <span className="fo-tag" data-tone="info">{claimLabel(c.kind)}</span>

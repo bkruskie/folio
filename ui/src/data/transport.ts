@@ -112,6 +112,11 @@ export interface Queries {
   "figures.list": import("../contracts/FigureView").FigureView[];
   "figure.readings": import("../contracts/ModelReading").ModelReading[];
   "vision.status": import("./vision.ts").VisionStatus;
+  // Research maps (read-only views of stored records).
+  "maps.evidence": import("../contracts/MapGraph").MapGraph;
+  "maps.argument": import("../contracts/MapGraph").MapGraph;
+  "maps.sources": import("../contracts/MapGraph").MapGraph;
+  "maps.timeline": import("../contracts/MapTimeline").MapTimeline;
 }
 
 /** Queries that take arguments. */
@@ -140,6 +145,7 @@ export interface QueryArgs {
   "asset.page_image": { asset_id: string; page: number; max_px?: number };
   "figures.list": { asset_id?: string };
   "figure.readings": { evidence_id: string };
+  "maps.timeline": { writing_limit?: number };
 }
 type ArgsFor<Q extends keyof Queries> = Q extends keyof QueryArgs ? [args: QueryArgs[Q]] : [];
 

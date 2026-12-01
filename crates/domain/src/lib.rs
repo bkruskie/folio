@@ -27,6 +27,7 @@ pub mod claims;
 pub mod documents;
 pub mod fileintel;
 pub mod learning;
+pub mod maps;
 pub mod migrations;
 pub mod models;
 pub mod outbox;

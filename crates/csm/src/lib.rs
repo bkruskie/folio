@@ -16,6 +16,7 @@ pub mod envelope;
 pub mod error;
 pub mod fileintel;
 pub mod id;
+pub mod maps;
 pub mod model;
 pub mod package;
 pub mod project;
@@ -49,6 +50,10 @@ pub use envelope::{
 pub use error::{ErrorCode, ErrorEnvelope, FieldError};
 pub use fileintel::{CapabilityLevel, EvidenceGrade, FileFact, FileIdentity, LevelClaim};
 pub use id::{kinds, Id, IdError, RecordKind};
+pub use maps::{
+    MapEdge, MapFlag, MapGraph, MapLane, MapNode, MapNodeKind, MapRelation, MapTimeline, MapTimelineItem,
+    OriginCount, WritingOrigin,
+};
 pub use model::{
     Admission, BenchmarkResult, HardwareProfile, LoadModel, MemoryEstimate, ModelAppearance, ModelFileState,
     ModelListing, ModelPlacement, ModelSummary, RegisterModel, RuntimeBuild, RuntimeState, RuntimeStatus,
