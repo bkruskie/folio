@@ -1,1 +1,154 @@
-//! placeholder
+//! # export — Folio's paper exports
+//!
+//! [`render`] turns a document (the TipTap/ProseMirror JSON contract), its settings, the sources
+//! it cites and the bytes of its images into **DOCX, PDF, HTML, Markdown or plain text**. It
+//! knows nothing about storage: the caller reads the document and hands everything in.
+//!
+//! The body is first turned into one layout model ([`model`]): front matter for the style (an
+//! APA 7 student title page, an MLA heading block…), the text with citations formatted, the
+//! reference list on its own page with hanging indents, and notes. Each format then writes that
+//! model, so every format carries the same words.
+//!
+//! Everything is written by hand with no outside dependencies: DOCX is a stored ZIP of
+//! WordprocessingML, PDF uses the standard Times fonts (no embedding) and embeds JPEG and plain
+//! PNG images directly. Nothing is invented: a citation of a source that is missing is printed
+//! visibly as "[missing source]".
+
+use std::collections::HashMap;
+
+use serde::Deserialize;
+use serde_json::Value;
+
+pub use cite::{CitationStyle, Source};
+
+mod docx;
+mod html;
+mod img;
+mod model;
+mod pdf;
+mod report;
+mod text;
+mod zip;
+
+pub use model::{Align, Block, Doc, PKind, Para, Run, Table};
+pub use report::{citation_report, ReportFormat};
+/// Read back a DOCX written by Folio (stored ZIP), checking every checksum: name → bytes.
+pub use zip::read_stored;
+
+/// What to write.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Format {
+    Docx,
+    Pdf,
+    Html,
+    Markdown,
+    Text,
+}
+
+impl Format {
+    pub fn parse(s: &str) -> Option<Self> {
+        Some(match s {
+            "docx" => Self::Docx,
+            "pdf" => Self::Pdf,
+            "html" => Self::Html,
+            "md" | "markdown" => Self::Markdown,
+            "txt" | "text" => Self::Text,
+            _ => return None,
+        })
+    }
+    pub fn extension(self) -> &'static str {
+        match self {
+            Self::Docx => "docx",
+            Self::Pdf => "pdf",
+            Self::Html => "html",
+            Self::Markdown => "md",
+            Self::Text => "txt",
+        }
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Docx => "Word document",
+            Self::Pdf => "PDF",
+            Self::Html => "Web page",
+            Self::Markdown => "Markdown",
+            Self::Text => "Plain text",
+        }
+    }
+}
+
+/// Document settings (the shared contract): `{style, title, author, course, instructor, date,
+/// running_head?}`. Missing values are left out of the title page, never made up.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub style: Option<String>,
+    pub title: Option<String>,
+    pub author: Option<String>,
+    pub course: Option<String>,
+    pub instructor: Option<String>,
+    pub date: Option<String>,
+    pub running_head: Option<String>,
+}
+
+impl Settings {
+    pub fn from_json(v: &Value) -> Self {
+        serde_json::from_value(v.clone()).unwrap_or_default()
+    }
+    pub fn citation_style(&self) -> CitationStyle {
+        self.style
+            .as_deref()
+            .and_then(CitationStyle::parse)
+            .unwrap_or(CitationStyle::Apa7)
+    }
+}
+
+/// An image's bytes, by asset id.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Asset {
+    pub media_type: String,
+    pub bytes: Vec<u8>,
+}
+
+pub type Assets = HashMap<String, Asset>;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ExportError {
+    /// The body is not a ProseMirror `doc`.
+    NotADocument,
+}
+
+impl std::fmt::Display for ExportError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NotADocument => write!(f, "This is not a Folio document body."),
+        }
+    }
+}
+impl std::error::Error for ExportError {}
+
+/// Write the paper in `format`. `sources` are the sources it may cite (the reference list
+/// shows those cited, in the style's order; IEEE numbers follow the order of first citation).
+pub fn render(
+    body: &Value,
+    settings: &Settings,
+    sources: &[Source],
+    assets: &Assets,
+    format: Format,
+) -> Result<Vec<u8>, ExportError> {
+    let doc = model::build(body, settings, sources)?;
+    Ok(match format {
+        Format::Docx => docx::write(&doc, assets),
+        Format::Pdf => pdf::write(&doc, assets),
+        Format::Html => html::write(&doc, assets).into_bytes(),
+        Format::Markdown => text::markdown(&doc).into_bytes(),
+        Format::Text => text::plain(&doc).into_bytes(),
+    })
+}
+
+/// The layout model, for callers that want to inspect it (and for tests).
+pub fn layout(body: &Value, settings: &Settings, sources: &[Source]) -> Result<Doc, ExportError> {
+    model::build(body, settings, sources)
+}
+
+#[cfg(test)]
+mod tests;
