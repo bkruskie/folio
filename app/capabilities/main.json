@@ -16,6 +16,8 @@
     "allow-smoke-report",
     "allow-smoke-import-fixture",
     "allow-journey-import",
+    "allow-capture-set-enabled",
+    "allow-capture-pairing-code",
     "core:event:allow-listen",
     "core:event:allow-unlisten"
   ]

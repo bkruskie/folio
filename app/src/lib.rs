@@ -8,11 +8,14 @@
 //! * `import_dialog`: opens the native file picker; the chosen paths go straight to the core and
 //!   never through the window (drag-and-drop is handled the same way, in Rust);
 //! * `add_model_dialog`: the same for a GGUF model file (registered, never copied);
+//! * `capture_set_enabled`, `capture_pairing_code`: Folio Capture's switch and pairing code
+//!   (the receiver itself is in `capture_server`, loopback only, off by default);
 //! * `app_ready`: the UI finished its first render, so the window is shown (no blank flash);
 //! * `smoke_report`: used only by the start-up self-test (`--smoke-test <report.json>`).
 //!
 //! Nothing else from Tauri (file system, shell, HTTP, …) is enabled.
 
+pub mod capture_server;
 pub mod extract;
 pub mod host;
 pub mod models;
@@ -55,6 +58,76 @@ fn execute_command(
     // re-queries (ADR-0008).
     emit_all(&app, events);
     Ok(result)
+}
+
+/// Folio Capture's receiver, while the student has it on.
+static CAPTURE: std::sync::Mutex<Option<capture_server::Server>> = std::sync::Mutex::new(None);
+
+/// What the receiver asks of Folio, answered by the host; events go to the window as usual.
+struct AppBackend(tauri::AppHandle);
+impl capture_server::Backend for AppBackend {
+    fn pair(&self, code: &str, label: &str) -> Result<String, String> {
+        let h = self.0.try_state::<CoreHost>().ok_or("Folio is starting.")?;
+        let (token, events) = h.capture_pair(code, label)?;
+        emit_all(&self.0, events);
+        Ok(token)
+    }
+    fn authorized(&self, token: &str) -> bool {
+        self.0
+            .try_state::<CoreHost>()
+            .is_some_and(|h| h.capture_authorized(token))
+    }
+    fn ingest(&self, body: &[u8]) -> Result<Value, String> {
+        let h = self.0.try_state::<CoreHost>().ok_or("Folio is starting.")?;
+        let r = h.capture_ingest(body);
+        emit_all(&self.0, h.drain());
+        let (v, events) = r.map_err(|e| e.summary)?;
+        emit_all(&self.0, events);
+        Ok(v)
+    }
+    fn status(&self) -> Value {
+        self.0
+            .try_state::<CoreHost>()
+            .map(|h| h.capture_status())
+            .unwrap_or(Value::Null)
+    }
+}
+
+/// Open or close the receiver to match the switch.
+fn capture_listen(app: &tauri::AppHandle, on: bool) {
+    let Ok(mut slot) = CAPTURE.lock() else { return };
+    if on && slot.is_none() {
+        match capture_server::start(capture_server::PORT, std::sync::Arc::new(AppBackend(app.clone()))) {
+            Ok(s) => *slot = Some(s),
+            Err(e) => tracing::warn!(error = %e, "Folio Capture could not listen on its local port"),
+        }
+    } else if !on {
+        if let Some(s) = slot.take() {
+            s.stop();
+        }
+    }
+    if let Some(h) = app.try_state::<CoreHost>() {
+        h.set_capture_listening(slot.is_some());
+    }
+}
+
+/// The student's Folio Capture switch (only from Folio's own window, never the extension).
+#[tauri::command]
+fn capture_set_enabled(
+    app: tauri::AppHandle,
+    host: tauri::State<'_, CoreHost>,
+    enabled: bool,
+) -> Result<Value, ErrorEnvelope> {
+    let (result, events) = host.capture_set_enabled(enabled)?;
+    emit_all(&app, events);
+    capture_listen(&app, enabled);
+    Ok(result)
+}
+
+/// A fresh one-time pairing code to type into the extension.
+#[tauri::command]
+fn capture_pairing_code(host: tauri::State<'_, CoreHost>) -> Result<Value, ErrorEnvelope> {
+    host.capture_pairing_code()
 }
 
 #[tauri::command]
@@ -481,6 +554,8 @@ pub fn run() {
             pick_label_image,
             smoke_import_fixture,
             journey_import,
+            capture_set_enabled,
+            capture_pairing_code,
             app_ready,
             smoke_report
         ])
@@ -581,6 +656,11 @@ pub fn run() {
                     "tasks left running by the last session were interrupted"
                 ),
                 Err(e) => tracing::error!(error = %e, "background work could not start"),
+            }
+
+            // Folio Capture listens only if the student turned it on (never in the self-test).
+            if smoke_report_path.is_none() && app.state::<CoreHost>().capture_enabled() {
+                capture_listen(app.handle(), true);
             }
 
             if smoke_report_path.is_some() {

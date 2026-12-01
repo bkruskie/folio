@@ -29,5 +29,7 @@
 | [0025](0025-json-sources-and-structured-export.md) | JSON sources and structured export | accepted (built) |
 | [0026](0026-file-intelligence-identify.md) | File Intelligence starts with Identify, and identification only reads bytes | inherited from Blueprint |
 | [0027](0027-claims-kinds-relations-and-basis.md) | Claims: what kind of statement, what bears on it, and how Folio knows | accepted (built, first slice) |
+| [0028](0028-process-record-and-learning.md) | Process record and learning record | accepted (built, first slice) |
+| [0029](0029-folio-capture.md) | Folio Capture | accepted (built, first slice; not yet run in a real browser) |
 
 ADRs 0001–0022 and 0026 were written for Blueprint and carry over with its code. ADR-0001 says "Windows first"; Folio targets Windows, macOS and Linux (owner decision, 1 Dec 2026) and needs an amendment.

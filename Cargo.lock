@@ -751,6 +751,7 @@ name = "domain"
 version = "0.1.0"
 dependencies = [
  "csm",
+ "extractor",
  "hex",
  "regex",
  "rusqlite",
@@ -936,6 +937,7 @@ dependencies = [
  "csm",
  "domain",
  "extractor",
+ "getrandom 0.3.4",
  "hex",
  "inference",
  "obs",

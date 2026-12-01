@@ -26,6 +26,9 @@ use storage::Database;
 
 use crate::models::ModelRuntime;
 
+mod capture_ingest;
+pub use capture_ingest::PAIRING_TTL;
+
 /// Event stream name for the app database. A project's stream is named by its project ID.
 pub const APP_STREAM: &str = "app";
 
@@ -42,7 +45,12 @@ pub const RUNTIME_LOAD: &str = "runtime.load";
 pub const RUNTIME_UNLOAD: &str = "runtime.unload";
 
 /// Commands only trusted code may run. Refused when they come from the window.
-const HOST_ONLY: &[&str] = &[assets::IMPORT, models::REGISTER, models::SET_IMAGE];
+const HOST_ONLY: &[&str] = &[
+    assets::IMPORT,
+    models::REGISTER,
+    models::SET_IMAGE,
+    domain::capture::ENABLE,
+];
 
 /// Re-read the models folder and register any GGUF file found there (a session action).
 pub const SCAN_MODELS: &str = "models.scan";
@@ -75,6 +83,10 @@ pub struct CoreHost {
     session: Session,
     dirs: DataDirs,
     models: Arc<ModelRuntime>,
+    /// Folio Capture's one-time pairing code and when it expires (memory only).
+    capture_pairing: Mutex<Option<(String, std::time::Instant)>>,
+    /// Whether the capture receiver is listening (set by the shell).
+    capture_listening: std::sync::atomic::AtomicBool,
 }
 
 /// The open project's projections: the search index follows its events.
@@ -129,6 +141,7 @@ impl CoreHost {
         domain::claims::grant(&mut policy);
         domain::provenance::grant(&mut policy);
         domain::learning::grant(&mut policy);
+        domain::capture::grant(&mut policy);
         let mut core = Core::new(db, policy).with_data_root(&dirs.data);
         settings::register(&mut core);
         project::register(&mut core);
@@ -139,6 +152,7 @@ impl CoreHost {
         domain::claims::register(&mut core);
         domain::provenance::register(&mut core);
         domain::learning::register(&mut core);
+        domain::capture::register(&mut core);
         // Tidy anything a crash left half-made (never touches registered projects).
         match project::reconcile(core.app_db().conn(), &dirs.data) {
             Ok(r) if r != project::Reconciled::default() => tracing::warn!(
@@ -157,6 +171,8 @@ impl CoreHost {
             session: Session::new(Actor::User),
             dirs: dirs.clone(),
             models: Arc::new(ModelRuntime::new(None, None, dirs.logs.clone())),
+            capture_pairing: Mutex::new(None),
+            capture_listening: std::sync::atomic::AtomicBool::new(false),
         })
     }
 
@@ -780,6 +796,26 @@ impl CoreHost {
                     .and_then(|b| b.path_for(&asset.sha256))
                     .map_err(|_| missing())?;
                 encode(domain::fileintel::identify_path_as(&path, &asset.name).map_err(|_| missing())?)
+            }
+            // Folio Capture: the switch, paired extensions, and whether the receiver listens.
+            "capture.status" => {
+                let app = core.app_db().conn();
+                let enabled = domain::capture::enabled(app)
+                    .map_err(|_| internal("Could not read capture settings."))?;
+                let paired = domain::capture::paired_count(app)
+                    .map_err(|_| internal("Could not read capture settings."))?;
+                Ok(json!({
+                    "enabled": enabled,
+                    "paired": paired,
+                    "listening": self.capture_listening.load(std::sync::atomic::Ordering::SeqCst),
+                    "port": crate::capture_server::PORT,
+                }))
+            }
+            "captures.list" => {
+                let db = core.project_db().ok_or_else(no_project)?;
+                encode(
+                    domain::capture::list(db.conn()).map_err(|_| internal("Could not read the captures."))?,
+                )
             }
             "assets.list" => {
                 let db = core.project_db().ok_or_else(no_project)?;

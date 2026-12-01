@@ -23,6 +23,8 @@ export const tauriTransport: CoreTransport = {
   onModelDropped: (cb) => listenTo<{ ids: string[] }>("model://dropped", cb),
   onModelRefused: (cb) => listenTo<import("../contracts/ErrorEnvelope").ErrorEnvelope>("model://refused", cb),
   onModelCopy: (cb) => listenTo<import("./transport.ts").ModelCopy>("model://copy", cb),
+  captureSetEnabled: (enabled) => invoke("capture_set_enabled", { enabled }),
+  capturePairingCode: () => invoke<import("./capture.ts").PairingCode>("capture_pairing_code"),
   onRuntimeStatus: (cb) => listenTo<import("../contracts/RuntimeStatus").RuntimeStatus>("runtime://status", cb),
   subscribe: (onDelivery) => {
     let stop: (() => void) | null = null;

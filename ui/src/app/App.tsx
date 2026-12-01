@@ -15,6 +15,8 @@ import type { SourcesApi } from "../data/sources.ts";
 import type { ProvenanceApi } from "../data/provenance.ts";
 import { Insights, RecordingControl, useHeartbeat } from "./Insights.tsx";
 import { failureText } from "../data/transport.ts";
+import type { CaptureApi } from "../data/capture.ts";
+import { CaptureBadge, CaptureControl } from "./CaptureControl.tsx";
 import "./app.css";
 
 export interface AppProps {
@@ -22,6 +24,8 @@ export interface AppProps {
   sources?: SourcesApi | null;
   research?: ResearchApi | null;
   provenance?: ProvenanceApi | null;
+  /** Folio Capture's switch and pairing (desktop only). */
+  capture?: CaptureApi | null;
   /** Why there is no core (browser preview). */
   unavailable?: string;
 }
@@ -33,7 +37,7 @@ const KIND_WORD: Record<EvidenceKind, string> = {
   quote: "Quote", paraphrase: "Paraphrase", statistic: "Statistic", figure: "Figure", observation: "Your observation",
 };
 
-export function App({ projects, sources, research, provenance, unavailable }: AppProps) {
+export function App({ projects, sources, research, provenance, capture, unavailable }: AppProps) {
   const [list, setList] = useState<ProjectSummary[]>([]);
   const [openId, setOpenId] = useState<string | null>(null);
   const [assets, setAssets] = useState<AssetSummary[]>([]);
@@ -135,7 +139,7 @@ export function App({ projects, sources, research, provenance, unavailable }: Ap
 
   return (
     <div className="shell fo-app">
-      <TopBar project={open} onImport={open && sources?.importDialog ? () => void sources.importDialog!().catch(fail) : undefined} />
+      <TopBar project={open} capture={capture} onImport={open && sources?.importDialog ? () => void sources.importDialog!().catch(fail) : undefined} />
       {problem ? <div className="fo-banner" role="alert">{problem} <button className="fo-link" onClick={() => setProblem(null)}>Dismiss</button></div> : null}
       {notice ? <div className="fo-banner fo-banner--ok" role="status">{notice} <button className="fo-link" onClick={() => setNotice(null)}>Dismiss</button></div> : null}
       <div className="fo-body">
@@ -175,6 +179,7 @@ export function App({ projects, sources, research, provenance, unavailable }: Ap
               </form>
             </>
           )}
+          {capture ? <CaptureControl api={capture} /> : null}
         </nav>
 
         <main className="fo-center">
@@ -198,7 +203,7 @@ export function App({ projects, sources, research, provenance, unavailable }: Ap
                     {e.quote_check === "not_found" ? <span className="fo-tag" data-tone="danger">Not in the source</span> : null}
                     {e.state !== "accepted" ? <span className="fo-tag" data-tone="warn">{e.state === "proposed" ? "Waiting for you" : "Rejected"}</span> : null}
                   </div>
-                  {e.kind !== "observation" ? <div className="fo-muted">{placeOf(e)}{e.author.type === "assistant" ? " · proposed by the assistant" : ""}</div> : null}
+                  {e.kind !== "observation" ? <div className="fo-muted">{placeOf(e)}{e.author.type === "assistant" ? " · proposed by the assistant" : e.author.type === "capture" ? " · selected in your browser" : ""}</div> : null}
                 </li>
               ))}
             </ul>
@@ -232,7 +237,7 @@ function stateWord(a: AssetSummary): string {
   }
 }
 
-function TopBar({ project, onImport }: { project: ProjectSummary | null; onImport?: (() => void) | undefined }) {
+function TopBar({ project, onImport, capture }: { project: ProjectSummary | null; onImport?: (() => void) | undefined; capture?: CaptureApi | null | undefined }) {
   return (
     <header className="fo-top">
       <span className="fo-wordmark">Folio</span>
@@ -241,6 +246,7 @@ function TopBar({ project, onImport }: { project: ProjectSummary | null; onImpor
       {project ? <span className="fo-muted">{project.name}</span> : null}
       {onImport ? <button className="fo-primary" onClick={onImport}>Import files</button> : null}
       <span className="fo-offline" title="Folio works without the internet. Nothing leaves this computer.">Offline · Local only</span>
+      {capture ? <CaptureBadge api={capture} /> : null}
     </header>
   );
 }

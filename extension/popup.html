@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Folio Capture</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header><strong>Folio</strong> Capture</header>
+    <section id="pairing" hidden>
+      <p>In Folio, turn on <em>Folio Capture</em> and choose <em>Show pairing code</em>. Enter the code here.</p>
+      <form id="pair-form">
+        <label for="code">Pairing code</label>
+        <input id="code" inputmode="numeric" autocomplete="off" pattern="[0-9]{6}" maxlength="6" required />
+        <button type="submit">Pair</button>
+      </form>
+    </section>
+    <section id="actions" hidden>
+      <p id="project"></p>
+      <button data-mode="page">Send page to Folio</button>
+      <button data-mode="selection">Send selection</button>
+      <button data-mode="snip">Snip a region</button>
+      <button id="unpair" class="quiet">Unpair this browser</button>
+    </section>
+    <p id="message" role="status" aria-live="polite"></p>
+    <footer>Sends only to Folio on this computer.</footer>
+    <script src="popup.js"></script>
+  </body>
+</html>

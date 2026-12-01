@@ -66,6 +66,10 @@ export interface Queries {
   "learning.view": LearningView;
   "provenance.ai_statement": RenderedReport;
   "provenance.report": RenderedReport;
+  /** Folio Capture: the switch, how many browsers are paired, whether the receiver listens. */
+  "capture.status": import("./capture.ts").CaptureStatus;
+  /** Web pages captured into the open project (sealed records). */
+  "captures.list": { id: string; asset_id: string; source_id: string | null; url: string; title: string | null; mode: string; captured_at: number; fingerprint: string; pages: number }[];
 }
 
 /** Queries that take arguments. */
@@ -116,6 +120,10 @@ export interface CoreTransport {
   onModelDropped?(cb: (d: { ids: string[] }) => void): Subscription;
   /** Model runtime state, pushed when it changes (loading, ready, restarting, gave up…). */
   onRuntimeStatus?(cb: (s: RuntimeStatus) => void): Subscription;
+  /** Folio Capture's switch (desktop only; the extension can never change it). */
+  captureSetEnabled?(enabled: boolean): Promise<unknown>;
+  /** A fresh one-time code to pair a browser extension (desktop only). */
+  capturePairingCode?(): Promise<import("./capture.ts").PairingCode>;
   /** Core events (at-least-once, per-stream sequence). Call the result to unsubscribe. */
   subscribe?(onDelivery: (d: EventDelivery) => void): Subscription;
 }
