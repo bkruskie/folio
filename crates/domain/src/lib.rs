@@ -22,6 +22,7 @@ pub mod authz;
 pub mod backups;
 pub mod capture;
 pub mod claims;
+pub mod documents;
 pub mod fileintel;
 pub mod learning;
 pub mod migrations;

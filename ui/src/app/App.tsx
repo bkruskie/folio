@@ -20,6 +20,8 @@ import { CaptureBadge, CaptureControl } from "./CaptureControl.tsx";
 import type { PackagesApi } from "../data/packages.ts";
 import { ProjectActions } from "./ProjectActions.tsx";
 import { OfflineIndicator } from "./OfflineIndicator.tsx";
+import type { DocumentsApi } from "../data/documents.ts";
+import { Paper } from "./paper/Paper.tsx";
 import "./app.css";
 
 export interface AppProps {
@@ -31,6 +33,7 @@ export interface AppProps {
   capture?: CaptureApi | null;
   /** Project files, backups and the network indicator (ADR-0030). */
   packages?: PackagesApi | null;
+  documents?: DocumentsApi | null;
   /** Why there is no core (browser preview). */
   unavailable?: string;
 }
@@ -42,7 +45,8 @@ const KIND_WORD: Record<EvidenceKind, string> = {
   quote: "Quote", paraphrase: "Paraphrase", statistic: "Statistic", figure: "Figure", observation: "Your observation",
 };
 
-export function App({ projects, sources, research, provenance, capture, packages, unavailable }: AppProps) {
+export function App({ projects, sources, research, provenance, capture, packages, documents, unavailable }: AppProps) {
+  const [centerTab, setCenterTab] = useState<"paper" | "source">("paper");
   const [list, setList] = useState<ProjectSummary[]>([]);
   const [openId, setOpenId] = useState<string | null>(null);
   const [assets, setAssets] = useState<AssetSummary[]>([]);
@@ -116,6 +120,7 @@ export function App({ projects, sources, research, provenance, capture, packages
   const read = async (a: AssetSummary) => {
     if (!sources) return;
     setPicked(null);
+    setCenterTab("source");
     try {
       setReading(await sources.text(a.id));
       setInsights(false);
@@ -189,8 +194,15 @@ export function App({ projects, sources, research, provenance, capture, packages
         </nav>
 
         <main className="fo-center">
+          {open && documents && !(insights && provenance) ? (
+            <div className="fo-center-tabs" role="tablist" aria-label="Workspace">
+              <button role="tab" aria-selected={centerTab === "paper"} onClick={() => setCenterTab("paper")}>Paper</button>
+              <button role="tab" aria-selected={centerTab === "source"} onClick={() => setCenterTab("source")}>Source</button>
+            </div>
+          ) : null}
           {open && insights && provenance ? <Insights api={provenance} projectId={open.id} onClose={() => setInsights(false)} />
             : !open ? <div className="fo-empty"><p>Open a project or start a new one. Each project keeps its own sources, evidence and record.</p></div>
+            : documents && centerTab === "paper" ? <Paper api={documents} projectId={open.id} evidence={evidence} claims={claims} onProblem={fail} />
             : !reading ? <div className="fo-empty"><p>Choose a source to read it. Select a passage to save it as evidence, with its exact place.</p></div>
             : <Reader text={reading} onPick={setPicked} picked={picked} onSave={save} />}
         </main>
@@ -202,7 +214,7 @@ export function App({ projects, sources, research, provenance, capture, packages
             <ul className="fo-evidence">
               {evidence.map((e) => (
                 <li key={e.id} className="fo-ev" data-state={e.state}>
-                  <div className="fo-ev-words">{e.kind === "observation" ? e.text : `“${e.text}”`}</div>
+                  <div className="fo-ev-words" data-folio-source={`evidence:${e.id}`}>{e.kind === "observation" ? e.text : `“${e.text}”`}</div>
                   <div className="fo-ev-meta">
                     <span className="fo-tag" data-tone="info">{KIND_WORD[e.kind]}</span>
                     {e.quote_check === "found" ? <span className="fo-tag" data-tone="ok">Found word for word</span> : null}

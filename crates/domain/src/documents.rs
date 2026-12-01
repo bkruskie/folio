@@ -1,0 +1,1282 @@
+//! `documents` domain module: the paper(s) of a project and their writing provenance.
+//! The only writer of `documents`, `document_versions` and `segment_history`.
+//!
+//! * **Body:** TipTap/ProseMirror JSON, validated on every save against the shared document
+//!   contract (known nodes and marks only, a unique `segmentId` on every block node, citations
+//!   that point at real claims, evidence and sources, size limits).
+//! * **Versions:** every revision is recorded. Each version keeps the top-level block order and
+//!   the top-level blocks that changed; every [`SNAPSHOT_EVERY`] versions (and the first) the
+//!   whole body is kept. Any version is rebuilt exactly from the nearest snapshot ([`version`]).
+//!   Restoring writes a new version; history is never deleted (triggers).
+//! * **Writing provenance:** each save is diffed against the previous body at the level of text
+//!   segments (paragraphs, headings, captions, wherever they sit) and every change is recorded
+//!   and audited: created, edited (old and new text), moved, split (from which segment), merged
+//!   (into which segment), deleted. Moves, splits and merges are *observed* by comparing ids and
+//!   texts. Where a change came from (typed, pasted from inside or outside Folio, inserted from
+//!   an AI suggestion) is what the window *declared*; a change it did not report is kept with no
+//!   origin ("origin not reported"), never guessed.
+
+use std::collections::{HashMap, HashSet};
+
+use rusqlite::{params, Connection, OptionalExtension};
+use serde_json::{json, Map, Value};
+
+use csm::{
+    kinds, ChangeOrigin, CreateDocument, DocumentSettings, DocumentStatus, DocumentSummary,
+    DocumentVersionSummary, DocumentVersionView, DocumentView, ErrorCode, ErrorEnvelope, Id, RenameDocument,
+    RestoreDocument, Revision, SaveDocument, SegmentChange, SegmentHistory, SegmentVersion,
+    SetDocumentSettings,
+};
+use storage::Migration;
+
+use crate::authz::{ActorClass, Policy};
+use crate::pipeline::{CommandSpec, Core, HandlerCtx, Scope};
+
+pub const CREATE: &str = "document.create";
+pub const RENAME: &str = "document.rename";
+pub const ARCHIVE: &str = "document.archive";
+pub const UNARCHIVE: &str = "document.unarchive";
+pub const SET_SETTINGS: &str = "document.settings.set";
+pub const SAVE: &str = "document.save";
+pub const RESTORE: &str = "document.restore";
+
+/// A whole body is kept every this many versions (and for the first).
+pub const SNAPSHOT_EVERY: u64 = 20;
+const MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
+const MAX_NODES: usize = 60_000;
+const MAX_DEPTH: usize = 24;
+const MAX_NAME: usize = 200;
+const MAX_ATTR_TEXT: usize = 4_000;
+/// Longest text kept in an audit event payload; the full text is in `segment_history`.
+const EVENT_TEXT: usize = 2_000;
+
+/// Project-database migration: documents, their versions and segment history.
+pub const DOCUMENTS_V1: Migration = Migration {
+    version: 12,
+    name: "documents",
+    sql: "
+        CREATE TABLE documents (
+            id         TEXT PRIMARY KEY,
+            name       TEXT NOT NULL,
+            status     TEXT NOT NULL CHECK (status IN ('active','archived')),
+            settings   TEXT NOT NULL,
+            body       TEXT NOT NULL,
+            words      INTEGER NOT NULL DEFAULT 0,
+            revision   INTEGER NOT NULL CHECK (revision > 0),
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL
+        );
+        CREATE TABLE document_versions (
+            document_id   TEXT NOT NULL REFERENCES documents (id),
+            revision      INTEGER NOT NULL,
+            at            INTEGER NOT NULL,
+            kind          TEXT NOT NULL,
+            block_order   TEXT NOT NULL,
+            blocks        TEXT NOT NULL,
+            snapshot      TEXT,
+            words         INTEGER NOT NULL,
+            created       INTEGER NOT NULL DEFAULT 0,
+            edited        INTEGER NOT NULL DEFAULT 0,
+            moved         INTEGER NOT NULL DEFAULT 0,
+            deleted       INTEGER NOT NULL DEFAULT 0,
+            restored_from INTEGER,
+            PRIMARY KEY (document_id, revision)
+        );
+        CREATE TABLE segment_history (
+            document_id   TEXT NOT NULL REFERENCES documents (id),
+            segment_id    TEXT NOT NULL,
+            revision      INTEGER NOT NULL,
+            at            INTEGER NOT NULL,
+            change        TEXT NOT NULL CHECK (change IN ('created','edited','moved','split','merged','deleted')),
+            text          TEXT NOT NULL,
+            previous_text TEXT,
+            position      INTEGER,
+            related       TEXT,
+            origins       TEXT NOT NULL,
+            PRIMARY KEY (document_id, segment_id, revision, change)
+        );
+        CREATE INDEX segment_history_segment ON segment_history (segment_id);
+        CREATE TRIGGER document_versions_fixed BEFORE UPDATE ON document_versions
+            BEGIN SELECT RAISE(ABORT, 'versions are never changed'); END;
+        CREATE TRIGGER document_versions_kept BEFORE DELETE ON document_versions
+            BEGIN SELECT RAISE(ABORT, 'versions are never deleted'); END;
+        CREATE TRIGGER segment_history_fixed BEFORE UPDATE ON segment_history
+            BEGIN SELECT RAISE(ABORT, 'segment history is never changed'); END;
+        CREATE TRIGGER segment_history_kept BEFORE DELETE ON segment_history
+            BEGIN SELECT RAISE(ABORT, 'segment history is never deleted'); END;
+        CREATE TRIGGER documents_kept BEFORE DELETE ON documents
+            BEGIN SELECT RAISE(ABORT, 'documents are archived, never deleted'); END;
+    ",
+};
+
+pub fn grant(policy: &mut Policy) {
+    for c in [CREATE, RENAME, ARCHIVE, UNARCHIVE, SET_SETTINGS, SAVE, RESTORE] {
+        policy.grant(c, &[ActorClass::User]);
+    }
+}
+
+pub fn register(core: &mut Core) {
+    let handlers: [(&'static str, crate::Handler); 7] = [
+        (CREATE, create),
+        (RENAME, rename),
+        (ARCHIVE, archive),
+        (UNARCHIVE, unarchive),
+        (SET_SETTINGS, set_settings),
+        (SAVE, save),
+        (RESTORE, restore),
+    ];
+    for (command_type, handler) in handlers {
+        core.register(CommandSpec {
+            command_type,
+            scope: Scope::Project,
+            handler,
+        });
+    }
+}
+
+pub fn empty_body() -> Value {
+    json!({ "type": "doc", "content": [] })
+}
+
+// ---------------------------------------------------------------------------------------------
+// The document contract: validation
+
+const BLOCKS: &[&str] = &[
+    "paragraph",
+    "heading",
+    "bulletList",
+    "orderedList",
+    "listItem",
+    "blockquote",
+    "table",
+    "tableRow",
+    "tableHeader",
+    "tableCell",
+    "image",
+    "caption",
+    "pageBreak",
+];
+const INLINES: &[&str] = &["text", "hardBreak", "citation", "footnote"];
+/// Blocks whose content is text: the segments writing provenance follows.
+const TEXTBLOCKS: &[&str] = &["paragraph", "heading", "caption"];
+const MARKS: &[&str] = &["bold", "italic", "underline"];
+
+/// What a body refers to, collected while it is validated (checked against the project after).
+#[derive(Debug, Default)]
+pub struct References {
+    pub claims: HashSet<String>,
+    pub evidence: HashSet<String>,
+    pub sources: HashSet<String>,
+    pub assets: HashSet<String>,
+}
+
+struct Walk {
+    nodes: usize,
+    segments: HashSet<String>,
+    citations: HashSet<String>,
+    footnotes: HashSet<String>,
+    refs: References,
+}
+
+fn id_ok<K: csm::RecordKind>(s: &str) -> bool {
+    s.parse::<Id<K>>().is_ok()
+}
+
+fn attr_value_ok(v: &Value) -> bool {
+    match v {
+        Value::Null | Value::Bool(_) | Value::Number(_) => true,
+        Value::String(s) => s.chars().count() <= MAX_ATTR_TEXT,
+        Value::Array(a) => {
+            a.len() <= 200
+                && a.iter()
+                    .all(|x| matches!(x, Value::Number(_) | Value::String(_) | Value::Null))
+        }
+        Value::Object(_) => false,
+    }
+}
+
+fn str_list(v: Option<&Value>, what: &str) -> Result<Vec<String>, String> {
+    match v {
+        None | Some(Value::Null) => Ok(Vec::new()),
+        Some(Value::Array(a)) => a
+            .iter()
+            .map(|x| {
+                x.as_str()
+                    .map(String::from)
+                    .ok_or_else(|| format!("A citation's {what} must be ids."))
+            })
+            .collect(),
+        Some(_) => Err(format!("A citation's {what} must be a list.")),
+    }
+}
+
+fn walk(node: &Value, depth: usize, top: bool, w: &mut Walk) -> Result<(), String> {
+    w.nodes += 1;
+    if w.nodes > MAX_NODES {
+        return Err("The document is too large (too many parts).".into());
+    }
+    if depth > MAX_DEPTH {
+        return Err("The document is nested too deeply.".into());
+    }
+    let o = node
+        .as_object()
+        .ok_or("A part of the document is not an object.")?;
+    for k in o.keys() {
+        if !matches!(k.as_str(), "type" | "attrs" | "content" | "text" | "marks") {
+            return Err(format!("Unknown field \"{k}\" in the document."));
+        }
+    }
+    let ty = o
+        .get("type")
+        .and_then(Value::as_str)
+        .ok_or("A part of the document has no type.")?;
+    let attrs = match o.get("attrs") {
+        None | Some(Value::Null) => Map::new(),
+        Some(Value::Object(a)) => a.clone(),
+        Some(_) => return Err("Attributes must be an object.".into()),
+    };
+    if !attrs.values().all(attr_value_ok) {
+        return Err(format!("A {ty} has an attribute Folio cannot keep."));
+    }
+    if top {
+        if ty != "doc" {
+            return Err("The document must start with a doc node.".into());
+        }
+    } else if !BLOCKS.contains(&ty) && !INLINES.contains(&ty) {
+        return Err(format!("\"{ty}\" is not part of Folio's document format."));
+    }
+    if BLOCKS.contains(&ty) {
+        let seg = attrs
+            .get("segmentId")
+            .and_then(Value::as_str)
+            .ok_or_else(|| format!("A {ty} has no segment id."))?;
+        if !id_ok::<kinds::Segment>(seg) {
+            return Err(format!("A {ty} has a malformed segment id."));
+        }
+        if !w.segments.insert(seg.to_string()) {
+            return Err("Two parts of the document share a segment id.".into());
+        }
+    }
+    match ty {
+        "text" => {
+            let t = o
+                .get("text")
+                .and_then(Value::as_str)
+                .ok_or("A text part has no text.")?;
+            if t.is_empty() {
+                return Err("A text part is empty.".into());
+            }
+            if let Some(m) = o.get("marks") {
+                let marks = m.as_array().ok_or("Marks must be a list.")?;
+                for mk in marks {
+                    let mt = mk
+                        .get("type")
+                        .and_then(Value::as_str)
+                        .ok_or("A mark has no type.")?;
+                    if !MARKS.contains(&mt) {
+                        return Err(format!(
+                            "The \"{mt}\" format is not part of Folio's document format."
+                        ));
+                    }
+                }
+            }
+            if o.contains_key("content") {
+                return Err("A text part cannot have content.".into());
+            }
+            return Ok(());
+        }
+        "heading" => {
+            let level = attrs.get("level").and_then(Value::as_u64).unwrap_or(0);
+            if !(1..=3).contains(&level) {
+                return Err("Headings go from level 1 to 3.".into());
+            }
+        }
+        "citation" => {
+            let cid = attrs
+                .get("citationId")
+                .and_then(Value::as_str)
+                .ok_or("A citation has no id.")?;
+            if !id_ok::<kinds::Citation>(cid) || !w.citations.insert(cid.to_string()) {
+                return Err("A citation's id is malformed or used twice.".into());
+            }
+            let claim = match attrs.get("claimId") {
+                None | Some(Value::Null) => None,
+                Some(Value::String(c)) if id_ok::<kinds::Claim>(c) => Some(c.clone()),
+                _ => return Err("A citation's claim id is malformed.".into()),
+            };
+            let evidence = str_list(attrs.get("evidenceIds"), "evidence")?;
+            let sources = str_list(attrs.get("sourceIds"), "sources")?;
+            if evidence.iter().any(|e| !id_ok::<kinds::Evidence>(e))
+                || sources.iter().any(|s| !id_ok::<kinds::Source>(s))
+            {
+                return Err("A citation refers to a malformed id.".into());
+            }
+            if claim.is_none() && evidence.is_empty() && sources.is_empty() {
+                return Err("A citation must point at a claim, evidence or a source.".into());
+            }
+            match attrs.get("locator") {
+                None | Some(Value::Null) | Some(Value::String(_)) => {}
+                _ => return Err("A citation's locator must be text.".into()),
+            }
+            w.refs.claims.extend(claim);
+            w.refs.evidence.extend(evidence);
+            w.refs.sources.extend(sources);
+        }
+        "footnote" => {
+            let id = attrs
+                .get("id")
+                .and_then(Value::as_str)
+                .ok_or("A footnote has no id.")?;
+            if id.is_empty() || id.len() > 64 || !w.footnotes.insert(id.to_string()) {
+                return Err("A footnote's id is missing or used twice.".into());
+            }
+            if !attrs.get("text").is_some_and(Value::is_string) {
+                return Err("A footnote has no text.".into());
+            }
+        }
+        "image" => {
+            let a = attrs
+                .get("assetId")
+                .and_then(Value::as_str)
+                .ok_or("An image has no file.")?;
+            if !id_ok::<kinds::SourceAsset>(a) {
+                return Err("An image refers to a malformed file id.".into());
+            }
+            w.refs.assets.insert(a.to_string());
+        }
+        _ => {}
+    }
+    if INLINES.contains(&ty) {
+        if o.contains_key("content") {
+            return Err(format!("A {ty} cannot have content."));
+        }
+        return Ok(());
+    }
+    if let Some(c) = o.get("content") {
+        let kids = c.as_array().ok_or("Content must be a list.")?;
+        for k in kids {
+            walk(k, depth + 1, false, w)?;
+        }
+    }
+    Ok(())
+}
+
+/// Check a body against the document contract. Returns what it refers to.
+pub fn validate(body: &Value) -> Result<References, String> {
+    let bytes = serde_json::to_vec(body).map_err(|_| "The document could not be read.".to_string())?;
+    if bytes.len() > MAX_BODY_BYTES {
+        return Err("The document is larger than 4 MB.".into());
+    }
+    let mut w = Walk {
+        nodes: 0,
+        segments: HashSet::new(),
+        citations: HashSet::new(),
+        footnotes: HashSet::new(),
+        refs: References::default(),
+    };
+    walk(body, 0, true, &mut w)?;
+    Ok(w.refs)
+}
+
+/// Everything a body refers to must exist in this project.
+fn check_references(conn: &Connection, r: &References) -> Result<(), String> {
+    let exists = |table: &str, id: &str| -> Result<bool, String> {
+        conn.query_row(
+            &format!("SELECT EXISTS (SELECT 1 FROM {table} WHERE id = ?1)"),
+            [id],
+            |x| x.get(0),
+        )
+        .map_err(|_| "Folio could not check the document's citations.".to_string())
+    };
+    for (table, ids, what) in [
+        ("claims", &r.claims, "claim"),
+        ("evidence", &r.evidence, "evidence"),
+        ("sources", &r.sources, "source"),
+        ("assets", &r.assets, "file"),
+    ] {
+        for id in ids {
+            if !exists(table, id)? {
+                return Err(format!(
+                    "The document cites a {what} that is not in this project."
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------------------------
+// Segments and text
+
+/// The plain text of a node: text as written, a line break for `hardBreak`, `[citation]` and
+/// `[note]` for the inline atoms.
+pub fn plain_text(node: &Value) -> String {
+    let mut out = String::new();
+    fn go(n: &Value, out: &mut String) {
+        match n.get("type").and_then(Value::as_str) {
+            Some("text") => out.push_str(n.get("text").and_then(Value::as_str).unwrap_or("")),
+            Some("hardBreak") => out.push('\n'),
+            Some("citation") => out.push_str("[citation]"),
+            Some("footnote") => out.push_str("[note]"),
+            _ => {
+                if let Some(c) = n.get("content").and_then(Value::as_array) {
+                    for k in c {
+                        go(k, out);
+                    }
+                }
+            }
+        }
+    }
+    go(node, &mut out);
+    out
+}
+
+fn seg_of(node: &Value) -> Option<&str> {
+    node.get("attrs")?.get("segmentId")?.as_str()
+}
+
+/// The text segments of a body in document order: (segment id, text).
+pub fn text_segments(body: &Value) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    fn go(n: &Value, out: &mut Vec<(String, String)>) {
+        let ty = n.get("type").and_then(Value::as_str).unwrap_or("");
+        if TEXTBLOCKS.contains(&ty) {
+            if let Some(s) = seg_of(n) {
+                out.push((s.to_string(), plain_text(n)));
+            }
+            return;
+        }
+        if let Some(c) = n.get("content").and_then(Value::as_array) {
+            for k in c {
+                go(k, out);
+            }
+        }
+    }
+    go(body, &mut out);
+    out
+}
+
+pub fn word_count(body: &Value) -> u32 {
+    text_segments(body)
+        .iter()
+        .map(|(_, t)| {
+            t.split_whitespace()
+                .filter(|w| *w != "[citation]" && *w != "[note]")
+                .count() as u32
+        })
+        .sum()
+}
+
+fn top_blocks(body: &Value) -> Vec<(String, Value)> {
+    body.get("content")
+        .and_then(Value::as_array)
+        .map(|c| {
+            c.iter()
+                .filter_map(|b| seg_of(b).map(|s| (s.to_string(), b.clone())))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn squash(s: &str) -> String {
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// One observed change to one segment.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Change {
+    pub segment: String,
+    pub change: SegmentChange,
+    pub text: String,
+    pub previous: Option<String>,
+    pub position: Option<u32>,
+    pub related: Option<String>,
+}
+
+/// Longest common subsequence of two id lists (the ids that kept their relative order).
+fn lcs(a: &[&str], b: &[&str]) -> HashSet<String> {
+    let (n, m) = (a.len(), b.len());
+    let mut t = vec![vec![0u32; m + 1]; n + 1];
+    for i in (0..n).rev() {
+        for j in (0..m).rev() {
+            t[i][j] = if a[i] == b[j] {
+                t[i + 1][j + 1] + 1
+            } else {
+                t[i + 1][j].max(t[i][j + 1])
+            };
+        }
+    }
+    let (mut i, mut j, mut out) = (0, 0, HashSet::new());
+    while i < n && j < m {
+        if a[i] == b[j] {
+            out.insert(a[i].to_string());
+            i += 1;
+            j += 1;
+        } else if t[i + 1][j] >= t[i][j + 1] {
+            i += 1;
+        } else {
+            j += 1;
+        }
+    }
+    out
+}
+
+fn joined(a: &str, b: &str) -> [String; 2] {
+    let (a, b) = (squash(a), squash(b));
+    [format!("{a}{b}"), format!("{a} {b}").trim().to_string()]
+}
+
+/// What happened to every text segment between two bodies. Moves are segments whose relative
+/// order changed; a split is a new segment right after one whose old text is the two halves
+/// joined; a merge is a removed segment whose text now ends the segment before it.
+pub fn diff(old: &[(String, String)], new: &[(String, String)]) -> Vec<Change> {
+    let old_text: HashMap<&str, &str> = old.iter().map(|(i, t)| (i.as_str(), t.as_str())).collect();
+    let new_text: HashMap<&str, &str> = new.iter().map(|(i, t)| (i.as_str(), t.as_str())).collect();
+    let common_old: Vec<&str> = old
+        .iter()
+        .map(|(i, _)| i.as_str())
+        .filter(|i| new_text.contains_key(i))
+        .collect();
+    let common_new: Vec<&str> = new
+        .iter()
+        .map(|(i, _)| i.as_str())
+        .filter(|i| old_text.contains_key(i))
+        .collect();
+    let kept_order = lcs(&common_old, &common_new);
+    let mut out = Vec::new();
+    for (p, (id, text)) in new.iter().enumerate() {
+        match old_text.get(id.as_str()) {
+            None => {
+                // Split: the segment before it existed and its old text is the two halves joined.
+                let split_from = p.checked_sub(1).and_then(|q| {
+                    let (prev, prev_now) = &new[q];
+                    let before = old_text.get(prev.as_str())?;
+                    joined(prev_now, text)
+                        .contains(&squash(before))
+                        .then(|| prev.clone())
+                });
+                out.push(Change {
+                    segment: id.clone(),
+                    change: if split_from.is_some() {
+                        SegmentChange::Split
+                    } else {
+                        SegmentChange::Created
+                    },
+                    text: text.clone(),
+                    previous: None,
+                    position: Some(p as u32),
+                    related: split_from,
+                });
+            }
+            Some(before) => {
+                if *before != text.as_str() {
+                    out.push(Change {
+                        segment: id.clone(),
+                        change: SegmentChange::Edited,
+                        text: text.clone(),
+                        previous: Some(before.to_string()),
+                        position: Some(p as u32),
+                        related: None,
+                    });
+                }
+                if !kept_order.contains(id.as_str()) {
+                    out.push(Change {
+                        segment: id.clone(),
+                        change: SegmentChange::Moved,
+                        text: text.clone(),
+                        previous: None,
+                        position: Some(p as u32),
+                        related: None,
+                    });
+                }
+            }
+        }
+    }
+    for (q, (id, text)) in old.iter().enumerate() {
+        if new_text.contains_key(id.as_str()) {
+            continue;
+        }
+        // Merge: the segment before it survives and now holds both texts.
+        let into = q.checked_sub(1).and_then(|r| {
+            let (prev, prev_before) = &old[r];
+            let now = new_text.get(prev.as_str())?;
+            joined(prev_before, text)
+                .contains(&squash(now))
+                .then(|| prev.clone())
+        });
+        out.push(Change {
+            segment: id.clone(),
+            change: if into.is_some() {
+                SegmentChange::Merged
+            } else {
+                SegmentChange::Deleted
+            },
+            text: text.clone(),
+            previous: None,
+            position: None,
+            related: into,
+        });
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------------------------
+// Reading
+
+const COLS: &str = "id, name, status, words, revision, created_at, updated_at";
+
+fn summary_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<DocumentSummary> {
+    let bad =
+        |i, e: String| rusqlite::Error::FromSqlConversionFailure(i, rusqlite::types::Type::Text, e.into());
+    let id: String = r.get(0)?;
+    let status: String = r.get(2)?;
+    Ok(DocumentSummary {
+        id: id.parse().map_err(|e: csm::IdError| bad(0, e.to_string()))?,
+        name: r.get(1)?,
+        status: if status == "archived" {
+            DocumentStatus::Archived
+        } else {
+            DocumentStatus::Active
+        },
+        words: r.get(3)?,
+        revision: Revision(r.get(4)?),
+        created_at: r.get(5)?,
+        updated_at: r.get(6)?,
+    })
+}
+
+/// The project's documents: active first, most recently changed first.
+pub fn list(conn: &Connection) -> rusqlite::Result<Vec<DocumentSummary>> {
+    let mut st = conn.prepare(&format!(
+        "SELECT {COLS} FROM documents ORDER BY status = 'archived', updated_at DESC, id"
+    ))?;
+    let rows = st.query_map([], summary_row)?;
+    rows.collect()
+}
+
+pub fn get(conn: &Connection, id: Id<kinds::Document>) -> rusqlite::Result<Option<DocumentView>> {
+    let row: Option<(DocumentSummary, String, String)> = conn
+        .query_row(
+            &format!("SELECT {COLS}, settings, body FROM documents WHERE id = ?1"),
+            [id.to_string()],
+            |r| Ok((summary_row(r)?, r.get(7)?, r.get(8)?)),
+        )
+        .optional()?;
+    let Some((summary, settings, body)) = row else {
+        return Ok(None);
+    };
+    let bad = |i, e: serde_json::Error| {
+        rusqlite::Error::FromSqlConversionFailure(i, rusqlite::types::Type::Text, e.into())
+    };
+    Ok(Some(DocumentView {
+        summary,
+        settings: serde_json::from_str(&settings).map_err(|e| bad(7, e))?,
+        body: serde_json::from_str(&body).map_err(|e| bad(8, e))?,
+    }))
+}
+
+/// Every version of a document, newest first.
+pub fn versions(conn: &Connection, id: Id<kinds::Document>) -> rusqlite::Result<Vec<DocumentVersionSummary>> {
+    let mut st = conn.prepare(
+        "SELECT revision, at, words, snapshot IS NOT NULL, created, edited, moved, deleted, restored_from
+         FROM document_versions WHERE document_id = ?1 ORDER BY revision DESC",
+    )?;
+    let rows = st.query_map([id.to_string()], |r| {
+        Ok(DocumentVersionSummary {
+            revision: r.get(0)?,
+            at: r.get(1)?,
+            words: r.get(2)?,
+            snapshot: r.get(3)?,
+            created: r.get(4)?,
+            edited: r.get(5)?,
+            moved: r.get(6)?,
+            deleted: r.get(7)?,
+            restored_from: r.get(8)?,
+        })
+    })?;
+    rows.collect()
+}
+
+/// Rebuild an earlier version exactly: the nearest whole snapshot at or before it, then each
+/// version's changed blocks applied in order, laid out in that version's block order.
+pub fn version(
+    conn: &Connection,
+    id: Id<kinds::Document>,
+    revision: u64,
+) -> rusqlite::Result<Option<DocumentVersionView>> {
+    let start: Option<(u64, String)> = conn
+        .query_row(
+            "SELECT revision, snapshot FROM document_versions
+             WHERE document_id = ?1 AND revision <= ?2 AND snapshot IS NOT NULL ORDER BY revision DESC LIMIT 1",
+            params![id.to_string(), revision],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    let Some((from, snap)) = start else {
+        return Ok(None);
+    };
+    let bad = |e: serde_json::Error| {
+        rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, e.into())
+    };
+    let snap: Value = serde_json::from_str(&snap).map_err(bad)?;
+    let mut blocks: HashMap<String, Value> = top_blocks(&snap).into_iter().collect();
+    let mut st = conn.prepare(
+        "SELECT revision, at, block_order, blocks FROM document_versions
+         WHERE document_id = ?1 AND revision > ?2 AND revision <= ?3 ORDER BY revision",
+    )?;
+    let mut rows = st.query(params![id.to_string(), from, revision])?;
+    let mut order: Vec<String> = top_blocks(&snap).into_iter().map(|(s, _)| s).collect();
+    let mut at: i64 = conn.query_row(
+        "SELECT at FROM document_versions WHERE document_id = ?1 AND revision = ?2",
+        params![id.to_string(), from],
+        |r| r.get(0),
+    )?;
+    let mut last = from;
+    while let Some(r) = rows.next()? {
+        last = r.get(0)?;
+        at = r.get(1)?;
+        let o: String = r.get(2)?;
+        let b: String = r.get(3)?;
+        order = serde_json::from_str(&o).map_err(bad)?;
+        let changed: Map<String, Value> = serde_json::from_str(&b).map_err(bad)?;
+        blocks.extend(changed);
+    }
+    if last != revision {
+        return Ok(None);
+    }
+    let content: Vec<Value> = order.iter().filter_map(|s| blocks.get(s).cloned()).collect();
+    Ok(Some(DocumentVersionView {
+        revision,
+        at,
+        body: json!({ "type": "doc", "content": content }),
+    }))
+}
+
+/// A segment's whole life in one document, oldest first.
+pub fn segment_history(
+    conn: &Connection,
+    id: Id<kinds::Document>,
+    segment: &str,
+) -> rusqlite::Result<SegmentHistory> {
+    let mut st = conn.prepare(
+        "SELECT revision, at, change, text, previous_text, position, related, origins FROM segment_history
+         WHERE document_id = ?1 AND segment_id = ?2
+         ORDER BY revision, CASE change WHEN 'created' THEN 0 WHEN 'split' THEN 0 WHEN 'edited' THEN 1
+                                       WHEN 'moved' THEN 2 ELSE 3 END",
+    )?;
+    let bad =
+        |i, e: String| rusqlite::Error::FromSqlConversionFailure(i, rusqlite::types::Type::Text, e.into());
+    let rows = st.query_map(params![id.to_string(), segment], |r| {
+        let change: String = r.get(2)?;
+        let origins: String = r.get(7)?;
+        Ok(SegmentVersion {
+            revision: r.get(0)?,
+            at: r.get(1)?,
+            change: SegmentChange::parse(&change).ok_or_else(|| bad(2, change.clone()))?,
+            text: r.get(3)?,
+            previous_text: r.get(4)?,
+            position: r.get(5)?,
+            related: r.get(6)?,
+            origins: serde_json::from_str(&origins).map_err(|e| bad(7, e.to_string()))?,
+        })
+    })?;
+    Ok(SegmentHistory {
+        segment_id: segment.to_string(),
+        document_id: id,
+        versions: rows.collect::<Result<_, _>>()?,
+    })
+}
+
+// ---------------------------------------------------------------------------------------------
+// Writing
+
+fn invalid(ctx: &HandlerCtx<'_>, why: &str) -> ErrorEnvelope {
+    ctx.error(
+        ErrorCode::ValidationPayload,
+        &format!("{why} Nothing was changed."),
+    )
+}
+fn storage(ctx: &HandlerCtx<'_>, e: rusqlite::Error) -> ErrorEnvelope {
+    tracing::error!(error = %e, "documents write failed");
+    ctx.error(
+        ErrorCode::StorageIo,
+        "Folio could not save the document. Nothing was changed.",
+    )
+}
+fn decode<T: serde::de::DeserializeOwned>(ctx: &HandlerCtx<'_>, v: &Value) -> Result<T, ErrorEnvelope> {
+    serde_json::from_value(v.clone()).map_err(|_| invalid(ctx, "That request was not understood."))
+}
+fn name_ok(ctx: &HandlerCtx<'_>, n: &str) -> Result<String, ErrorEnvelope> {
+    let n = n.trim();
+    if n.is_empty() || n.chars().count() > MAX_NAME || n.chars().any(char::is_control) {
+        return Err(invalid(ctx, "Give the document a name of up to 200 characters."));
+    }
+    Ok(n.to_string())
+}
+fn settings_ok(ctx: &HandlerCtx<'_>, s: &DocumentSettings) -> Result<(), ErrorEnvelope> {
+    let fields = [&s.title, &s.author, &s.course, &s.instructor, &s.date];
+    if fields.iter().any(|f| f.chars().count() > 500)
+        || s.running_head.as_ref().is_some_and(|r| r.chars().count() > 100)
+    {
+        return Err(invalid(ctx, "A title-page field is too long."));
+    }
+    Ok(())
+}
+
+/// The document the command targets, at the revision the caller saw.
+fn current(ctx: &HandlerCtx<'_>) -> Result<DocumentView, ErrorEnvelope> {
+    let t = ctx
+        .target()
+        .ok_or_else(|| invalid(ctx, "Say which document this is for."))?;
+    let id: Id<kinds::Document> = t
+        .record_id
+        .parse()
+        .map_err(|_| invalid(ctx, "That is not a document."))?;
+    let d = get(ctx.tx(), id).map_err(|e| storage(ctx, e))?.ok_or_else(|| {
+        ctx.error(
+            ErrorCode::NotFoundRecord,
+            "That document does not exist. Nothing was changed.",
+        )
+    })?;
+    if t.expected_revision != Some(d.summary.revision) {
+        return Err(ctx.error(
+            ErrorCode::ConflictStaleRevision,
+            "This document changed since you opened it (perhaps in another window). Nothing was changed; reload to see the latest.",
+        ));
+    }
+    Ok(d)
+}
+
+struct NewVersion<'a> {
+    kind: &'a str,
+    body: &'a Value,
+    previous: Option<&'a Value>,
+    origins: &'a HashMap<String, Vec<ChangeOrigin>>,
+    restored_from: Option<u64>,
+    name: Option<&'a str>,
+    settings: Option<&'a DocumentSettings>,
+    status: Option<&'a str>,
+}
+
+/// Write the next revision of a document: the row, the version, the segment history and one
+/// audited event per segment change. Returns the new view.
+fn write_version(
+    ctx: &mut HandlerCtx<'_>,
+    id: Id<kinds::Document>,
+    revision: u64,
+    v: NewVersion<'_>,
+) -> Result<Value, ErrorEnvelope> {
+    let now = csm::now_ms();
+    let words = word_count(v.body);
+    let body_text =
+        serde_json::to_string(v.body).map_err(|_| ctx.error(ErrorCode::InternalInvariant, "encode"))?;
+    // Version record: top-level order, the top-level blocks that changed, and a whole snapshot
+    // on the first version and every SNAPSHOT_EVERY.
+    let blocks_now = top_blocks(v.body);
+    let before: HashMap<String, Value> = v
+        .previous
+        .map(top_blocks)
+        .unwrap_or_default()
+        .into_iter()
+        .collect();
+    let order: Vec<&String> = blocks_now.iter().map(|(s, _)| s).collect();
+    let changed: Map<String, Value> = blocks_now
+        .iter()
+        .filter(|(s, b)| before.get(s) != Some(b))
+        .map(|(s, b)| (s.clone(), b.clone()))
+        .collect();
+    let snapshot = (revision == 1 || revision.is_multiple_of(SNAPSHOT_EVERY)).then(|| body_text.clone());
+    let changes = match v.previous {
+        Some(p) => diff(&text_segments(p), &text_segments(v.body)),
+        None => text_segments(v.body)
+            .into_iter()
+            .enumerate()
+            .map(|(i, (s, t))| Change {
+                segment: s,
+                change: SegmentChange::Created,
+                text: t,
+                previous: None,
+                position: Some(i as u32),
+                related: None,
+            })
+            .collect(),
+    };
+    let count = |k: SegmentChange| changes.iter().filter(|c| c.change == k).count() as i64;
+    let n = if revision == 1 {
+        ctx.tx().execute(
+            "INSERT INTO documents (id, name, status, settings, body, words, revision, created_at, updated_at)
+             VALUES (?1, ?2, 'active', ?3, ?4, ?5, 1, ?6, ?6)",
+            params![
+                id.to_string(),
+                v.name.unwrap_or_default(),
+                serde_json::to_string(&v.settings.cloned().unwrap_or_default()).unwrap_or_default(),
+                body_text,
+                words,
+                now
+            ],
+        )
+    } else {
+        ctx.tx().execute(
+            "UPDATE documents SET body = ?2, words = ?3, revision = ?4, updated_at = ?5,
+                 name = COALESCE(?6, name), settings = COALESCE(?7, settings), status = COALESCE(?8, status)
+             WHERE id = ?1 AND revision = ?4 - 1",
+            params![
+                id.to_string(),
+                body_text,
+                words,
+                revision,
+                now,
+                v.name,
+                v.settings.map(|s| serde_json::to_string(s).unwrap_or_default()),
+                v.status
+            ],
+        )
+    }
+    .map_err(|e| storage(ctx, e))?;
+    if n != 1 {
+        return Err(ctx.error(
+            ErrorCode::ConflictStaleRevision,
+            "This document changed. Nothing was changed.",
+        ));
+    }
+    ctx.tx()
+        .execute(
+            "INSERT INTO document_versions (document_id, revision, at, kind, block_order, blocks, snapshot, words,
+                 created, edited, moved, deleted, restored_from)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+            params![
+                id.to_string(),
+                revision,
+                now,
+                v.kind,
+                serde_json::to_string(&order).unwrap_or_default(),
+                Value::Object(changed).to_string(),
+                snapshot,
+                words,
+                count(SegmentChange::Created) + count(SegmentChange::Split),
+                count(SegmentChange::Edited),
+                count(SegmentChange::Moved),
+                count(SegmentChange::Deleted) + count(SegmentChange::Merged),
+                v.restored_from
+            ],
+        )
+        .map_err(|e| storage(ctx, e))?;
+    // Segment history and one audited event per change.
+    for c in &changes {
+        let origins: Vec<ChangeOrigin> = match c.change {
+            SegmentChange::Deleted | SegmentChange::Merged => Vec::new(),
+            _ => v.origins.get(&c.segment).cloned().unwrap_or_default(),
+        };
+        let origins_json = serde_json::to_string(&origins).unwrap_or_else(|_| "[]".into());
+        ctx.tx()
+            .execute(
+                "INSERT INTO segment_history (document_id, segment_id, revision, at, change, text, previous_text,
+                     position, related, origins)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                params![
+                    id.to_string(),
+                    c.segment,
+                    revision,
+                    now,
+                    c.change.as_str(),
+                    c.text,
+                    c.previous,
+                    c.position,
+                    c.related,
+                    origins_json
+                ],
+            )
+            .map_err(|e| storage(ctx, e))?;
+        let cut = |s: &str| s.chars().take(EVENT_TEXT).collect::<String>();
+        ctx.emit(
+            &format!("segment.{}", c.change.as_str()),
+            Some(c.segment.clone()),
+            Some(Revision(revision)),
+            json!({
+                "document_id": id,
+                "segment_id": c.segment,
+                "revision": revision,
+                "text": cut(&c.text),
+                "previous_text": c.previous.as_deref().map(cut),
+                "position": c.position,
+                "related": c.related,
+                "origins": origins,
+            }),
+        );
+    }
+    let view = get(ctx.tx(), id)
+        .map_err(|e| storage(ctx, e))?
+        .ok_or_else(|| ctx.error(ErrorCode::InternalInvariant, "document vanished"))?;
+    let summary =
+        serde_json::to_value(&view.summary).map_err(|_| ctx.error(ErrorCode::InternalInvariant, "encode"))?;
+    ctx.emit(
+        &format!("document.{}", v.kind),
+        Some(id.to_string()),
+        Some(Revision(revision)),
+        json!({ "summary": summary, "changes": changes.len(), "restored_from": v.restored_from }),
+    );
+    serde_json::to_value(&view).map_err(|_| ctx.error(ErrorCode::InternalInvariant, "encode"))
+}
+
+/// Origins the window reported, checked: only for segments in the new body; `restored` is the
+/// core's alone; values bounded.
+fn origins_of(
+    ctx: &HandlerCtx<'_>,
+    reports: &[csm::SegmentOriginReport],
+    body: &Value,
+) -> Result<HashMap<String, Vec<ChangeOrigin>>, ErrorEnvelope> {
+    if reports.len() > 10_000 {
+        return Err(invalid(ctx, "Too many change reports in one save."));
+    }
+    let present: HashSet<String> = text_segments(body).into_iter().map(|(s, _)| s).collect();
+    let mut out: HashMap<String, Vec<ChangeOrigin>> = HashMap::new();
+    for r in reports {
+        match &r.origin {
+            ChangeOrigin::Restored { .. } => return Err(invalid(ctx, "Only Folio records a restore.")),
+            ChangeOrigin::PastedExternal { url: Some(u) }
+                if u.len() > 2_000 || !(u.starts_with("https://") || u.starts_with("http://")) =>
+            {
+                return Err(invalid(
+                    ctx,
+                    "A pasted web address must start with https:// or http://.",
+                ))
+            }
+            ChangeOrigin::PastedInternal { ref_id: Some(x), .. } if x.len() > 100 => {
+                return Err(invalid(ctx, "A paste reference is malformed."))
+            }
+            ChangeOrigin::AiInserted { suggestion_id }
+                if suggestion_id.is_empty() || suggestion_id.len() > 100 =>
+            {
+                return Err(invalid(ctx, "An AI suggestion reference is malformed."))
+            }
+            _ => {}
+        }
+        // A report for a segment no longer in the body changed nothing that remains.
+        if !present.contains(&r.segment_id) {
+            continue;
+        }
+        let list = out.entry(r.segment_id.clone()).or_default();
+        if !list.contains(&r.origin) {
+            list.push(r.origin.clone());
+        }
+    }
+    Ok(out)
+}
+
+fn body_ok(ctx: &HandlerCtx<'_>, body: &Value) -> Result<(), ErrorEnvelope> {
+    let refs = validate(body).map_err(|w| invalid(ctx, &w))?;
+    check_references(ctx.tx(), &refs).map_err(|w| invalid(ctx, &w))
+}
+
+fn create(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvelope> {
+    let p: CreateDocument = decode(ctx, payload)?;
+    let name = name_ok(ctx, &p.name)?;
+    let settings = p.settings.unwrap_or_default();
+    settings_ok(ctx, &settings)?;
+    let id: Id<kinds::Document> = Id::new();
+    let body = empty_body();
+    write_version(
+        ctx,
+        id,
+        1,
+        NewVersion {
+            kind: "created",
+            body: &body,
+            previous: None,
+            origins: &HashMap::new(),
+            restored_from: None,
+            name: Some(&name),
+            settings: Some(&settings),
+            status: None,
+        },
+    )
+}
+
+fn meta_change(
+    ctx: &mut HandlerCtx<'_>,
+    kind: &str,
+    name: Option<&str>,
+    settings: Option<&DocumentSettings>,
+    status: Option<&str>,
+) -> Result<Value, ErrorEnvelope> {
+    let d = current(ctx)?;
+    write_version(
+        ctx,
+        d.summary.id,
+        d.summary.revision.0 + 1,
+        NewVersion {
+            kind,
+            body: &d.body,
+            previous: Some(&d.body),
+            origins: &HashMap::new(),
+            restored_from: None,
+            name,
+            settings,
+            status,
+        },
+    )
+}
+
+fn rename(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvelope> {
+    let p: RenameDocument = decode(ctx, payload)?;
+    let name = name_ok(ctx, &p.name)?;
+    meta_change(ctx, "renamed", Some(&name), None, None)
+}
+
+fn set_settings(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvelope> {
+    let p: SetDocumentSettings = decode(ctx, payload)?;
+    settings_ok(ctx, &p.settings)?;
+    meta_change(ctx, "settings_changed", None, Some(&p.settings), None)
+}
+
+fn archive(ctx: &mut HandlerCtx<'_>, _p: &Value) -> Result<Value, ErrorEnvelope> {
+    meta_change(ctx, "archived", None, None, Some("archived"))
+}
+
+fn unarchive(ctx: &mut HandlerCtx<'_>, _p: &Value) -> Result<Value, ErrorEnvelope> {
+    meta_change(ctx, "unarchived", None, None, Some("active"))
+}
+
+fn save(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvelope> {
+    let p: SaveDocument = decode(ctx, payload)?;
+    let d = current(ctx)?;
+    if d.summary.status == DocumentStatus::Archived {
+        return Err(invalid(
+            ctx,
+            "This document is archived; restore it from the archive to edit it.",
+        ));
+    }
+    body_ok(ctx, &p.body)?;
+    let origins = origins_of(ctx, &p.origins, &p.body)?;
+    write_version(
+        ctx,
+        d.summary.id,
+        d.summary.revision.0 + 1,
+        NewVersion {
+            kind: "saved",
+            body: &p.body,
+            previous: Some(&d.body),
+            origins: &origins,
+            restored_from: None,
+            name: None,
+            settings: None,
+            status: None,
+        },
+    )
+}
+
+fn restore(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvelope> {
+    let p: RestoreDocument = decode(ctx, payload)?;
+    let d = current(ctx)?;
+    if d.summary.status == DocumentStatus::Archived {
+        return Err(invalid(
+            ctx,
+            "This document is archived; restore it from the archive first.",
+        ));
+    }
+    if p.revision >= d.summary.revision.0 {
+        return Err(invalid(ctx, "Choose an earlier version to restore."));
+    }
+    let old = version(ctx.tx(), d.summary.id, p.revision)
+        .map_err(|e| storage(ctx, e))?
+        .ok_or_else(|| {
+            ctx.error(
+                ErrorCode::NotFoundRecord,
+                "That version does not exist. Nothing was changed.",
+            )
+        })?;
+    // What it cites must still exist; withdrawn claims and rejected evidence still exist.
+    body_ok(ctx, &old.body)?;
+    let origins: HashMap<String, Vec<ChangeOrigin>> = text_segments(&old.body)
+        .into_iter()
+        .map(|(s, _)| {
+            (
+                s,
+                vec![ChangeOrigin::Restored {
+                    from_revision: p.revision,
+                }],
+            )
+        })
+        .collect();
+    write_version(
+        ctx,
+        d.summary.id,
+        d.summary.revision.0 + 1,
+        NewVersion {
+            kind: "restored",
+            body: &old.body,
+            previous: Some(&d.body),
+            origins: &origins,
+            restored_from: Some(p.revision),
+            name: None,
+            settings: None,
+            status: None,
+        },
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn s(id: &str, t: &str) -> (String, String) {
+        (id.to_string(), t.to_string())
+    }
+
+    #[test]
+    fn edits_moves_splits_merges_and_deletions_are_told_apart() {
+        let old = vec![
+            s("a", "One two."),
+            s("b", "Three four."),
+            s("c", "Five six."),
+            s("d", "Seven."),
+        ];
+        let new = vec![
+            s("c", "Five six."),
+            s("a", "One"),
+            s("x", "two."),
+            s("b", "Three four. Seven."),
+            s("y", "Brand new."),
+        ];
+        let ch = diff(&old, &new);
+        let find = |id: &str, k: SegmentChange| ch.iter().find(|c| c.segment == id && c.change == k);
+        assert!(find("c", SegmentChange::Moved).is_some(), "{ch:#?}");
+        assert!(find("a", SegmentChange::Moved).is_none());
+        assert_eq!(
+            find("x", SegmentChange::Split)
+                .and_then(|c| c.related.clone())
+                .as_deref(),
+            Some("a")
+        );
+        assert!(find("a", SegmentChange::Edited).is_some());
+        assert!(find("y", SegmentChange::Created).is_some());
+        // "d" was not right after "b" in the old order, so it is a deletion, not a merge.
+        assert!(find("d", SegmentChange::Deleted).is_some());
+        let ch2 = diff(&[s("p", "Alpha."), s("q", "Beta.")], &[s("p", "Alpha. Beta.")]);
+        assert_eq!(
+            ch2.iter()
+                .find(|c| c.segment == "q")
+                .map(|c| (c.change, c.related.clone())),
+            Some((SegmentChange::Merged, Some("p".into())))
+        );
+    }
+
+    #[test]
+    fn the_contract_is_enforced() {
+        let seg = || Id::<kinds::Segment>::new().to_string();
+        let ok = json!({"type":"doc","content":[{"type":"paragraph","attrs":{"segmentId":seg()},"content":[{"type":"text","text":"Hi","marks":[{"type":"bold"}]}]}]});
+        assert!(validate(&ok).is_ok());
+        let dup = seg();
+        for bad in [
+            json!({"type":"doc","content":[{"type":"paragraph","content":[]}]}),
+            json!({"type":"doc","content":[{"type":"paragraph","attrs":{"segmentId":dup},"content":[]},{"type":"paragraph","attrs":{"segmentId":dup},"content":[]}]}),
+            json!({"type":"doc","content":[{"type":"codeBlock","attrs":{"segmentId":seg()}}]}),
+            json!({"type":"doc","content":[{"type":"paragraph","attrs":{"segmentId":seg()},"content":[{"type":"text","text":"x","marks":[{"type":"link"}]}]}]}),
+            json!({"type":"doc","content":[{"type":"heading","attrs":{"segmentId":seg(),"level":5}}]}),
+            json!({"type":"doc","content":[{"type":"paragraph","attrs":{"segmentId":seg()},"content":[{"type":"citation","attrs":{"citationId":Id::<kinds::Citation>::new().to_string()}}]}]}),
+            json!({"type":"doc","content":[],"script":"x"}),
+        ] {
+            assert!(validate(&bad).is_err(), "{bad}");
+        }
+    }
+}

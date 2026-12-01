@@ -82,6 +82,14 @@ export interface Queries {
   "backups.verify": { ok: boolean; package: PackageInfo | null; reason: string | null };
   /** For the offline indicator. */
   "network.status": NetworkStatus;
+  /** The project's papers, active first. */
+  "documents.list": import("../contracts/DocumentSummary").DocumentSummary[];
+  "document.get": import("../contracts/DocumentView").DocumentView;
+  /** Every version of a paper, newest first; nothing is ever removed. */
+  "document.versions": import("../contracts/DocumentVersionSummary").DocumentVersionSummary[];
+  "document.version": import("../contracts/DocumentVersionView").DocumentVersionView;
+  /** One passage's versions: when, its words, and where they came from (as declared). */
+  "segment.history": import("../contracts/SegmentHistory").SegmentHistory;
 }
 
 /** Queries that take arguments. */
@@ -97,6 +105,10 @@ export interface QueryArgs {
   "provenance.trace": { id: string };
   "backups.list": { project_id: string };
   "backups.verify": { project_id: string; file: string };
+  "document.get": { document_id: string };
+  "document.versions": { document_id: string };
+  "document.version": { document_id: string; revision: number };
+  "segment.history": { document_id: string; segment_id: string };
 }
 type ArgsFor<Q extends keyof Queries> = Q extends keyof QueryArgs ? [args: QueryArgs[Q]] : [];
 

@@ -59,6 +59,7 @@ pub const PROJECT: &[Migration] = &[
     crate::provenance::PROVENANCE_V1,
     crate::learning::LEARNING_V1,
     crate::capture::CAPTURES_V1,
+    crate::documents::DOCUMENTS_V1,
 ];
 
 /// Schema version of a fully migrated app database.

@@ -1,0 +1,278 @@
+//! Documents: the student's paper(s) and the writing provenance behind them.
+//!
+//! The body is TipTap/ProseMirror JSON (the shared document contract): every block node carries
+//! a persistent `attrs.segmentId`. The core diffs each saved body against the previous one and
+//! records what happened to every text segment (created, edited, moved, split, merged, deleted),
+//! with the origin the window *declared* for the change (typed, pasted from inside Folio, pasted
+//! from outside, inserted from an AI suggestion, restored). Folio never invents an origin: a
+//! change the window did not report is recorded as "origin not reported".
+
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+use crate::{Revision, TimestampMs};
+
+/// Citation style of a document.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum DocumentStyle {
+    #[default]
+    Apa7,
+    Mla9,
+    Chicago17,
+    Ieee,
+}
+
+/// Document settings: style and title-page fields. Empty fields stay empty (never invented).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct DocumentSettings {
+    #[serde(default)]
+    pub style: DocumentStyle,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub author: String,
+    #[serde(default)]
+    pub course: String,
+    #[serde(default)]
+    pub instructor: String,
+    #[serde(default)]
+    pub date: String,
+    #[serde(default)]
+    pub running_head: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum DocumentStatus {
+    Active,
+    Archived,
+}
+
+/// A document as listed in the project.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct DocumentSummary {
+    #[ts(type = "string")]
+    pub id: crate::Id<crate::kinds::Document>,
+    pub name: String,
+    pub status: DocumentStatus,
+    pub revision: Revision,
+    pub words: u32,
+    #[ts(type = "number")]
+    pub created_at: TimestampMs,
+    #[ts(type = "number")]
+    pub updated_at: TimestampMs,
+}
+
+/// A document with its settings and current body.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct DocumentView {
+    pub summary: DocumentSummary,
+    pub settings: DocumentSettings,
+    /// ProseMirror JSON (`{"type":"doc","content":[…]}`).
+    #[ts(type = "unknown")]
+    pub body: serde_json::Value,
+}
+
+/// `document.create` (student).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct CreateDocument {
+    pub name: String,
+    #[serde(default)]
+    pub settings: Option<DocumentSettings>,
+}
+
+/// `document.rename` (student; target: the document and the revision you saw).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct RenameDocument {
+    pub name: String,
+}
+
+/// `document.settings.set` (student; target: the document and the revision you saw).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct SetDocumentSettings {
+    pub settings: DocumentSettings,
+}
+
+/// Where a change to a segment came from, as the window declared it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "snake_case")]
+#[ts(export)]
+pub enum ChangeOrigin {
+    /// Typed in the editor.
+    Typed,
+    /// Pasted from inside Folio: a piece of evidence or another place in a document.
+    PastedInternal {
+        from: InternalPasteSource,
+        /// The evidence or segment it came from, when known.
+        #[serde(default)]
+        ref_id: Option<String>,
+    },
+    /// Pasted from outside Folio. `url` only when the browser supplied one with the paste.
+    PastedExternal {
+        #[serde(default)]
+        url: Option<String>,
+    },
+    /// Inserted from an AI suggestion the student accepted.
+    AiInserted { suggestion_id: String },
+    /// Brought back by restoring an earlier version (recorded by the core, never the window).
+    Restored {
+        #[ts(type = "number")]
+        from_revision: u64,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum InternalPasteSource {
+    Evidence,
+    Document,
+}
+
+/// One declared origin for one segment in a save. A segment may have several (typed, then
+/// pasted into); all are kept.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct SegmentOriginReport {
+    pub segment_id: String,
+    pub origin: ChangeOrigin,
+}
+
+/// `document.save` (student; target: the document and the revision you saw).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct SaveDocument {
+    #[ts(type = "unknown")]
+    pub body: serde_json::Value,
+    #[serde(default)]
+    pub origins: Vec<SegmentOriginReport>,
+}
+
+/// `document.restore` (student; target: the document and the revision you saw): make an earlier
+/// version current again. A new version is written; nothing is deleted.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct RestoreDocument {
+    #[ts(type = "number")]
+    pub revision: u64,
+}
+
+/// What happened to a segment in one version.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum SegmentChange {
+    Created,
+    Edited,
+    Moved,
+    /// Created by splitting another segment (`related` is the segment it was split from).
+    Split,
+    /// Joined into another segment (`related` is the segment that now holds its text).
+    Merged,
+    Deleted,
+}
+
+impl SegmentChange {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Created => "created",
+            Self::Edited => "edited",
+            Self::Moved => "moved",
+            Self::Split => "split",
+            Self::Merged => "merged",
+            Self::Deleted => "deleted",
+        }
+    }
+    pub fn parse(s: &str) -> Option<Self> {
+        Some(match s {
+            "created" => Self::Created,
+            "edited" => Self::Edited,
+            "moved" => Self::Moved,
+            "split" => Self::Split,
+            "merged" => Self::Merged,
+            "deleted" => Self::Deleted,
+            _ => return None,
+        })
+    }
+}
+
+/// One entry in a segment's history.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct SegmentVersion {
+    /// The document revision this happened in.
+    #[ts(type = "number")]
+    pub revision: u64,
+    #[ts(type = "number")]
+    pub at: TimestampMs,
+    pub change: SegmentChange,
+    /// The segment's text after the change (before it, for a deletion).
+    pub text: String,
+    /// The text before the change (edits only).
+    pub previous_text: Option<String>,
+    /// Position among the document's text segments after the change (none once deleted).
+    pub position: Option<u32>,
+    /// The segment it was split from or merged into.
+    pub related: Option<String>,
+    /// Origins the window declared for this change; empty means "origin not reported".
+    pub origins: Vec<ChangeOrigin>,
+}
+
+/// `segment.history`: a segment's whole life.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct SegmentHistory {
+    pub segment_id: String,
+    #[ts(type = "string")]
+    pub document_id: crate::Id<crate::kinds::Document>,
+    pub versions: Vec<SegmentVersion>,
+}
+
+/// One saved version of a document.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct DocumentVersionSummary {
+    #[ts(type = "number")]
+    pub revision: u64,
+    #[ts(type = "number")]
+    pub at: TimestampMs,
+    pub words: u32,
+    /// True when this version is stored whole (others are rebuilt from the nearest snapshot).
+    pub snapshot: bool,
+    /// Segment changes in this version, by kind.
+    pub created: u32,
+    pub edited: u32,
+    pub moved: u32,
+    pub deleted: u32,
+    /// Set when this version restored an earlier one.
+    #[ts(type = "number | null")]
+    pub restored_from: Option<u64>,
+}
+
+/// An earlier version, rebuilt exactly.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct DocumentVersionView {
+    #[ts(type = "number")]
+    pub revision: u64,
+    #[ts(type = "number")]
+    pub at: TimestampMs,
+    #[ts(type = "unknown")]
+    pub body: serde_json::Value,
+}

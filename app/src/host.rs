@@ -148,6 +148,7 @@ impl CoreHost {
         domain::provenance::grant(&mut policy);
         domain::learning::grant(&mut policy);
         domain::capture::grant(&mut policy);
+        domain::documents::grant(&mut policy);
         let mut core = Core::new(db, policy).with_data_root(&dirs.data);
         settings::register(&mut core);
         project::register(&mut core);
@@ -159,6 +160,7 @@ impl CoreHost {
         domain::provenance::register(&mut core);
         domain::learning::register(&mut core);
         domain::capture::register(&mut core);
+        domain::documents::register(&mut core);
         // Tidy anything a crash left half-made (never touches registered projects).
         match project::reconcile(core.app_db().conn(), &dirs.data) {
             Ok(r) if r != project::Reconciled::default() => tracing::warn!(
@@ -758,6 +760,53 @@ impl CoreHost {
                     domain::provreport::project_report(db.conn(), &title, csm::now_ms())
                 };
                 encode(r.map_err(|_| internal("Could not write the report."))?)
+            }
+            // Papers: the documents, their versions and each passage's history.
+            "documents.list" => {
+                let db = core.project_db().ok_or_else(no_project)?;
+                encode(
+                    domain::documents::list(db.conn())
+                        .map_err(|_| internal("Could not read the documents."))?,
+                )
+            }
+            "document.get" | "document.versions" | "document.version" | "segment.history" => {
+                let db = core.project_db().ok_or_else(no_project)?;
+                let id: Id<kinds::Document> = args["document_id"]
+                    .as_str()
+                    .and_then(|s| s.parse().ok())
+                    .ok_or_else(|| {
+                        ErrorEnvelope::new(ErrorCode::ValidationPayload, "Which document?", "query")
+                    })?;
+                let read = |_| internal("Could not read the document.");
+                let missing =
+                    || ErrorEnvelope::new(ErrorCode::NotFoundRecord, "That does not exist.", "query");
+                match name {
+                    "document.get" => encode(
+                        domain::documents::get(db.conn(), id)
+                            .map_err(read)?
+                            .ok_or_else(missing)?,
+                    ),
+                    "document.versions" => encode(domain::documents::versions(db.conn(), id).map_err(read)?),
+                    "document.version" => {
+                        let rev = args["revision"].as_u64().ok_or_else(|| {
+                            ErrorEnvelope::new(ErrorCode::ValidationPayload, "Which version?", "query")
+                        })?;
+                        encode(
+                            domain::documents::version(db.conn(), id, rev)
+                                .map_err(read)?
+                                .ok_or_else(missing)?,
+                        )
+                    }
+                    _ => {
+                        let seg = args["segment_id"]
+                            .as_str()
+                            .filter(|s| s.parse::<Id<kinds::Segment>>().is_ok())
+                            .ok_or_else(|| {
+                                ErrorEnvelope::new(ErrorCode::ValidationPayload, "Which passage?", "query")
+                            })?;
+                        encode(domain::documents::segment_history(db.conn(), id, seg).map_err(read)?)
+                    }
+                }
             }
             // Recompute the project's record (hash chain) and say where it breaks, if anywhere.
             "record.verify" => {
