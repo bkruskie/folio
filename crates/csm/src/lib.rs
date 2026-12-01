@@ -9,6 +9,7 @@
 //! so the UI cannot drift from the core.
 
 pub mod asset;
+pub mod document;
 pub mod envelope;
 pub mod error;
 pub mod fileintel;
@@ -22,6 +23,12 @@ pub mod settings;
 pub mod task;
 
 pub use asset::{AssetSummary, AssetText, ExtractionState, Retention, TextLocator, TextSegment};
+pub use document::{
+    ChangeOrigin, CreateDocument, DocumentSettings, DocumentStatus, DocumentStyle, DocumentSummary,
+    DocumentVersionSummary, DocumentVersionView, DocumentView, InternalPasteSource, RenameDocument,
+    RestoreDocument, SaveDocument, SegmentChange, SegmentHistory, SegmentOriginReport, SegmentVersion,
+    SetDocumentSettings,
+};
 pub use envelope::{
     Actor, CommandEnvelope, EventDelivery, EventEnvelope, Revision, Target, CONTRACT_VERSION,
 };
