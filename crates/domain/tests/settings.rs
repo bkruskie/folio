@@ -68,7 +68,7 @@ fn defaults_before_anything_is_saved() {
     let fx = Fx::new();
     let core = fx.core();
     let s = current(&core);
-    assert_eq!(s.theme, ThemePreference::Dark);
+    assert_eq!(s.theme, ThemePreference::Light);
     assert_eq!(s.motion, MotionPreference::System);
     assert_eq!(s.revision, Revision(0));
 }

@@ -36,5 +36,9 @@
 | [0032](0032-citation-formatting-check-and-export.md) | Citation styles, the six-step citation check, paper export | accepted (built, first slice) |
 | [0033](0033-local-assistant-grounding.md) | Local assistant: adapters, recorded sessions, checked grounding, suggestion lifecycle | accepted (built, first slice) |
 | [0034](0034-glass-screen.md) | Glass Screen: pictures, OCR, vision model, figures in three layers | accepted (built, first slice) |
+| [0035](0035-wiring-the-assistant-glass-screen-editor-and-capture.md) | Wiring: honest AI statement, vision sessions, inserting suggestions, paste matching, Capture status | accepted (built) |
+| [0036](0036-research-maps.md) | Evidence, argument and source maps; contribution timeline | accepted (built, first slice) |
+| [0037](0037-export-fonts-page-notes-links-lists.md) | Export: embedded fonts, notes per page, links, Word lists, PNG alpha | accepted (built) |
+| [0038](0038-folio-theme-and-layout.md) | Folio tokens, dark theme with light pages, writing mode, panels | accepted (built) |
 
 ADRs 0001–0022 and 0026 were written for Blueprint and carry over with its code. ADR-0001 says "Windows first"; Folio targets Windows, macOS and Linux (owner decision, 1 Dec 2026) and needs an amendment.

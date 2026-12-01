@@ -16,6 +16,7 @@ import { assistantFrom, type AssistantApi } from "./data/assistant.ts";
 import { visionFrom, type VisionApi } from "./data/vision.ts";
 import { mapsFrom, type MapsApi } from "./data/maps.ts";
 import { watchStateMotion } from "./motion/watch.ts";
+import { startAppearance } from "./app/appearance.ts";
 
 const root = document.getElementById("root");
 if (!root) throw new Error("missing #root");
@@ -52,6 +53,7 @@ if (core.kind === "connected") {
 }
 
 watchStateMotion(document.body);
+void startAppearance(settings);
 
 createRoot(root).render(
   <StrictMode>

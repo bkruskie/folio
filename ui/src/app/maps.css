@@ -1,4 +1,5 @@
-/* Research maps. Text colours keep 4.5:1 on white and on the cream panel (checked in
+/* Research maps. The drawing and details are light islands in dark mode (tokens.json), so the
+   drawn colours below stay on a light page. Text colours keep 4.5:1 on white and on the cream panel (checked in
    Maps.test.tsx); suggestions are dashed, never told apart by colour alone. */
 .fo-maps .fo-ins-body { padding: 12px 14px; }
 .fo-map-wrap { display: flex; flex-direction: column; gap: 10px; }
@@ -6,29 +7,29 @@
 .fo-map-problem { background: var(--fo-danger-bg); color: var(--fo-danger); border-radius: 8px; padding: 6px 10px; margin: 0 0 8px; }
 .fo-map-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12px; color: var(--fo-ink); }
 .fo-map-legend li { display: inline-flex; align-items: center; gap: 6px; }
-.fo-map-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #7a4510; }
+.fo-map-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--fo-warn); }
 .fo-map-cols { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
 @media (max-width: 1100px) { .fo-map-cols { grid-template-columns: 1fr; } }
-.fo-map-scroll { overflow: auto; max-height: 70vh; background: #fffdf9; border: 1px solid var(--fo-line); border-radius: 8px; }
+.fo-map-scroll { overflow: auto; max-height: 70vh; background: var(--fo-paper); border: 1px solid var(--fo-line); border-radius: 8px; }
 .fo-map-svg { display: block; font: 12.5px/1.3 Inter, "IBM Plex Sans", system-ui, sans-serif; }
-.fo-map-coltitle { font-size: 11px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; fill: #5f5850; }
+.fo-map-coltitle { font-size: 11px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; fill: var(--fo-muted); }
 .fo-map-edge { opacity: .85; }
 .fo-map-edge[data-lit="dim"] { opacity: .22; }
 .fo-map-edge[data-lit="true"] { opacity: 1; stroke-width: 3; }
 .fo-map-node { cursor: pointer; outline: none; }
-.fo-map-box { fill: #ffffff; stroke: #b3a792; stroke-width: 1.2; }
-.fo-map-node[data-kind="claim"] .fo-map-box { fill: #eef3f9; stroke: #24496f; }
-.fo-map-node[data-kind="source"] .fo-map-box, .fo-map-node[data-kind="file"] .fo-map-box { fill: #f1f6ee; stroke: #24501f; }
-.fo-map-node[data-kind="document"] .fo-map-box { fill: #f6f1e7; stroke: #5f5850; }
-.fo-map-node[data-kind="section"] .fo-map-box { fill: #ffffff; stroke: #5f5850; }
-.fo-map-node[data-alert="true"] .fo-map-box { stroke: #7a2418; stroke-width: 2; }
-.fo-map-node[data-basis="suggested"] .fo-map-box { fill: #fdf7ee; }
+.fo-map-box { fill: var(--fo-sheet); stroke: var(--fo-line-strong); stroke-width: 1.2; }
+.fo-map-node[data-kind="claim"] .fo-map-box { fill: var(--fo-info-bg); stroke: var(--fo-info); }
+.fo-map-node[data-kind="source"] .fo-map-box, .fo-map-node[data-kind="file"] .fo-map-box { fill: var(--fo-ok-bg); stroke: var(--fo-ok); }
+.fo-map-node[data-kind="document"] .fo-map-box { fill: var(--fo-sunken); stroke: var(--fo-muted); }
+.fo-map-node[data-kind="section"] .fo-map-box { fill: var(--fo-sheet); stroke: var(--fo-muted); }
+.fo-map-node[data-alert="true"] .fo-map-box { stroke: var(--fo-danger); stroke-width: 2; }
+.fo-map-node[data-basis="suggested"] .fo-map-box { fill: var(--fo-warn-bg); }
 .fo-map-node:hover .fo-map-box { stroke-width: 2; }
-.fo-map-node:focus-visible .fo-map-box, .fo-map-node[data-focused="true"] .fo-map-box { stroke: #2e5a88; stroke-width: 3; }
-.fo-map-gapdot { fill: #7a4510; }
-.fo-map-label { fill: #2a2724; font-size: 12.5px; }
-.fo-map-meta { fill: #5f5850; font-size: 11px; }
-.fo-map-details { background: #fff; border: 1px solid var(--fo-line); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; }
+.fo-map-node:focus-visible .fo-map-box, .fo-map-node[data-focused="true"] .fo-map-box { stroke: var(--fo-focus); stroke-width: 3; }
+.fo-map-gapdot { fill: var(--fo-warn); }
+.fo-map-label { fill: var(--fo-ink); font-size: 12.5px; }
+.fo-map-meta { fill: var(--fo-muted); font-size: 11px; }
+.fo-map-details { background: var(--fo-sheet); border: 1px solid var(--fo-line); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; }
 .fo-map-details .fo-label { padding: 4px 0 0; }
 .fo-map-words { margin: 0; font: 14px/1.5 "Source Serif 4", Georgia, serif; }
 .fo-map-details p { margin: 0; }
@@ -36,7 +37,7 @@
 .fo-map-links { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .fo-map-links .fo-link { font-size: 12.5px; text-align: left; }
 .fo-map-verb { font-weight: 600; }
-.fo-tl-lane { stroke: #e2dacb; stroke-width: 1; }
+.fo-tl-lane { stroke: var(--fo-line); stroke-width: 1; }
 .fo-tl-item { cursor: pointer; outline: none; }
-.fo-tl-item:focus-visible rect, .fo-tl-item[data-focused="true"] rect { stroke: #2e5a88; stroke-width: 3; }
+.fo-tl-item:focus-visible rect, .fo-tl-item[data-focused="true"] rect { stroke: var(--fo-focus); stroke-width: 3; }
 .fo-map-focus { margin: 0; min-height: 1.5em; font-size: 12.5px; }

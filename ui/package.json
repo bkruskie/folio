@@ -8,7 +8,7 @@
     "build": "tsc --noEmit -p . && vite build",
     "typecheck": "tsc --noEmit -p .",
     "tokens": "node scripts/tokens.mjs",
-    "check": "node scripts/tokens.mjs --check && node scripts/check-motion.mjs",
+    "check": "node scripts/tokens.mjs --check && node scripts/check-colours.mjs && node scripts/check-motion.mjs",
     "test": "vitest run && node --experimental-strip-types --no-warnings --test src/data/eventClient.test.ts",
     "contracts": "cd .. && cargo test -p csm export_bindings",
     "screens": "node e2e/screens.mjs",

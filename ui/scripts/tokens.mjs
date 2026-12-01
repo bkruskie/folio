@@ -1,16 +1,21 @@
-// Build design tokens and check contrast (T1.8).
+// Build Folio's design tokens and check their contrast in both themes.
 //   node scripts/tokens.mjs          -> writes src/tokens/tokens.css and src/tokens/tokens.ts
 //   node scripts/tokens.mjs --check  -> verifies contrast and that generated files are current; exit 1 on failure
+//
+// Themes: light is the default (warm cream). Dark applies with <html data-theme="dark">, or with no
+// data-theme attribute when the OS prefers dark ("system"). <html data-theme="light"> forces light.
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const t = JSON.parse(readFileSync(join(root, "tokens/tokens.json"), "utf8"));
+const THEMES = ["light", "dark"];
 
 // ---- contrast (WCAG 2.x relative luminance) ------------------------------------------
 function rgb(c) {
   const h = c.replace("#", "");
+  if (!/^[0-9a-fA-F]{6}$/.test(h)) throw new Error(`contrast needs an opaque #RRGGBB colour, got ${c}`);
   return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
 }
 function lum(c) {
@@ -22,137 +27,124 @@ export function ratio(a, b) {
   const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
   return (x + 0.05) / (y + 0.05);
 }
+
 function checkContrast() {
   const failures = [];
-  let checked = 0;
-  for (const theme of Object.keys(t.color)) {
+  const rows = [];
+  const k = t.contrast;
+  const test = (label, fg, bg, min) => {
+    if (!fg || !bg) { failures.push(`${label}: unknown token`); return; }
+    const r = ratio(fg, bg);
+    rows.push([label, r]);
+    if (r < min) failures.push(`${label} = ${r.toFixed(2)}:1 (needs ${min}:1)`);
+  };
+  // Both themes carry exactly the same roles (a theme is a token swap).
+  const keys = Object.keys(t.color.light).join(",");
+  for (const theme of THEMES) {
+    if (!t.color[theme]) { failures.push(`no ${theme} theme`); continue; }
+    if (Object.keys(t.color[theme]).join(",") !== keys) failures.push(`${theme}: colour roles differ from light`);
+  }
+  for (const theme of THEMES) {
     const c = t.color[theme];
-    const pairs = [];
-    for (const fg of t.contrast.foregrounds) for (const bg of t.contrast.backgrounds) pairs.push([fg, bg]);
-    pairs.push(...t.contrast.extraPairs);
-    for (const [fg, bg] of pairs) {
-      const r = ratio(c[fg], c[bg]);
-      checked += 1;
-      if (r < t.contrast.minimum) failures.push(`${theme}: ${fg} on ${bg} = ${r.toFixed(2)}:1`);
-    }
+    for (const fg of k.text) for (const bg of k.surfaces) test(`${theme}: ${fg} on ${bg}`, c[fg], c[bg], k.minimum);
+    for (const [fg, bg] of k.pairs) test(`${theme}: ${fg} on ${bg}`, c[fg], c[bg], k.minimum);
+    for (const [fg, bg] of k.nonText) test(`${theme}: ${fg} (non-text) on ${bg}`, c[fg], c[bg], k.nonTextMinimum);
+    // Light islands: light text roles on this theme's sheet.
+    const light = t.color.light;
+    const islandBg = (name) => (t.island.keep.includes(name) ? c[name] : light[name]);
+    for (const fg of k.islandText) test(`${theme} island: ${fg} on sheet`, light[fg], islandBg("sheet"), k.minimum);
+    for (const [fg, bg] of k.islandPairs) test(`${theme} island: ${fg} on ${bg}`, light[fg], islandBg(bg), k.minimum);
   }
-  // Equipment materials: pairs inside each set, and core colours drawn on equipment surfaces.
-  for (const [material, schemes] of Object.entries(t.equipment)) {
-    for (const [scheme, eq] of Object.entries(schemes)) {
-      const core = t.color[scheme];
-      const pairs = [
-        ...t.contrast.equipmentPairs.map(([fg, bg]) => [fg, eq[fg], bg, eq[bg]]),
-        ...t.contrast.equipmentCross.map(([fg, bg]) => [fg, core[fg], bg, eq[bg]]),
-      ];
-      for (const [fgName, fg, bgName, bg] of pairs) {
-        if (!fg || !bg) { failures.push(`${material}/${scheme}: unknown token in pair ${fgName} on ${bgName}`); continue; }
-        const r = ratio(fg, bg);
-        checked += 1;
-        if (r < t.contrast.minimum) failures.push(`${material}/${scheme}: ${fgName} on ${bgName} = ${r.toFixed(2)}:1`);
-      }
-    }
-  }
-  // Every material set carries exactly the same keys, in both schemes (a theme is a token swap).
-  const keys = Object.keys(t.equipment[t.materials.default].dark).join(",");
-  for (const [material, schemes] of Object.entries(t.equipment)) {
-    for (const scheme of Object.keys(t.color)) {
-      if (!schemes[scheme]) failures.push(`${material}: no ${scheme} set`);
-      else if (Object.keys(schemes[scheme]).join(",") !== keys) failures.push(`${material}/${scheme}: keys differ from ${t.materials.default}/dark`);
-    }
-  }
-  return { failures, checked };
+  return { failures, checked: rows.length, rows };
 }
 
 // ---- generation ---------------------------------------------------------------------
+const vars = (obj, prefix, skip = []) =>
+  Object.entries(obj).filter(([k]) => !skip.includes(k)).map(([k, v]) => `  --${prefix}${k}: ${v};`).join("\n");
+const indent = (text, by) => text.split("\n").map((l) => (l ? by + l : l)).join("\n");
+
 function css() {
-  const vars = (obj, prefix) => Object.entries(obj).map(([k, v]) => `  --${prefix}${k}: ${v};`).join("\n");
-  const theme = (name) =>
-    [vars(t.color[name], "c-"), vars(t.elevation[name], "elev-")].join("\n");
   const shared = [
-    vars(t.space, "space-"),
-    vars(t.radius, "radius-"),
-    vars(t.font, "font-"),
+    vars(t.space, "fo-space-"),
+    vars(t.radius, "fo-radius-"),
+    vars(t.font, "fo-font-"),
     ...Object.entries(t.type).map(
-      ([k, [size, lh, w]]) => `  --type-${k}-size: ${size};\n  --type-${k}-line: ${lh};\n  --type-${k}-weight: ${w};`,
+      ([k, [size, lh, w]]) => `  --fo-type-${k}-size: ${size};\n  --fo-type-${k}-line: ${lh};\n  --fo-type-${k}-weight: ${w};`,
     ),
     ...Object.entries(t.motion.duration).map(
       ([k, [enter, exit]]) => `  --motion-${k}: ${enter}ms;\n  --motion-${k}-exit: ${exit}ms;`,
     ),
     vars(t.motion.easing, "ease-"),
   ].join("\n");
-  // Equipment materials: `--eq-*`. The default material applies with no attribute; another built
-  // material applies with <html data-material="name">. Light follows the same rules as colours.
-  const indent = (text, by) => text.split("\n").map((l) => by + l).join("\n");
-  const equipment = Object.entries(t.equipment).map(([name, schemes]) => {
-    const sel = (extra) => (name === t.materials.default
-      ? [`:root${extra}`, `:root${extra}[data-material="${name}"]`]
-      : [`:root${extra}[data-material="${name}"]`]).join(", ");
-    return `${sel("")} {
-${vars(schemes.dark, "eq-")}
-}
-${sel('[data-theme="light"]')} {
-${vars(schemes.light, "eq-")}
-}
-@media (prefers-color-scheme: light) {
-  ${sel(":not([data-theme])")} {
-${indent(vars(schemes.light, "eq-"), "  ")}
-  }
-}`;
-  }).join("\n");
+  const theme = (name) => [vars(t.color[name], "fo-"), vars(t.elevation[name], "fo-elev-")].join("\n");
+  const island = t.island.selectors.join(", ");
+  const islandBody = [
+    "  color-scheme: light;",
+    vars(t.color.light, "fo-", t.island.keep),
+    "  color: var(--fo-ink);",
+  ].join("\n");
   return `/* GENERATED from tokens/tokens.json by scripts/tokens.mjs. Do not edit. */
 :root {
 ${shared}
 }
-/* Dark is the default and the primary theme. */
-:root, :root[data-theme="dark"] {
-  color-scheme: dark;
-${theme("dark")}
-}
-:root[data-theme="light"] {
+/* Light (warm cream) is the default theme. */
+:root, :root[data-theme="light"] {
   color-scheme: light;
 ${theme("light")}
 }
-/* "Follow Windows": no data-theme attribute set. */
-@media (prefers-color-scheme: light) {
+:root[data-theme="dark"] {
+  color-scheme: dark;
+${theme("dark")}
+}
+/* Theme "system": no data-theme attribute, so the OS preference decides. */
+@media (prefers-color-scheme: dark) {
   :root:not([data-theme]) {
-    color-scheme: light;
-${theme("light").replaceAll("\n  ", "\n    ").replace(/^ {2}/, "    ")}
+    color-scheme: dark;
+${indent(theme("dark"), "  ")}
   }
 }
-${equipment}
+/* Light islands: the paper stays a light page in dark mode. */
+:root[data-theme="dark"] :is(${island}) {
+${islandBody}
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) :is(${island}) {
+${indent(islandBody, "  ")}
+  }
+}
 `;
 }
 
 function ts() {
-  const names = Object.keys(t.color.dark);
+  const names = Object.keys(t.color.light);
   return `// GENERATED from tokens/tokens.json by scripts/tokens.mjs. Do not edit.
+export const themes = ${JSON.stringify(THEMES)} as const;
+export type Theme = (typeof themes)[number];
 export const colorTokens = ${JSON.stringify(names)} as const;
 export type ColorToken = (typeof colorTokens)[number];
+export const colors = ${JSON.stringify(t.color)} as const;
+/** Elements that stay a light page in dark mode. */
+export const lightIslands = ${JSON.stringify(t.island.selectors)} as const;
 export const motionDurations = ${JSON.stringify(t.motion.duration)} as const;
 export type MotionDuration = keyof typeof motionDurations;
 export const easings = ${JSON.stringify(t.motion.easing)} as const;
 export type Easing = keyof typeof easings;
-export const colors = ${JSON.stringify(t.color)} as const;
-/** Equipment materials: "built" have token sets; "planned" are reserved names without one yet. */
-export const materials = ${JSON.stringify({ default: t.materials.default, built: Object.keys(t.equipment), planned: t.materials.planned })} as const;
-export type Material = (typeof materials.built)[number];
-export const equipmentTokens = ${JSON.stringify(Object.keys(t.equipment[t.materials.default].dark))} as const;
-export type EquipmentToken = (typeof equipmentTokens)[number];
 `;
 }
 
 const out = { "src/tokens/tokens.css": css(), "src/tokens/tokens.ts": ts() };
-const { failures, checked } = checkContrast();
+const { failures, checked, rows } = checkContrast();
+if (process.argv.includes("--report")) for (const [l, r] of rows) console.log(`${r.toFixed(2).padStart(6)}  ${l}`);
 if (process.argv.includes("--check")) {
-  let stale = [];
+  const stale = [];
   for (const [p, content] of Object.entries(out)) {
     let current = "";
     try { current = readFileSync(join(root, p), "utf8"); } catch { /* missing */ }
     if (current !== content) stale.push(p);
   }
   if (stale.length) console.error(`Generated token files are out of date: ${stale.join(", ")}. Run npm run tokens.`);
-  if (failures.length) console.error(`Contrast failures (minimum ${t.contrast.minimum}:1):\n  ${failures.join("\n  ")}`);
-  console.log(`Checked ${checked} colour pairs; ${failures.length} below ${t.contrast.minimum}:1.`);
+  if (failures.length) console.error(`Contrast failures:\n  ${failures.join("\n  ")}`);
+  console.log(`Checked ${checked} colour pairs in ${THEMES.join(" and ")}; ${failures.length} below the minimum.`);
   process.exit(stale.length || failures.length ? 1 : 0);
 } else {
   mkdirSync(join(root, "src/tokens"), { recursive: true });

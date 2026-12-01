@@ -4,5 +4,5 @@
 .fo-capture-switch { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--fo-ink); }
 .fo-capture-switch input { accent-color: var(--fo-accent); width: 16px; height: 16px; }
 .fo-capture-code { font-size: 13px; color: var(--fo-ink); }
-.fo-capture-code strong { font: 600 16px/1 ui-monospace, monospace; letter-spacing: 2px; color: var(--fo-info); }
+.fo-capture-code strong { font: 600 16px/1 var(--fo-font-mono); letter-spacing: 2px; color: var(--fo-info); }
 .fo-capture-problem { color: var(--fo-danger); font-size: 12px; }
