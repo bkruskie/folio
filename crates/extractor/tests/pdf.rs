@@ -169,7 +169,7 @@ fn damaged_pdfs_never_crash_the_parent() {
                     verify(&text, &segments).expect("whatever is accepted has exact locators");
                     extracted += 1;
                 }
-                Ok(Response::Refused { .. }) => refused += 1,
+                Ok(Response::Refused { .. } | Response::Rendered { .. }) => refused += 1,
                 Err(_) => stopped += 1,
             },
             // A crash or limit inside the child is contained and reported.

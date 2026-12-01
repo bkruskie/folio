@@ -7,7 +7,11 @@
 //! * **stdout**: one JSON [`Response`]. Exit code 0 even for "this file has no extractable text";
 //!   a non-zero exit means the extractor itself failed (crash, limit, bad request).
 //!
-//! Supported: `text/plain`, `text/markdown`, `application/json` (checked to be valid JSON), and `application/pdf` through PDFium (ADR-0019). The
+//! Supported: `text/plain`, `text/markdown`, `application/json` (checked to be valid JSON),
+//! images (`image/png`, `image/jpeg`, `image/webp`: decoded here with size limits, giving their
+//! dimensions and a thumbnail; their text comes from OCR in the parent), and `application/pdf`
+//! through PDFium (ADR-0019), which also lists the images on each page as figure regions and can
+//! render one page to PNG (`mode: "render_page"`) for OCR and figure capture. The
 //! PDFium library is loaded only from the path the parent passes in the request (the verified copy
 //! bundled with Folio), never from a search path.
 //!
@@ -34,6 +38,70 @@ pub struct Request {
     /// Full path of the PDFium library to use for PDFs.
     #[serde(default)]
     pub pdfium: Option<String>,
+    /// `extract` (default) or `render_page` (PDF only: one page as PNG).
+    #[serde(default)]
+    pub mode: Option<String>,
+    /// For `render_page`: the 1-based page.
+    #[serde(default)]
+    pub page: Option<u32>,
+    /// For `render_page`: the longest side in pixels (capped).
+    #[serde(default)]
+    pub max_px: Option<u32>,
+}
+
+/// Largest image accepted, in pixels per side and in total (decompression-bomb guard).
+pub const MAX_IMAGE_SIDE: u32 = 16_384;
+pub const MAX_IMAGE_PIXELS: u64 = 100_000_000;
+/// Thumbnails fit in this square.
+pub const THUMBNAIL_PX: u32 = 320;
+/// Largest rendered page side.
+pub const MAX_RENDER_PX: u32 = 4_000;
+/// Most figure regions listed for one PDF.
+pub const MAX_FIGURES: usize = 2_000;
+
+/// What an image is, read from its own bytes (observed).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ImageInfo {
+    /// `png`, `jpeg` or `webp`, from decoding, not the file name.
+    pub format: String,
+    pub width: u32,
+    pub height: u32,
+    /// A PNG thumbnail (longest side at most 320 px), base64.
+    pub thumbnail_png: String,
+}
+
+/// An image placed on a PDF page: where it is, as fractions of the page (origin top left).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+pub struct FigureRegion {
+    pub page: u32,
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+/// Everything one extraction found.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Extraction {
+    pub text: String,
+    pub segments: Vec<Segment>,
+    pub image: Option<ImageInfo>,
+    pub figures: Vec<FigureRegion>,
+}
+
+/// Why nothing was extracted: a sentence for the student, and a code the parent can act on
+/// (`no_text_layer` with the page count: the parent may run OCR on rendered pages).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refusal {
+    pub reason: String,
+    pub code: Option<String>,
+    pub pages: Option<u32>,
+}
+
+impl From<String> for Refusal {
+    fn from(reason: String) -> Self {
+        Self { reason, code: None, pages: None }
+    }
 }
 
 /// Most pages read from one PDF.
@@ -45,16 +113,34 @@ pub struct Segment {
     pub locator: TextLocator,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum Response {
     Extracted {
         version: u32,
         text: String,
         segments: Vec<Segment>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        image: Option<ImageInfo>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        figures: Vec<FigureRegion>,
     },
     /// The file was read, but text could not be extracted (user-facing reason).
-    Refused { version: u32, reason: String },
+    Refused {
+        version: u32,
+        reason: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        code: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pages: Option<u32>,
+    },
+    /// One PDF page rendered as PNG (`mode: "render_page"`).
+    Rendered {
+        version: u32,
+        png: String,
+        width: u32,
+        height: u32,
+    },
 }
 
 /// Extract text in-process from text formats (no PDFium needed).
@@ -68,6 +154,26 @@ pub fn extract_with(
     bytes: &[u8],
     pdfium: Option<&std::path::Path>,
 ) -> Result<(String, Vec<Segment>), String> {
+    extract_full(media_type, bytes, pdfium)
+        .map(|x| (x.text, x.segments))
+        .map_err(|r| r.reason)
+}
+
+/// Everything an extraction finds: text, segments, and for images and PDFs what they show.
+pub fn extract_full(media_type: &str, bytes: &[u8], pdfium: Option<&std::path::Path>) -> Result<Extraction, Refusal> {
+    if media_type.starts_with("image/") {
+        let info = image_info(media_type, bytes)?;
+        return Ok(Extraction { image: Some(info), ..Default::default() });
+    }
+    if media_type == "application/pdf" {
+        let lib = pdfium.ok_or_else(|| Refusal::from("PDF support files are missing from this installation.".to_string()))?;
+        return pdf(bytes, lib);
+    }
+    let (text, segments) = extract_text(media_type, bytes)?;
+    Ok(Extraction { text, segments, ..Default::default() })
+}
+
+fn extract_text(media_type: &str, bytes: &[u8]) -> Result<(String, Vec<Segment>), String> {
     match media_type {
         "text/plain" | "text/markdown" => {
             let raw = std::str::from_utf8(bytes).map_err(|_| "This file is not UTF-8 text.".to_string())?;
@@ -90,58 +196,43 @@ pub fn extract_with(
             let segments = segment(&text, false)?;
             Ok((text, segments))
         }
-        "application/pdf" => {
-            let lib =
-                pdfium.ok_or_else(|| "PDF support files are missing from this installation.".to_string())?;
-            pdf(bytes, lib)
-        }
         _ => Err("This file type has no text extractor.".into()),
     }
 }
 
 /// PDF: each page's text layer, pages joined by a blank line so no segment spans two pages.
-fn pdf(bytes: &[u8], lib: &std::path::Path) -> Result<(String, Vec<Segment>), String> {
-    use pdfium_render::prelude::*;
-    // PDFium can be bound once per process (pdfium-render keeps the bindings globally), so the
-    // bound library is kept for the life of the process. In the app every extraction is its own
-    // process, so this binds exactly once per file.
-    static PDFIUM: std::sync::OnceLock<Result<(std::path::PathBuf, Pdfium), String>> =
-        std::sync::OnceLock::new();
-    static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    let _guard = ONE_AT_A_TIME
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let bound = PDFIUM.get_or_init(|| {
-        Pdfium::bind_to_library(lib)
-            .map(|b| (lib.to_path_buf(), Pdfium::new(b)))
-            .map_err(|_| "PDF support files could not be loaded.".to_string())
-    });
-    let pdfium = match bound {
-        Ok((path, p)) if path == lib => p,
-        Ok(_) => return Err("A different PDF library is already loaded in this process.".into()),
-        Err(e) => return Err(e.clone()),
-    };
+fn pdf(bytes: &[u8], lib: &std::path::Path) -> Result<Extraction, Refusal> {
+    let pdfium = bind(lib)?;
     let doc = pdfium
         .load_pdf_from_byte_slice(bytes, None)
-        .map_err(|_| "This PDF could not be read. It may be damaged or password-protected.".to_string())?;
+        .map_err(|_| Refusal::from("This PDF could not be read. It may be damaged or password-protected.".to_string()))?;
     let pages = doc.pages();
     if pages.len() as usize > MAX_PDF_PAGES {
-        return Err(format!(
+        return Err(Refusal::from(format!(
             "This PDF has more than {MAX_PDF_PAGES} pages, the current limit."
-        ));
+        )));
     }
     let mut page_texts = Vec::with_capacity(pages.len() as usize);
-    for page in pages.iter() {
+    let mut figures = Vec::new();
+    for (i, page) in pages.iter().enumerate() {
         let t = page.text().map(|t| t.all()).unwrap_or_default();
         page_texts.push(normalise(&t).trim_end().to_string());
+        figures.extend(page_figures(&page, i as u32 + 1, MAX_FIGURES.saturating_sub(figures.len())));
     }
     if page_texts.iter().all(|t| t.trim().is_empty()) {
-        return Err(
-            "This PDF has no text layer (it may be a scanned image). Text recognition is not available yet."
+        return Err(Refusal {
+            reason: "This PDF has no text layer (it may be a scanned image). Text recognition is not available."
                 .into(),
-        );
+            code: Some("no_text_layer".into()),
+            pages: Some(page_texts.len() as u32),
+        });
     }
-    // Page i starts at char starts[i].
+    let (text, segments) = join_pages(&page_texts)?;
+    Ok(Extraction { text, segments, image: None, figures })
+}
+
+/// Join page texts with a blank line so no segment spans two pages; each segment gets its page.
+pub fn join_pages(page_texts: &[String]) -> Result<(String, Vec<Segment>), String> {
     let mut text = String::new();
     let mut starts = Vec::with_capacity(page_texts.len());
     let mut count = 0usize;
@@ -161,6 +252,136 @@ fn pdf(bytes: &[u8], lib: &std::path::Path) -> Result<(String, Vec<Segment>), St
         s.locator.page = Some(page as u32 + 1);
     }
     Ok((text, segments))
+}
+
+/// The images placed on one page, as fractions of the page with the origin at the top left.
+fn page_figures(page: &pdfium_render::prelude::PdfPage<'_>, number: u32, room: usize) -> Vec<FigureRegion> {
+    use pdfium_render::prelude::*;
+    let (pw, ph) = (page.width().value, page.height().value);
+    if pw <= 0.0 || ph <= 0.0 || room == 0 {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    for obj in page.objects().iter() {
+        if out.len() >= room {
+            break;
+        }
+        if obj.object_type() != PdfPageObjectType::Image {
+            continue;
+        }
+        let Ok(b) = obj.bounds() else { continue };
+        let (l, r, t, bo) = (b.left().value, b.right().value, b.top().value, b.bottom().value);
+        let clamp = |v: f32| v.clamp(0.0, 1.0);
+        let (x, y) = (clamp(l / pw), clamp(1.0 - t / ph));
+        let (x2, y2) = (clamp(r / pw), clamp(1.0 - bo / ph));
+        if x2 > x && y2 > y {
+            out.push(FigureRegion { page: number, x, y, w: x2 - x, h: y2 - y });
+        }
+    }
+    out
+}
+
+/// PDFium, bound once per process from the verified path.
+fn bind(lib: &std::path::Path) -> Result<&'static pdfium_render::prelude::Pdfium, Refusal> {
+    use pdfium_render::prelude::*;
+    // PDFium can be bound once per process (pdfium-render keeps the bindings globally), so the
+    // bound library is kept for the life of the process. In the app every extraction is its own
+    // process, so this binds exactly once per file.
+    static PDFIUM: std::sync::OnceLock<Result<(std::path::PathBuf, Pdfium), String>> =
+        std::sync::OnceLock::new();
+    static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = ONE_AT_A_TIME
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let bound = PDFIUM.get_or_init(|| {
+        Pdfium::bind_to_library(lib)
+            .map(|b| (lib.to_path_buf(), Pdfium::new(b)))
+            .map_err(|_| "PDF support files could not be loaded.".to_string())
+    });
+    match bound {
+        Ok((path, p)) if path == lib => Ok(p),
+        Ok(_) => Err(Refusal::from("A different PDF library is already loaded in this process.".to_string())),
+        Err(e) => Err(Refusal::from(e.clone())),
+    }
+}
+
+/// One PDF page as PNG, its longest side at most `max_px` (capped at 4,000).
+pub fn render_page(bytes: &[u8], lib: &std::path::Path, page: u32, max_px: u32) -> Result<(Vec<u8>, u32, u32), String> {
+    use pdfium_render::prelude::*;
+    let pdfium = bind(lib).map_err(|r| r.reason)?;
+    let doc = pdfium
+        .load_pdf_from_byte_slice(bytes, None)
+        .map_err(|_| "This PDF could not be read.".to_string())?;
+    let pages = doc.pages();
+    if page == 0 || page as usize > pages.len() as usize {
+        return Err("That page is not in this PDF.".into());
+    }
+    let p = pages.get((page - 1) as i32).map_err(|_| "That page could not be read.".to_string())?;
+    let px = max_px.clamp(64, MAX_RENDER_PX) as i32;
+    let cfg = PdfRenderConfig::new().set_maximum_width(px).set_maximum_height(px);
+    let img = p
+        .render_with_config(&cfg)
+        .map_err(|_| "That page could not be drawn.".to_string())?
+        .as_image()
+        .map_err(|_| "That page could not be drawn.".to_string())?;
+    let (w, h) = (img.width(), img.height());
+    let mut out = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut out, image::ImageFormat::Png)
+        .map_err(|_| "That page could not be encoded.".to_string())?;
+    Ok((out.into_inner(), w, h))
+}
+
+/// Decode an image under strict limits and describe it. Nothing but its pixels is trusted.
+pub fn image_info(media_type: &str, bytes: &[u8]) -> Result<ImageInfo, String> {
+    use base64::Engine;
+    use image::ImageReader;
+    let format = match media_type {
+        "image/png" => image::ImageFormat::Png,
+        "image/jpeg" => image::ImageFormat::Jpeg,
+        "image/webp" => image::ImageFormat::WebP,
+        _ => return Err("This image type is not supported.".into()),
+    };
+    let guessed = image::guess_format(bytes).map_err(|_| "This file is not a picture Folio can read.".to_string())?;
+    if guessed != format {
+        return Err("This file's contents do not match its picture type.".into());
+    }
+    let mut reader = ImageReader::with_format(std::io::Cursor::new(bytes), format);
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(MAX_IMAGE_SIDE);
+    limits.max_image_height = Some(MAX_IMAGE_SIDE);
+    limits.max_alloc = Some(MAX_IMAGE_PIXELS * 4);
+    reader.limits(limits);
+    let (w, h) = reader
+        .into_dimensions()
+        .map_err(|_| "This picture could not be read. It may be damaged.".to_string())?;
+    if u64::from(w) * u64::from(h) > MAX_IMAGE_PIXELS {
+        return Err("This picture is larger than 100 megapixels, the current limit.".into());
+    }
+    let mut reader = ImageReader::with_format(std::io::Cursor::new(bytes), format);
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(MAX_IMAGE_SIDE);
+    limits.max_image_height = Some(MAX_IMAGE_SIDE);
+    limits.max_alloc = Some(MAX_IMAGE_PIXELS * 4);
+    reader.limits(limits);
+    let img = reader
+        .decode()
+        .map_err(|_| "This picture could not be read. It may be damaged.".to_string())?;
+    let thumb = img.thumbnail(THUMBNAIL_PX, THUMBNAIL_PX);
+    let mut out = std::io::Cursor::new(Vec::new());
+    thumb
+        .write_to(&mut out, image::ImageFormat::Png)
+        .map_err(|_| "A thumbnail could not be made.".to_string())?;
+    Ok(ImageInfo {
+        format: match format {
+            image::ImageFormat::Png => "png",
+            image::ImageFormat::Jpeg => "jpeg",
+            _ => "webp",
+        }
+        .into(),
+        width: w,
+        height: h,
+        thumbnail_png: base64::engine::general_purpose::STANDARD.encode(out.into_inner()),
+    })
 }
 
 /// The child-process entry point: read a request from `input`, write a response to `output`.
@@ -199,15 +420,45 @@ pub fn serve(mut input: impl Read, mut output: impl Write) -> i32 {
         return fail(&mut output, "input too large");
     }
     let pdfium = req.pdfium.as_deref().map(std::path::Path::new);
-    let response = match extract_with(&req.media_type, &bytes, pdfium) {
-        Ok((text, segments)) => Response::Extracted {
+    if req.mode.as_deref() == Some("render_page") {
+        use base64::Engine;
+        let response = match (pdfium, req.media_type.as_str()) {
+            (Some(lib), "application/pdf") => {
+                match render_page(&bytes, lib, req.page.unwrap_or(1), req.max_px.unwrap_or(1600)) {
+                    Ok((png, width, height)) => Response::Rendered {
+                        version: PROTOCOL_VERSION,
+                        png: base64::engine::general_purpose::STANDARD.encode(png),
+                        width,
+                        height,
+                    },
+                    Err(reason) => Response::Refused { version: PROTOCOL_VERSION, reason, code: None, pages: None },
+                }
+            }
+            _ => Response::Refused {
+                version: PROTOCOL_VERSION,
+                reason: "Only PDF pages can be drawn.".into(),
+                code: None,
+                pages: None,
+            },
+        };
+        return match serde_json::to_writer(&mut output, &response) {
+            Ok(()) => 0,
+            Err(_) => 1,
+        };
+    }
+    let response = match extract_full(&req.media_type, &bytes, pdfium) {
+        Ok(x) => Response::Extracted {
             version: PROTOCOL_VERSION,
-            text,
-            segments,
+            text: x.text,
+            segments: x.segments,
+            image: x.image,
+            figures: x.figures,
         },
-        Err(reason) => Response::Refused {
+        Err(r) => Response::Refused {
             version: PROTOCOL_VERSION,
-            reason,
+            reason: r.reason,
+            code: r.code,
+            pages: r.pages,
         },
     };
     match serde_json::to_writer(&mut output, &response) {
@@ -232,11 +483,36 @@ pub fn request_bytes(media_type: &str, file: &[u8]) -> Vec<u8> {
 
 /// Build the stdin bytes for a request, naming the PDFium library to use.
 pub fn request_bytes_with(media_type: &str, file: &[u8], pdfium: Option<&std::path::Path>) -> Vec<u8> {
-    let header = serde_json::to_vec(&Request {
-        version: PROTOCOL_VERSION,
-        media_type: media_type.to_string(),
-        pdfium: pdfium.map(|p| p.to_string_lossy().into_owned()),
-    })
+    request_bytes_for(
+        &Request {
+            version: PROTOCOL_VERSION,
+            media_type: media_type.to_string(),
+            pdfium: pdfium.map(|p| p.to_string_lossy().into_owned()),
+            mode: None,
+            page: None,
+            max_px: None,
+        },
+        file,
+    )
+}
+
+/// Build the stdin bytes to draw one PDF page as PNG.
+pub fn render_request_bytes(file: &[u8], pdfium: &std::path::Path, page: u32, max_px: u32) -> Vec<u8> {
+    request_bytes_for(
+        &Request {
+            version: PROTOCOL_VERSION,
+            media_type: "application/pdf".into(),
+            pdfium: Some(pdfium.to_string_lossy().into_owned()),
+            mode: Some("render_page".into()),
+            page: Some(page),
+            max_px: Some(max_px),
+        },
+        file,
+    )
+}
+
+fn request_bytes_for(req: &Request, file: &[u8]) -> Vec<u8> {
+    let header = serde_json::to_vec(req)
     .unwrap_or_default();
     let mut out = Vec::with_capacity(header.len() + 1 + file.len());
     out.extend_from_slice(&header);
@@ -250,7 +526,9 @@ pub fn parse_response(stdout: &[u8]) -> Result<Response, String> {
     let r: Response = serde_json::from_slice(stdout)
         .map_err(|_| "The extractor returned an unreadable answer.".to_string())?;
     let version = match &r {
-        Response::Extracted { version, .. } | Response::Refused { version, .. } => *version,
+        Response::Extracted { version, .. }
+        | Response::Refused { version, .. }
+        | Response::Rendered { version, .. } => *version,
     };
     if version != PROTOCOL_VERSION {
         return Err("The extractor speaks a different protocol version.".into());
@@ -332,6 +610,49 @@ pub fn sample_pdf(pages: &[&[&str]]) -> Vec<u8> {
         )
         .as_bytes(),
     );
+    out
+}
+
+/// A one-page PDF with optional text lines and a small picture drawn at `rect` (x, y, width,
+/// height in points, PDF coordinates with the origin bottom left). For tests and self-tests.
+pub fn sample_pdf_with_image(lines: &[&str], rect: (f32, f32, f32, f32)) -> Vec<u8> {
+    let (x, y, w, h) = rect;
+    let mut content = String::new();
+    if !lines.is_empty() {
+        content.push_str("BT /F1 12 Tf 72 720 Td 16 TL\n");
+        for l in lines {
+            content.push_str(&format!("({}) Tj T*\n", l.replace('\\', "\\\\").replace('(', "\\(").replace(')', "\\)")));
+        }
+        content.push_str("ET\n");
+    }
+    content.push_str(&format!("q {w} 0 0 {h} {x} {y} cm /Im1 Do Q"));
+    // A 2 x 2 RGB picture: red, green, blue, white.
+    let pixels: [u8; 12] = [255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255];
+    let mut parts: Vec<Vec<u8>> = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [4 0 R] /Count 1 >>".to_vec(),
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> /XObject << /Im1 6 0 R >> >> /Contents 5 0 R >>".to_vec(),
+        format!("<< /Length {} >>\nstream\n{}\nendstream", content.len(), content).into_bytes(),
+    ];
+    let mut img = b"<< /Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Length 12 >>\nstream\n".to_vec();
+    img.extend_from_slice(&pixels);
+    img.extend_from_slice(b"\nendstream");
+    parts.push(img);
+    let mut out = b"%PDF-1.7\n".to_vec();
+    let mut offsets = Vec::new();
+    for (i, o) in parts.iter().enumerate() {
+        offsets.push(out.len());
+        out.extend_from_slice(format!("{} 0 obj\n", i + 1).as_bytes());
+        out.extend_from_slice(o);
+        out.extend_from_slice(b"\nendobj\n");
+    }
+    let xref = out.len();
+    out.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", parts.len() + 1).as_bytes());
+    for off in offsets {
+        out.extend_from_slice(format!("{off:010} 00000 n \n").as_bytes());
+    }
+    out.extend_from_slice(format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n", parts.len() + 1).as_bytes());
     out
 }
 
