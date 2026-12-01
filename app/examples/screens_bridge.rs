@@ -1,0 +1,227 @@
+//! Screens bridge (development and Linux CI only; never shipped).
+//!
+//! Runs the real core (the same `CoreHost`, background work, extractor child process and model
+//! runtime the desktop app runs) and serves the built UI on 127.0.0.1, so the real UI and core
+//! can be driven in a plain browser on machines without WebView2. The page talks to it through
+//! `ui/e2e/tauri-shim.js`, which stands in for the Tauri IPC: `POST /invoke` for the four calls the
+//! app's commands make, `GET /events?after=n` for the events the app would emit.
+//!
+//! The glue below mirrors `app/src/lib.rs` line for line where it matters (execute, query,
+//! fixture import).
+//!
+//! Usage: cargo run -p folio --example screens_bridge -- <data folder> <ui dist> <port file>
+
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
+use std::time::Duration;
+
+use folio_app::host::{CoreHost, DataDirs};
+use folio_app::{extract, fixture_paths, models, CORE_EVENT};
+use serde_json::{json, Value};
+
+struct Events {
+    list: Mutex<Vec<Value>>,
+    cv: Condvar,
+}
+
+static HOST: OnceLock<Arc<CoreHost>> = OnceLock::new();
+static EVENTS: OnceLock<Events> = OnceLock::new();
+
+fn events() -> &'static Events {
+    EVENTS.get_or_init(|| Events {
+        list: Mutex::new(Vec::new()),
+        cv: Condvar::new(),
+    })
+}
+
+fn emit(event: &str, payload: Value) {
+    let e = events();
+    let mut l = e.list.lock().expect("events");
+    let seq = l.len();
+    l.push(json!({ "seq": seq, "event": event, "payload": payload }));
+    e.cv.notify_all();
+}
+
+fn emit_all(ds: Vec<csm::EventDelivery>) {
+    for d in ds {
+        emit(CORE_EVENT, serde_json::to_value(&d).unwrap_or(Value::Null));
+    }
+}
+
+fn main() {
+    if std::env::args().nth(1).as_deref() == Some(extract::EXTRACT_ARG) {
+        let code = extractor::serve(std::io::stdin().lock(), std::io::stdout().lock());
+        std::process::exit(code);
+    }
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let [root, dist, port_file] = &args[..] else {
+        eprintln!("usage: screens_bridge <data folder> <ui dist> <port file>");
+        std::process::exit(2);
+    };
+    let root = PathBuf::from(root);
+    let dist = PathBuf::from(dist);
+    let dirs = DataDirs::under(&root);
+    std::fs::create_dir_all(&dirs.logs).expect("logs");
+    let rt = models::ModelRuntime::new(
+        models::locate_server(None),
+        models::built_manifest(),
+        dirs.logs.clone(),
+    );
+    rt.set_sink(Arc::new(|s: &csm::RuntimeStatus| {
+        emit(
+            folio_app::RUNTIME_EVENT,
+            serde_json::to_value(s).unwrap_or(Value::Null),
+        )
+    }));
+    let host = Arc::new(
+        CoreHost::open(&dirs)
+            .expect("open the app database")
+            .with_runtime(rt),
+    );
+    let _ = HOST.set(host.clone());
+    let notify: Arc<dyn Fn() + Send + Sync> = Arc::new(|| {
+        if let Some(h) = HOST.get() {
+            emit_all(h.drain());
+        }
+    });
+    host.start_background(notify, extract::process_extractor(extract::locate_pdfium(None)))
+        .expect("background");
+
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let port = listener.local_addr().expect("addr").port();
+    std::fs::write(port_file, port.to_string()).expect("port file");
+    eprintln!("screens bridge on http://127.0.0.1:{port}");
+    for stream in listener.incoming().flatten() {
+        let dist = dist.clone();
+        let root = root.clone();
+        std::thread::spawn(move || {
+            if let Err(e) = serve(stream, &dist, &root) {
+                eprintln!("request failed: {e}");
+            }
+        });
+    }
+}
+
+fn serve(mut s: TcpStream, dist: &Path, root: &Path) -> std::io::Result<()> {
+    let mut r = BufReader::new(s.try_clone()?);
+    let mut line = String::new();
+    r.read_line(&mut line)?;
+    let mut parts = line.split_whitespace();
+    let (method, target) = (
+        parts.next().unwrap_or(""),
+        parts.next().unwrap_or("/").to_string(),
+    );
+    let mut len = 0usize;
+    loop {
+        let mut h = String::new();
+        r.read_line(&mut h)?;
+        if h.trim().is_empty() {
+            break;
+        }
+        if let Some((k, v)) = h.split_once(':') {
+            if k.eq_ignore_ascii_case("content-length") {
+                len = v.trim().parse().unwrap_or(0);
+            }
+        }
+    }
+    let mut body = vec![0; len];
+    r.read_exact(&mut body)?;
+    let (path, query) = target.split_once('?').unwrap_or((&target, ""));
+    match (method, path) {
+        ("POST", "/invoke") => {
+            let req: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+            let out = match invoke(req["cmd"].as_str().unwrap_or(""), &req["args"], root) {
+                Ok(v) => json!({ "ok": v }),
+                Err(e) => json!({ "err": e }),
+            };
+            reply(&mut s, "200 OK", "application/json", out.to_string().as_bytes())
+        }
+        ("GET", "/events") => {
+            let after: usize = query
+                .strip_prefix("after=")
+                .and_then(|n| n.parse().ok())
+                .unwrap_or(0);
+            let e = events();
+            let l = e.list.lock().expect("events");
+            let (l, _) =
+                e.cv.wait_timeout_while(l, Duration::from_secs(20), |l| l.len() <= after)
+                    .expect("events");
+            let out = Value::Array(l.iter().skip(after).cloned().collect());
+            drop(l);
+            reply(&mut s, "200 OK", "application/json", out.to_string().as_bytes())
+        }
+        ("GET", p) => {
+            let rel = p.trim_start_matches('/');
+            let rel = if rel.is_empty() { "index.html" } else { rel };
+            if rel.split('/').any(|c| c == ".." || c.is_empty()) {
+                return reply(&mut s, "404 Not Found", "text/plain", b"");
+            }
+            let file = dist.join(rel);
+            match std::fs::read(&file) {
+                Ok(b) => reply(&mut s, "200 OK", mime(&file), &b),
+                Err(_) => reply(&mut s, "404 Not Found", "text/plain", b""),
+            }
+        }
+        _ => reply(&mut s, "405 Method Not Allowed", "text/plain", b""),
+    }
+}
+
+/// The app's commands (app/src/lib.rs), minus the native dialogs a script cannot drive.
+fn invoke(cmd: &str, args: &Value, root: &Path) -> Result<Value, Value> {
+    let host = HOST.get().ok_or(Value::Null)?;
+    let env = |e: csm::ErrorEnvelope| serde_json::to_value(e).unwrap_or(Value::Null);
+    match cmd {
+        "execute_command" => {
+            let (result, evs) = host.execute(args["command"].clone()).map_err(env)?;
+            emit_all(evs);
+            Ok(result)
+        }
+        "query" => host
+            .query(args["name"].as_str().unwrap_or(""), &args["args"])
+            .map_err(env),
+        "app_ready" => Ok(json!({ "smoke": false })),
+        "journey_import" => {
+            let names: Vec<String> =
+                serde_json::from_value(args["names"].clone()).map_err(|e| json!(e.to_string()))?;
+            let paths = fixture_paths(root, &names).map_err(|e| json!(e))?;
+            match host.import_paths(paths) {
+                Ok((_, evs)) => emit_all(evs),
+                Err(e) => emit("import://refused", env(e)),
+            }
+            Ok(Value::Null)
+        }
+        // Native dialogs and the file manager: nothing to drive in a script.
+        "import_dialog"
+        | "export_source_json_dialog"
+        | "add_model_dialog"
+        | "open_models_folder"
+        | "pick_label_image" => Ok(Value::Null),
+        other => Err(json!(format!("the screens bridge has no command {other}"))),
+    }
+}
+
+fn reply(s: &mut TcpStream, status: &str, ty: &str, body: &[u8]) -> std::io::Result<()> {
+    write!(
+        s,
+        "HTTP/1.1 {status}\r\nContent-Type: {ty}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+        body.len()
+    )?;
+    s.write_all(body)
+}
+
+fn mime(p: &Path) -> &'static str {
+    match p.extension().and_then(|e| e.to_str()).unwrap_or("") {
+        "html" => "text/html; charset=utf-8",
+        "js" => "text/javascript",
+        "css" => "text/css",
+        "svg" => "image/svg+xml",
+        "woff2" => "font/woff2",
+        "png" => "image/png",
+        "json" => "application/json",
+        "ogg" => "audio/ogg",
+        "wav" => "audio/wav",
+        _ => "application/octet-stream",
+    }
+}

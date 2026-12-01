@@ -54,6 +54,8 @@ export function researchFrom(t: CoreTransport): ResearchApi {
 export function placeOf(e: { locator: { page: number | null; line_start: number; line_end: number } | null }): string {
   const l = e.locator;
   if (!l) return "Not found in the source";
-  const lines = l.line_start === l.line_end ? `line ${l.line_start}` : `lines ${l.line_start}–${l.line_end}`;
-  return l.page != null ? `Page ${l.page}, ${lines}` : lines[0]!.toUpperCase() + lines.slice(1);
+  // Line numbers count lines of the whole extracted text, so on a paged source the page is
+  // what a reader can find; lines are given only for sources without pages.
+  if (l.page != null) return `Page ${l.page}`;
+  return l.line_start === l.line_end ? `Line ${l.line_start}` : `Lines ${l.line_start}–${l.line_end}`;
 }

@@ -1,5 +1,6 @@
 /* Folio's warm academic look (concept screens, Dec 2026). Every text colour here passes 4.5:1
    against the surface it sits on. A full token set (themes, dark mode) replaces these later. */
+html, body { margin: 0; }
 .fo-app {
   --fo-bg: #f3eee4; --fo-panel: #faf7f1; --fo-paper: #ffffff; --fo-line: #e2dacb;
   --fo-ink: #2a2724; --fo-muted: #6b645b; --fo-accent: #2e5a88; --fo-accent-ink: #ffffff;

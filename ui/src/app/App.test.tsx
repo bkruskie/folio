@@ -105,7 +105,7 @@ describe("Folio workspace", () => {
     expect(capture.payload).toEqual({ asset_id: AID, char_start: LINE1.length + 1 + at, char_end: LINE1.length + 1 + at + 9, kind: "quote" });
     expect(await screen.findByText("“threshold”")).toBeInTheDocument();
     expect(screen.getByText("Found word for word")).toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent("Saved as quote: Page 2, line 2.");
+    expect(screen.getByRole("status")).toHaveTextContent("Saved as quote: Page 2.");
 
     const results = await axe.run(container, { rules: { "color-contrast": { enabled: false } } });
     expect(results.violations.filter((v) => v.impact === "serious" || v.impact === "critical")).toEqual([]);
