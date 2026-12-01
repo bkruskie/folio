@@ -140,6 +140,8 @@ pub struct ServerConfig {
     pub restart: RestartPolicy,
     /// Serve an embedding model (`/v1/embeddings` only) instead of a chat model.
     pub embedding: bool,
+    /// A vision model's projector (`--mmproj`): with it the server accepts pictures (Glass Screen).
+    pub projector: Option<PathBuf>,
 }
 
 /// Where the current launch listens and the key it accepts. Both change on every launch.
@@ -230,6 +232,12 @@ pub fn args(cfg: &ServerConfig, port: u16) -> Vec<String> {
     if cfg.embedding {
         // Embedding models only: the server answers /v1/embeddings, pooled as the model says.
         a.push("--embedding".into());
+    }
+    if let Some(p) = &cfg.projector {
+        // The pinned build reads pictures through libmtmd; the projector stays on the CPU unless
+        // the build offloads it, which needs no flag here.
+        a.push("--mmproj".into());
+        a.push(p.display().to_string());
     }
     a
 }
@@ -562,6 +570,7 @@ mod tests {
             log_file: None,
             restart: RestartPolicy::default(),
             embedding: false,
+            projector: None,
         };
         let a = args(&cfg, 5000);
         // With the default (mapped) mode the reported progress jumps to the end and the real

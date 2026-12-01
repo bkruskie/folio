@@ -16,6 +16,7 @@
 pub mod extract;
 pub mod host;
 pub mod models;
+pub mod ocr;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};

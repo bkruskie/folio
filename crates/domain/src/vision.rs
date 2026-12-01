@@ -29,6 +29,10 @@ pub const VISIBLE: &str = "figure.visible";
 pub const DESCRIBE: &str = "figure.describe";
 pub const READ: &str = "figure.read";
 pub const CONFIRM_NUMBER: &str = "figure.confirm_number";
+/// Pair a registered model with its vision projector (trusted code only: the path comes from the
+/// native file dialog, never the window).
+pub const PROJECTOR_SET: &str = "model.projector.set";
+pub const PROJECTOR_CLEAR: &str = "model.projector.clear";
 
 /// Largest picture accepted for import (64 MiB); pictures are decoded only in the extractor child.
 pub const MAX_IMAGE_BYTES: u64 = 64 * 1024 * 1024;
@@ -127,7 +131,166 @@ pub const VISION_V1: Migration = Migration {
     ",
 };
 
+/// App-database migration: vision projectors paired with registered models.
+pub const PROJECTORS_V1: Migration = Migration {
+    version: 10,
+    name: "vision projectors",
+    sql: "
+        CREATE TABLE model_projectors (
+            model_id       TEXT PRIMARY KEY,
+            path           TEXT NOT NULL,
+            file_size      INTEGER NOT NULL CHECK (file_size > 0),
+            file_mtime_ms  INTEGER NOT NULL,
+            projector_type TEXT,
+            revision       INTEGER NOT NULL CHECK (revision > 0),
+            set_at         INTEGER NOT NULL
+        );
+    ",
+};
+
+/// `model.projector.set` payload: read from the projector file's header by trusted code.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetProjector {
+    #[serde(rename = "model_id")]
+    pub model: Id<kinds::ModelProfile>,
+    pub path: String,
+    pub file_size: u64,
+    pub file_mtime_ms: i64,
+    pub projector_type: Option<String>,
+}
+
+/// A model's projector as recorded.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Projector {
+    pub model_id: Id<kinds::ModelProfile>,
+    pub path: String,
+    pub file_size: u64,
+    pub file_mtime_ms: i64,
+    pub projector_type: Option<String>,
+}
+
+pub fn projector(conn: &Connection, model: Id<kinds::ModelProfile>) -> rusqlite::Result<Option<Projector>> {
+    conn.query_row(
+        "SELECT p.path, p.file_size, p.file_mtime_ms, p.projector_type FROM model_projectors p
+         JOIN models m ON m.id = p.model_id WHERE p.model_id = ?1",
+        [model.to_string()],
+        |r| {
+            Ok(Projector {
+                model_id: model,
+                path: r.get(0)?,
+                file_size: r.get(1)?,
+                file_mtime_ms: r.get(2)?,
+                projector_type: r.get(3)?,
+            })
+        },
+    )
+    .optional()
+}
+
+/// Every registered model that has a projector.
+pub fn projectors(conn: &Connection) -> rusqlite::Result<Vec<Projector>> {
+    let mut st = conn.prepare(
+        "SELECT p.model_id, p.path, p.file_size, p.file_mtime_ms, p.projector_type FROM model_projectors p
+         JOIN models m ON m.id = p.model_id ORDER BY p.set_at",
+    )?;
+    let rows = st.query_map([], |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, u64>(2)?,
+            r.get::<_, i64>(3)?,
+            r.get::<_, Option<String>>(4)?,
+        ))
+    })?;
+    let mut out = Vec::new();
+    for row in rows {
+        let (id, path, file_size, file_mtime_ms, projector_type) = row?;
+        if let Ok(model_id) = id.parse() {
+            out.push(Projector {
+                model_id,
+                path,
+                file_size,
+                file_mtime_ms,
+                projector_type,
+            });
+        }
+    }
+    Ok(out)
+}
+
+fn projector_set(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvelope> {
+    let p: SetProjector = decode(ctx, payload, "The projector")?;
+    if p.file_size == 0 || p.path.trim().is_empty() || p.path.chars().count() > 4096 {
+        return Err(invalid(ctx, "That projector file cannot be used."));
+    }
+    let known: bool = ctx
+        .tx()
+        .query_row(
+            "SELECT EXISTS (SELECT 1 FROM models WHERE id = ?1)",
+            [p.model.to_string()],
+            |r| r.get(0),
+        )
+        .map_err(|e| storage(ctx, e))?;
+    if !known {
+        return Err(ctx.error(
+            ErrorCode::NotFoundRecord,
+            "That model is not registered. Nothing was changed.",
+        ));
+    }
+    let ty = p
+        .projector_type
+        .as_deref()
+        .map(|t| t.chars().take(64).collect::<String>());
+    ctx.tx()
+        .execute(
+            "INSERT INTO model_projectors (model_id, path, file_size, file_mtime_ms, projector_type, revision, set_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, 1, ?6)
+             ON CONFLICT (model_id) DO UPDATE SET path = excluded.path, file_size = excluded.file_size,
+                 file_mtime_ms = excluded.file_mtime_ms, projector_type = excluded.projector_type,
+                 revision = revision + 1, set_at = excluded.set_at",
+            params![p.model.to_string(), p.path, p.file_size, p.file_mtime_ms, ty, csm::now_ms()],
+        )
+        .map_err(|e| storage(ctx, e))?;
+    let body = json!({ "model_id": p.model, "path": p.path, "projector_type": ty });
+    ctx.emit(
+        "model.projector_set",
+        Some(p.model.to_string()),
+        None,
+        body.clone(),
+    );
+    Ok(body)
+}
+
+fn projector_clear(ctx: &mut HandlerCtx<'_>, _payload: &Value) -> Result<Value, ErrorEnvelope> {
+    let t = ctx
+        .target()
+        .ok_or_else(|| invalid(ctx, "Say which model this is for."))?;
+    let model: Id<kinds::ModelProfile> = t
+        .record_id
+        .parse()
+        .map_err(|_| invalid(ctx, "That is not a model."))?;
+    let n = ctx
+        .tx()
+        .execute(
+            "DELETE FROM model_projectors WHERE model_id = ?1",
+            [model.to_string()],
+        )
+        .map_err(|e| storage(ctx, e))?;
+    let body = json!({ "model_id": model, "removed": n > 0 });
+    ctx.emit(
+        "model.projector_cleared",
+        Some(model.to_string()),
+        None,
+        body.clone(),
+    );
+    Ok(body)
+}
+
 pub fn grant(policy: &mut Policy) {
+    // Trusted code reads the projector file; the host refuses this from the window.
+    policy.grant(PROJECTOR_SET, &[ActorClass::User]);
+    policy.grant(PROJECTOR_CLEAR, &[ActorClass::User]);
     for c in [CAPTURE, DESCRIBE, CONFIRM_NUMBER] {
         policy.grant(c, &[ActorClass::User]);
     }
@@ -149,6 +312,15 @@ pub fn register(core: &mut Core) {
         core.register(CommandSpec {
             command_type,
             scope: Scope::Project,
+            handler,
+        });
+    }
+    let app: [(&'static str, crate::Handler); 2] =
+        [(PROJECTOR_SET, projector_set), (PROJECTOR_CLEAR, projector_clear)];
+    for (command_type, handler) in app {
+        core.register(CommandSpec {
+            command_type,
+            scope: Scope::App,
             handler,
         });
     }

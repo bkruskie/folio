@@ -90,6 +90,8 @@ pub struct Extraction {
     pub segments: Vec<Segment>,
     pub image: Option<ImageInfo>,
     pub figures: Vec<FigureRegion>,
+    /// A PDF's page count.
+    pub pages: Option<u32>,
 }
 
 /// Why nothing was extracted: a sentence for the student, and a code the parent can act on
@@ -131,6 +133,9 @@ pub enum Response {
         image: Option<ImageInfo>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         figures: Vec<FigureRegion>,
+        /// A PDF's page count.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pages: Option<u32>,
     },
     /// The file was read, but text could not be extracted (user-facing reason).
     Refused {
@@ -253,11 +258,13 @@ fn pdf(bytes: &[u8], lib: &std::path::Path) -> Result<Extraction, Refusal> {
         });
     }
     let (text, segments) = join_pages(&page_texts)?;
+    let pages = Some(page_texts.len() as u32);
     Ok(Extraction {
         text,
         segments,
         image: None,
         figures,
+        pages,
     })
 }
 
@@ -614,6 +621,7 @@ pub fn serve(mut input: impl Read, mut output: impl Write) -> i32 {
             segments: x.segments,
             image: x.image,
             figures: x.figures,
+            pages: x.pages,
         },
         Err(r) => Response::Refused {
             version: PROTOCOL_VERSION,

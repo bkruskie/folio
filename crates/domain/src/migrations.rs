@@ -43,6 +43,7 @@ pub const APP: &[Migration] = &[
     crate::models::BENCHMARKS_V1,
     crate::models::APPEARANCE_V1,
     crate::models::NICKNAME_V1,
+    crate::vision::PROJECTORS_V1,
 ];
 
 /// Every project database.

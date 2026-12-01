@@ -40,6 +40,7 @@ fn server(context: u32) -> LlamaServer {
             healthy_after: Duration::from_secs(5),
         },
         embedding: false,
+        projector: None,
     });
     s.wait_ready(Duration::from_secs(60)).expect("ready");
     s
