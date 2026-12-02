@@ -283,8 +283,10 @@ export function MenuBar({ menus }: { menus: [string, Item[]][] }) {
   useEffect(() => {
     if (open === null) return;
     const close = (e: MouseEvent) => { if (!bar.current?.contains(e.target as globalThis.Node)) setOpen(null); };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(null); };
     document.addEventListener("mousedown", close);
-    return () => document.removeEventListener("mousedown", close);
+    document.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("mousedown", close); document.removeEventListener("keydown", esc); };
   }, [open]);
   const tops = () => bar.current?.querySelectorAll<HTMLButtonElement>(".fo-menu-top") ?? [];
   return (

@@ -68,3 +68,15 @@
 .fo-count th { text-align: left; font-weight: 400; padding: 3px 12px 3px 0; color: var(--fo-ink); }
 .fo-count td { text-align: right; font-variant-numeric: tabular-nums; color: var(--fo-ink); }
 .fo-dialog-wide > form { display: flex; flex-direction: column; gap: 8px; }
+.fo-prose td p, .fo-prose th p { text-indent: 0; margin: 0; }
+.fo-prose ol[data-list-style="decimalParen"], .fo-prose ol[data-list-style="decimal"], .fo-prose ol[data-list-style="outline"] { list-style-type: decimal; }
+.fo-prose ol[data-list-style="lowerAlpha"], .fo-prose ol[data-list-style="lowerAlphaParen"] { list-style-type: lower-alpha; }
+.fo-prose ol[data-list-style="upperAlpha"] { list-style-type: upper-alpha; }
+.fo-prose ol[data-list-style="lowerRoman"], .fo-prose ol[data-list-style="lowerRomanParen"] { list-style-type: lower-roman; }
+.fo-prose ol[data-list-style="upperRoman"] { list-style-type: upper-roman; }
+.fo-prose ul[data-list-style="circle"] { list-style-type: circle; }
+.fo-prose ul[data-list-style="square"] { list-style-type: square; }
+.fo-prose ul[data-list-style="dash"] { list-style-type: "\2013  "; }
+.fo-dialog fieldset > p { flex-basis: 100%; margin: 0; }
+.fo-hf-row { grid-template-columns: 8em repeat(3, minmax(0, 1fr)); }
+.fo-hf-row input { min-width: 0; width: 100%; box-sizing: border-box; }
