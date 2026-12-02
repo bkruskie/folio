@@ -33,7 +33,8 @@ computer, and with the same provenance as everything else in Folio.
    (fixed cells, wrapped by character), HTML `<pre><code>`, Markdown fences.
 4. **Running code** (`runtime::sandbox`): the student's own interpreter (Python, `Rscript`,
    Julia, Node; detected on `PATH`, never downloaded), in a child process with: Linux — its own
-   empty network namespace (via an unprivileged user namespace when needed); macOS —
+   empty network namespace (via an unprivileged user namespace when needed) or, where that is
+   refused, a seccomp-BPF system-call filter (see 8); macOS —
    `sandbox-exec` denying network (not yet run on a Mac); Windows — no per-process isolation
    available, reported as "not isolated". Strict isolation (the existing setting) refuses a run
    when isolation cannot be put in place, and says why; otherwise the record says "none".
@@ -61,13 +62,48 @@ computer, and with the same provenance as everything else in Folio.
    statement and the provenance report list every run and check, with code hash, interpreter,
    result, outputs and where the code came from.
 
+8. **Two Linux isolation methods**, tried in this order in the child before exec; the record
+   says which one held (`isolation`: `network_namespace`, `syscall_filter`, or `none`).
+   - *Network namespace* (`unshare(CLONE_NEWNET)`, with `CLONE_NEWUSER` when not root): the run
+     sees only a loopback device that is down. Every IP connection fails (`ENETUNREACH`),
+     including to 127.0.0.1 on the student's computer, because that loopback is not the
+     computer's. Ubuntu 24.04's default AppArmor policy and GitHub's runners refuse this to
+     unprivileged programs, so on many students' computers it is not available.
+   - *System-call filter* (needs no privileges: `PR_SET_NO_NEW_PRIVS`, then
+     `PR_SET_SECCOMP`/`SECCOMP_MODE_FILTER`; the BPF is written by hand in `runtime::sandbox`,
+     no new dependency), inherited by everything the run starts and impossible to remove:
+     `socket()` and `socketpair()` for any family but `AF_UNIX` fail with `EACCES` (IPv4, IPv6,
+     netlink, packet, Bluetooth, …) — so **local network to 127.0.0.1 / ::1 is blocked too, which
+     is intended**: a local service (a proxy, a database, another program's web port) could reach
+     the network or hold the student's data. `io_uring_setup/enter/register` fail with `ENOSYS`
+     (io_uring can open sockets without `socket()`; runtimes such as Node's libuv fall back to
+     ordinary calls). `pidfd_getfd`, `ptrace` and `process_vm_writev` fail with `EPERM` (taking
+     or driving another process's open sockets). The filter checks the ABI first: a call from
+     another architecture (i386 `int 0x80`, where `socketcall` lives; arm32 compat) or x86_64's
+     x32 numbering kills the run (SIGSYS). Built for x86_64 and aarch64; other architectures
+     have only the namespace.
+   - Unix-domain sockets stay usable under both (Python's multiprocessing, R's parallel and
+     Jupyter-style tools need them). Neither method stops code from talking to a local service
+     that listens on a Unix socket path (e.g. the session's D-Bus or the system's name
+     resolver), which could act on its behalf; the cleared environment hides their addresses
+     but does not lock them. This is a known limit, stated here rather than claimed away.
+   - `isolation_supported()` / `isolation_method()` probe each method once (a tiny
+     `/bin/true` run under required isolation). Strict isolation accepts either method and
+     refuses the run, saying why, only when neither can be put in place. A test-only, per-thread
+     switch (`runtime::sandbox::testing::with_methods`) turns methods off so the filter and the
+     refusal are tested on any machine.
+
 ## Consequences
 
-- Tests: `math` 10; runtime sandbox 7 (fake interpreters: limits, kill with children, output
-  flood, CPU and file limits, Python memory limit and a refused connection); domain 3 unit +
+- Tests: `math` 10; runtime sandbox 9 (fake interpreters: limits, kill with children, output
+  flood, CPU and file limits, Python memory limit and a refused connection; the system-call
+  filter with namespaces switched off: real Python to 1.1.1.1, 127.0.0.1, UDP, IPv6 and netlink
+  refused with EACCES, AF_UNIX pairs and path sockets working, io_uring ENOSYS, an x32 call
+  killed, children inheriting it; the refusal when neither method is available); domain 3 unit +
   4 integration; export 3 (OMML, MathML, Markdown; PDF read back with PDFium: symbols incl. ℝ,
-  numbers at the right margin, centred equations, monospaced code); app compute 4 (fake
-  interpreter, limits/stop, real Python network attempt, fake Lean); UI 8.
+  numbers at the right margin, centred equations, monospaced code); app compute 5 (fake
+  interpreter, limits/stop, real Python network attempt under the machine's method and under
+  the filter alone — all with strict isolation on —, refusal with neither method, fake Lean); UI 8.
 - Not yet: Lean run against a real toolchain (none installed here); R, Julia, Node runs (fake
   only); macOS/Windows sandbox paths not run; network isolation in Windows; KaTeX commands the
   exporter does not know (e.g. `\color`, `\xrightarrow`) export as source; no OMML→LaTeX import;

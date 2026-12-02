@@ -600,19 +600,6 @@ mod tests {
             expected_revision: None,
         });
         h.execute(serde_json::to_value(open).expect("j")).expect("open");
-        // Where this machine will not give a run its own network namespace (e.g. CI runners
-        // that restrict unprivileged user namespaces), strict isolation would refuse every run;
-        // turn it off so the rest of the behaviour is still tested (the record says "not isolated").
-        if !runtime::sandbox::isolation_supported() {
-            let mut off =
-                CommandEnvelope::new(settings::SET_NETWORK, None, json!({ "strict_isolation": false }));
-            off.target = Some(csm::Target {
-                record_id: "network".into(),
-                expected_revision: Some(csm::Revision(0)),
-            });
-            h.execute(serde_json::to_value(off).expect("j"))
-                .expect("isolation off");
-        }
         (d, h, id)
     }
 
@@ -684,15 +671,15 @@ mod tests {
             .expect("ran");
         assert_eq!(r["ended"], "exited:0");
         assert_eq!(r["interpreter_version"], "Fake 1.0");
-        let expected = if runtime::sandbox::isolation_supported() {
-            "network_namespace"
-        } else {
-            "none"
-        };
+        // Strict isolation is on (the default): the run had a network namespace or, where the
+        // computer refuses those, the system-call filter; the record says which.
+        let expected = runtime::sandbox::isolation_method().expect("isolation on Linux");
         assert_eq!(
-            r["isolation"], expected,
-            "the record says whether the run was isolated"
+            r["isolation"],
+            expected.as_str(),
+            "the record says how the run was isolated"
         );
+        assert_eq!(r["limits"]["strict_isolation"], true);
         assert!(r["stdout"].as_str().expect("out").starts_with("print('hi')\n"));
         assert!(
             r["stderr"].as_str().expect("err").contains("/scratch/crn_"),
@@ -780,18 +767,19 @@ mod tests {
     }
 
     #[test]
-    fn a_network_attempt_from_real_python_fails() {
+    fn a_network_attempt_from_real_python_fails_under_either_method() {
         let py = Path::new("/usr/local/bin/python3");
+        let py = if py.exists() {
+            py
+        } else {
+            Path::new("/usr/bin/python3")
+        };
         if !py.exists() {
             eprintln!("python3 not installed: skipped");
             return;
         }
-        if !runtime::sandbox::isolation_supported() {
-            eprintln!("no network namespaces on this machine: the blocking can't be shown here");
-            return;
-        }
         let (_d, h, _) = host();
-        let code = "import socket\ns = socket.socket()\ns.settimeout(3)\ntry:\n    s.connect(('1.1.1.1', 80))\n    print('CONNECTED')\nexcept OSError as e:\n    print('BLOCKED', e.errno)\n";
+        let code = "import socket\ntry:\n    s = socket.socket()\n    s.settimeout(3)\n    s.connect(('1.1.1.1', 80))\n    print('CONNECTED')\nexcept OSError as e:\n    print('BLOCKED', e.errno)\n";
         let (doc, seg) = paper(&h, "python", code);
         let i = Interpreter {
             language: "python".into(),
@@ -799,9 +787,59 @@ mod tests {
             version: version_of(py).expect("version"),
         };
         assert!(i.version.starts_with("Python 3"), "{}", i.version);
-        let (r, _) = h.run_code(&run_cmd(&h, &doc, &seg), Some(i)).expect("ran");
+        // Whatever this machine offers, with strict isolation on.
+        let (r, _) = h
+            .run_code(&run_cmd(&h, &doc, &seg), Some(i.clone()))
+            .expect("ran");
         assert!(r["stdout"].as_str().expect("out").starts_with("BLOCKED"), "{r}");
-        assert_eq!(r["isolation"], "network_namespace");
+        let expected = runtime::sandbox::isolation_method().expect("isolation on Linux");
+        assert_eq!(r["isolation"], expected.as_str());
+        // The system-call filter alone (what Ubuntu 24.04 and CI runners get): the socket itself
+        // is refused with EACCES, and the record says so.
+        let (r, _) = runtime::sandbox::testing::with_methods(false, true, || {
+            h.run_code(&run_cmd(&h, &doc, &seg), Some(i.clone()))
+        })
+        .expect("ran");
+        assert_eq!(r["stdout"], "BLOCKED 13\n", "{r}");
+        assert_eq!(r["isolation"], "syscall_filter");
+        assert_eq!(r["limits"]["strict_isolation"], true);
+    }
+
+    #[test]
+    fn with_no_isolation_method_strict_isolation_refuses_the_run_and_records_nothing() {
+        let (d, h, _) = host();
+        let (doc, seg) = paper(&h, "python", "print('hi')\n");
+        let i = fake(d.path(), "echo ran");
+        let e = runtime::sandbox::testing::with_methods(false, false, || {
+            h.run_code(&run_cmd(&h, &doc, &seg), Some(i.clone()))
+        })
+        .expect_err("refused");
+        assert!(
+            e.summary.contains("strict network isolation is on"),
+            "{}",
+            e.summary
+        );
+        assert!(e.summary.contains("Nothing ran"), "{}", e.summary);
+        let runs = h
+            .query("code.runs", &json!({ "document_id": doc, "segment_id": seg }))
+            .expect("runs");
+        assert_eq!(runs.as_array().expect("list").len(), 0);
+        let scratch = project::project_dir(d.path(), pid(&h)).join("scratch");
+        assert_eq!(std::fs::read_dir(&scratch).map(|r| r.count()).unwrap_or(0), 0);
+        // With strict isolation off the same run goes ahead and is recorded as not isolated.
+        let mut off = CommandEnvelope::new(settings::SET_NETWORK, None, json!({ "strict_isolation": false }));
+        off.target = Some(csm::Target {
+            record_id: "network".into(),
+            expected_revision: Some(csm::Revision(0)),
+        });
+        h.execute(serde_json::to_value(off).expect("j"))
+            .expect("isolation off");
+        let (r, _) = runtime::sandbox::testing::with_methods(false, false, || {
+            h.run_code(&run_cmd(&h, &doc, &seg), Some(i))
+        })
+        .expect("ran");
+        assert_eq!(r["isolation"], "none");
+        assert_eq!(r["stdout"], "ran\n");
     }
 
     #[test]
