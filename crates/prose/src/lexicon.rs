@@ -345,7 +345,6 @@ fn edits1(w: &[char]) -> Vec<String> {
 }
 
 /// Optimal string alignment distance, or None above `max`.
-#[cfg(test)]
 pub fn distance(a: &[char], b: &[char], max: u32) -> Option<u32> {
     Rows::default().distance(a, b, max)
 }

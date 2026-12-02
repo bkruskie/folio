@@ -26,7 +26,7 @@ pub fn vowel_sound(word: &str) -> Option<bool> {
         "uni", "use", "usu", "usa", "uti", "ufo", "uran", "urin", "ure", "uro", "ubiq", "ukr", "ukulele",
         "eu", "ewe", "one", "once", "ouija", "unanim", "uterus", "utopi",
     ];
-    const NOT_CONSONANT: &[&str] = &["unin", "unim", "union-", "unid", "uniden", "unil", "unio"];
+    const NOT_CONSONANT: &[&str] = &["unin", "unim", "union-", "unid", "uniden", "unill", "unio"];
     const VOWEL_SOUND: &[&str] = &["hour", "honest", "honor", "honour", "heir", "herb"];
     if VOWEL_SOUND.iter().any(|p| lw.starts_with(p)) {
         return Some(true);

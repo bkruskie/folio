@@ -99,8 +99,11 @@ function decorations(state: EditorState, st: CheckedState): DecorationSet {
     let ok = fresh.get(i.segment_id);
     if (ok === undefined) { ok = st.texts.get(i.segment_id) === blockText(at.node); fresh.set(i.segment_id, ok); }
     if (!ok) continue;
-    const cls = `fo-wc fo-wc-${i.category}${st.active === i.key ? " fo-wc-active" : ""}`;
-    decos.push(Decoration.inline(at.from + i.start, at.from + i.end, { class: cls, "data-wc": i.key, "data-wc-category": i.category }));
+    const maybe = i.confidence === "low";
+    const cls = `fo-wc fo-wc-${i.category}${maybe ? " fo-wc-maybe" : ""}${st.active === i.key ? " fo-wc-active" : ""}`;
+    decos.push(Decoration.inline(at.from + i.start, at.from + i.end, {
+      class: cls, "data-wc": i.key, "data-wc-category": i.category, "data-wc-confidence": maybe ? "low" : "high",
+    }));
   }
   return DecorationSet.create(state.doc, decos);
 }

@@ -262,7 +262,7 @@ fn link_at(c: &[char], i: usize) -> Option<usize> {
         .iter()
         .collect::<String>()
         .to_lowercase();
-    let starts = ["http://", "https://", "www.", "doi:", "10."];
+    let starts = ["http://", "https://", "ftp://", "www.", "doi:", "10."];
     let mut end = i;
     while end < c.len() && !c[end].is_whitespace() && !matches!(c[end], '<' | '>' | '"' | CITE | NOTE) {
         end += 1;

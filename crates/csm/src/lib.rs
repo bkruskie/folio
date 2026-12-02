@@ -104,7 +104,7 @@ pub use writing::{
     IgnoreWritingIssue, ParagraphStats, RecordWritingCheck, SetWritingDialect, SetWritingRule,
     WritingBlockKind, WritingCategory, WritingCategoryCount, WritingCheckPoint, WritingCheckRequest,
     WritingDialect, WritingIssue, WritingReport, WritingRuleCount, WritingRuleInfo, WritingRuleOff,
-    WritingSegment, WritingSettingsView, WritingSeverity, WritingSummary, WritingWord,
+    WritingSegment, WritingSettingsView, WritingSeverity, WritingConfidence, WritingSummary, WritingWord,
 };
 
 /// Milliseconds since the Unix epoch. Used for every timestamp crossing the boundary.

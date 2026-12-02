@@ -497,6 +497,10 @@ fn choose(word: &str, lw: &str, bits: u16, c: &Ctx) -> Tag {
     {
         return Tag::Adj;
     }
+    // After "is", "was": an adjective reading wins ("it was clear that…", "the rate was high").
+    if has(L::ADJ) && !has(L::PAST | L::PART | L::ING) && (prev == Tag::Be || (prev == Tag::Adv && prev2 == Tag::Be)) {
+        return Tag::Adj;
+    }
     // -ing and participles first (their own forms).
     if has(L::ING) && lw.ends_with("ing") {
         if nominal_ctx
