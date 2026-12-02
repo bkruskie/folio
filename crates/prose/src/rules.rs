@@ -624,7 +624,7 @@ fn phrase_fixes(cx: &mut Ctx<'_>) {
                 a + cmp.len() + 1,
                 b,
                 "In a comparison, use \"than\".",
-                vec![format!("than")],
+                vec!["than".to_string()],
             );
             let _ = s;
         }
