@@ -52,7 +52,8 @@ export function PanelHandle({ side }: { side: Side }) {
   };
 
   return (
-    <div className="fo-handle" data-side={side} data-collapsed={panel.collapsed || undefined}>
+    // A small landmark of its own, so its two controls are not loose between the panels.
+    <section className="fo-handle" data-side={side} data-collapsed={panel.collapsed || undefined} aria-label={`${NAME[side][0]!.toUpperCase()}${NAME[side].slice(1)} size`}>
       <button type="button" className="fo-handle-toggle" aria-expanded={!panel.collapsed}
         aria-label={panel.collapsed ? `Show the ${NAME[side]}` : `Hide the ${NAME[side]}`}
         title={panel.collapsed ? `Show the ${NAME[side]}` : `Hide the ${NAME[side]}`}
@@ -66,7 +67,7 @@ export function PanelHandle({ side }: { side: Side }) {
           onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
           onKeyDown={onKeyDown} />
       )}
-    </div>
+    </section>
   );
 }
 

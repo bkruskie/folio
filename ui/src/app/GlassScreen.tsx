@@ -3,6 +3,8 @@
 // observed), what a vision model says (suggested, never a fact), and your own description
 // (declared). Only a number Folio read in the figure, confirmed by you, can back a statistic.
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Badge } from "../components/guide.tsx";
+import { Why } from "./Guide.tsx";
 import type { AssetVisual } from "../contracts/AssetVisual";
 import type { FigureArea } from "../contracts/FigureArea";
 import type { FigureView } from "../contracts/FigureView";
@@ -197,14 +199,14 @@ export function FigurePanel({ api, projectId, figure, status, onChanged }: {
   return (
     <article className="fo-figure" aria-label="Figure">
       <div className="fo-figure-layer" data-layer="visible">
-        <div className="fo-figure-title">Visible <span className="fo-tag" data-tone="ok">Observed</span></div>
+        <div className="fo-figure-title">Visible <Badge kind="observed">Observed</Badge> <Badge kind="ocr">OCR</Badge> <Why concept="basis" /></div>
         <p className="fo-muted">Read by Folio from the pixels (OCR){figure.area.page ? `, page ${figure.area.page}` : ""}. Check it against the picture.</p>
         {figure.visible_text ? <pre className="fo-figure-text">{figure.visible_text}</pre>
           : <p className="fo-figure-none">{figure.visible_note ?? "No text was read."}</p>}
       </div>
 
       <div className="fo-figure-layer" data-layer="model">
-        <div className="fo-figure-title">Model reads <span className="fo-tag" data-tone="warn">Suggested, not a fact</span></div>
+        <div className="fo-figure-title">Model reads <Badge kind="suggested">Suggested, not a fact</Badge></div>
         {r ? (
           <>
             <p className="fo-figure-suggested">{r.text}</p>
@@ -218,7 +220,7 @@ export function FigurePanel({ api, projectId, figure, status, onChanged }: {
       </div>
 
       <div className="fo-figure-layer" data-layer="yours">
-        <div className="fo-figure-title">Your description <span className="fo-tag" data-tone="info">Declared</span></div>
+        <div className="fo-figure-title">Your description <Badge kind="declared">Declared</Badge></div>
         <textarea aria-label="Your description" value={desc} rows={2} maxLength={4000} onChange={(e) => setDesc(e.target.value)} placeholder="What the figure shows, in your words" />
         <button className="fo-secondary" disabled={desc.trim() === (figure.your_description ?? "")} onClick={() => void run(api.describe(projectId, figure, desc))}>Save description</button>
       </div>

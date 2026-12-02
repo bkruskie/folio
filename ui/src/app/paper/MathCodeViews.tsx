@@ -83,7 +83,8 @@ export function EquationEditor({ initial, existing, onSave, onClose }: {
   const labelOk = !d.label || /^[A-Za-z0-9:_.-]{1,64}$/.test(d.label);
   return (
     <div className="fo-dialog-backdrop" onKeyDown={(e) => { if (e.key === "Escape") onClose(); }}>
-      <form className="fo-dialog fo-eq-dialog" role="dialog" aria-modal="true" aria-labelledby="fo-eq-h"
+      <div role="dialog" aria-modal="true" aria-labelledby="fo-eq-h">
+      <form className="fo-dialog fo-eq-dialog"
         onSubmit={(e) => { e.preventDefault(); if (labelOk && d.latex.trim()) onSave({ ...d, latex: d.latex.trim(), label: d.label.trim() }); }}>
         <h2 id="fo-eq-h">{existing ? "Edit equation" : "Insert equation"}</h2>
         {!existing ? (
@@ -125,6 +126,7 @@ export function EquationEditor({ initial, existing, onSave, onClose }: {
           <button type="submit" className="fo-primary" disabled={!d.latex.trim() || !labelOk}>{existing ? "Save" : "Insert"}</button>
         </div>
       </form>
+      </div>
     </div>
   );
 }

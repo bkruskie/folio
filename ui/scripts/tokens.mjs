@@ -55,6 +55,22 @@ function checkContrast() {
     for (const fg of k.islandText) test(`${theme} island: ${fg} on sheet`, light[fg], islandBg("sheet"), k.minimum);
     for (const [fg, bg] of k.islandPairs) test(`${theme} island: ${fg} on ${bg}`, light[fg], islandBg(bg), k.minimum);
   }
+  // High contrast (light and dark): the same roles, every text role and pair at 7:1 (AAA).
+  const hc = t.highContrast ?? {};
+  for (const theme of THEMES) {
+    const c = hc[theme];
+    if (!c) { failures.push(`no high-contrast ${theme} set`); continue; }
+    if (Object.keys(c).join(",") !== keys) failures.push(`high contrast ${theme}: colour roles differ from light`);
+    const min = k.highContrastMinimum;
+    for (const fg of k.text) for (const bg of k.surfaces) test(`high contrast ${theme}: ${fg} on ${bg}`, c[fg], c[bg], min);
+    for (const [fg, bg] of k.pairs) test(`high contrast ${theme}: ${fg} on ${bg}`, c[fg], c[bg], min);
+    for (const [fg, bg] of k.nonText) test(`high contrast ${theme}: ${fg} (non-text) on ${bg}`, c[fg], c[bg], k.nonTextMinimum);
+    for (const [fg, bg] of k.highContrastNonText) test(`high contrast ${theme}: ${fg} (border) on ${bg}`, c[fg], c[bg], k.nonTextMinimum);
+    // Light islands in high contrast take the high-contrast light values.
+    const islandBg = (name) => (t.island.keep.includes(name) ? c[name] : hc.light[name]);
+    for (const fg of k.islandText) test(`high contrast ${theme} island: ${fg} on sheet`, hc.light[fg], islandBg("sheet"), min);
+    for (const [fg, bg] of k.islandPairs) test(`high contrast ${theme} island: ${fg} on ${bg}`, hc.light[fg], islandBg(bg), min);
+  }
   // The paper's palette: text colours on white, black text on highlights.
   for (const [n, c] of Object.entries(t.documentPalette.text)) test(`paper text ${n} on white`, c, "#FFFFFF", k.minimum);
   for (const [n, c] of Object.entries(t.documentPalette.highlight)) test(`black on paper highlight ${n}`, "#000000", c, k.minimum);
@@ -86,6 +102,30 @@ function css() {
     vars(t.color.light, "fo-", t.island.keep),
     "  color: var(--fo-ink);",
   ].join("\n");
+  // High contrast: on with <html data-contrast="high">, or when the OS asks for more contrast and
+  // no choice is saved (no data-contrast attribute). It follows the light or dark theme.
+  const hcTheme = (name) => vars(t.highContrast[name], "fo-");
+  const hcIsland = ["  color-scheme: light;", vars(t.highContrast.light, "fo-", t.island.keep), "  color: var(--fo-ink);"].join("\n");
+  const hcBlocks = (p, by) => indent(`${p} {
+  color-scheme: light;
+${hcTheme("light")}
+}
+${p}[data-theme="dark"] {
+  color-scheme: dark;
+${hcTheme("dark")}
+}
+${p}[data-theme="dark"] :is(${island}) {
+${hcIsland}
+}
+@media (prefers-color-scheme: dark) {
+  ${p}:not([data-theme]) {
+    color-scheme: dark;
+${indent(hcTheme("dark"), "  ")}
+  }
+  ${p}:not([data-theme]) :is(${island}) {
+${indent(hcIsland, "  ")}
+  }
+}`, by);
   return `/* GENERATED from tokens/tokens.json by scripts/tokens.mjs. Do not edit. */
 :root {
 ${shared}
@@ -115,6 +155,12 @@ ${islandBody}
 ${indent(islandBody, "  ")}
   }
 }
+/* High contrast, chosen in Settings › Accessibility. */
+${hcBlocks(':root[data-contrast="high"]', "")}
+/* High contrast asked for by the OS, when no choice is saved. */
+@media (prefers-contrast: more) {
+${hcBlocks(":root:not([data-contrast])", "  ")}
+}
 `;
 }
 
@@ -126,6 +172,8 @@ export type Theme = (typeof themes)[number];
 export const colorTokens = ${JSON.stringify(names)} as const;
 export type ColorToken = (typeof colorTokens)[number];
 export const colors = ${JSON.stringify(t.color)} as const;
+/** High-contrast colours (7:1 text), applied on top of the light or dark theme. */
+export const highContrastColors = ${JSON.stringify(t.highContrast)} as const;
 /** Elements that stay a light page in dark mode. */
 export const lightIslands = ${JSON.stringify(t.island.selectors)} as const;
 export const motionDurations = ${JSON.stringify(t.motion.duration)} as const;
@@ -150,7 +198,7 @@ if (process.argv.includes("--check")) {
   }
   if (stale.length) console.error(`Generated token files are out of date: ${stale.join(", ")}. Run npm run tokens.`);
   if (failures.length) console.error(`Contrast failures:\n  ${failures.join("\n  ")}`);
-  console.log(`Checked ${checked} colour pairs in ${THEMES.join(" and ")}; ${failures.length} below the minimum.`);
+  console.log(`Checked ${checked} colour pairs in ${THEMES.join(" and ")}, standard and high contrast; ${failures.length} below the minimum.`);
   process.exit(stale.length || failures.length ? 1 : 0);
 } else {
   mkdirSync(join(root, "src/tokens"), { recursive: true });
