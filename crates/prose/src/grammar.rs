@@ -460,10 +460,7 @@ fn that_opens_clause(s: &S<'_>, i: usize) -> bool {
         return false;
     }
     let n = i + 1;
-    if s.tag(n) == Tag::Noun && !mass_like(s.w(n)) {
-        return false;
-    }
-    true
+    !(s.tag(n) == Tag::Noun && !mass_like(s.w(n)))
 }
 
 /// Where a subject can start: clause starts, and a noun phrase after a comma, a conjunction, a
