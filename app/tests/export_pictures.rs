@@ -247,7 +247,7 @@ fn a_hostile_picture_fails_alone_and_transparent_and_16_bit_pictures_print_right
     // blue, and the 16-bit picture is green.
     let (mut blue, mut green, mut red) = (0, 0, 0);
     for (_, _, px) in pages(&pdf) {
-        for c in px.chunks_exact(4) {
+        for c in px.as_chunks::<4>().0 {
             let (r, g, b) = (c[0], c[1], c[2]);
             if b > 200 && r < 60 && g < 60 {
                 blue += 1;
