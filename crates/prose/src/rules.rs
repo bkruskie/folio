@@ -39,6 +39,10 @@ impl Ctx<'_> {
     fn body(&self) -> bool {
         matches!(self.kind, K::Paragraph | K::ListItem)
     }
+    /// Body text (paragraphs and list items), where sentence-shape rules apply.
+    pub fn body_text(&self) -> bool {
+        self.body()
+    }
     fn prose(&self) -> bool {
         matches!(self.kind, K::Paragraph | K::ListItem | K::Caption | K::TableCell)
     }
@@ -112,17 +116,39 @@ pub fn run(cx: &mut Ctx<'_>) {
         sentence_shape(cx);
         vague_this(cx);
     }
+    crate::grammar::run(cx);
 }
 
 fn repeated_word(cx: &mut Ctx<'_>) {
-    const ALLOWED: &[&str] = &["had", "that", "is", "do", "very", "bye", "so", "really", "no"];
+    const ALLOWED: &[&str] = &["had", "that", "do", "very", "bye", "so", "really", "no"];
     for i in 0..cx.t.toks.len() {
         if !cx.is_word(i) {
             continue;
         }
         if let Some(j) = cx.next_word(i) {
             let (a, b) = (cx.w(i), cx.w(j));
-            if a == b && !ALLOWED.contains(&a.as_str()) {
+            // "that that effect" is fine; "that that the model" is a slip.
+            let that_slip = a == "that"
+                && b == "that"
+                && cx.next_word(j).is_some_and(|m| {
+                    matches!(
+                        cx.w(m).as_str(),
+                        "the"
+                            | "a"
+                            | "an"
+                            | "this"
+                            | "these"
+                            | "it"
+                            | "they"
+                            | "he"
+                            | "she"
+                            | "we"
+                            | "there"
+                            | "its"
+                            | "their"
+                    )
+                });
+            if a == b && (!ALLOWED.contains(&a.as_str()) || that_slip) {
                 let (s, e) = (cx.t.toks[i].end, cx.t.toks[j].end);
                 let word = cx.t.tok_str(j);
                 cx.push(
@@ -162,10 +188,16 @@ fn punctuation(cx: &mut Ctx<'_>) {
                         let ellipsis = p == '.'
                             && t.toks.get(i + 2).is_some_and(|x| x.kind == Tk::Space)
                             && t.toks.get(i + 3).is_some_and(|x| x.kind == Tk::Punct('.'));
-                        let prev_ok = matches!(
-                            t.toks[i - 1].kind,
-                            Tk::Word | Tk::Number | Tk::Punct(')' | '"' | '\u{201D}')
-                        );
+                        // ".05" is a number, not a full stop.
+                        let decimal = t
+                            .toks
+                            .get(i + 2)
+                            .is_some_and(|x| x.kind == Tk::Number && x.start == k.end + 1);
+                        let prev_ok = !decimal
+                            && matches!(
+                                t.toks[i - 1].kind,
+                                Tk::Word | Tk::Number | Tk::Punct(')' | '"' | '\u{201D}')
+                            );
                         if !ellipsis && prev_ok {
                             cx.push(
                                 "space_before_punct",
@@ -324,7 +356,6 @@ fn heading_period(cx: &mut Ctx<'_>) {
 }
 
 fn a_an(cx: &mut Ctx<'_>) {
-    use harper_core::{starts_with_vowel, Dialect, InitialSound};
     for i in 0..cx.t.toks.len() {
         if !cx.is_word(i) {
             continue;
@@ -348,18 +379,14 @@ fn a_an(cx: &mut Ctx<'_>) {
         let sound = if cx.t.toks[j].kind == Tk::Number {
             // 8, 11, 18, 80… start with a vowel sound.
             let d: String = next.iter().take_while(|c| c.is_ascii_digit()).collect();
-            if d.starts_with('8') || d == "11" || d == "18" || (d.starts_with("11") && d.len() == 5) {
-                Some(InitialSound::Vowel)
-            } else {
-                Some(InitialSound::Consonant)
-            }
+            Some(d.starts_with('8') || d == "11" || d == "18" || (d.starts_with("11") && d.len() == 5))
         } else {
-            starts_with_vowel(&next, Dialect::American)
+            crate::sound::vowel_sound(&next.iter().collect::<String>())
         };
         let want = match sound {
-            Some(InitialSound::Vowel) => "an",
-            Some(InitialSound::Consonant) => "a",
-            _ => continue,
+            Some(true) => "an",
+            Some(false) => "a",
+            None => continue,
         };
         if w != want {
             let k = cx.t.toks[i];

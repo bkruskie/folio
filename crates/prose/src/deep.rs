@@ -168,7 +168,7 @@ fn lint(g: &mut LintGroup, dict: &Arc<FstDictionary>, text: &[char]) -> Vec<Foun
                 ..Default::default()
             });
             if let Some(last) = out.last_mut() {
-                last.harper_kind = Some(l.lint_kind);
+                last.external = Some(crate::catalog::harper_kind(l.lint_kind));
             }
         }
     }

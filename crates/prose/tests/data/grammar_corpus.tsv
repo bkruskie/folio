@@ -1,0 +1,382 @@
+# Folio's grammar and spelling corpus (written for Folio; same licence as Folio).
+# category <TAB> span that must be flagged ("-" = nothing may be flagged) <TAB> sentence
+# {cite} stands for a citation inserted with Cite… (U+E000 in the editor).
+# Error categories each hold one error per sentence; ok_* sentences are correct academic prose.
+spelling	recieved	The committee recieved the final report in May.
+spelling	enviroment	The learning enviroment shaped how students responded.
+spelling	goverment	Local goverment funding fell after the reform.
+spelling	seperate	The authors ran seperate models for each region.
+spelling	occured	The largest change occured in rural districts.
+spelling	definately	The trend is definately weaker in the later sample.
+spelling	accomodate	Schools struggled to accomodate the new pupils.
+spelling	begining	At the begining of the study, attendance was low.
+spelling	beleive	Many teachers beleive that homework improves learning.
+spelling	untill	Data collection continued untill the end of the term.
+spelling	wich	The survey asked wich services families used.
+spelling	arguement	The central arguement rests on two assumptions.
+spelling	independant	Each rater made an independant judgement of the essays.
+spelling	sucess	The programme's sucess depended on local support.
+spelling	neccessary	Further evidence is neccessary before drawing conclusions.
+spelling	publically	The results were publically available after review.
+spelling	occurence	The occurence of errors declined over time.
+spelling	resaerch	Previous resaerch has examined this relationship.
+spelling	signficant	The difference was signficant at the five percent level.
+spelling	participnats	All participnats gave written consent.
+spelling	analsis	The analsis relied on administrative records.
+spelling	resposne	The response rate improved after a second resposne letter was sent.
+spelling	critisism	The policy drew critisism from both parties.
+agreement	was	The results was consistent across all three schools.
+agreement	show	The study show a clear decline in absences.
+agreement	are	The effect of these policies are difficult to measure.
+agreement	has	They has examined the data carefully.
+agreement	is	There is many reasons for this outcome.
+agreement	are	Each of the results are significant for the study.
+agreement	don't	He don't accept the conclusion of the report.
+agreement	were	The analysis were repeated with a smaller sample.
+agreement	suggests	These findings suggests that the effect is small.
+agreement	have	The author have argued that the model is incomplete.
+agreement	increase	The number of applicants increase every year.
+agreement	does	The teachers does not agree with the new policy.
+agreement	was	The participants was paid for their time.
+agreement	remain	The main question remain unanswered.
+agreement	is	Both theories is supported by the evidence.
+agreement	were	It were the teachers who noticed the change first.
+a_an	a	This is a important finding.
+a_an	an	They ran an survey of students.
+a_an	a	The model produced a unexpected result.
+a_an	an	The authors used an questionnaire with ten items.
+a_an	a	It took a hour to complete the interview.
+a_an	an	This is an useful framework for the analysis.
+a_an	a	The study offers a alternative explanation.
+a_an	an	Each school appointed an teacher as coordinator.
+a_an	a	The tool provides a overview of the literature.
+a_an	an	Participants completed an one-page form.
+a_an	a	The team found a error in the coding scheme.
+a_an	an	The policy had an positive effect on attendance.
+its_its	Its	Its a difficult question to answer.
+its_its	it's	The council changed it's own rules.
+its_its	it's	The school published it's results in June.
+its_its	Its	Its not clear whether the effect persists.
+its_its	it's	Each country set it's own targets.
+its_its	its	The model fails because its not calibrated.
+its_its	it's	The committee revised it's guidance twice.
+its_its	Its	Its been argued that the measure is biased.
+its_its	it's	The company lost it's licence in 2019.
+its_its	its	The policy works, but its likely to be expensive.
+there_their	their was	The students handed in their essays, and their was no delay.
+there_their	there	The authors defend there method in the appendix.
+there_their	they're	Teachers said they're workload had increased.
+there_their	their	Their are three reasons for this decline.
+there_their	there	Participants explained there choices in interviews.
+there_their	there	There results differ from earlier work.
+there_their	their	The data suggest that their is a link between sleep and grades.
+there_their	they're	The researchers admit that they're sample was small.
+there_their	there	Many parents changed there minds after the meeting.
+there_their	their	In rural areas, their are fewer clinics.
+your_youre	your	If your a new student, the guide explains the process.
+your_youre	you're	Check that you're sources are reliable.
+your_youre	your	When your writing a review, summarise each study.
+your_youre	you're	The form asks for you're student number.
+your_youre	your	Make sure your aware of the deadline.
+your_youre	you're	Cite every source in you're reference list.
+your_youre	your	Once your finished, submit the form online.
+your_youre	you're	Record you're observations immediately.
+then_than	then	The second group scored higher then the first.
+then_than	then	Rural schools received less funding then urban schools.
+then_than	then	The new method is faster then the old one.
+then_than	then	The effect was larger then expected.
+then_than	then	Fewer students then teachers responded to the survey.
+then_than	then	Prices rose more quickly then wages.
+then_than	than	The participants read the text, than answered the questions.
+then_than	than	First the data were cleaned, than the models were fitted.
+then_than	then	Women were more likely then men to report stress.
+then_than	then	The result is better then the baseline.
+affect_effect	affect	The policy had a significant affect on wages.
+affect_effect	effect	Sleep can effect concentration in class.
+affect_effect	affect	The affect of the intervention was small.
+affect_effect	effect	Rising rents effect low-income families most.
+affect_effect	affect	There was no affect on attendance.
+affect_effect	effected	Students were effected by the closure of the library.
+affect_effect	affects	The side affects were mild.
+affect_effect	effect	The weather did not effect the results.
+affect_effect	affect	The policy had a strong affect on enrollment.
+affect_effect	effecting	Several factors are effecting the response rate.
+repeated_word	the the	The the results were clear.
+repeated_word	of of	The size of of the effect varied by region.
+repeated_word	to to	Participants were asked to to rate each item.
+repeated_word	is is	The sample is is representative of the population.
+repeated_word	and and	Teachers and and parents completed the survey.
+repeated_word	in in	The change was largest in in rural areas.
+repeated_word	a a	The study used a a mixed design.
+repeated_word	that that	The authors argue that that the model is incomplete.
+repeated_word	was was	The response rate was was lower in the second wave.
+repeated_word	for for	Support for for the policy declined.
+article	is student	She is student at the university.
+article	is important	This is important study of rural schools.
+article	difficult task	It was difficult task for the participants.
+article	The most	The most of the participants were women.
+article	an information	Each family received an information about the study.
+article	an advice	The tutors gave an advice to each student.
+article	is member	He is member of the committee.
+article	an evidence	The authors found an evidence of bias.
+article	an equipment	The library offers an equipment for loan.
+article	the both	The children in the both groups improved.
+verb_form	went	The participants should went home after the session.
+verb_form	finding	The authors will finding a different result.
+verb_form	studied	Students can studied at home.
+verb_form	wrote	The committee has wrote to every school.
+verb_form	took	The survey has took longer than planned.
+verb_form	make	The teachers have make several changes.
+verb_form	to	The results must to be interpreted with caution.
+verb_form	gave	Participants were gave a short questionnaire.
+verb_form	saw	The film was saw by most of the students.
+verb_form	knew	Little is knew about the long-term effects.
+verb_form	writed	The authors writed a second report.
+verb_form	choosed	Most participants choosed the first option.
+verb_form	predicts	The model does not predicts attendance.
+verb_form	noticed	The teachers did not noticed the change.
+verb_form	causes	The new rule may causes confusion.
+pronoun_number	it	The participants said it was tired after the session.
+pronoun_number	them	The study surveyed one school and then visited them twice.
+pronoun_number	its	The universities changed its admission rules.
+pronoun_number	its	Teachers said its workload had grown.
+pronoun_number	his or her	The students forgot to bring his or her consent forms.
+pronoun_number	it	The schools reported that it had too few teachers.
+pronoun_number	their	Each school must publish their results by May.
+pronoun_number	his	The participants were asked to describe his experience.
+comma_splice	, it	The survey closed in March 2020, it was too early to measure recovery.
+comma_splice	, they	The students read the article, they wrote a summary.
+comma_splice	, this	Attendance rose sharply in the second term, this suggests the policy worked.
+comma_splice	, we	The sample was small and unbalanced, we therefore report medians.
+comma_splice	, the	Wages fell in every region in 2009, the north was hit hardest.
+comma_splice	, there	The schools differed in size and funding, there was no common baseline.
+comma_splice	, he	Smith revised the model in 2015, he added two variables.
+comma_splice	, these	Several reviews were published that year, these differ in scope.
+comma_splice	, she	The author interviewed forty teachers, she then coded the transcripts.
+comma_splice	, it	The method is simple, it does not require special software.
+run_on	The	The participants completed the survey and then they attended the workshop and after that they completed a second survey and the researchers compared the answers and found no change in attitudes over the term.
+run_on	The	The data were collected in three waves the first wave took place in spring the second in summer and the third in the autumn of the same year.
+run_on	Rural	Rural schools received less funding they also had fewer specialist teachers and their students travelled further to attend class each day.
+run_on	The	The committee met in May it reviewed the evidence it then published its recommendations in a short report to the minister.
+run_on	Many	Many students work while they study and this reduces the time available for reading and so their grades fall and they are more likely to leave the course early.
+run_on	The	The model performed well on the training data it performed poorly on new data this suggests that it was overfitted to the original sample.
+fragment	Because	Because the data were incomplete.
+fragment	Although	Although the sample was large.
+fragment	Which	Which explains the decline in attendance.
+fragment	Especially	Especially in rural schools.
+fragment	For	For example, the rise in rents after 2010.
+fragment	Since	Since the policy was introduced.
+fragment	While	While other studies disagree.
+fragment	Such	Such as income, age and region.
+fragment	If	If the model is correct.
+fragment	Due	Due to the small sample.
+countable	Less	Less students enrolled in the second year.
+countable	less	The new policy led to less complaints.
+countable	amount	A large amount of participants withdrew.
+countable	less	There were less errors in the second draft.
+countable	amount	The amount of schools in the sample doubled.
+countable	much	The study did not include much participants from rural areas.
+countable	fewer	The library received fewer funding than expected.
+countable	less	Less people voted in the local elections.
+countable	amount	The amount of studies on this topic is small.
+countable	little	Very little countries publish these data.
+double_negative	didn't find no	The authors didn't find no evidence of bias.
+double_negative	not hardly	The results are not hardly surprising.
+double_negative	no nothing	The interviews revealed no nothing new.
+double_negative	can't hardly	Participants can't hardly remember the first session.
+double_negative	never gave no	The committee never gave no reason for the decision.
+double_negative	not available nowhere	The data are not available nowhere else.
+double_negative	doesn't need no	The method doesn't need no special equipment.
+double_negative	wasn't nothing	There wasn't nothing in the report about costs.
+confusable	loose	Students may loose marks for late submission.
+confusable	except	The committee did not except the proposal.
+confusable	principle	The principle aim of the study was to measure attendance.
+confusable	compliment	The interviews compliment the survey data.
+confusable	weather	It is unclear weather the effect lasts.
+confusable	who's	The author, who's work is widely cited, disagrees.
+confusable	to	The sample was to small to detect an effect.
+confusable	lead	The reform lead to higher attendance in 2019.
+confusable	past	The students past the exam in June.
+confusable	site	Students must site every source they use.
+confusable	discreet	The model treats time as a discreet variable.
+confusable	illicit	The interviews aimed to illicit honest answers.
+confusable	precede	The authors precede to describe the method.
+confusable	adverse	Many students are adverse to group work.
+confusable	advise	The students ignored the advise of their tutors.
+confusable	breath	Participants were asked to breath slowly.
+confusable	accept	All schools accept one took part.
+confusable	whose	Whose responsible for the delay is unclear.
+confusable	then	The model is more accurate now then it was in 2010.
+confusable	lose	The sentence structure is too lose to follow.
+confusable	quite	The room was quite during the test.
+confusable	council	The tutor offered council to struggling students.
+confusable	complement	The minister paid the teachers a complement.
+confusable	principal	The principal of fairness guided the design.
+ok_general	-	The results were consistent across all three schools.
+ok_general	-	These findings suggest that the effect is small but stable.
+ok_general	-	The number of applicants increased every year between 2010 and 2015.
+ok_general	-	Rural schools received less funding than urban schools.
+ok_general	-	The policy had a significant effect on wages, especially for younger workers.
+ok_general	-	Rising rents affect low-income families most.
+ok_general	-	Each country set its own targets.
+ok_general	-	The authors defend their method in the appendix.
+ok_general	-	There are three reasons for this decline.
+ok_general	-	Teachers said they were working longer hours than before.
+ok_general	-	The data were collected in three waves.
+ok_general	-	The committee has written to every school.
+ok_general	-	Participants were given a short questionnaire.
+ok_general	-	Little is known about the long-term effects.
+ok_general	-	The new rule may cause confusion among staff.
+ok_general	-	A large number of participants withdrew before the second wave.
+ok_general	-	Fewer people voted in the local elections than in 2015.
+ok_general	-	The interviews complement the survey data.
+ok_general	-	It is unclear whether the effect lasts beyond the first year.
+ok_general	-	The author, whose work is widely cited, disagrees.
+ok_general	-	The reform led to higher attendance in 2019.
+ok_general	-	The model treats time as a discrete variable.
+ok_general	-	The interviews aimed to elicit honest answers.
+ok_general	-	Many students are averse to group work.
+ok_general	-	The students ignored the advice of their tutors.
+ok_general	-	All schools except one took part.
+ok_general	-	The principal aim of the study was to measure attendance.
+ok_general	-	An honest answer is rarely a simple one.
+ok_general	-	A university in each region took part.
+ok_general	-	It took an hour to complete each interview.
+ok_general	-	A one-off payment was offered to every household.
+ok_general	-	An MRI scan was used to confirm the diagnosis.
+ok_general	-	A European survey provided the comparison data.
+ok_general	-	The government announced its decision in May.
+ok_general	-	The committee could not reach an agreement.
+ok_general	-	Neither the teachers nor the parents were consulted.
+ok_general	-	The majority of respondents were satisfied with the service.
+ok_general	-	What matters most is how the policy is implemented.
+ok_general	-	The students read the article and wrote a summary.
+ok_general	-	Because the data were incomplete, the analysis was limited to two regions.
+ok_general	-	Although the sample was large, it was not representative.
+ok_general	-	Such factors include income, age and region.
+ok_general	-	The policy was introduced in 2012; attendance rose the following year.
+ok_general	-	The study found that that effect disappeared after controlling for income.
+ok_general	-	Had the survey been longer, fewer people would have completed it.
+ok_general	-	Whoever designed the scale assumed that the items were equally weighted.
+ok_general	-	The results, however, were not as clear as expected.
+ok_general	-	Data on household income were missing for some families.
+ok_general	-	The team then fitted a second model with regional controls.
+ok_general	-	Students who work long hours tend to have lower grades.
+ok_general	-	The more time students spent reading, the better they wrote.
+ok_general	-	Each of the schools has its own admission policy.
+ok_general	-	One of the reasons is the cost of transport.
+ok_general	-	None of the measures was perfectly reliable.
+ok_general	-	Statistics is a required course for every psychology student.
+ok_general	-	The news was received with little surprise.
+ok_general	-	Mathematics plays a central role in the curriculum.
+ok_general	-	The police were called to the school twice.
+ok_general	-	Everyone in the sample completed the first survey.
+ok_general	-	Neither model fits the data well.
+ok_general	-	The team is divided on how to interpret the result.
+ok_general	-	Researchers must interpret these results with caution.
+ok_general	-	Students can study at home or in the library.
+ok_general	-	The model does not predict attendance.
+ok_general	-	The teachers did not notice the change until the spring.
+ok_general	-	It was the teachers who noticed the change first.
+ok_general	-	Students may lose marks for late submission.
+ok_general	-	The sample was too small to detect an effect.
+ok_general	-	The students passed the exam in June.
+ok_general	-	Students must cite every source they use.
+ok_general	-	The authors proceed to describe the method.
+ok_general	-	Participants were asked to breathe slowly.
+ok_general	-	The model is more accurate now than it was in 2010.
+ok_general	-	The room was quiet during the test.
+ok_general	-	The tutor offered advice to struggling students.
+ok_general	-	The principle of fairness guided the design.
+ok_general	-	First the data were cleaned, then the models were fitted.
+ok_general	-	If you are a new student, the guide explains the process.
+ok_general	-	Their results differ from earlier work.
+ok_general	-	They're unlikely to change their minds.
+ok_general	-	The survey has taken longer than planned.
+ok_general	-	This approach has been criticised for its narrow focus.
+ok_general	-	These data were analysed using a mixed model.
+ok_general	-	The colour of the cover did not affect sales.
+ok_general	-	The children in both groups improved.
+ok_general	-	She is a student at the university.
+ok_general	-	Most of the participants were women.
+ok_general	-	The researchers gave advice to every school.
+ok_general	-	Information about the study was sent to every family.
+ok_general	-	He is a member of the committee.
+ok_general	-	Each student submitted an essay on time.
+ok_general	-	The committee met twice but was unable to agree.
+ok_general	-	The universities changed their admission rules.
+ok_general	-	Very few countries publish these data.
+ok_general	-	The study did not include many participants from rural areas.
+ok_general	-	The authors found no evidence of bias.
+ok_general	-	The results are hardly surprising.
+ok_general	-	It is not uncommon for students to change courses.
+ok_general	-	The method does not need any special equipment.
+ok_general	-	The interviews revealed nothing new.
+ok_quotation	-	Smith described the reform as "a step to far" {cite}.
+ok_quotation	-	One teacher said, "We was never told about the changes" {cite}.
+ok_quotation	-	The report called it "a irreversible mistake" {cite}.
+ok_quotation	-	A parent wrote that "there children was always tired" {cite}.
+ok_quotation	-	The headline read “Its a disaster for schools” {cite}.
+ok_quotation	-	According to one student, “we dont have no time to read” {cite}.
+ok_quotation	-	The minister claimed the policy would “effect real change” {cite}.
+ok_quotation	-	The sign said "Keep of the grass" and nobody obeyed it.
+ok_quotation	-	Garcia calls this the “then and now” problem {cite}.
+ok_quotation	-	As Chen put it, “the the data speak for themselves” {cite}.
+ok_quotation	-	The pupils described the lessons as "more harder then before" {cite}.
+ok_quotation	-	One respondent wrote, "Your never told the truth" {cite}.
+ok_citation	-	Attendance rose by a third after the reform (Smith, 2020).
+ok_citation	-	Wages fell in every region (Garcia & Lee, 2019, p. 14).
+ok_citation	-	Several studies report similar results (Chen et al., 2021; Patel, 2018).
+ok_citation	-	The effect was small but reliable {cite}.
+ok_citation	-	Nguyen (2017) found no link between class size and grades.
+ok_citation	-	Smith and Jones (2015) argue that the model is incomplete.
+ok_citation	-	This finding has been replicated twice {cite}{cite}.
+ok_citation	-	The scale has good internal consistency [4].
+ok_citation	-	Earlier work reached the opposite conclusion [2], [7].
+ok_citation	-	The policy was first proposed in 2009 (Brown, 2011, pp. 22–25).
+ok_citation	-	Rents rose faster than wages (Office for National Statistics, 2022).
+ok_citation	-	The theory has been criticised (see Patel, 2018, for a review).
+ok_citation	-	Brown (n.d.) describes the same pattern in rural schools.
+ok_citation	-	Students reported higher stress in exam weeks (Smith 45).
+ok_code	-	The function returns the mean of x when n is greater than 0.
+ok_code	-	The model was fitted with lm(y ~ x + z, data = df) in R.
+ok_code	-	We set alpha = 0.05 for all tests.
+ok_code	-	The equation y = a + bx describes the trend.
+ok_code	-	Results are stored in results.csv and read with pandas.
+ok_code	-	The variable income_log is the natural log of income.
+ok_code	-	The effect size was d = 0.42, 95% CI [0.21, 0.63].
+ok_code	-	The correlation was r = .31, p < .001.
+ok_code	-	The sample included 1,204 students (M = 15.2 years, SD = 1.1).
+ok_code	-	See https://doi.org/10.1000/xyz123 for the data set.
+ok_code	-	The command git log --oneline lists the commits.
+ok_code	-	An F test compared the two models, F(2, 117) = 4.31.
+ok_abbrev	-	Some measures (e.g., income) were self-reported.
+ok_abbrev	-	The main outcome, i.e., attendance, was recorded daily.
+ok_abbrev	-	The study was funded by the U.S. Department of Education.
+ok_abbrev	-	Dr. Patel led the second phase of the study.
+ok_abbrev	-	The data are reported in Table 2 (cf. Fig. 3).
+ok_abbrev	-	Interviews were held at 9 a.m. and 2 p.m. each day.
+ok_abbrev	-	The WHO and the OECD publish comparable figures.
+ok_abbrev	-	The UK and the US use different grading systems.
+ok_abbrev	-	The NHS spent more on mental health services in 2021.
+ok_abbrev	-	The study used fMRI and EEG to measure activity.
+ok_abbrev	-	Smith, Jr., wrote the foreword to the second edition.
+ok_abbrev	-	The results appear in vol. 12, no. 3, pp. 45–67.
+ok_etal	-	Chen et al. found the same pattern in older students.
+ok_etal	-	Smith et al. (2019) argue that the effect is small.
+ok_etal	-	The method follows Garcia et al., who used a larger sample.
+ok_etal	-	As Patel et al. note, the scale was not validated in schools.
+ok_etal	-	Nguyen et al. and Brown et al. reach different conclusions.
+ok_etal	-	The model of Lee et al. was later extended to adults.
+ok_hedge	-	The results may suggest a small effect.
+ok_hedge	-	This pattern could reflect differences in funding.
+ok_hedge	-	It is possible that the sample was biased.
+ok_hedge	-	The findings appear to support the first hypothesis.
+ok_hedge	-	These data seem to indicate a decline in attendance.
+ok_hedge	-	The effect might be smaller in rural schools.
+ok_hedge	-	Some evidence suggests that the policy was effective.
+ok_hedge	-	The difference is unlikely to be due to chance alone.
+ok_hedge	-	One possible explanation is that students worked longer hours.
+ok_hedge	-	Arguably, the measure captures only part of the construct.
+ok_hedge	-	The trend tends to be weaker in smaller schools.
+ok_hedge	-	It seems likely that the effect will persist.
