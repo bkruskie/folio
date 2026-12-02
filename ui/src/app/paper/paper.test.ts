@@ -3,7 +3,7 @@
 // the core has accepted the words.
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { Editor, type JSONContent } from "@tiptap/core";
-import { paperExtensions, citationLabel, originWords } from "./Paper.tsx";
+import { paperExtensions, citationLabel, claimCitationAttrs, originWords } from "./Paper.tsx";
 import { ORIGIN_META, ensureSegmentIds, forgetOrigins, pasteOrigin, pendingOrigins, refreshCitations, type CitationStorage } from "./extensions.ts";
 import { refreshImages, type ImageStorage } from "./review.ts";
 import { Autosaver, saveLabel, type SaveState } from "./autosave.ts";
@@ -158,6 +158,22 @@ describe("origins", () => {
     expect(originWords({ type: "ai_inserted", suggestion_id: "sug_x" })).toBe("Inserted from an assistant suggestion you accepted");
     expect(originWords({ type: "restored", from_revision: 4 })).toBe("Restored from version 4");
     expect(citationLabel({ citationId: "cit_x", claimId: "clm_gone", evidenceIds: [], sourceIds: [], locator: null }, [], [])).toBe("missing claim");
+  });
+});
+
+describe("citing a claim", () => {
+  test("names the evidence it rests on and that evidence's sources, so exports reach a source", () => {
+    const ev = (id: string, source: string | null, state = "accepted") => ({ id, source_id: source, state } as unknown as import("../../contracts/EvidenceView").EvidenceView);
+    const link = (id: string, relation: string, target: string, state = "accepted", type = "evidence") =>
+      ({ id, relation, target: { type, id: target }, state }) as unknown as import("../../contracts/ClaimLinkView").ClaimLinkView;
+    const claim = { id: "clm_1", withdrawn: false, links: [
+      link("l1", "rests_on", "evd_a"), link("l2", "supports", "evd_b"), link("l3", "challenges", "evd_c"),
+      link("l4", "supports", "evd_d", "proposed"), link("l5", "supports", "clm_2", "accepted", "claim"), link("l6", "rests_on", "evd_a"),
+    ] } as unknown as import("../../contracts/ClaimView").ClaimView;
+    const evidence = [ev("evd_a", "src_1"), ev("evd_b", "src_2"), ev("evd_c", "src_3"), ev("evd_d", "src_4")];
+    expect(claimCitationAttrs(claim, evidence)).toEqual({ claimId: "clm_1", evidenceIds: ["evd_a", "evd_b"], sourceIds: ["src_1", "src_2"], locator: null });
+    // A claim resting on nothing cites no source (the citation check says so).
+    expect(claimCitationAttrs({ ...claim, links: [] }, evidence)).toEqual({ claimId: "clm_1", evidenceIds: [], sourceIds: [], locator: null });
   });
 });
 

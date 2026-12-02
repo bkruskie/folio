@@ -1324,7 +1324,7 @@ impl Builder<'_> {
         let Some(items) = content.and_then(Value::as_array) else {
             return;
         };
-        for n in items {
+        for (at, n) in items.iter().enumerate() {
             let ty = n.get("type").and_then(Value::as_str).unwrap_or("");
             match ty {
                 "paragraph" => {
@@ -1447,7 +1447,16 @@ impl Builder<'_> {
                         .to_string(),
                 }),
                 "caption" => {
-                    let para = self.para(n, PKind::Caption, "caption");
+                    let mut para = self.para(n, PKind::Caption, "caption");
+                    // A caption above a picture or table (a figure's label and title) stays on
+                    // the page with what it names, unless the student set otherwise.
+                    let next = items
+                        .get(at + 1)
+                        .and_then(|x| x.get("type"))
+                        .and_then(Value::as_str);
+                    if para.fmt.keep_next.is_none() && matches!(next, Some("caption" | "image" | "table")) {
+                        para.fmt.keep_next = Some(true);
+                    }
                     out.push(Block::P(para));
                 }
                 "pageBreak" => out.push(Block::PageBreak),

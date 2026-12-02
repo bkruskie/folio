@@ -209,6 +209,25 @@ fn rules_leave_correct_text_alone() {
 }
 
 #[test]
+fn a_table_of_numbers_is_not_a_row_of_sentences() {
+    let o = opts(DocumentStyle::Apa7, WritingDialect::Us);
+    let cells: Vec<WritingSegment> = ["Year", "Observed (days)", "2021", "19", "19.0", "15", "13.2"]
+        .iter()
+        .enumerate()
+        .map(|(i, t)| seg(i + 1, K::TableCell, t))
+        .collect();
+    let issues = check_with(&o, &cells, false);
+    assert!(flagged(&issues, "numeral_start").is_empty(), "{issues:?}");
+    // A sentence in a cell is still a sentence.
+    let issues = check_with(
+        &o,
+        &[seg(9, K::TableCell, "45 participants completed the survey.")],
+        false,
+    );
+    assert_eq!(flagged(&issues, "numeral_start"), vec!["45".to_string()]);
+}
+
+#[test]
 fn every_folio_rule_has_a_corpus_example() {
     let covered: HashSet<&str> = POSITIVE.iter().map(|p| p.0).collect();
     // Checked by the paper-wide and style tests below.

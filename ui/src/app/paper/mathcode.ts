@@ -8,7 +8,8 @@
 // - `computedOutput`: an output of a recorded run, shown as it was produced and marked computed.
 import { Node, mergeAttributes } from "@tiptap/core";
 import type { Node as PMNode } from "@tiptap/pm/model";
-import { Plugin, PluginKey } from "@tiptap/pm/state";
+import { Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
+import type { Editor } from "@tiptap/core";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { ReactNodeViewRenderer } from "@tiptap/react";
 import katex from "katex";
@@ -280,6 +281,49 @@ export const ComputedOutput = Node.create({
     return ReactNodeViewRenderer(ComputedOutputView);
   },
 });
+
+/** Insert a block (a display equation) at the caret and leave the caret in the text after it,
+ *  as a word processor does. The text after the caret moves below the block; at the end of a
+ *  paragraph an empty one follows it to type in. (TipTap's insertContent left the new block
+ *  selected, so the next key typed replaced the equation.) */
+export function insertBlockAtCaret(editor: Editor, type: string, attrs: Record<string, unknown>): boolean {
+  const { state } = editor;
+  const nodeType = state.schema.nodes[type];
+  const para = state.schema.nodes.paragraph;
+  if (!nodeType || !para) return false;
+  const block = nodeType.create(attrs);
+  try {
+    const tr = state.tr.deleteSelection();
+    const $p = tr.selection.$from;
+    let caret: number;
+    if (!$p.parent.isTextblock) {
+      const at = tr.selection.from;
+      tr.insert(at, [block, para.create()]);
+      caret = at + block.nodeSize + 1;
+    } else if ($p.parentOffset === 0) {
+      // At the start (or in an empty paragraph): the block goes before it, the caret stays in it.
+      const at = $p.before();
+      tr.insert(at, block);
+      caret = at + block.nodeSize + 1;
+    } else if ($p.parentOffset === $p.parent.content.size) {
+      const at = $p.after();
+      tr.insert(at, [block, para.create()]);
+      caret = at + block.nodeSize + 1;
+    } else {
+      // In the middle: split (the first half keeps its passage id), the block goes between.
+      const at = $p.pos;
+      tr.split(at);
+      tr.insert(at + 1, block);
+      caret = at + 1 + block.nodeSize + 1;
+    }
+    editor.view.dispatch(tr.setSelection(TextSelection.create(tr.doc, caret)).scrollIntoView());
+    editor.commands.focus();
+    return true;
+  } catch {
+    // Not allowed here (the schema refused): insert it as before.
+    return editor.chain().focus().insertContent({ type, attrs }).run();
+  }
+}
 
 /** The editor extensions for equations, code and computed outputs. */
 export function mathCodeExtensions() {

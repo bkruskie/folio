@@ -13,7 +13,7 @@ import { NodeViewContent, NodeViewWrapper, type NodeViewProps } from "@tiptap/re
 import { computeApi, originWords, resultWords, type OutputView, type RunView } from "../../data/compute.ts";
 import { failureText } from "../../data/transport.ts";
 import { UNREPORTED_META } from "./extensions.ts";
-import { CODE_LANGUAGES, SYMBOLS, mathStorage, renderTex } from "./mathcode.ts";
+import { CODE_LANGUAGES, SYMBOLS, insertBlockAtCaret, mathStorage, renderTex } from "./mathcode.ts";
 
 function useNumbering(editor: Editor) {
   const s = mathStorage(editor);
@@ -151,7 +151,7 @@ export function MathCodeTools({ editor }: { editor: Editor }) {
       const n = editor.state.doc.nodeAt(at);
       if (n) editor.view.dispatch(editor.state.tr.setNodeMarkup(at, undefined, { ...n.attrs, latex: d.latex, ...(d.display ? { label: d.label || null, numbered: d.numbered } : {}) }));
     } else if (d.display) {
-      editor.chain().focus().insertContent({ type: "mathBlock", attrs: { latex: d.latex, label: d.label || null, numbered: d.numbered } }).run();
+      insertBlockAtCaret(editor, "mathBlock", { latex: d.latex, label: d.label || null, numbered: d.numbered });
     } else {
       editor.chain().focus().insertContent({ type: "math", attrs: { latex: d.latex } }).run();
     }

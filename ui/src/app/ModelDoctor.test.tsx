@@ -42,3 +42,33 @@ test("no registered models: nothing is shown", () => {
   const { container } = render(<ModelDoctor api={{} as AssistantApi} models={[]} />);
   expect(container.textContent).toBe("");
 });
+
+test("the Models panel can add a model file, and a newly registered model appears without reopening it", async () => {
+  const { ModelsPanel } = await import("./ModelsPanel.tsx");
+  let changed: () => void = () => {};
+  let models: ModelListing[] = [];
+  const addModel = vi.fn(async () => { models = [listing]; changed(); });
+  const api = {
+    roles: async () => ({ roles: { writing: null, reasoning: null, vision: null, embeddings: null }, revision: 1 }),
+    models: async () => models,
+    watch: (cb: () => void) => { changed = cb; return Object.assign(() => {}, { ready: Promise.resolve() }); },
+    addModel,
+  } as unknown as AssistantApi;
+  render(<ModelsPanel api={api} onClose={() => {}} />);
+  expect(screen.queryByRole("button", { name: /Check readiness/ })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Add a model…" }));
+  expect(addModel).toHaveBeenCalled();
+  await screen.findByRole("button", { name: "Check readiness: folio-tiny-test" });
+});
+
+test("without the desktop picker the Models panel offers no Add button", async () => {
+  const { ModelsPanel } = await import("./ModelsPanel.tsx");
+  const api = {
+    roles: async () => ({ roles: { writing: null, reasoning: null, vision: null, embeddings: null }, revision: 1 }),
+    models: async () => [],
+    watch: () => Object.assign(() => {}, { ready: Promise.resolve() }),
+  } as unknown as AssistantApi;
+  render(<ModelsPanel api={api} onClose={() => {}} />);
+  await screen.findByText("Connections");
+  expect(screen.queryByRole("button", { name: "Add a model…" })).toBeNull();
+});

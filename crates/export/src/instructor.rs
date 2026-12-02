@@ -195,8 +195,20 @@ pub fn instructor_pdf(
     blocks.push(Block::PageBreak);
     blocks.extend(paper_blocks);
     let single_from = blocks.len();
-    for s in sections {
-        blocks.push(Block::PageBreak);
+    // The report's own sections go back to the paper's first page setup: a paper that ends in
+    // a two-column (or landscape) section must not pour the citation check and the record
+    // into that section's columns.
+    let restart = (doc.sections.len() > 1).then(|| {
+        let mut first = doc.sections[0].clone();
+        first.start = model::Start::NextPage;
+        doc.sections.push(first);
+        doc.sections.len() - 1
+    });
+    for (i, s) in sections.iter().enumerate() {
+        match restart {
+            Some(n) if i == 0 => blocks.push(Block::SectionBreak(n)),
+            _ => blocks.push(Block::PageBreak),
+        }
         layout(s, &mut list, &mut blocks);
     }
     let blocks_len = blocks.len();
@@ -208,5 +220,15 @@ pub fn instructor_pdf(
     doc.footer = Some(format!("Folio record fingerprint: {}", facts.fingerprint));
     let end = blocks_len;
     doc.single_spaced = vec![0..cover_end, single_from..end];
+    // Contents lists and page cross-references in the paper get their pages, as in the
+    // paper's own export (here the report's page numbers, which are the ones printed).
+    if doc.needs_pages() {
+        for _ in 0..3 {
+            let pages = pdf::page_map(&doc, assets);
+            if !doc.fill_pages(&pages) {
+                break;
+            }
+        }
+    }
     Ok(pdf::write(&doc, assets))
 }

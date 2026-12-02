@@ -35,6 +35,8 @@ export function paperSegments(doc: PMNode): WritingSegment[] {
   const out: WritingSegment[] = [];
   const walk = (node: PMNode, ctx: WritingBlockKind | null) => {
     const t = node.type.name;
+    // Code is not prose: a code block is never checked (or underlined).
+    if (node.type.spec.code || t === "codeBlock") return;
     if (node.isTextblock) {
       const id = node.attrs.segmentId as string | null;
       if (!id) return;

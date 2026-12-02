@@ -471,6 +471,21 @@ function FindBar({ editor, onClose }: { editor: Editor; onClose: () => void }) {
   );
 }
 
+/** A citation of a claim names the claim and the evidence it rests on (accepted links that
+ *  support it or that it rests on), with that evidence's sources, so the paper, the citation
+ *  check and the exports all reach the sources. A claim resting on no evidence cites no source,
+ *  and the citation check says so. */
+export function claimCitationAttrs(c: ClaimView, evidence: EvidenceView[]): Omit<CitationAttrs, "citationId"> {
+  const byId = new Map(evidence.map((e) => [e.id, e]));
+  const ev = c.links
+    .filter((l) => l.state === "accepted" && (l.relation === "supports" || l.relation === "rests_on") && l.target.type === "evidence")
+    .map((l) => byId.get(l.target.id))
+    .filter((e): e is EvidenceView => !!e && e.state === "accepted");
+  const evidenceIds = [...new Set(ev.map((e) => e.id))];
+  const sourceIds = [...new Set(ev.map((e) => e.source_id).filter((x): x is string => !!x))];
+  return { claimId: c.id, evidenceIds, sourceIds, locator: null };
+}
+
 function CitePicker({ editor, evidence, claims, onDone }: { editor: Editor; evidence: EvidenceView[]; claims: ClaimView[]; onDone: () => void }) {
   const usable = evidence.filter((e) => e.state === "accepted");
   const live = claims.filter((c) => !c.withdrawn);
@@ -495,7 +510,7 @@ function CitePicker({ editor, evidence, claims, onDone }: { editor: Editor; evid
       <ul className="fo-citelist">
         {live.map((c) => (
           <li key={c.id}><span>{short(c.text)}</span>
-            <button onClick={() => cite({ claimId: c.id, evidenceIds: [], sourceIds: [], locator: null })}>Cite</button></li>
+            <button onClick={() => cite(claimCitationAttrs(c, evidence))}>Cite</button></li>
         ))}
       </ul>
       {usable.length ? <div className="fo-label">Evidence</div> : null}

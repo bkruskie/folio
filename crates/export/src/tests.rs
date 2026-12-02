@@ -141,6 +141,40 @@ pub(crate) fn pdfium() -> PathBuf {
 }
 
 #[test]
+fn a_figure_label_and_title_stay_with_the_picture() {
+    // APA puts the label and title above the picture: both keep with what follows, so a page
+    // break never separates them from the figure. A caption below (the note) is left free.
+    let body = json!({ "type": "doc", "content": [
+        { "type": "paragraph", "content": [text("Text before.")] },
+        { "type": "caption", "content": [text("Figure 1")] },
+        { "type": "caption", "content": [text("Days to Attribute an Incident")] },
+        { "type": "image", "attrs": { "assetId": "img1", "alt": "Chart" } },
+        { "type": "caption", "content": [text("Note. From the survey.")] },
+        { "type": "paragraph", "content": [text("Text after.")] }
+    ]});
+    let d = layout(&body, &settings("apa7"), &[]).expect("layout");
+    let keep: Vec<(String, Option<bool>)> = d
+        .blocks
+        .iter()
+        .filter_map(|b| {
+            if let Block::P(p) = b {
+                (p.kind == PKind::Caption).then(|| (p.text(), p.fmt.keep_next))
+            } else {
+                None
+            }
+        })
+        .collect();
+    assert_eq!(
+        keep,
+        vec![
+            ("Figure 1".to_string(), Some(true)),
+            ("Days to Attribute an Incident".to_string(), Some(true)),
+            ("Note. From the survey.".to_string(), None),
+        ]
+    );
+}
+
+#[test]
 fn model_has_apa_title_page_text_and_references_on_their_own_page() {
     let d = layout(&body(), &settings("apa7"), &[source(), book()]).expect("layout");
     assert!(d.title_page);
@@ -1209,6 +1243,60 @@ fn figure_captions_and_credits_export_with_their_marks_and_the_source_is_listed(
     let md = String::from_utf8(render_fig("apa7", Format::Markdown)).expect("utf8");
     assert!(md.contains("**Figure 1**"), "{md}");
     assert!(md.contains("*Note*. From *Machines and blame* (p. 45)"), "{md}");
+}
+
+#[test]
+fn the_instructor_report_fills_contents_pages_and_leaves_a_last_two_column_section_behind() {
+    let facts = ReportFacts {
+        project: "P".into(),
+        paper: "Paper".into(),
+        made: "2026-12-02 10:00 UTC".into(),
+        fingerprint: "ab".repeat(32),
+        record_intact: true,
+    };
+    let para = |seg: &str, words: &str| json!({ "type": "paragraph", "attrs": { "segmentId": seg }, "content": [text(words)] });
+    let body = json!({ "type": "doc", "content": [
+        { "type": "tableOfContents", "attrs": { "segmentId": "toc", "kind": "contents", "levels": 2 } },
+        { "type": "heading", "attrs": { "level": 1, "segmentId": "hA" }, "content": [text("Alpha Section")] },
+        para("p1", "Body text."),
+        { "type": "sectionBreak", "attrs": { "segmentId": "sb", "kind": "continuous", "setup": { "columns": 2 } } },
+        { "type": "heading", "attrs": { "level": 1, "segmentId": "hB" }, "content": [text("Limits")] },
+        para("p2", "Two columns here.")
+    ]});
+    let section = vec![
+        ReportBlock::Heading {
+            level: 1,
+            text: "Citation check: Paper".into(),
+        },
+        ReportBlock::Paragraph {
+            text: "Widthmarker ".repeat(60),
+        },
+    ];
+    let bytes = instructor_pdf(&body, &settings("apa7"), &[], &assets(), &facts, &[section]).expect("report");
+    let pages = read_pdf(&bytes);
+    // The contents list shows the pages the headings are on in the report, never "?".
+    let (toc, _) = find(&pages, "Alpha Section");
+    let entries: Vec<&str> = pages[toc - 1]
+        .text
+        .lines()
+        .filter(|l| l.contains(". . ."))
+        .collect();
+    assert!(
+        entries.len() == 2
+            && entries
+                .iter()
+                .all(|l| l.trim_end().ends_with(|c: char| c.is_ascii_digit())),
+        "{entries:?}"
+    );
+    // The report's own section is set across the full width again, not in the paper's columns.
+    let (c, _) = find(&pages, "Citation check: Paper");
+    let widest = pages[c - 1]
+        .segments
+        .iter()
+        .filter(|(t, _)| t.contains("Widthmarker"))
+        .map(|(_, r)| r.2 - r.0)
+        .fold(0.0f32, f32::max);
+    assert!(widest > 300.0, "report text {widest} pt wide");
 }
 
 #[test]

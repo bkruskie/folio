@@ -42,7 +42,7 @@
 .fo-prose h4, .fo-prose h5, .fo-prose h6 { margin: 0; }
 .fo-prose mark.fo-hl { color: inherit; }
 .fo-prose hr { border: 0; border-top: 1px solid var(--fo-rule); margin: 8px 0; }
-.fo-prose .fo-sectionbreak { margin: 10px 0; padding: 2px 0; text-align: center; border-top: 1px dashed var(--fo-rule); border-bottom: 1px dashed var(--fo-rule); font: 11px/1.4 var(--fo-font-ui); color: var(--fo-muted); break-before: column; }
+.fo-prose .fo-sectionbreak { margin: 10px 0; padding: 2px 0; text-align: center; border-top: 1px dashed var(--fo-rule); border-bottom: 1px dashed var(--fo-rule); font: 11px/1.4 var(--fo-font-ui); color: var(--fo-muted); column-span: all; }
 .fo-prose [data-break-before] { border-top: 1px dashed var(--fo-line-strong); padding-top: 6px; }
 .fo-prose [data-bookmark]::before { content: "⚑"; font: 10px/1 var(--fo-font-ui); color: var(--fo-accent); margin-right: 2px; }
 .fo-prose .fo-xref { border-bottom: 1px dotted var(--fo-accent); color: var(--fo-accent); }
@@ -56,7 +56,8 @@
 .fo-dialog-wide { width: min(720px, 94vw); max-height: 88vh; overflow: auto; }
 .fo-dialog fieldset { border: 1px solid var(--fo-line); border-radius: var(--fo-radius-md); margin: 8px 0; padding: 6px 10px 10px; display: flex; flex-wrap: wrap; gap: 6px 14px; }
 .fo-dialog legend { font-weight: 600; padding: 0 4px; color: var(--fo-ink); }
-.fo-field-inline { flex-direction: row; align-items: center; gap: 6px; }
+/* Doubled class: review.css's .fo-field (column) may load after this file. */
+.fo-field.fo-field-inline { flex-direction: row; align-items: center; gap: 6px; }
 .fo-field-inline input[type="number"] { width: 6em; }
 .fo-dialog-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
 .fo-check { display: inline-flex; gap: 6px; align-items: center; color: var(--fo-ink); }
@@ -80,3 +81,6 @@
 .fo-dialog fieldset > p { flex-basis: 100%; margin: 0; }
 .fo-hf-row { grid-template-columns: 8em repeat(3, minmax(0, 1fr)); }
 .fo-hf-row input { min-width: 0; width: 100%; box-sizing: border-box; }
+/* A titled table's label and title, above it (APA: bold label, italic title on its own line). */
+.fo-prose .fo-table-title { margin: 12px 0 4px; text-indent: 0; line-height: 1.6; }
+.fo-prose .fo-table-title strong, .fo-prose .fo-table-title em { display: block; }

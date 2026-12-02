@@ -82,6 +82,15 @@ describe("reading the paper", () => {
     ]);
     expect(segs[0]!.level).toBe(1);
   });
+
+  test("code blocks are not prose: they are never sent to the checker", () => {
+    const e = makeEditor([...body(),
+      { type: "codeBlock", attrs: { segmentId: "seg_01a232ba910774afa1d223b5757c9f05", language: "python", caption: null, lineNumbers: true },
+        content: [{ type: "text", text: "import matplotlib.pyplot as plt" }] }]);
+    const segs = paperSegments(e.state.doc);
+    expect(segs.map((s) => s.text)).not.toContain("import matplotlib.pyplot as plt");
+    expect(segs).toHaveLength(3);
+  });
 });
 
 describe("underlines and fixes", () => {
