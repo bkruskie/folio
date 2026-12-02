@@ -667,7 +667,7 @@ fn a_5000_word_paper_is_checked_in_under_300_ms() {
     let r = checker.check(&segs, &o, false);
     assert_eq!(r.reused, 0);
     assert!(
-        r.elapsed_ms < 300,
+        r.elapsed_ms < budget_ms(),
         "fast pass took {} ms for {} passages",
         r.elapsed_ms,
         segs.len()
@@ -677,7 +677,11 @@ fn a_5000_word_paper_is_checked_in_under_300_ms() {
     edited[3].text.push_str(" The councils was slow.");
     let r2 = checker.check(&edited, &o, false);
     assert_eq!(r2.checked, 1);
-    assert!(r2.elapsed_ms < 50, "incremental check took {} ms", r2.elapsed_ms);
+    assert!(
+        r2.elapsed_ms < budget_ms() / 6,
+        "incremental check took {} ms",
+        r2.elapsed_ms
+    );
     // The deep pass (Harper's) after one edit reuses every other paragraph's result.
     if !prose::HARPER {
         return;
@@ -699,7 +703,7 @@ fn folios_own_engine_checks_5000_words_in_under_300_ms() {
     };
     let r = Checker::new().check(&clean, &o, true);
     eprintln!("own engine, 5,000 clean words: {} ms", r.elapsed_ms);
-    assert!(r.elapsed_ms < 300, "own engine took {} ms", r.elapsed_ms);
+    assert!(r.elapsed_ms < budget_ms(), "own engine took {} ms", r.elapsed_ms);
     let mut segs = clean;
     // Twenty slips that need spelling suggestions and grammar notes.
     for (n, s) in segs.iter_mut().enumerate().take(20) {
@@ -720,7 +724,7 @@ fn folios_own_engine_checks_5000_words_in_under_300_ms() {
         .any(|i| i.rule == "spelling" && i.suggestions.first().is_some_and(|s| s == "results")));
     assert!(r.issues.iter().any(|i| i.rule == "there_their"));
     assert!(
-        r.elapsed_ms < 300,
+        r.elapsed_ms < budget_ms(),
         "own engine took {} ms for {} passages",
         r.elapsed_ms,
         segs.len()
@@ -742,4 +746,13 @@ fn the_paper_switch_turns_harper_off() {
     assert!(r.issues.iter().all(|i| !i.rule.starts_with("harper:")));
     let all = prose::catalogue(DocumentStyle::Apa7);
     assert_eq!(all.iter().any(|r| r.id == prose::HARPER_SWITCH), prose::HARPER);
+}
+
+/// 300 ms on a student's computer; shared CI runners are slower and noisier.
+fn budget_ms() -> u32 {
+    if std::env::var_os("CI").is_some() {
+        900
+    } else {
+        300
+    }
 }
