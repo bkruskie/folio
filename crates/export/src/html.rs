@@ -7,8 +7,8 @@ use std::collections::BTreeMap;
 
 use crate::img;
 use crate::model::{
-    fill_fields, format_number, Block, Borders, Doc, FontFamily, PKind, Para, Run, Section, Start, Style, Table,
-    TextAlign, VAlign, Vert,
+    fill_fields, format_number, Block, Borders, Doc, FontFamily, PKind, Para, Run, Section, Start, Style,
+    Table, TextAlign, VAlign, Vert,
 };
 use crate::Assets;
 
@@ -142,7 +142,10 @@ fn own_css(p: &Para) -> String {
         c.push(format!("text-align:{}", align_css(a)));
     }
     if let Some(l) = f.line {
-        c.push(format!("line-height:{}", (l as f64 / 240.0 * 1.15 * 1000.0).round() / 1000.0));
+        c.push(format!(
+            "line-height:{}",
+            (l as f64 / 240.0 * 1.15 * 1000.0).round() / 1000.0
+        ));
     }
     if let Some(b) = f.before {
         c.push(format!("margin-top:{}pt", pt(b)));
@@ -204,13 +207,20 @@ fn table_html(t: &Table) -> String {
         Borders::Horizontal => "horizontal",
         Borders::None => "none",
     };
-    let id = t.seg.as_ref().map(|s| format!(" id=\"{}\"", esc(s))).unwrap_or_default();
+    let id = t
+        .seg
+        .as_ref()
+        .map(|s| format!(" id=\"{}\"", esc(s)))
+        .unwrap_or_default();
     let mut x = format!("<table class=\"{class}\"{id}>\n");
     let total: u32 = t.widths.iter().sum();
     if total > 0 && t.widths.len() == t.columns() {
         x.push_str("<colgroup>");
         for w in &t.widths {
-            x.push_str(&format!("<col style=\"width:{:.1}%\">", *w as f64 * 100.0 / total as f64));
+            x.push_str(&format!(
+                "<col style=\"width:{:.1}%\">",
+                *w as f64 * 100.0 / total as f64
+            ));
         }
         x.push_str("</colgroup>\n");
     }
@@ -429,7 +439,11 @@ pub fn write(doc: &Doc, assets: &Assets) -> String {
         esc(&doc.title)
     );
     let total = pages.len().to_string();
-    let normal_size = doc.styles.get("normal").map(|s| s.size as f64 / 2.0).unwrap_or(12.0);
+    let normal_size = doc
+        .styles
+        .get("normal")
+        .map(|s| s.size as f64 / 2.0)
+        .unwrap_or(12.0);
     for p in &pages {
         let s: &Section = &doc.sections[p.sec];
         let (ml, mr) = s.margins(p.number as usize);

@@ -1079,12 +1079,20 @@ fn write_version(
         );
     }
     // How the paper looks, apart from its words: recorded as formatting, never as authorship.
-    if let Some(f) = v.previous.and_then(|p| crate::layout::formatting_changes(p, v.body)) {
+    if let Some(f) = v
+        .previous
+        .and_then(|p| crate::layout::formatting_changes(p, v.body))
+    {
         let mut payload = json!({ "document_id": id, "revision": revision });
         if let (Some(o), Some(f)) = (payload.as_object_mut(), f.as_object()) {
             o.extend(f.clone());
         }
-        ctx.emit("document.formatted", Some(id.to_string()), Some(Revision(revision)), payload);
+        ctx.emit(
+            "document.formatted",
+            Some(id.to_string()),
+            Some(Revision(revision)),
+            payload,
+        );
     }
     let view = get(ctx.tx(), id)
         .map_err(|e| storage(ctx, e))?
@@ -1236,7 +1244,10 @@ fn set_settings(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, Erro
     // A change of page setup or styles is formatting, recorded as such.
     if let Some(parts) = crate::layout::layout_changes(before.as_ref(), p.settings.layout.as_ref()) {
         let id = ctx.target().map(|t| t.record_id.clone()).unwrap_or_default();
-        let rev = out.pointer("/summary/revision").and_then(Value::as_u64).unwrap_or(0);
+        let rev = out
+            .pointer("/summary/revision")
+            .and_then(Value::as_u64)
+            .unwrap_or(0);
         ctx.emit(
             "document.layout_changed",
             Some(id.clone()),
@@ -1811,7 +1822,7 @@ mod tests {
             json!({"type":"doc","content":[{"type":"paragraph","attrs":{"segmentId":dup},"content":[]},{"type":"paragraph","attrs":{"segmentId":dup},"content":[]}]}),
             json!({"type":"doc","content":[{"type":"codeBlock","attrs":{"segmentId":seg()}}]}),
             json!({"type":"doc","content":[{"type":"paragraph","attrs":{"segmentId":seg()},"content":[{"type":"text","text":"x","marks":[{"type":"link"}]}]}]}),
-            json!({"type":"doc","content":[{"type":"heading","attrs":{"segmentId":seg(),"level":5}}]}),
+            json!({"type":"doc","content":[{"type":"heading","attrs":{"segmentId":seg(),"level":7}}]}),
             json!({"type":"doc","content":[{"type":"paragraph","attrs":{"segmentId":seg()},"content":[{"type":"citation","attrs":{"citationId":Id::<kinds::Citation>::new().to_string()}}]}]}),
             json!({"type":"doc","content":[],"script":"x"}),
         ] {

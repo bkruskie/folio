@@ -13,8 +13,8 @@ use std::collections::HashSet;
 use crate::html::esc;
 use crate::img;
 use crate::model::{
-    Block, Borders, Cell, Doc, FontFamily, LineNumberRestart, NumberFormat, PKind, Para, ParaFmt, Run, Section,
-    Start, Style, Table, TextAlign, Toc, VAlign, Vert,
+    Block, Borders, Cell, Doc, FontFamily, LineNumberRestart, NumberFormat, PKind, Para, ParaFmt, Run,
+    Section, Start, Style, Table, TextAlign, Toc, VAlign, Vert,
 };
 use crate::zip::Zip;
 use crate::Assets;
@@ -97,7 +97,10 @@ fn rpr_xml(r: &Run) -> String {
         pr.push_str("<w:u w:val=\"single\"/>");
     }
     if let Some(h) = r.highlight {
-        pr.push_str(&format!("<w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"{}\"/>", hex(h)));
+        pr.push_str(&format!(
+            "<w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"{}\"/>",
+            hex(h)
+        ));
     }
     match r.vert {
         Vert::Super => pr.push_str("<w:vertAlign w:val=\"superscript\"/>"),
@@ -119,7 +122,10 @@ fn text_xml(t: &str, rpr: &str) -> String {
             out.push_str(&format!("<w:r>{rpr}<w:tab/></w:r>"));
         }
         if !part.is_empty() {
-            out.push_str(&format!("<w:r>{rpr}<w:t xml:space=\"preserve\">{}</w:t></w:r>", esc(part)));
+            out.push_str(&format!(
+                "<w:r>{rpr}<w:t xml:space=\"preserve\">{}</w:t></w:r>",
+                esc(part)
+            ));
         }
     }
     out
@@ -145,7 +151,10 @@ fn run_xml(r: &Run, links: &mut Links) -> String {
             "<w:hyperlink r:id=\"{}\" w:history=\"1\">{run}</w:hyperlink>",
             links.id(href)
         ),
-        (None, Some(a)) => format!("<w:hyperlink w:anchor=\"{}\" w:history=\"1\">{run}</w:hyperlink>", esc(a)),
+        (None, Some(a)) => format!(
+            "<w:hyperlink w:anchor=\"{}\" w:history=\"1\">{run}</w:hyperlink>",
+            esc(a)
+        ),
         _ => run,
     }
 }
@@ -208,16 +217,28 @@ fn ppr_xml(style: Option<&str>, f: &ParaFmt, page_break_before: bool, extra: &st
         pr.push_str(&format!("<w:pStyle w:val=\"{s}\"/>"));
     }
     if let Some(k) = f.keep_next {
-        pr.push_str(if k { "<w:keepNext/>" } else { "<w:keepNext w:val=\"0\"/>" });
+        pr.push_str(if k {
+            "<w:keepNext/>"
+        } else {
+            "<w:keepNext w:val=\"0\"/>"
+        });
     }
     if let Some(k) = f.keep_lines {
-        pr.push_str(if k { "<w:keepLines/>" } else { "<w:keepLines w:val=\"0\"/>" });
+        pr.push_str(if k {
+            "<w:keepLines/>"
+        } else {
+            "<w:keepLines w:val=\"0\"/>"
+        });
     }
     if page_break_before || f.page_break_before == Some(true) {
         pr.push_str("<w:pageBreakBefore/>");
     }
     if let Some(w) = f.widow {
-        pr.push_str(if w { "<w:widowControl/>" } else { "<w:widowControl w:val=\"0\"/>" });
+        pr.push_str(if w {
+            "<w:widowControl/>"
+        } else {
+            "<w:widowControl w:val=\"0\"/>"
+        });
     }
     pr.push_str(extra);
     let mut t = tabs.to_string();
@@ -225,7 +246,10 @@ fn ppr_xml(style: Option<&str>, f: &ParaFmt, page_break_before: bool, extra: &st
         if !stops.is_empty() && t.is_empty() {
             t = format!(
                 "<w:tabs>{}</w:tabs>",
-                stops.iter().map(|p| format!("<w:tab w:val=\"left\" w:pos=\"{p}\"/>")).collect::<String>()
+                stops
+                    .iter()
+                    .map(|p| format!("<w:tab w:val=\"left\" w:pos=\"{p}\"/>"))
+                    .collect::<String>()
             );
         }
     }
@@ -268,7 +292,11 @@ impl Bookmarks {
                 continue;
             }
             self.next += 1;
-            start.push_str(&format!("<w:bookmarkStart w:id=\"{}\" w:name=\"{}\"/>", self.next, esc(n)));
+            start.push_str(&format!(
+                "<w:bookmarkStart w:id=\"{}\" w:name=\"{}\"/>",
+                self.next,
+                esc(n)
+            ));
             end.push_str(&format!("<w:bookmarkEnd w:id=\"{}\"/>", self.next));
         }
         format!("{start}{inner}{end}")
@@ -289,7 +317,12 @@ fn para_xml(p: &Para, page_break_before: bool, links: &mut Links, marks: &mut Bo
         _ => word_style(&p.style),
     };
     let pr = ppr_xml(style.as_deref(), &p.fmt, page_break_before, &extra, "");
-    let names: Vec<&str> = p.seg.iter().chain(p.bookmark.iter()).map(String::as_str).collect();
+    let names: Vec<&str> = p
+        .seg
+        .iter()
+        .chain(p.bookmark.iter())
+        .map(String::as_str)
+        .collect();
     let body = marks.wrap(&names, runs_xml(&p.runs, links));
     format!("<w:p><w:pPr>{pr}</w:pPr>{body}</w:p>")
 }
@@ -373,18 +406,51 @@ fn table_xml(t: &Table, text_w: u32, links: &mut Links, marks: &mut Bookmarks) -
     let cols = t.columns();
     let total: u64 = t.widths.iter().map(|w| *w as u64).sum();
     let widths: Vec<u32> = if t.widths.len() == cols && total > 0 {
-        t.widths.iter().map(|w| (text_w as u64 * *w as u64 / total) as u32).collect()
+        t.widths
+            .iter()
+            .map(|w| (text_w as u64 * *w as u64 / total) as u32)
+            .collect()
     } else {
         vec![text_w / cols as u32; cols]
     };
     let c = hex(t.border_color);
     let nil = |s: &str| format!("<w:{s} w:val=\"nil\"/>");
     let borders = match t.borders {
-        Borders::Academic => format!("{}{}{}{}{}{}", border("top", 8, &c), nil("left"), border("bottom", 8, &c), nil("right"), border("insideH", 4, &c), nil("insideV")),
-        Borders::All => ["top", "left", "bottom", "right", "insideH", "insideV"].iter().map(|s| border(s, 4, &c)).collect(),
-        Borders::Outer => format!("{}{}{}{}{}{}", border("top", 6, &c), border("left", 6, &c), border("bottom", 6, &c), border("right", 6, &c), nil("insideH"), nil("insideV")),
-        Borders::Horizontal => format!("{}{}{}{}{}{}", border("top", 4, &c), nil("left"), border("bottom", 4, &c), nil("right"), border("insideH", 4, &c), nil("insideV")),
-        Borders::None => ["top", "left", "bottom", "right", "insideH", "insideV"].iter().map(|s| nil(s)).collect(),
+        Borders::Academic => format!(
+            "{}{}{}{}{}{}",
+            border("top", 8, &c),
+            nil("left"),
+            border("bottom", 8, &c),
+            nil("right"),
+            border("insideH", 4, &c),
+            nil("insideV")
+        ),
+        Borders::All => ["top", "left", "bottom", "right", "insideH", "insideV"]
+            .iter()
+            .map(|s| border(s, 4, &c))
+            .collect(),
+        Borders::Outer => format!(
+            "{}{}{}{}{}{}",
+            border("top", 6, &c),
+            border("left", 6, &c),
+            border("bottom", 6, &c),
+            border("right", 6, &c),
+            nil("insideH"),
+            nil("insideV")
+        ),
+        Borders::Horizontal => format!(
+            "{}{}{}{}{}{}",
+            border("top", 4, &c),
+            nil("left"),
+            border("bottom", 4, &c),
+            nil("right"),
+            border("insideH", 4, &c),
+            nil("insideV")
+        ),
+        Borders::None => ["top", "left", "bottom", "right", "insideH", "insideV"]
+            .iter()
+            .map(|s| nil(s))
+            .collect(),
     };
     let mut x = format!(
         "<w:tbl><w:tblPr><w:tblW w:w=\"5000\" w:type=\"pct\"/><w:tblBorders>{borders}</w:tblBorders>\
@@ -400,8 +466,9 @@ fn table_xml(t: &Table, text_w: u32, links: &mut Links, marks: &mut Bookmarks) -
     for (ri, row) in t.rows.iter().enumerate() {
         for (ci, cell) in row.iter().enumerate() {
             let (_, gc) = grid[ri][ci];
-            for r in ri + 1..(ri + cell.rowspan.max(1) as usize).min(t.rows.len()) {
-                covered[r][gc] = Some(cell.colspan.max(1));
+            let end = (ri + cell.rowspan.max(1) as usize).min(t.rows.len());
+            for row in covered.iter_mut().take(end).skip(ri + 1) {
+                row[gc] = Some(cell.colspan.max(1));
             }
         }
     }
@@ -412,7 +479,11 @@ fn table_xml(t: &Table, text_w: u32, links: &mut Links, marks: &mut Bookmarks) -
         } else {
             "<w:tr>"
         });
-        let starts: Vec<(usize, &Cell)> = row.iter().enumerate().map(|(ci, c)| (grid[ri][ci].1, c)).collect();
+        let starts: Vec<(usize, &Cell)> = row
+            .iter()
+            .enumerate()
+            .map(|(ci, c)| (grid[ri][ci].1, c))
+            .collect();
         let mut g = 0;
         while g < cols {
             if let Some((_, cell)) = starts.iter().find(|(gc, _)| *gc == g) {
@@ -429,7 +500,10 @@ fn table_xml(t: &Table, text_w: u32, links: &mut Links, marks: &mut Bookmarks) -
                     pr.push_str(&format!("<w:tcBorders>{}</w:tcBorders>", border("bottom", 8, &c)));
                 }
                 if let Some(s) = cell.shade {
-                    pr.push_str(&format!("<w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"{}\"/>", hex(s)));
+                    pr.push_str(&format!(
+                        "<w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"{}\"/>",
+                        hex(s)
+                    ));
                 }
                 pr.push_str(match cell.valign {
                     VAlign::Top => "",
@@ -459,12 +533,21 @@ fn table_xml(t: &Table, text_w: u32, links: &mut Links, marks: &mut Bookmarks) -
             } else if let Some(span) = covered[ri][g] {
                 let span = span as usize;
                 let w: u32 = widths[g..(g + span).min(cols)].iter().sum();
-                let gs = if span > 1 { format!("<w:gridSpan w:val=\"{span}\"/>") } else { String::new() };
-                x.push_str(&format!("<w:tc><w:tcPr><w:tcW w:w=\"{w}\" w:type=\"dxa\"/>{gs}<w:vMerge/></w:tcPr><w:p/></w:tc>"));
+                let gs = if span > 1 {
+                    format!("<w:gridSpan w:val=\"{span}\"/>")
+                } else {
+                    String::new()
+                };
+                x.push_str(&format!(
+                    "<w:tc><w:tcPr><w:tcW w:w=\"{w}\" w:type=\"dxa\"/>{gs}<w:vMerge/></w:tcPr><w:p/></w:tc>"
+                ));
                 g += span;
             } else {
                 // A short row: an empty cell keeps the grid.
-                x.push_str(&format!("<w:tc><w:tcPr><w:tcW w:w=\"{}\" w:type=\"dxa\"/></w:tcPr><w:p/></w:tc>", widths[g]));
+                x.push_str(&format!(
+                    "<w:tc><w:tcPr><w:tcW w:w=\"{}\" w:type=\"dxa\"/></w:tcPr><w:p/></w:tc>",
+                    widths[g]
+                ));
                 g += 1;
             }
         }
@@ -474,7 +557,13 @@ fn table_xml(t: &Table, text_w: u32, links: &mut Links, marks: &mut Bookmarks) -
     x
 }
 
-fn toc_xml(t: &Toc, text_w: u32, links: &mut Links, marks: &mut Bookmarks, page_break_before: bool) -> String {
+fn toc_xml(
+    t: &Toc,
+    text_w: u32,
+    links: &mut Links,
+    marks: &mut Bookmarks,
+    page_break_before: bool,
+) -> String {
     let mut x = String::new();
     let mut brk = page_break_before;
     if let Some(title) = &t.title {
@@ -492,7 +581,11 @@ fn toc_xml(t: &Toc, text_w: u32, links: &mut Links, marks: &mut Bookmarks, page_
             text_xml(&e.text, ""),
             field(&format!("PAGEREF {} \\h", e.target), &e.page, "")
         );
-        let style = if t.kind == "contents" { format!("TOC{}", e.level.clamp(1, 6)) } else { "TableofFigures".into() };
+        let style = if t.kind == "contents" {
+            format!("TOC{}", e.level.clamp(1, 6))
+        } else {
+            "TableofFigures".into()
+        };
         let pb = if k == 0 && brk { "<w:pageBreakBefore/>" } else { "" };
         (style, pb, link)
     };
@@ -502,7 +595,10 @@ fn toc_xml(t: &Toc, text_w: u32, links: &mut Links, marks: &mut Bookmarks, page_
             "tables" => "No tables yet.",
             _ => "No headings yet.",
         };
-        x.push_str(&format!("<w:p><w:pPr><w:pStyle w:val=\"TOC1\"/></w:pPr>{}</w:p>", text_xml(what, "")));
+        x.push_str(&format!(
+            "<w:p><w:pPr><w:pStyle w:val=\"TOC1\"/></w:pPr>{}</w:p>",
+            text_xml(what, "")
+        ));
         return x;
     }
     let n = t.entries.len();
@@ -586,7 +682,10 @@ fn sect_xml(s: &Section, doc: &Doc, parts: &mut Parts) -> String {
         let n = parts.files.len() + 1;
         let name = format!("{tag}{n}.xml");
         let rid = format!("rIdHF{n}");
-        parts.files.push((format!("word/{name}"), hf_xml(if tag == "header" { "hdr" } else { "ftr" }, hf, doc, s)));
+        parts.files.push((
+            format!("word/{name}"),
+            hf_xml(if tag == "header" { "hdr" } else { "ftr" }, hf, doc, s),
+        ));
         parts.rels.push_str(&format!(
             "<Relationship Id=\"{rid}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/{tag}\" Target=\"{name}\"/>"
         ));
@@ -615,7 +714,11 @@ fn sect_xml(s: &Section, doc: &Doc, parts: &mut Parts) -> String {
         Start::OddPage => "oddPage",
         Start::EvenPage => "evenPage",
     };
-    let orient = if s.landscape { " w:orient=\"landscape\"" } else { "" };
+    let orient = if s.landscape {
+        " w:orient=\"landscape\""
+    } else {
+        ""
+    };
     let ln = if s.line_numbers {
         format!(
             "<w:lnNumType w:countBy=\"1\" w:distance=\"360\" w:restart=\"{}\"/>",
@@ -635,7 +738,10 @@ fn sect_xml(s: &Section, doc: &Doc, parts: &mut Parts) -> String {
         NumberFormat::LowerLetter => "lowerLetter",
         NumberFormat::UpperLetter => "upperLetter",
     };
-    let pg_start = s.number_start.map(|n| format!(" w:start=\"{n}\"")).unwrap_or_default();
+    let pg_start = s
+        .number_start
+        .map(|n| format!(" w:start=\"{n}\""))
+        .unwrap_or_default();
     format!(
         "{refs}<w:footnotePr><w:numFmt w:val=\"decimal\"/></w:footnotePr><w:type w:val=\"{start}\"/>\
          <w:pgSz w:w=\"{}\" w:h=\"{}\"{orient}/>\
@@ -693,8 +799,16 @@ fn style_xml(id: &str, name: &str, s: &Style, outline: Option<u8>, extra_ppr: &s
         rpr.push_str("<w:u w:val=\"single\"/>");
     }
     let default = if id == "Normal" { " w:default=\"1\"" } else { "" };
-    let based = if id == "Normal" { String::new() } else { "<w:basedOn w:val=\"Normal\"/>".into() };
-    let next = if outline.is_some() || id == "Title" { "<w:next w:val=\"Normal\"/>" } else { "" };
+    let based = if id == "Normal" {
+        String::new()
+    } else {
+        "<w:basedOn w:val=\"Normal\"/>".into()
+    };
+    let next = if outline.is_some() || id == "Title" {
+        "<w:next w:val=\"Normal\"/>"
+    } else {
+        ""
+    };
     format!(
         "<w:style w:type=\"paragraph\"{default} w:styleId=\"{id}\"><w:name w:val=\"{name}\"/>{based}{next}<w:qFormat/>\
          <w:pPr>{ppr}</w:pPr><w:rPr>{rpr}</w:rPr></w:style>"
@@ -741,15 +855,21 @@ fn styles_xml(doc: &Doc) -> String {
         };
         x.push_str(&style_xml(&format!("TOC{l}"), &format!("toc {l}"), &s, None, ""));
     }
-    x.push_str(&style_xml("TableofFigures", "table of figures", &Style { first: 0, ..toc }, None, ""));
-    x.push_str(&format!(
+    x.push_str(&style_xml(
+        "TableofFigures",
+        "table of figures",
+        &Style { first: 0, ..toc },
+        None,
+        "",
+    ));
+    x.push_str(
         "<w:style w:type=\"paragraph\" w:styleId=\"FootnoteText\"><w:name w:val=\"footnote text\"/><w:basedOn w:val=\"Normal\"/>\
          <w:pPr><w:spacing w:line=\"240\" w:lineRule=\"auto\"/><w:ind w:firstLine=\"0\"/></w:pPr><w:rPr><w:sz w:val=\"20\"/><w:szCs w:val=\"20\"/></w:rPr></w:style>\
          <w:style w:type=\"paragraph\" w:styleId=\"ListParagraph\"><w:name w:val=\"List Paragraph\"/><w:basedOn w:val=\"Normal\"/><w:qFormat/></w:style>\
          <w:style w:type=\"character\" w:styleId=\"Hyperlink\"><w:name w:val=\"Hyperlink\"/></w:style>\
          <w:style w:type=\"character\" w:styleId=\"FootnoteReference\"><w:name w:val=\"footnote reference\"/><w:rPr><w:vertAlign w:val=\"superscript\"/></w:rPr></w:style>\
          </w:styles>"
-    ));
+    );
     x
 }
 
@@ -819,8 +939,15 @@ pub fn write(doc: &Doc, assets: &Assets) -> Vec<u8> {
             }
             Block::SectionBreak(n) => {
                 // The section before ends here; its properties sit in this paragraph.
-                let pb = if std::mem::take(&mut pending_break) { "<w:pageBreakBefore/>" } else { "" };
-                body.push_str(&format!("<w:p><w:pPr>{pb}<w:sectPr>{}</w:sectPr></w:pPr></w:p>", sect_xml(s, doc, &mut parts)));
+                let pb = if std::mem::take(&mut pending_break) {
+                    "<w:pageBreakBefore/>"
+                } else {
+                    ""
+                };
+                body.push_str(&format!(
+                    "<w:p><w:pPr>{pb}<w:sectPr>{}</w:sectPr></w:pPr></w:p>",
+                    sect_xml(s, doc, &mut parts)
+                ));
                 sec = *n;
             }
             Block::P(p) => {
@@ -828,14 +955,24 @@ pub fn write(doc: &Doc, assets: &Assets) -> Vec<u8> {
                 pending_break = false;
             }
             Block::Rule => {
-                let pb = if std::mem::take(&mut pending_break) { "<w:pageBreakBefore/>" } else { "" };
+                let pb = if std::mem::take(&mut pending_break) {
+                    "<w:pageBreakBefore/>"
+                } else {
+                    ""
+                };
                 body.push_str(&format!(
                     "<w:p><w:pPr>{pb}<w:pBdr><w:bottom w:val=\"single\" w:sz=\"6\" w:space=\"1\" w:color=\"555555\"/></w:pBdr>\
                      <w:spacing w:line=\"240\" w:lineRule=\"auto\"/><w:ind w:firstLine=\"0\"/></w:pPr></w:p>"
                 ));
             }
             Block::Toc(t) => {
-                body.push_str(&toc_xml(t, col_w, &mut links, &mut marks, std::mem::take(&mut pending_break)));
+                body.push_str(&toc_xml(
+                    t,
+                    col_w,
+                    &mut links,
+                    &mut marks,
+                    std::mem::take(&mut pending_break),
+                ));
             }
             Block::Table(t) => {
                 if pending_break {

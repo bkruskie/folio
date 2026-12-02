@@ -52,7 +52,12 @@ pub fn plain(doc: &Doc) -> String {
             Block::Toc(t) => {
                 let mut l: Vec<String> = t.title.iter().cloned().collect();
                 for e in &t.entries {
-                    l.push(format!("{}{}  {}", "    ".repeat(e.level.saturating_sub(1) as usize), e.text, e.page));
+                    l.push(format!(
+                        "{}{}  {}",
+                        "    ".repeat(e.level.saturating_sub(1) as usize),
+                        e.text,
+                        e.page
+                    ));
                 }
                 out.push(l.join("\n"));
             }
@@ -149,11 +154,14 @@ pub fn markdown(doc: &Doc) -> String {
                 let pad = "    ".repeat(p.indent.saturating_sub(1) as usize);
                 out.push(match &p.kind {
                     PKind::Heading(l) => {
-                        format!("{} {}", "#".repeat((*l as usize + 1).min(6)), md_runs(&strip(&p.runs)))
+                        format!(
+                            "{} {}",
+                            "#".repeat((*l as usize + 1).min(6)),
+                            md_runs(&strip(&p.runs))
+                        )
                     }
                     PKind::RefHeading => format!("## {}", md_runs(&strip(&p.runs))),
-                    PKind::Front if p.style == "title" && out.iter().all(|s| s.trim().is_empty()) =>
-                    {
+                    PKind::Front if p.style == "title" && out.iter().all(|s| s.trim().is_empty()) => {
                         format!("# {}", md_runs(&strip(&p.runs)))
                     }
                     PKind::ListItem(m) if !m.ordered => format!("{pad}- {t}"),
@@ -186,7 +194,11 @@ pub fn markdown(doc: &Doc) -> String {
             Block::PageBreak | Block::SectionBreak(_) => {}
             Block::Rule => out.push("---".into()),
             Block::Toc(t) => {
-                let mut l: Vec<String> = t.title.iter().map(|x| format!("**{}**\n", md_escape(x))).collect();
+                let mut l: Vec<String> = t
+                    .title
+                    .iter()
+                    .map(|x| format!("**{}**\n", md_escape(x)))
+                    .collect();
                 for e in &t.entries {
                     l.push(format!(
                         "{}- [{}](#{})",

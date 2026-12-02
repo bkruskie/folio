@@ -29,8 +29,8 @@ use miniz_oxide::deflate::compress_to_vec_zlib;
 use crate::font::{self, Face, FACES};
 use crate::img;
 use crate::model::{
-    fill_fields, format_number, Block, Borders, Doc, FontFamily, LineNumberRestart, PKind, Para, Run, Section,
-    Start, Style, Table, TextAlign, Toc, VAlign, Vert,
+    fill_fields, format_number, Block, Borders, Doc, FontFamily, LineNumberRestart, PKind, Para, Run,
+    Section, Start, Style, Table, TextAlign, Toc, VAlign, Vert,
 };
 use crate::Assets;
 
@@ -159,7 +159,11 @@ impl Word {
     }
     fn trimmed_width(&self) -> f64 {
         let w = self.width();
-        w - self.pieces.last().map(|p| p.width() - p.trimmed_width()).unwrap_or(0.0)
+        w - self
+            .pieces
+            .last()
+            .map(|p| p.width() - p.trimmed_width())
+            .unwrap_or(0.0)
     }
 }
 
@@ -168,7 +172,11 @@ fn small_caps(text: &str, p: &Piece) -> Vec<Piece> {
     let mut out: Vec<Piece> = Vec::new();
     for c in text.chars() {
         let lower = c.is_lowercase();
-        let t: String = if lower { c.to_uppercase().collect() } else { c.to_string() };
+        let t: String = if lower {
+            c.to_uppercase().collect()
+        } else {
+            c.to_string()
+        };
         let size = if lower { p.size * 0.8 } else { p.size };
         match out.last_mut() {
             Some(l) if (l.size - size).abs() < 0.01 => l.text.push_str(&t),
@@ -253,10 +261,7 @@ fn words(runs: &[Run], base: &Base) -> Vec<Word> {
             if caps {
                 cur.pieces.extend(small_caps(&text, &tmpl));
             } else {
-                cur.pieces.push(Piece {
-                    text,
-                    ..tmpl.clone()
-                });
+                cur.pieces.push(Piece { text, ..tmpl.clone() });
             }
         };
         let mut s = String::new();
@@ -274,7 +279,8 @@ fn words(runs: &[Run], base: &Base) -> Vec<Word> {
             }
             s.push(c);
             // An address may break after a single slash ("…org/ | data"), never inside "//".
-            let slash_break = r.link.is_some() && c == '/' && !s.ends_with("//") && chars.peek().is_some_and(|n| *n != '/');
+            let slash_break =
+                r.link.is_some() && c == '/' && !s.ends_with("//") && chars.peek().is_some_and(|n| *n != '/');
             if c == ' ' || slash_break {
                 push(std::mem::take(&mut s), &mut cur);
                 if c == ' ' {
@@ -335,14 +341,19 @@ fn lines(words: Vec<Word>, widths: (f64, f64), starts: (f64, f64), tabs: &[f64])
         }
         let limit = if out.len() == 1 { widths.0 } else { widths.1 };
         // A word longer than the line is cut where it must be.
-        if w.trimmed_width() > limit && used == 0.0 && w.pieces.iter().map(|p| p.text.chars().count()).sum::<usize>() > 1 {
+        if w.trimmed_width() > limit
+            && used == 0.0
+            && w.pieces.iter().map(|p| p.text.chars().count()).sum::<usize>() > 1
+        {
             let mut room = limit;
             for p in w.pieces.drain(..) {
                 let mut rest = p.text.clone();
                 while !rest.is_empty() {
                     let mut head = String::new();
                     for c in rest.chars() {
-                        if width(&format!("{head}{c}"), p.font, p.size) > room && !(head.is_empty() && room == limit) {
+                        if width(&format!("{head}{c}"), p.font, p.size) > room
+                            && !(head.is_empty() && room == limit)
+                        {
                             break;
                         }
                         head.push(c);
@@ -618,8 +629,18 @@ impl Section {
         (pt(self.text_width()) - pt(self.gap) * (n - 1.0)) / n
     }
     fn same_page(&self, o: &Section) -> bool {
-        (self.width, self.height, self.top, self.bottom, self.left, self.right, self.gutter, self.mirror)
-            == (o.width, o.height, o.top, o.bottom, o.left, o.right, o.gutter, o.mirror)
+        (
+            self.width,
+            self.height,
+            self.top,
+            self.bottom,
+            self.left,
+            self.right,
+            self.gutter,
+            self.mirror,
+        ) == (
+            o.width, o.height, o.top, o.bottom, o.left, o.right, o.gutter, o.mirror,
+        )
     }
 }
 
@@ -653,19 +674,15 @@ impl<'a> Writer<'a> {
     }
 
     fn normal(&self) -> Base {
-        self.doc
-            .styles
-            .get("normal")
-            .map(Base::of)
-            .unwrap_or(Base {
-                family: FontFamily::Times,
-                size: 12.0,
-                bold: false,
-                italic: false,
-                underline: false,
-                small_caps: false,
-                color: [0, 0, 0],
-            })
+        self.doc.styles.get("normal").map(Base::of).unwrap_or(Base {
+            family: FontFamily::Times,
+            size: 12.0,
+            bold: false,
+            italic: false,
+            underline: false,
+            small_caps: false,
+            color: [0, 0, 0],
+        })
     }
 
     // ---- pages, columns, notes ------------------------------------------------------------
@@ -909,7 +926,9 @@ impl<'a> Writer<'a> {
                 j -= 1;
             }
             if j < i {
-                let at_top = self.placed_at[j].map(|p| self.placements[p].at_top).unwrap_or(true);
+                let at_top = self.placed_at[j]
+                    .map(|p| self.placements[p].at_top)
+                    .unwrap_or(true);
                 if !at_top {
                     if let Some(s) = self.snaps[j].clone() {
                         self.restore(&s);
@@ -1035,7 +1054,8 @@ impl<'a> Writer<'a> {
 
     fn section_break(&mut self, n: usize) {
         let next = &self.doc.sections[n];
-        let continuous = next.start == Start::Continuous && next.same_page(self.section()) && !self.pages.is_empty();
+        let continuous =
+            next.start == Start::Continuous && next.same_page(self.section()) && !self.pages.is_empty();
         if continuous {
             let top = self.balance();
             self.sec = n;
@@ -1066,8 +1086,8 @@ impl<'a> Writer<'a> {
             }
             // Odd or even page: a blank page goes in between when needed.
             let parity = |p: u64| match next.start {
-                Start::OddPage => p % 2 == 1,
-                Start::EvenPage => p % 2 == 0,
+                Start::OddPage => !p.is_multiple_of(2),
+                Start::EvenPage => p.is_multiple_of(2),
                 _ => true,
             };
             if self.pages.last().is_some_and(|p| !parity(p.number)) {
@@ -1106,13 +1126,23 @@ impl<'a> Writer<'a> {
         let n = ls.len();
         let mut items = Vec::with_capacity(n);
         for (i, l) in ls.into_iter().enumerate() {
-            let size = l.pieces.iter().filter(|p| p.note.is_none()).map(|p| p.size).fold(0.0, f64::max);
+            let size = l
+                .pieces
+                .iter()
+                .filter(|p| p.note.is_none())
+                .map(|p| p.size)
+                .fold(0.0, f64::max);
             let size = if size == 0.0 { base.size } else { size };
             let lead = size * SINGLE * st.line as f64 / 240.0;
             let x0 = if i == 0 { first_x } else { rest_x };
             let avail = col_w - right - x0;
             let w = line_width(&l.pieces);
-            let gaps = l.pieces.iter().take(l.pieces.len().saturating_sub(1)).filter(|p| p.gap).count();
+            let gaps = l
+                .pieces
+                .iter()
+                .take(l.pieces.len().saturating_sub(1))
+                .filter(|p| p.gap)
+                .count();
             let (x, extra) = match st.align {
                 TextAlign::Center => (x0 + (avail - w) / 2.0, 0.0),
                 TextAlign::Right => (x0 + avail - w, 0.0),
@@ -1244,7 +1274,12 @@ impl<'a> Writer<'a> {
                 gap: false,
             };
             let nw = num.width();
-            let ls = lines(words(&[run], &base), (col_w - indent - nw - 24.0, col_w - indent - nw - 24.0), (indent, indent), &[]);
+            let ls = lines(
+                words(&[run], &base),
+                (col_w - indent - nw - 24.0, col_w - indent - nw - 24.0),
+                (indent, indent),
+                &[],
+            );
             let k = ls.len();
             for (i, l) in ls.into_iter().enumerate() {
                 let mut draws = vec![];
@@ -1434,10 +1469,23 @@ impl<'a> Writer<'a> {
                     }
                     if t.borders == Borders::All {
                         for (a, b, d) in [(x0, x1, y0), (x0, x1, y1)] {
-                            draws.push(Draw::Rule { x0: a, x1: b, dy: d, w: 0.5, color, top: false });
+                            draws.push(Draw::Rule {
+                                x0: a,
+                                x1: b,
+                                dy: d,
+                                w: 0.5,
+                                color,
+                                top: false,
+                            });
                         }
                         for x in [x0, x1] {
-                            draws.push(Draw::VRule { x, dy0: y0, dy1: y1, w: 0.5, color });
+                            draws.push(Draw::VRule {
+                                x,
+                                dy0: y0,
+                                dy1: y1,
+                                w: 0.5,
+                                color,
+                            });
                         }
                     }
                 }
@@ -1447,21 +1495,79 @@ impl<'a> Writer<'a> {
             let next_is_body = !t.header.get(r1).copied().unwrap_or(false);
             match t.borders {
                 Borders::Academic => {
-                    draws.push(Draw::Rule { x0: 0.0, x1: col_w, dy: 0.0, w: thick, color, top: true });
-                    let w = if (head && next_is_body) || last { thick } else { thin };
-                    draws.push(Draw::Rule { x0: 0.0, x1: col_w, dy: gh, w, color, top: false });
+                    draws.push(Draw::Rule {
+                        x0: 0.0,
+                        x1: col_w,
+                        dy: 0.0,
+                        w: thick,
+                        color,
+                        top: true,
+                    });
+                    let w = if (head && next_is_body) || last {
+                        thick
+                    } else {
+                        thin
+                    };
+                    draws.push(Draw::Rule {
+                        x0: 0.0,
+                        x1: col_w,
+                        dy: gh,
+                        w,
+                        color,
+                        top: false,
+                    });
                 }
                 Borders::Horizontal => {
-                    draws.push(Draw::Rule { x0: 0.0, x1: col_w, dy: 0.0, w: 0.5, color, top: true });
-                    draws.push(Draw::Rule { x0: 0.0, x1: col_w, dy: gh, w: 0.5, color, top: false });
+                    draws.push(Draw::Rule {
+                        x0: 0.0,
+                        x1: col_w,
+                        dy: 0.0,
+                        w: 0.5,
+                        color,
+                        top: true,
+                    });
+                    draws.push(Draw::Rule {
+                        x0: 0.0,
+                        x1: col_w,
+                        dy: gh,
+                        w: 0.5,
+                        color,
+                        top: false,
+                    });
                 }
                 Borders::Outer => {
-                    draws.push(Draw::Rule { x0: 0.0, x1: col_w, dy: 0.0, w: 0.75, color, top: true });
+                    draws.push(Draw::Rule {
+                        x0: 0.0,
+                        x1: col_w,
+                        dy: 0.0,
+                        w: 0.75,
+                        color,
+                        top: true,
+                    });
                     if last {
-                        draws.push(Draw::Rule { x0: 0.0, x1: col_w, dy: gh, w: 0.75, color, top: false });
+                        draws.push(Draw::Rule {
+                            x0: 0.0,
+                            x1: col_w,
+                            dy: gh,
+                            w: 0.75,
+                            color,
+                            top: false,
+                        });
                     }
-                    draws.push(Draw::VRule { x: 0.0, dy0: 0.0, dy1: gh, w: 0.75, color });
-                    draws.push(Draw::VRule { x: col_w, dy0: 0.0, dy1: gh, w: 0.75, color });
+                    draws.push(Draw::VRule {
+                        x: 0.0,
+                        dy0: 0.0,
+                        dy1: gh,
+                        w: 0.75,
+                        color,
+                    });
+                    draws.push(Draw::VRule {
+                        x: col_w,
+                        dy0: 0.0,
+                        dy1: gh,
+                        w: 0.75,
+                        color,
+                    });
                 }
                 Borders::All | Borders::None => {}
             }
@@ -1571,7 +1677,8 @@ impl<'a> Writer<'a> {
                 if let Draw::Anchor(a) = d {
                     let page = &self.pages[p.page];
                     let f = self.doc.sections[p.sec].number_format;
-                    out.entry(a.clone()).or_insert_with(|| format_number(page.number, f));
+                    out.entry(a.clone())
+                        .or_insert_with(|| format_number(page.number, f));
                 }
             }
         }
@@ -1775,7 +1882,12 @@ fn paint(w: &Writer) -> Painter {
         }
         for d in &it.draws {
             match d {
-                Draw::Line { pieces, x, base, extra } => pt_.line(p.page, pieces, x0 + x, top - base, *extra),
+                Draw::Line {
+                    pieces,
+                    x,
+                    base,
+                    extra,
+                } => pt_.line(p.page, pieces, x0 + x, top - base, *extra),
                 Draw::Rule {
                     x0: a,
                     x1: b,
@@ -1796,7 +1908,13 @@ fn paint(w: &Writer) -> Painter {
                         x0 + b
                     ));
                 }
-                Draw::VRule { x, dy0, dy1, w: lw, color } => {
+                Draw::VRule {
+                    x,
+                    dy0,
+                    dy1,
+                    w: lw,
+                    color,
+                } => {
                     pt_.pages[p.page].content.push_str(&format!(
                         "{} {lw} w {:.2} {:.2} m {:.2} {:.2} l S 0 0 0 RG\n",
                         colour_op(*color, true),
@@ -1806,7 +1924,13 @@ fn paint(w: &Writer) -> Painter {
                         top - dy1
                     ));
                 }
-                Draw::Rect { x, dy, w: rw, h, color } => {
+                Draw::Rect {
+                    x,
+                    dy,
+                    w: rw,
+                    h,
+                    color,
+                } => {
                     pt_.pages[p.page].content.push_str(&format!(
                         "{} {:.2} {:.2} {rw:.2} {h:.2} re f 0 0 0 rg\n",
                         colour_op(*color, false),
@@ -1816,9 +1940,10 @@ fn paint(w: &Writer) -> Painter {
                 }
                 Draw::Image { n, x, w: iw, h } => {
                     let y = top - h;
-                    pt_.pages[p.page]
-                        .content
-                        .push_str(&format!("q {iw:.2} 0 0 {h:.2} {:.2} {y:.2} cm /Im{n} Do Q\n", x0 + x));
+                    pt_.pages[p.page].content.push_str(&format!(
+                        "q {iw:.2} 0 0 {h:.2} {:.2} {y:.2} cm /Im{n} Do Q\n",
+                        x0 + x
+                    ));
                 }
                 Draw::Anchor(a) => pt_.dests.push((a.clone(), p.page, top + 2.0)),
             }
@@ -1864,7 +1989,6 @@ pub fn write(doc: &Doc, assets: &Assets) -> Vec<u8> {
     let painted = paint(&w);
     assemble(&w, painted, &doc.title)
 }
-
 
 /// The largest picture decoded for a PDF (pixels), so a hostile file cannot exhaust memory.
 const MAX_PIXELS: u64 = 40_000_000;
@@ -1959,7 +2083,6 @@ fn image_object(media: &str, bytes: &[u8]) -> Option<(Image, u32, u32)> {
     }
     None
 }
-
 
 /// A literal PDF string (for the document title and link addresses): ASCII as it is,
 /// anything else as UTF-16BE with a byte-order mark.
@@ -2058,7 +2181,6 @@ impl Objs {
     }
 }
 
-
 fn assemble(w: &Writer, painted: Painter, title: &str) -> Vec<u8> {
     let Painter { fonts, pages, dests } = painted;
     let mut objs = Objs::default();
@@ -2086,9 +2208,16 @@ fn assemble(w: &Writer, painted: Painter, title: &str) -> Vec<u8> {
             map.extend_from_slice(&g.to_be_bytes());
         }
         let cid_to_gid = objs.stream("/Filter /FlateDecode", &deflate_bytes(&map));
-        let tu = objs.stream("/Filter /FlateDecode", &deflate_bytes(to_unicode(chars).as_bytes()));
+        let tu = objs.stream(
+            "/Filter /FlateDecode",
+            &deflate_bytes(to_unicode(chars).as_bytes()),
+        );
         let fixed = if face.name.contains("Mono") { 1 } else { 0 };
-        let serif = if face.name.contains("Sans") || face.name.contains("Mono") { 0 } else { 2 };
+        let serif = if face.name.contains("Sans") || face.name.contains("Mono") {
+            0
+        } else {
+            2
+        };
         let flags = fixed | serif | 32 | if face.italic { 64 } else { 0 };
         let b = face.bbox;
         let desc = objs.add(
@@ -2152,7 +2281,8 @@ fn assemble(w: &Writer, painted: Painter, title: &str) -> Vec<u8> {
     let page_ids: Vec<usize> = pages.iter().map(|_| objs.reserve()).collect();
     // Named destinations: the first place each name was drawn.
     let mut seen = HashSet::new();
-    let mut names: Vec<(String, usize, f64)> = dests.into_iter().filter(|d| seen.insert(d.0.clone())).collect();
+    let mut names: Vec<(String, usize, f64)> =
+        dests.into_iter().filter(|d| seen.insert(d.0.clone())).collect();
     names.sort_by(|a, b| a.0.cmp(&b.0));
     let known: HashSet<&str> = names.iter().map(|d| d.0.as_str()).collect();
     for (k, p) in pages.iter().enumerate() {
@@ -2196,7 +2326,13 @@ fn assemble(w: &Writer, painted: Painter, title: &str) -> Vec<u8> {
     } else {
         let list: Vec<String> = names
             .iter()
-            .map(|(n, page, y)| format!("{} [{} 0 R /XYZ null {y:.2} null]", pdf_text_string(n), page_ids[*page]))
+            .map(|(n, page, y)| {
+                format!(
+                    "{} [{} 0 R /XYZ null {y:.2} null]",
+                    pdf_text_string(n),
+                    page_ids[*page]
+                )
+            })
             .collect();
         let id = objs.add(format!("<< /Names [{}] >>", list.join(" ")).into_bytes());
         format!(" /Names << /Dests {id} 0 R >>")
@@ -2258,8 +2394,15 @@ mod tests {
     #[test]
     fn lines_fit_their_width() {
         let r = vec![Run::plain(&"word ".repeat(200))];
-        let base = Base::of(&crate::model::Para::new(PKind::Body, "normal", vec![]).resolve(&Default::default()).style);
-        for l in lines(words(&r, &base), (400.0, 468.0), (0.0, 0.0), &[]).iter().skip(1) {
+        let base = Base::of(
+            &crate::model::Para::new(PKind::Body, "normal", vec![])
+                .resolve(&Default::default())
+                .style,
+        );
+        for l in lines(words(&r, &base), (400.0, 468.0), (0.0, 0.0), &[])
+            .iter()
+            .skip(1)
+        {
             assert!(line_width(&l.pieces) <= 468.0 + 0.01, "{}", line_width(&l.pieces));
         }
     }

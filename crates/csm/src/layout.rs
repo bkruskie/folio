@@ -452,9 +452,14 @@ impl SectionSetup {
         if self.size == Some(PageSize::Custom) && (self.width.is_none() || self.height.is_none()) {
             return Err("A custom page size needs a width and a height.".into());
         }
-        for v in [self.margin_top, self.margin_bottom, self.margin_left, self.margin_right]
-            .into_iter()
-            .flatten()
+        for v in [
+            self.margin_top,
+            self.margin_bottom,
+            self.margin_left,
+            self.margin_right,
+        ]
+        .into_iter()
+        .flatten()
         {
             within(v, 0.0, 288.0, "A margin")?;
         }
@@ -585,7 +590,11 @@ pub fn preset_styles(style: DocumentStyle) -> BTreeMap<String, ParagraphStyle> {
         })
     };
     let centre_h1 = style != DocumentStyle::Ieee;
-    let h1_align = if centre_h1 { TextAlign::Center } else { TextAlign::Left };
+    let h1_align = if centre_h1 {
+        TextAlign::Center
+    } else {
+        TextAlign::Left
+    };
     let mut m = BTreeMap::new();
     m.insert("normal".to_string(), normal.clone());
     m.insert(
@@ -724,7 +733,10 @@ mod tests {
             for id in STYLE_IDS {
                 let st = p.get(id).unwrap_or_else(|| panic!("{id}"));
                 st.check().expect("valid");
-                assert!(st.font.is_some() && st.line_spacing.is_some() && st.widow_control.is_some(), "{id}");
+                assert!(
+                    st.font.is_some() && st.line_spacing.is_some() && st.widow_control.is_some(),
+                    "{id}"
+                );
             }
             preset_page(s).check().expect("page");
         }
@@ -781,7 +793,8 @@ mod tests {
     /// The window reads the presets from this file; it is written here and must be current.
     #[test]
     fn presets_file_is_current() {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ui/src/contracts/layout-presets.json");
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../ui/src/contracts/layout-presets.json");
         let text = format!(
             "{}\n",
             serde_json::to_string_pretty(&presets_json()).expect("json")

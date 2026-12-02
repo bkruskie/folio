@@ -40,8 +40,8 @@ mod text;
 mod zip;
 
 pub use model::{
-    find_links, Block, Borders, Cell, Doc, ListMark, PKind, Para, ParaFmt, Run, Section, Start, Style, Table, Toc, TocEntry,
-    Vert,
+    find_links, Block, Borders, Cell, Doc, ListMark, PKind, Para, ParaFmt, Run, Section, Start, Style, Table,
+    Toc, TocEntry, Vert,
 };
 pub use report::{citation_report, ReportFormat};
 /// Read back a DOCX written by Folio (stored ZIP), checking every checksum: name → bytes.

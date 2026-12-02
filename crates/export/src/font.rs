@@ -27,10 +27,22 @@ const BOLD_ITALIC: &[u8] = include_bytes!("../fonts/SourceSerif4-BoldIt.ttf");
 macro_rules! liberation {
     ($fam:literal) => {
         [
-            (concat!("Liberation", $fam, "-Regular"), include_bytes!(concat!("../fonts/Liberation", $fam, "-Regular.ttf")).as_slice()),
-            (concat!("Liberation", $fam, "-Bold"), include_bytes!(concat!("../fonts/Liberation", $fam, "-Bold.ttf")).as_slice()),
-            (concat!("Liberation", $fam, "-Italic"), include_bytes!(concat!("../fonts/Liberation", $fam, "-Italic.ttf")).as_slice()),
-            (concat!("Liberation", $fam, "-BoldItalic"), include_bytes!(concat!("../fonts/Liberation", $fam, "-BoldItalic.ttf")).as_slice()),
+            (
+                concat!("Liberation", $fam, "-Regular"),
+                include_bytes!(concat!("../fonts/Liberation", $fam, "-Regular.ttf")).as_slice(),
+            ),
+            (
+                concat!("Liberation", $fam, "-Bold"),
+                include_bytes!(concat!("../fonts/Liberation", $fam, "-Bold.ttf")).as_slice(),
+            ),
+            (
+                concat!("Liberation", $fam, "-Italic"),
+                include_bytes!(concat!("../fonts/Liberation", $fam, "-Italic.ttf")).as_slice(),
+            ),
+            (
+                concat!("Liberation", $fam, "-BoldItalic"),
+                include_bytes!(concat!("../fonts/Liberation", $fam, "-BoldItalic.ttf")).as_slice(),
+            ),
         ]
     };
 }
@@ -383,7 +395,8 @@ pub fn faces() -> &'static [Face; FACES] {
     F.get_or_init(|| {
         // The fonts are compiled in; failing to read them is a build defect, caught by tests.
         let p = |n, d, b, i| Face::parse(n, d, b, i).expect("bundled font parses");
-        let lib = |set: [(&'static str, &'static [u8]); 4], k: usize| p(set[k].0, set[k].1, k & 1 == 1, k & 2 == 2);
+        let lib =
+            |set: [(&'static str, &'static [u8]); 4], k: usize| p(set[k].0, set[k].1, k & 1 == 1, k & 2 == 2);
         [
             lib(SERIF, 0),
             lib(SERIF, 1),

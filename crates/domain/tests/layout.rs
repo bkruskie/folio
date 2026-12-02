@@ -119,7 +119,6 @@ impl Fx {
     }
 }
 
-
 impl Fx {
     fn events(&self, ty: &str) -> Vec<Value> {
         let mut st = self
@@ -133,7 +132,11 @@ impl Fx {
             .collect();
         rows
     }
-    fn set_settings(&mut self, d: &DocumentView, settings: Value) -> Result<DocumentView, csm::ErrorEnvelope> {
+    fn set_settings(
+        &mut self,
+        d: &DocumentView,
+        settings: Value,
+    ) -> Result<DocumentView, csm::ErrorEnvelope> {
         self.run(
             &user(),
             documents::SET_SETTINGS,
@@ -153,7 +156,8 @@ fn text(t: &str, marks: Value) -> Value {
 /// a rule, a bookmark and cross-references.
 fn rich(ids: &[String]) -> Value {
     let (a, h, l, li, lp, t, r, c1, c2, cp1, cp2, sb, toc, hr, x) = (
-        &ids[0], &ids[1], &ids[2], &ids[3], &ids[4], &ids[5], &ids[6], &ids[7], &ids[8], &ids[9], &ids[10], &ids[11], &ids[12], &ids[13], &ids[14],
+        &ids[0], &ids[1], &ids[2], &ids[3], &ids[4], &ids[5], &ids[6], &ids[7], &ids[8], &ids[9], &ids[10],
+        &ids[11], &ids[12], &ids[13], &ids[14],
     );
     doc(vec![
         json!({ "type": "tableOfContents", "attrs": { "segmentId": toc, "kind": "contents", "levels": 3, "title": "Contents" } }),
@@ -190,7 +194,9 @@ fn layout_is_kept_and_checked_and_formatting_is_recorded_as_formatting() {
     let d = fx.create("Layout");
     let ids: Vec<String> = (0..15).map(|_| seg()).collect();
     let body = rich(&ids);
-    let d = fx.save(&d, body.clone(), json!([])).expect("every layout feature is accepted");
+    let d = fx
+        .save(&d, body.clone(), json!([]))
+        .expect("every layout feature is accepted");
     assert_eq!(d.body, body, "kept exactly");
     // An older paper (no layout at all) is still accepted unchanged.
     let old = doc(vec![para(&seg(), "Plain")]);
@@ -204,36 +210,112 @@ fn layout_is_kept_and_checked_and_formatting_is_recorded_as_formatting() {
         b
     };
     let cases: Vec<(&str, Value)> = vec![
-        ("unknown mark", bad(&|b| b["content"][2]["content"][0]["marks"] = json!([{ "type": "blink" }]))),
-        ("bad font", bad(&|b| b["content"][2]["content"][0]["marks"][0]["attrs"]["fontFamily"] = json!("comic"))),
-        ("bad size", bad(&|b| b["content"][2]["content"][0]["marks"][0]["attrs"]["fontSize"] = json!(11.3))),
-        ("bad colour", bad(&|b| b["content"][2]["content"][0]["marks"][0]["attrs"]["color"] = json!("red"))),
-        ("highlight without colour", bad(&|b| b["content"][2]["content"][2]["marks"][2]["attrs"] = json!({}))),
-        ("javascript link", bad(&|b| b["content"][2]["content"][3]["marks"][0]["attrs"]["href"] = json!("javascript:alert(1)"))),
-        ("mark with extra attr", bad(&|b| b["content"][2]["content"][1]["marks"][0]["attrs"] = json!({ "x": 1 }))),
-        ("bad alignment", bad(&|b| b["content"][2]["attrs"]["textAlign"] = json!("diagonal"))),
-        ("bad spacing", bad(&|b| b["content"][2]["attrs"]["lineHeight"] = json!(9))),
-        ("bad indent", bad(&|b| b["content"][2]["attrs"]["indentFirst"] = json!(5000))),
-        ("heading style", bad(&|b| b["content"][1]["attrs"]["styleId"] = json!("title"))),
-        ("unknown style", bad(&|b| b["content"][2]["attrs"]["styleId"] = json!("fancy"))),
-        ("bad bookmark", bad(&|b| b["content"][1]["attrs"]["bookmark"] = json!("1 two"))),
-        ("heading 7", bad(&|b| b["content"][1]["attrs"]["level"] = json!(7))),
-        ("bad numbering", bad(&|b| b["content"][3]["attrs"]["listStyle"] = json!("emoji"))),
-        ("bad border", bad(&|b| b["content"][4]["attrs"]["borders"] = json!("wavy"))),
-        ("bad shading", bad(&|b| b["content"][4]["content"][0]["content"][0]["attrs"]["background"] = json!("blue"))),
-        ("break without kind", bad(&|b| b["content"][5]["attrs"]["kind"] = Value::Null)),
-        ("four columns", bad(&|b| b["content"][5]["attrs"]["setup"]["columns"] = json!(4))),
-        ("unknown setup field", bad(&|b| b["content"][5]["attrs"]["setup"]["bleed"] = json!(1))),
-        ("other object attribute", bad(&|b| b["content"][6]["attrs"]["setup"] = json!({}))),
-        ("bad contents kind", bad(&|b| b["content"][0]["attrs"]["kind"] = json!("index"))),
-        ("dangling cross-reference", bad(&|b| b["content"][2]["content"][4]["attrs"]["targetId"] = json!(seg()))),
+        (
+            "unknown mark",
+            bad(&|b| b["content"][2]["content"][0]["marks"] = json!([{ "type": "blink" }])),
+        ),
+        (
+            "bad font",
+            bad(&|b| b["content"][2]["content"][0]["marks"][0]["attrs"]["fontFamily"] = json!("comic")),
+        ),
+        (
+            "bad size",
+            bad(&|b| b["content"][2]["content"][0]["marks"][0]["attrs"]["fontSize"] = json!(11.3)),
+        ),
+        (
+            "bad colour",
+            bad(&|b| b["content"][2]["content"][0]["marks"][0]["attrs"]["color"] = json!("red")),
+        ),
+        (
+            "highlight without colour",
+            bad(&|b| b["content"][2]["content"][2]["marks"][2]["attrs"] = json!({})),
+        ),
+        (
+            "javascript link",
+            bad(&|b| {
+                b["content"][2]["content"][3]["marks"][0]["attrs"]["href"] = json!("javascript:alert(1)")
+            }),
+        ),
+        (
+            "mark with extra attr",
+            bad(&|b| b["content"][2]["content"][1]["marks"][0]["attrs"] = json!({ "x": 1 })),
+        ),
+        (
+            "bad alignment",
+            bad(&|b| b["content"][2]["attrs"]["textAlign"] = json!("diagonal")),
+        ),
+        (
+            "bad spacing",
+            bad(&|b| b["content"][2]["attrs"]["lineHeight"] = json!(9)),
+        ),
+        (
+            "bad indent",
+            bad(&|b| b["content"][2]["attrs"]["indentFirst"] = json!(5000)),
+        ),
+        (
+            "heading style",
+            bad(&|b| b["content"][1]["attrs"]["styleId"] = json!("title")),
+        ),
+        (
+            "unknown style",
+            bad(&|b| b["content"][2]["attrs"]["styleId"] = json!("fancy")),
+        ),
+        (
+            "bad bookmark",
+            bad(&|b| b["content"][1]["attrs"]["bookmark"] = json!("1 two")),
+        ),
+        (
+            "heading 7",
+            bad(&|b| b["content"][1]["attrs"]["level"] = json!(7)),
+        ),
+        (
+            "bad numbering",
+            bad(&|b| b["content"][3]["attrs"]["listStyle"] = json!("emoji")),
+        ),
+        (
+            "bad border",
+            bad(&|b| b["content"][4]["attrs"]["borders"] = json!("wavy")),
+        ),
+        (
+            "bad shading",
+            bad(&|b| b["content"][4]["content"][0]["content"][0]["attrs"]["background"] = json!("blue")),
+        ),
+        (
+            "break without kind",
+            bad(&|b| b["content"][5]["attrs"]["kind"] = Value::Null),
+        ),
+        (
+            "four columns",
+            bad(&|b| b["content"][5]["attrs"]["setup"]["columns"] = json!(4)),
+        ),
+        (
+            "unknown setup field",
+            bad(&|b| b["content"][5]["attrs"]["setup"]["bleed"] = json!(1)),
+        ),
+        (
+            "other object attribute",
+            bad(&|b| b["content"][6]["attrs"]["setup"] = json!({})),
+        ),
+        (
+            "bad contents kind",
+            bad(&|b| b["content"][0]["attrs"]["kind"] = json!("index")),
+        ),
+        (
+            "dangling cross-reference",
+            bad(&|b| b["content"][2]["content"][4]["attrs"]["targetId"] = json!(seg())),
+        ),
     ];
     for (why, b) in cases {
         let e = fx.save(&d, b, json!([])).expect_err(why);
         assert_eq!(e.code, ErrorCode::ValidationPayload, "{why}");
     }
-    let again = documents::get(fx.conn(), d.summary.id).expect("get").expect("doc");
-    assert_eq!(again.summary.revision, d.summary.revision, "refusals changed nothing");
+    let again = documents::get(fx.conn(), d.summary.id)
+        .expect("get")
+        .expect("doc");
+    assert_eq!(
+        again.summary.revision, d.summary.revision,
+        "refusals changed nothing"
+    );
 
     // Formatting only: bold a word, centre a paragraph, change a list's numbering, add a rule.
     let before_history = fx.changes(&d, &ids[0]);
@@ -242,9 +324,22 @@ fn layout_is_kept_and_checked_and_formatting_is_recorded_as_formatting() {
     f["content"][2]["attrs"]["textAlign"] = json!("center");
     f["content"][3]["attrs"]["listStyle"] = json!("upperRoman");
     let rule = seg();
-    f["content"].as_array_mut().expect("content").push(json!({ "type": "horizontalRule", "attrs": { "segmentId": rule } }));
-    let d = fx.save(&d, f, json!([{ "segment_id": ids[0], "origin": { "type": "typed" } }])).expect("formatting");
-    assert_eq!(fx.changes(&d, &ids[0]), before_history, "formatting is not authorship: no segment history");
+    f["content"]
+        .as_array_mut()
+        .expect("content")
+        .push(json!({ "type": "horizontalRule", "attrs": { "segmentId": rule } }));
+    let d = fx
+        .save(
+            &d,
+            f,
+            json!([{ "segment_id": ids[0], "origin": { "type": "typed" } }]),
+        )
+        .expect("formatting");
+    assert_eq!(
+        fx.changes(&d, &ids[0]),
+        before_history,
+        "formatting is not authorship: no segment history"
+    );
     let ev = fx.events("document.formatted");
     let last = ev.last().expect("a formatting event");
     let passages = last["passages"].as_array().expect("passages");
@@ -253,7 +348,10 @@ fn layout_is_kept_and_checked_and_formatting_is_recorded_as_formatting() {
     assert_eq!(a["attrs"], json!(["textAlign"]));
     assert_eq!(a["marks"], true);
     assert_eq!(of(&ids[2]).expect("the list")["attrs"], json!(["listStyle"]));
-    assert_eq!(last["layout_added"], json!([{ "segment_id": rule, "type": "horizontalRule" }]));
+    assert_eq!(
+        last["layout_added"],
+        json!([{ "segment_id": rule, "type": "horizontalRule" }])
+    );
     assert_eq!(last["revision"], d.summary.revision.0);
 
     // A change of words with formatting is an edit (history), and not a mark-only change.
@@ -278,8 +376,15 @@ fn layout_is_kept_and_checked_and_formatting_is_recorded_as_formatting() {
     assert_eq!(layout.styles["normal"].size, Some(11.0));
     let lc = fx.events("document.layout_changed");
     assert_eq!(lc.len(), 1);
-    assert_eq!(lc[0]["changed"], json!(["preset", "page", "style:heading1", "style:normal"]));
-    assert_eq!(fx.events("document.formatted").len(), n, "settings are not a body formatting event");
+    assert_eq!(
+        lc[0]["changed"],
+        json!(["preset", "page", "style:heading1", "style:normal"])
+    );
+    assert_eq!(
+        fx.events("document.formatted").len(),
+        n,
+        "settings are not a body formatting event"
+    );
     for (why, bad) in [
         ("unknown style", json!({ "styles": { "fancy": {} } })),
         ("bad size", json!({ "styles": { "normal": { "size": 0 } } })),

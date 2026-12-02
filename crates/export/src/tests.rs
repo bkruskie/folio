@@ -482,13 +482,18 @@ fn html_markdown_and_text_carry_the_same_paper() {
     let html = String::from_utf8(out(Format::Html, "apa7")).expect("utf8");
     assert!(html.starts_with("<!DOCTYPE html>"));
     assert!(
-        html.contains("<p class=\"s-references\">Abbott, B. (2019). <em>Machines and blame</em>. Harbor Press.</p>"),
+        html.contains(
+            "<p class=\"s-references\">Abbott, B. (2019). <em>Machines and blame</em>. Harbor Press.</p>"
+        ),
         "{html}"
     );
     assert!(html.contains("data:image/png;base64,"));
     assert!(html.contains("<th>Year</th>"));
     assert!(html.contains("<sup><a href=\"#note-1\""));
-    assert!(html.contains("line-height:2.3"), "double spacing (Word's single is 1.15)");
+    assert!(
+        html.contains("line-height:2.3"),
+        "double spacing (Word's single is 1.15)"
+    );
 
     let md = String::from_utf8(out(Format::Markdown, "apa7")).expect("utf8");
     assert!(

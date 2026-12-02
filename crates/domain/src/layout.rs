@@ -53,7 +53,12 @@ fn null(v: Option<&Value>) -> bool {
 fn num(a: &Map<String, Value>, k: &str, lo: f64, hi: f64, what: &str) -> Result<(), String> {
     match a.get(k) {
         None | Some(Value::Null) => Ok(()),
-        Some(Value::Number(n)) if n.as_f64().is_some_and(|v| v.is_finite() && (lo..=hi).contains(&v)) => Ok(()),
+        Some(Value::Number(n))
+            if n.as_f64()
+                .is_some_and(|v| v.is_finite() && (lo..=hi).contains(&v)) =>
+        {
+            Ok(())
+        }
         _ => Err(format!("{what} must be a number from {lo} to {hi}.")),
     }
 }
@@ -94,7 +99,8 @@ pub fn bookmark_ok(s: &str) -> bool {
     !s.is_empty()
         && s.len() <= 40
         && s.starts_with(|c: char| c.is_ascii_alphabetic())
-        && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
 
 /// Check the layout attributes of a node (the generic checks have run). `setup` is the
@@ -102,7 +108,12 @@ pub fn bookmark_ok(s: &str) -> bool {
 pub fn check_attrs(ty: &str, a: &Map<String, Value>, setup: Option<&Value>) -> Result<(), String> {
     match ty {
         "paragraph" | "heading" | "caption" => {
-            one_of(a, "textAlign", &["left", "center", "right", "justify"], "That alignment")?;
+            one_of(
+                a,
+                "textAlign",
+                &["left", "center", "right", "justify"],
+                "That alignment",
+            )?;
             match a.get("lineHeight") {
                 None | Some(Value::Null) => {}
                 Some(Value::Number(n)) => line_spacing_ok(n.as_f64().unwrap_or(f64::NAN))?,
@@ -135,7 +146,8 @@ pub fn check_attrs(ty: &str, a: &Map<String, Value>, setup: Option<&Value>) -> R
                 None | Some(Value::Null) => {}
                 Some(Value::Array(t))
                     if t.len() <= 20
-                        && t.iter().all(|x| x.as_f64().is_some_and(|v| (0.0..=1440.0).contains(&v))) => {}
+                        && t.iter()
+                            .all(|x| x.as_f64().is_some_and(|v| (0.0..=1440.0).contains(&v))) => {}
                 _ => return Err("Tab stops must be up to 20 positions from 0 to 1440 points.".into()),
             }
         }
@@ -158,7 +170,9 @@ pub fn check_attrs(ty: &str, a: &Map<String, Value>, setup: Option<&Value>) -> R
                 None | Some(Value::Null) => {}
                 Some(Value::Array(w))
                     if w.len() <= 100
-                        && w.iter().all(|x| x.is_null() || x.as_f64().is_some_and(|v| (0.0..=4000.0).contains(&v))) => {}
+                        && w.iter().all(|x| {
+                            x.is_null() || x.as_f64().is_some_and(|v| (0.0..=4000.0).contains(&v))
+                        }) => {}
                 _ => return Err("A cell's column widths must be numbers.".into()),
             }
             one_of(a, "align", &["left", "center", "right"], "That cell alignment")?;
@@ -248,9 +262,9 @@ pub fn check_mark(mark: &Value) -> Result<(), String> {
                 && (lower.starts_with("https://")
                     || lower.starts_with("http://")
                     || lower.starts_with("mailto:")
-                    || href.strip_prefix('#').is_some_and(|t| {
-                        t.parse::<Id<kinds::Segment>>().is_ok() || bookmark_ok(t)
-                    }));
+                    || href
+                        .strip_prefix('#')
+                        .is_some_and(|t| t.parse::<Id<kinds::Segment>>().is_ok() || bookmark_ok(t)));
             if !ok {
                 return Err(
                     "A link must go to an https://, http:// or mailto: address, or to a place in the paper."
@@ -273,12 +287,19 @@ pub fn check_mark(mark: &Value) -> Result<(), String> {
 // ---------------------------------------------------------------------------------------------
 // Formatting changes
 
+/// Blocks by segment id: type, attributes, and the look of a text block's content.
+type Shapes = HashMap<String, (String, Map<String, Value>, Option<Value>)>;
+
 /// Every block with a segment id: its type, attributes (without the id) and, for text blocks,
 /// the marks and inline layout of its content (everything but the words).
-fn shapes(body: &Value) -> HashMap<String, (String, Map<String, Value>, Option<Value>)> {
+fn shapes(body: &Value) -> Shapes {
     fn looks(n: &Value) -> Value {
         // The content with every text replaced by its length: what changes when only marks do.
-        let items = n.get("content").and_then(Value::as_array).cloned().unwrap_or_default();
+        let items = n
+            .get("content")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
         Value::Array(
             items
                 .iter()
@@ -292,10 +313,14 @@ fn shapes(body: &Value) -> HashMap<String, (String, Map<String, Value>, Option<V
                 .collect(),
         )
     }
-    fn go(n: &Value, out: &mut HashMap<String, (String, Map<String, Value>, Option<Value>)>) {
+    fn go(n: &Value, out: &mut Shapes) {
         let ty = n.get("type").and_then(Value::as_str).unwrap_or("").to_string();
         if let Some(seg) = n.pointer("/attrs/segmentId").and_then(Value::as_str) {
-            let mut a = n.get("attrs").and_then(Value::as_object).cloned().unwrap_or_default();
+            let mut a = n
+                .get("attrs")
+                .and_then(Value::as_object)
+                .cloned()
+                .unwrap_or_default();
             a.remove("segmentId");
             let textual = matches!(ty.as_str(), "paragraph" | "heading" | "caption");
             out.insert(seg.to_string(), (ty.clone(), a, textual.then(|| looks(n))));
@@ -343,7 +368,7 @@ pub fn formatting_changes(old: &Value, new: &Value) -> Option<Value> {
             changed.push(json!({ "segment_id": seg, "type": ty, "attrs": diff, "marks": marks }));
         }
     }
-    let layout = |m: &HashMap<String, (String, Map<String, Value>, Option<Value>)>, other: &HashMap<String, (String, Map<String, Value>, Option<Value>)>| {
+    let layout = |m: &Shapes, other: &Shapes| {
         let mut v: Vec<Value> = m
             .iter()
             .filter(|(s, (t, _, _))| LAYOUT_BLOCKS.contains(&t.as_str()) && !other.contains_key(*s))
@@ -362,7 +387,10 @@ pub fn formatting_changes(old: &Value, new: &Value) -> Option<Value> {
 
 /// What a settings change did to the layout: the parts that changed (`page`, `preset`,
 /// `style:<id>`), or `None`.
-pub fn layout_changes(old: Option<&csm::layout::PaperLayout>, new: Option<&csm::layout::PaperLayout>) -> Option<Vec<String>> {
+pub fn layout_changes(
+    old: Option<&csm::layout::PaperLayout>,
+    new: Option<&csm::layout::PaperLayout>,
+) -> Option<Vec<String>> {
     let d = csm::layout::PaperLayout::default();
     let (o, n) = (old.unwrap_or(&d), new.unwrap_or(&d));
     let mut out = Vec::new();

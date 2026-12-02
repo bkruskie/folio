@@ -31,7 +31,9 @@ fn br() -> Value {
     json!({ "type": "hardBreak" })
 }
 fn settings(style: &str, layout: Value) -> Settings {
-    Settings::from_json(&json!({ "style": style, "title": "Layout", "author": "Mara Jensen", "layout": layout }))
+    Settings::from_json(
+        &json!({ "style": style, "title": "Layout", "author": "Mara Jensen", "layout": layout }),
+    )
 }
 fn pdf(body: &Value, s: &Settings) -> Vec<u8> {
     render(body, s, &[], &Assets::new(), Format::Pdf).expect("pdf")
@@ -49,13 +51,19 @@ fn html(body: &Value, s: &Settings) -> String {
     String::from_utf8(render(body, s, &[], &Assets::new(), Format::Html).expect("html")).expect("utf8")
 }
 fn words(prefix: &str, n: usize) -> String {
-    (1..=n).map(|i| format!("{prefix}{i:02}")).collect::<Vec<_>>().join(" ")
+    (1..=n)
+        .map(|i| format!("{prefix}{i:02}"))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 /// Page sizes in points.
 fn sizes(bytes: &[u8]) -> Vec<(f32, f32)> {
     let p = pdfium_lib();
     let d = p.load_pdf_from_byte_slice(bytes, None).expect("open");
-    d.pages().iter().map(|pg| (pg.width().value, pg.height().value)).collect()
+    d.pages()
+        .iter()
+        .map(|pg| (pg.width().value, pg.height().value))
+        .collect()
 }
 /// RGB pixels of a page at one pixel per point (y from the top).
 fn pixels(bytes: &[u8], page: i32) -> (u32, Vec<u8>) {
@@ -71,7 +79,13 @@ fn pixels(bytes: &[u8], page: i32) -> (u32, Vec<u8>) {
         .to_rgb8();
     (img.width(), img.into_raw())
 }
-fn any_pixel(bytes: &[u8], page: usize, r: (f32, f32, f32, f32), ph: f32, ok: impl Fn(&[u8]) -> bool) -> bool {
+fn any_pixel(
+    bytes: &[u8],
+    page: usize,
+    r: (f32, f32, f32, f32),
+    ph: f32,
+    ok: impl Fn(&[u8]) -> bool,
+) -> bool {
     let (w, px) = pixels(bytes, page as i32 - 1);
     let (x0, x1) = (r.0.floor() as u32, r.2.ceil() as u32);
     let (y0, y1) = ((ph - r.3).floor().max(0.0) as u32, (ph - r.1).ceil() as u32);
@@ -83,7 +97,9 @@ fn any_pixel(bytes: &[u8], page: usize, r: (f32, f32, f32, f32), ph: f32, ok: im
     })
 }
 /// Every segment containing any of the words, as (page, rect).
-fn segs<'a>(pages: &'a [ReadPage], prefix: &str) -> Vec<(usize, (f32, f32, f32, f32), &'a str)> {
+type Seg<'a> = (usize, (f32, f32, f32, f32), &'a str);
+
+fn segs<'a>(pages: &'a [ReadPage], prefix: &str) -> Vec<Seg<'a>> {
     let mut out = Vec::new();
     for (i, pg) in pages.iter().enumerate() {
         for (s, r) in &pg.segments {
@@ -99,15 +115,24 @@ fn segs<'a>(pages: &'a [ReadPage], prefix: &str) -> Vec<(usize, (f32, f32, f32, 
 fn text_formatting_reaches_docx_html_and_pdf() {
     let body = doc(vec![p(vec![
         t("Plain "),
-        tm("Sans", json!([{ "type": "textStyle", "attrs": { "fontFamily": "arial", "fontSize": 14, "color": "#c00000" } }])),
-        tm(" lit", json!([{ "type": "highlight", "attrs": { "color": "#f5df9e" } }])),
+        tm(
+            "Sans",
+            json!([{ "type": "textStyle", "attrs": { "fontFamily": "arial", "fontSize": 14, "color": "#c00000" } }]),
+        ),
+        tm(
+            " lit",
+            json!([{ "type": "highlight", "attrs": { "color": "#f5df9e" } }]),
+        ),
         t(" H"),
         tm("2", json!([{ "type": "subscript" }])),
         t("O x"),
         tm("2", json!([{ "type": "superscript" }])),
         tm(" struck", json!([{ "type": "strike" }])),
         tm(" small caps", json!([{ "type": "smallCaps" }])),
-        tm(" mono", json!([{ "type": "textStyle", "attrs": { "fontFamily": "courier", "fontSize": null, "color": null } }])),
+        tm(
+            " mono",
+            json!([{ "type": "textStyle", "attrs": { "fontFamily": "courier", "fontSize": null, "color": null } }]),
+        ),
     ])]);
     let s = settings("ieee", Value::Null);
     let parts = docx(&body, &s);
@@ -143,34 +168,75 @@ fn text_formatting_reaches_docx_html_and_pdf() {
     assert!(raw.contains("+LiberationSans-Regular") && raw.contains("+LiberationMono-Regular"));
     let pages = read_pdf(&bytes);
     let text = all_text(&pages);
-    assert!(text.contains("SMALL CAPS"), "small capitals are set as capitals: {text}");
+    assert!(
+        text.contains("SMALL CAPS"),
+        "small capitals are set as capitals: {text}"
+    );
     let ph = sizes(&bytes)[0].1;
     let (pg, sans) = find(&pages, "Sans");
     let plain = find(&pages, "Plain").1;
-    assert!(sans.3 - sans.1 > (plain.3 - plain.1) * 1.1, "14 pt text is taller than 12 pt: {sans:?} vs {plain:?}");
-    assert!(any_pixel(&bytes, pg, sans, ph, |c| c[0] > 150 && c[1] < 90 && c[2] < 90), "red text");
+    assert!(
+        sans.3 - sans.1 > (plain.3 - plain.1) * 1.1,
+        "14 pt text is taller than 12 pt: {sans:?} vs {plain:?}"
+    );
+    assert!(
+        any_pixel(&bytes, pg, sans, ph, |c| c[0] > 150 && c[1] < 90 && c[2] < 90),
+        "red text"
+    );
     let (pg, lit) = find(&pages, " lit");
     assert!(
-        any_pixel(&bytes, pg, lit, ph, |c| c[0] > 235 && (200..235).contains(&c[1]) && (130..185).contains(&c[2])),
+        any_pixel(&bytes, pg, lit, ph, |c| c[0] > 235
+            && (200..235).contains(&c[1])
+            && (130..185).contains(&c[2])),
         "highlight behind the words"
     );
     // Subscript sits below the baseline, superscript above.
     let base = find(&pages, "Plain").1;
-    let segs: Vec<_> = pages[0].segments.iter().filter(|(t, _)| t.trim() == "2").collect();
+    let segs: Vec<_> = pages[0]
+        .segments
+        .iter()
+        .filter(|(t, _)| t.trim() == "2")
+        .collect();
     assert_eq!(segs.len(), 2, "{:?}", pages[0].segments);
-    assert!(segs[0].1 .1 < base.1, "subscript lower: {:?} vs {base:?}", segs[0].1);
-    assert!(segs[1].1 .3 > base.3 - 1.0, "superscript higher: {:?} vs {base:?}", segs[1].1);
+    assert!(
+        segs[0].1 .1 < base.1,
+        "subscript lower: {:?} vs {base:?}",
+        segs[0].1
+    );
+    assert!(
+        segs[1].1 .3 > base.3 - 1.0,
+        "superscript higher: {:?} vs {base:?}",
+        segs[1].1
+    );
 }
 
 #[test]
 fn paragraphs_align_space_and_indent_in_every_format() {
     let body = doc(vec![
-        pa(json!({ "textAlign": "center", "indentFirst": 0 }), vec![t("Centred line")]),
-        pa(json!({ "textAlign": "right", "indentFirst": 0 }), vec![t("Right line")]),
-        pa(json!({ "textAlign": "justify", "indentFirst": 0 }), vec![t(&words("J", 70))]),
-        pa(json!({ "indentLeft": 72, "indentRight": 72, "indentFirst": 0 }), vec![t(&words("K", 40))]),
-        pa(json!({ "indentLeft": 36, "indentFirst": -36 }), vec![t(&words("H", 40))]),
-        pa(json!({ "lineHeight": 1, "indentFirst": 0 }), vec![t("S1"), br(), t("S2"), br(), t("S3")]),
+        pa(
+            json!({ "textAlign": "center", "indentFirst": 0 }),
+            vec![t("Centred line")],
+        ),
+        pa(
+            json!({ "textAlign": "right", "indentFirst": 0 }),
+            vec![t("Right line")],
+        ),
+        pa(
+            json!({ "textAlign": "justify", "indentFirst": 0 }),
+            vec![t(&words("J", 70))],
+        ),
+        pa(
+            json!({ "indentLeft": 72, "indentRight": 72, "indentFirst": 0 }),
+            vec![t(&words("K", 40))],
+        ),
+        pa(
+            json!({ "indentLeft": 36, "indentFirst": -36 }),
+            vec![t(&words("H", 40))],
+        ),
+        pa(
+            json!({ "lineHeight": 1, "indentFirst": 0 }),
+            vec![t("S1"), br(), t("S2"), br(), t("S3")],
+        ),
         pa(json!({ "spaceBefore": 36, "lineHeight": 1 }), vec![t("AFTER")]),
         pa(json!({ "tabs": [216], "indentFirst": 0 }), vec![t("Tab\tStop")]),
     ]);
@@ -192,22 +258,42 @@ fn paragraphs_align_space_and_indent_in_every_format() {
     assert!(lines.len() >= 3, "{lines:?}");
     for l in &lines[..lines.len() - 1] {
         // (PDFium's bounds include the line's trailing space, 3 pt in Times 12.)
-        assert!(l.1 > 538.0 && l.1 < 544.0, "justified line ends at the margin: {lines:?}");
+        assert!(
+            l.1 > 538.0 && l.1 < 544.0,
+            "justified line ends at the margin: {lines:?}"
+        );
     }
-    assert!(lines.last().is_some_and(|l| l.1 < 530.0), "the last line is not stretched");
+    assert!(
+        lines.last().is_some_and(|l| l.1 < 530.0),
+        "the last line is not stretched"
+    );
     for (_, r, _) in segs(&pages, "K") {
         assert!(r.0 >= 143.0 && r.2 <= 469.0, "left and right indents: {r:?}");
     }
     let hs = segs(&pages, "H0");
-    assert!((hs[0].1 .0 - 72.0).abs() < 2.0 && hs.iter().skip(1).all(|(_, r, _)| (r.0 - 108.0).abs() < 2.0), "hanging: {hs:?}");
+    assert!(
+        (hs[0].1 .0 - 72.0).abs() < 2.0 && hs.iter().skip(1).all(|(_, r, _)| (r.0 - 108.0).abs() < 2.0),
+        "hanging: {hs:?}"
+    );
     let (_, s1) = find(&pages, "S1");
     let (_, s2) = find(&pages, "S2");
-    assert!(((s1.1 - s2.1) - 13.8).abs() < 0.8, "single spacing is 1.15 × 12 pt: {}", s1.1 - s2.1);
+    assert!(
+        ((s1.1 - s2.1) - 13.8).abs() < 0.8,
+        "single spacing is 1.15 × 12 pt: {}",
+        s1.1 - s2.1
+    );
     let (_, s3) = find(&pages, "S3");
     let (_, a) = find(&pages, "AFTER");
-    assert!(((s3.1 - a.1) - (13.8 + 36.0)).abs() < 1.0, "36 pt before: {}", s3.1 - a.1);
+    assert!(
+        ((s3.1 - a.1) - (13.8 + 36.0)).abs() < 1.0,
+        "36 pt before: {}",
+        s3.1 - a.1
+    );
     let (_, stop) = find(&pages, "Stop");
-    assert!((stop.0 - (72.0 + 216.0)).abs() < 2.0, "tab stop at 3 in: {stop:?}");
+    assert!(
+        (stop.0 - (72.0 + 216.0)).abs() < 2.0,
+        "tab stop at 3 in: {stop:?}"
+    );
 
     let d = docx_part(&docx(&body, &s), "word/document.xml");
     for want in [
@@ -224,7 +310,11 @@ fn paragraphs_align_space_and_indent_in_every_format() {
         assert!(d.contains(want), "{want}");
     }
     let hm = html(&body, &s);
-    assert!(hm.contains("text-align:justify") && hm.contains("margin-left:72pt") && hm.contains("text-indent:-36pt"));
+    assert!(
+        hm.contains("text-align:justify")
+            && hm.contains("margin-left:72pt")
+            && hm.contains("text-indent:-36pt")
+    );
 }
 
 /// Pages of the given words in a paper of `fillers` one-line paragraphs, then `tail`.
@@ -251,7 +341,10 @@ fn keep_with_next_widows_orphans_and_page_break_before_are_honoured() {
         let n = pages_of(k, lines(false), &["Lone1", "Lone2", "Lone3", "Lone4"]);
         split_without |= n[0] != n[1] || n[2] != n[3];
     }
-    assert!(split_without, "without widow control a line is left alone somewhere");
+    assert!(
+        split_without,
+        "without widow control a line is left alone somewhere"
+    );
 
     let tail = |keep: bool| {
         vec![
@@ -271,13 +364,27 @@ fn keep_with_next_widows_orphans_and_page_break_before_are_honoured() {
     // Keep lines together: a five-line paragraph is never split.
     let five = vec![pa(
         json!({ "keepLines": true, "widowControl": false }),
-        vec![t("Five1"), br(), t("Five2"), br(), t("Five3"), br(), t("Five4"), br(), t("Five5")],
+        vec![
+            t("Five1"),
+            br(),
+            t("Five2"),
+            br(),
+            t("Five3"),
+            br(),
+            t("Five4"),
+            br(),
+            t("Five5"),
+        ],
     )];
     for k in 20..28 {
         let w = pages_of(k, five.clone(), &["Five1", "Five5"]);
         assert_eq!(w[0], w[1], "kept together ({k} fillers)");
     }
-    let w = pages_of(1, vec![pa(json!({ "pageBreakBefore": true }), vec![t("Fresh page")])], &["Filler 0", "Fresh page"]);
+    let w = pages_of(
+        1,
+        vec![pa(json!({ "pageBreakBefore": true }), vec![t("Fresh page")])],
+        &["Filler 0", "Fresh page"],
+    );
     assert_eq!(w[1], w[0] + 1, "page break before");
 }
 
@@ -298,39 +405,69 @@ fn named_styles_change_per_paper_and_presets_set_them() {
     let st = docx_part(&parts, "word/styles.xml");
     let normal = &st[st.find("w:styleId=\"Normal\"").expect("normal")..];
     let normal = &normal[..normal.find("</w:style>").expect("end")];
-    assert!(normal.contains("w:ascii=\"Arial\"") && normal.contains("<w:sz w:val=\"22\"/>") && normal.contains("w:line=\"360\""), "{normal}");
+    assert!(
+        normal.contains("w:ascii=\"Arial\"")
+            && normal.contains("<w:sz w:val=\"22\"/>")
+            && normal.contains("w:line=\"360\""),
+        "{normal}"
+    );
     let h1 = &st[st.find("w:styleId=\"Heading1\"").expect("h1")..];
     let h1 = &h1[..h1.find("</w:style>").expect("end")];
-    assert!(h1.contains("<w:color w:val=\"7A2418\"/>") && h1.contains("<w:sz w:val=\"32\"/>") && h1.contains("<w:jc w:val=\"left\"/>"), "{h1}");
+    assert!(
+        h1.contains("<w:color w:val=\"7A2418\"/>")
+            && h1.contains("<w:sz w:val=\"32\"/>")
+            && h1.contains("<w:jc w:val=\"left\"/>"),
+        "{h1}"
+    );
     assert!(docx_part(&parts, "word/document.xml").contains("<w:pStyle w:val=\"Abstract\"/>"));
     let bytes = pdf(&body, &s);
     let pages = read_pdf(&bytes);
     let (_, m) = find(&pages, "Method");
     assert!((m.0 - 72.0).abs() < 2.0, "heading 1 now flush left: {m:?}");
-    assert!(String::from_utf8_lossy(&bytes).contains("+LiberationSans-Italic"), "abstract italic in Arial");
+    assert!(
+        String::from_utf8_lossy(&bytes).contains("+LiberationSans-Italic"),
+        "abstract italic in Arial"
+    );
     // Without the changes the same paper is APA's: Heading 1 centred, Times.
     let plain = read_pdf(&pdf(&body, &settings("apa7", Value::Null)));
     let (_, m) = find(&plain, "Method");
     assert!(((m.0 + m.2) / 2.0 - 306.0).abs() < 2.0, "{m:?}");
 
     // IEEE's conference preset: two columns of 10 pt text.
-    let long: Vec<Value> = (0..30).map(|i| p(vec![t(&format!("{} ", words(&format!("C{i}x"), 25)))])).collect();
-    let conf = settings("ieee", serde_json::to_value(csm::layout::ieee_conference()).expect("json"));
+    let long: Vec<Value> = (0..30)
+        .map(|i| p(vec![t(&format!("{} ", words(&format!("C{i}x"), 25)))]))
+        .collect();
+    let conf = settings(
+        "ieee",
+        serde_json::to_value(csm::layout::ieee_conference()).expect("json"),
+    );
     let bytes = pdf(&doc(long.clone()), &conf);
     let pages = read_pdf(&bytes);
     let right_col = pages[0].segments.iter().filter(|(_, r)| r.0 > 310.0).count();
-    let across = pages[0].segments.iter().filter(|(_, r)| r.0 < 290.0 && r.2 > 320.0).count();
-    assert!(right_col > 10 && across == 0, "two columns: {right_col} right, {across} across");
-    assert!(docx_part(&docx(&doc(long), &conf), "word/document.xml").contains("<w:cols w:num=\"2\" w:space=\"360\"/>"));
+    let across = pages[0]
+        .segments
+        .iter()
+        .filter(|(_, r)| r.0 < 290.0 && r.2 > 320.0)
+        .count();
+    assert!(
+        right_col > 10 && across == 0,
+        "two columns: {right_col} right, {across} across"
+    );
+    assert!(docx_part(&docx(&doc(long), &conf), "word/document.xml")
+        .contains("<w:cols w:num=\"2\" w:space=\"360\"/>"));
 }
 
 #[test]
 fn page_setup_sections_headers_footers_and_page_numbers() {
-    let mut blocks: Vec<Value> = (0..3).map(|i| p(vec![t(&words(&format!("P{i}w"), 160))])).collect();
-    blocks.push(json!({ "type": "sectionBreak", "attrs": { "segmentId": "sb1", "kind": "nextPage", "setup": {
+    let mut blocks: Vec<Value> = (0..3)
+        .map(|i| p(vec![t(&words(&format!("P{i}w"), 160))]))
+        .collect();
+    blocks.push(
+        json!({ "type": "sectionBreak", "attrs": { "segmentId": "sb1", "kind": "nextPage", "setup": {
         "orientation": "landscape", "page_number_format": "decimal", "page_number_start": 1, "columns": 2,
         "different_first_page": false, "different_odd_even": false, "mirror_margins": false,
-        "header": { "left": "", "center": "", "right": "S2 {page}" }, "line_numbers": false } } }));
+        "header": { "left": "", "center": "", "right": "S2 {page}" }, "line_numbers": false } } }),
+    );
     blocks.push(p(vec![t(&words("Q", 120))]));
     blocks.push(json!({ "type": "sectionBreak", "attrs": { "segmentId": "sb2", "kind": "continuous", "setup": { "columns": 1 } } }));
     blocks.push(p(vec![t("After continuous")]));
@@ -347,41 +484,101 @@ fn page_setup_sections_headers_footers_and_page_numbers() {
     let bytes = pdf(&doc(blocks.clone()), &s);
     let pages = read_pdf(&bytes);
     let sz = sizes(&bytes);
-    assert!((sz[0].0 - 595.28).abs() < 0.5 && (sz[0].1 - 841.89).abs() < 0.5, "A4: {:?}", sz[0]);
-    let first_s2 = (0..pages.len()).find(|&i| pages[i].text.contains("S2 1")).expect("section 2");
+    assert!(
+        (sz[0].0 - 595.28).abs() < 0.5 && (sz[0].1 - 841.89).abs() < 0.5,
+        "A4: {:?}",
+        sz[0]
+    );
+    let first_s2 = (0..pages.len())
+        .find(|&i| pages[i].text.contains("S2 1"))
+        .expect("section 2");
     assert!(first_s2 >= 2, "section one runs over several pages");
     assert!(sz[first_s2].0 > sz[first_s2].1, "landscape: {:?}", sz[first_s2]);
-    assert!(pages[0].text.contains("First") && !pages[0].text.contains("Page i of"), "first page header");
-    assert!(pages[1].text.contains("Even ii"), "even page header: {}", pages[1].text);
+    assert!(
+        pages[0].text.contains("First") && !pages[0].text.contains("Page i of"),
+        "first page header"
+    );
+    assert!(
+        pages[1].text.contains("Even ii"),
+        "even page header: {}",
+        pages[1].text
+    );
     let total = pages.len();
     if first_s2 > 2 {
-        assert!(pages[2].text.contains(&format!("Layout")) && pages[2].text.contains(&format!("Page iii of {total}")), "{}", pages[2].text);
+        assert!(
+            pages[2].text.contains("Layout") && pages[2].text.contains(&format!("Page iii of {total}")),
+            "{}",
+            pages[2].text
+        );
     }
     // The footer on every page but the first (a different first page with no footer of its own).
     for (i, p) in pages.iter().enumerate().take(first_s2).skip(1) {
-        assert!(p.text.contains("Mara Jensen"), "footer on page {}: {}", i + 1, p.text);
+        assert!(
+            p.text.contains("Mara Jensen"),
+            "footer on page {}: {}",
+            i + 1,
+            p.text
+        );
     }
-    let fr = segs(&pages, "Mara Jensen").into_iter().find(|s| s.0 == 2).expect("footer on page 2").1;
+    let fr = segs(&pages, "Mara Jensen")
+        .into_iter()
+        .find(|s| s.0 == 2)
+        .expect("footer on page 2")
+        .1;
     assert!(fr.1 < 50.0, "footer at the foot: {fr:?}");
     // Mirror margins: odd pages have the 90 pt inside margin on the left, even pages on the right.
     let left_of = |pg: usize, prefix: &str| {
-        segs(&pages, prefix).iter().filter(|(p, _, _)| *p == pg).map(|(_, r, _)| r.0).fold(f32::MAX, f32::min)
+        segs(&pages, prefix)
+            .iter()
+            .filter(|(p, _, _)| *p == pg)
+            .map(|(_, r, _)| r.0)
+            .fold(f32::MAX, f32::min)
     };
-    assert!((left_of(1, "P0w") - 90.0).abs() < 2.0, "odd page: {}", left_of(1, "P0w"));
-    let p2 = if segs(&pages, "P0w").iter().any(|s| s.0 == 2) { "P0w" } else { "P1w" };
-    assert!((left_of(2, p2) - 72.0).abs() < 2.0, "even page: {}", left_of(2, p2));
+    assert!(
+        (left_of(1, "P0w") - 90.0).abs() < 2.0,
+        "odd page: {}",
+        left_of(1, "P0w")
+    );
+    let p2 = if segs(&pages, "P0w").iter().any(|s| s.0 == 2) {
+        "P0w"
+    } else {
+        "P1w"
+    };
+    assert!(
+        (left_of(2, p2) - 72.0).abs() < 2.0,
+        "even page: {}",
+        left_of(2, p2)
+    );
     // Line numbers in the margin of section one.
-    assert!(pages[0].segments.iter().any(|(t, r)| t.trim() == "1" && r.2 < 85.0), "line numbers");
+    assert!(
+        pages[0]
+            .segments
+            .iter()
+            .any(|(t, r)| t.trim() == "1" && r.2 < 85.0),
+        "line numbers"
+    );
     // Section two: two columns; the continuous section after it on the same page, below.
     let w2 = sz[first_s2].0;
-    assert!(segs(&pages, "Q").iter().any(|(pg, r, _)| *pg == first_s2 + 1 && r.0 > w2 / 2.0), "second column used");
+    assert!(
+        segs(&pages, "Q")
+            .iter()
+            .any(|(pg, r, _)| *pg == first_s2 + 1 && r.0 > w2 / 2.0),
+        "second column used"
+    );
     let (qp, _) = segs(&pages, "Q").last().map(|x| (x.0, x.1)).expect("q");
     let (ap, ar) = find(&pages, "After continuous");
     assert_eq!(ap, qp, "continuous section on the same page");
-    let lowest_q = segs(&pages, "Q").iter().filter(|x| x.0 == qp).map(|x| x.1 .1).fold(f32::MAX, f32::min);
+    let lowest_q = segs(&pages, "Q")
+        .iter()
+        .filter(|x| x.0 == qp)
+        .map(|x| x.1 .1)
+        .fold(f32::MAX, f32::min);
     assert!(ar.3 < lowest_q, "below the balanced columns");
     let ph = sz[ap - 1].1;
-    assert!(lowest_q > ph / 3.0, "the columns were balanced, not one column filled: {lowest_q}");
+    assert!(
+        lowest_q > ph / 3.0,
+        "the columns were balanced, not one column filled: {lowest_q}"
+    );
 
     let parts = docx(&doc(blocks), &s);
     let d = docx_part(&parts, "word/document.xml");
@@ -403,8 +600,13 @@ fn page_setup_sections_headers_footers_and_page_numbers() {
     let settings_xml = docx_part(&parts, "word/settings.xml");
     assert!(settings_xml.contains("<w:mirrorMargins/>") && settings_xml.contains("<w:evenAndOddHeaders/>"));
     let h1 = docx_part(&parts, "word/header1.xml");
-    assert!(h1.contains(" PAGE ") && h1.contains(" NUMPAGES ") && h1.contains("Layout"), "{h1}");
-    assert!(parts.iter().any(|(n, b)| n.starts_with("word/footer") && String::from_utf8_lossy(b).contains("Mara Jensen")));
+    assert!(
+        h1.contains(" PAGE ") && h1.contains(" NUMPAGES ") && h1.contains("Layout"),
+        "{h1}"
+    );
+    assert!(parts
+        .iter()
+        .any(|(n, b)| n.starts_with("word/footer") && String::from_utf8_lossy(b).contains("Mara Jensen")));
 }
 
 #[test]
@@ -434,9 +636,17 @@ fn lists_take_their_marker_style_and_continue_numbering() {
     let id_of = |w: &str| {
         let i = d.find(w).expect(w);
         let s = &d[d[..i].rfind("<w:numId").expect("numId")..i];
-        s[s.find('"').expect("q") + 1..].split('"').next().expect("id").to_string()
+        s[s.find('"').expect("q") + 1..]
+            .split('"')
+            .next()
+            .expect("id")
+            .to_string()
     };
-    assert_eq!(id_of("AlphaC"), id_of("AlphaA"), "the continued list shares its numbering");
+    assert_eq!(
+        id_of("AlphaC"),
+        id_of("AlphaA"),
+        "the continued list shares its numbering"
+    );
     assert_ne!(id_of("RomanA"), id_of("AlphaA"));
 }
 
@@ -453,27 +663,44 @@ fn tables_have_widths_spans_shading_borders_captions_and_repeated_headers() {
     for i in 0..50 {
         rows.push(json!({ "type": "tableRow", "content": [cell("tableCell", &format!("Y{i}"), json!({})), cell("tableCell", &format!("{i}"), json!({}))] }));
     }
-    let body = doc(vec![json!({ "type": "table", "attrs": { "segmentId": "tb", "borders": "all", "repeatHeader": true, "tableTitle": "Incidents by year" }, "content": rows })]);
+    let body = doc(vec![
+        json!({ "type": "table", "attrs": { "segmentId": "tb", "borders": "all", "repeatHeader": true, "tableTitle": "Incidents by year" }, "content": rows }),
+    ]);
     let s = settings("apa7", Value::Null);
     let bytes = pdf(&body, &s);
     let pages = read_pdf(&bytes);
     let (tp, tl) = find(&pages, "Table 1");
     let (_, title) = find(&pages, "Incidents by year");
     let (yp, year) = find(&pages, "Year");
-    assert!(tp == yp && tl.1 > title.1 && title.1 > year.3, "label, title, then the table");
+    assert!(
+        tp == yp && tl.1 > title.1 && title.1 > year.3,
+        "label, title, then the table"
+    );
     let header_pages: Vec<usize> = segs(&pages, "Year").iter().map(|x| x.0).collect();
-    assert!(header_pages.len() >= 2 && header_pages.windows(2).all(|w| w[0] < w[1]), "header repeated on each page: {header_pages:?}");
+    assert!(
+        header_pages.len() >= 2 && header_pages.windows(2).all(|w| w[0] < w[1]),
+        "header repeated on each page: {header_pages:?}"
+    );
     let (_, count) = find(&pages, "Count");
-    assert!(count.0 > 72.0 + 468.0 * 2.0 / 3.0 - 2.0, "first column two thirds wide: {count:?}");
+    assert!(
+        count.0 > 72.0 + 468.0 * 2.0 / 3.0 - 2.0,
+        "first column two thirds wide: {count:?}"
+    );
     let (_, span) = find(&pages, "Spanning both");
     assert!(span.0 < 100.0, "{span:?}");
     let ph = sizes(&bytes)[0].1;
     let (yp, yr) = find(&pages, "Year");
     let shade = (yr.0 - 3.0, yr.1 - 3.0, yr.0 - 1.0, yr.3);
-    assert!(any_pixel(&bytes, yp, shade, ph, |c| c[2] > 230 && c[0] < 215 && c[0] > 190), "shaded cell");
+    assert!(
+        any_pixel(&bytes, yp, shade, ph, |c| c[2] > 230 && c[0] < 215 && c[0] > 190),
+        "shaded cell"
+    );
     let (_, tall) = find(&pages, "Tall");
     let (_, r4) = find(&pages, "R4");
-    assert!(r4.0 > tall.2 && r4.3 < tall.1, "R4 sits right of the tall cell, below its top line");
+    assert!(
+        r4.0 > tall.2 && r4.3 < tall.1,
+        "R4 sits right of the tall cell, below its top line"
+    );
 
     let parts = docx(&body, &s);
     let d = docx_part(&parts, "word/document.xml");
@@ -492,7 +719,12 @@ fn tables_have_widths_spans_shading_borders_captions_and_repeated_headers() {
         assert!(d.contains(want), "{want}");
     }
     let hm = html(&body, &s);
-    assert!(hm.contains("colspan=\"2\"") && hm.contains("rowspan=\"2\"") && hm.contains("background:#cde0f3") && hm.contains("class=\"all\""));
+    assert!(
+        hm.contains("colspan=\"2\"")
+            && hm.contains("rowspan=\"2\"")
+            && hm.contains("background:#cde0f3")
+            && hm.contains("class=\"all\"")
+    );
 }
 
 #[test]
@@ -515,13 +747,19 @@ fn contents_cross_references_bookmarks_rules_and_internal_links() {
             t(" and "),
             json!({ "type": "crossRef", "attrs": { "targetId": "tT", "show": "text" } }),
             t(" and "),
-            tm("the marked place", json!([{ "type": "link", "attrs": { "href": "#mark-one" } }])),
+            tm(
+                "the marked place",
+                json!([{ "type": "link", "attrs": { "href": "#mark-one" } }]),
+            ),
             t("."),
         ]),
         json!({ "type": "horizontalRule", "attrs": { "segmentId": "hr" } }),
         json!({ "type": "pageBreak" }),
         h(1, "hG", "Gamma"),
-        pa(json!({ "segmentId": "bm", "bookmark": "mark-one" }), vec![t("Marked passage")]),
+        pa(
+            json!({ "segmentId": "bm", "bookmark": "mark-one" }),
+            vec![t("Marked passage")],
+        ),
         json!({ "type": "table", "attrs": { "segmentId": "tT", "tableTitle": "Counts" }, "content": [
             { "type": "tableRow", "content": [{ "type": "tableCell", "content": [p(vec![t("cell")])] }] }] }),
         fig,
@@ -533,16 +771,39 @@ fn contents_cross_references_bookmarks_rules_and_internal_links() {
     let gamma_page = segs(&pages, "Gamma").last().expect("heading").0;
     let alpha_page = segs(&pages, "Alpha").last().expect("heading").0;
     // Contents: each entry ends with its heading's page; level 3 is left out.
-    let toc_line = |w: &str| text.lines().find(|l| l.contains(w) && l.contains(". .")).unwrap_or_else(|| panic!("{w} entry in {text}")).to_string();
-    assert!(toc_line("Gamma").trim_end().ends_with(&gamma_page.to_string()), "{}", toc_line("Gamma"));
+    let toc_line = |w: &str| {
+        text.lines()
+            .find(|l| l.contains(w) && l.contains(". ."))
+            .unwrap_or_else(|| panic!("{w} entry in {text}"))
+            .to_string()
+    };
+    assert!(
+        toc_line("Gamma").trim_end().ends_with(&gamma_page.to_string()),
+        "{}",
+        toc_line("Gamma")
+    );
     assert!(toc_line("Alpha").trim_end().ends_with(&alpha_page.to_string()));
-    assert!(!text.lines().any(|l| l.contains("Deep heading") && l.contains(". .")), "levels 1–2 only");
+    assert!(
+        !text
+            .lines()
+            .any(|l| l.contains("Deep heading") && l.contains(". .")),
+        "levels 1–2 only"
+    );
     assert!(text.contains("List of Figures") && toc_line("Figure 1. Chart of blame").contains("Figure 1"));
     assert!(toc_line("Table 1. Counts").contains("Counts"));
-    assert!(text.contains("See Table 1, Figure 1, the section on page"), "{text}");
-    assert!(text.contains(&format!("page {gamma_page} and Counts")), "page reference: {text}");
+    assert!(
+        text.contains("See Table 1, Figure 1, the section on page"),
+        "{text}"
+    );
+    assert!(
+        text.contains(&format!("page {gamma_page} and Counts")),
+        "page reference: {text}"
+    );
     let raw = String::from_utf8_lossy(&bytes);
-    assert!(raw.contains("/Dests") && raw.contains("/Dest (hG)") && raw.contains("/Dest (bm)"), "internal links");
+    assert!(
+        raw.contains("/Dests") && raw.contains("/Dest (hG)") && raw.contains("/Dest (bm)"),
+        "internal links"
+    );
 
     let parts = docx(&body, &s);
     let d = docx_part(&parts, "word/document.xml");
@@ -560,11 +821,105 @@ fn contents_cross_references_bookmarks_rules_and_internal_links() {
     ] {
         assert!(d.contains(want), "{want}");
     }
-    assert_eq!(d.matches("<w:bookmarkStart").count(), d.matches("<w:bookmarkEnd").count());
+    assert_eq!(
+        d.matches("<w:bookmarkStart").count(),
+        d.matches("<w:bookmarkEnd").count()
+    );
     let hm = html(&body, &s);
-    assert!(hm.contains("<nav class=\"toc\">") && hm.contains("href=\"#hG\"") && hm.contains("<hr>") && hm.contains("id=\"mark-one\""));
-    let md = String::from_utf8(render(&body, &s, &[], &Assets::new(), Format::Markdown).expect("md")).expect("utf8");
-    assert!(md.contains("- [Alpha](#hA)") && md.contains("[Table 1](#tT)"), "{md}");
+    assert!(
+        hm.contains("<nav class=\"toc\">")
+            && hm.contains("href=\"#hG\"")
+            && hm.contains("<hr>")
+            && hm.contains("id=\"mark-one\"")
+    );
+    let md = String::from_utf8(render(&body, &s, &[], &Assets::new(), Format::Markdown).expect("md"))
+        .expect("utf8");
+    assert!(
+        md.contains("- [Alpha](#hA)") && md.contains("[Table 1](#tT)"),
+        "{md}"
+    );
     // Same paper, same bytes.
     assert_eq!(bytes, pdf(&body, &s));
+}
+
+/// Writes a sample paper with every layout tool to `$FOLIO_LAYOUT_SAMPLE.{pdf,docx,html}` for a
+/// look by eye (run with `--ignored`).
+#[test]
+#[ignore]
+fn write_layout_sample() {
+    let Ok(base) = std::env::var("FOLIO_LAYOUT_SAMPLE") else {
+        return;
+    };
+    let item = |s: &str| json!({ "type": "listItem", "content": [p(vec![t(s)])] });
+    let cell = |kind: &str, text: &str, attrs: Value| json!({ "type": kind, "attrs": attrs, "content": [p(vec![t(text)])] });
+    let mut blocks = vec![
+        json!({ "type": "tableOfContents", "attrs": { "segmentId": "toc", "kind": "contents", "levels": 2 } }),
+        json!({ "type": "tableOfContents", "attrs": { "segmentId": "lot", "kind": "tables" } }),
+        json!({ "type": "pageBreak" }),
+        h(1, "hA", "Introduction"),
+        pa(
+            json!({ "textAlign": "justify" }),
+            vec![
+                t("Justified text with "),
+                tm("bold", json!([{ "type": "bold" }])),
+                t(", "),
+                tm(
+                    "Arial in red",
+                    json!([{ "type": "textStyle", "attrs": { "fontFamily": "arial", "color": "#c00000" } }]),
+                ),
+                t(", "),
+                tm(
+                    "highlighted words",
+                    json!([{ "type": "highlight", "attrs": { "color": "#f5df9e" } }]),
+                ),
+                t(", H"),
+                tm("2", json!([{ "type": "subscript" }])),
+                t("O, E = mc"),
+                tm("2", json!([{ "type": "superscript" }])),
+                t(", "),
+                tm("struck", json!([{ "type": "strike" }])),
+                t(", "),
+                tm("Small Caps", json!([{ "type": "smallCaps" }])),
+                t(". See "),
+                json!({ "type": "crossRef", "attrs": { "targetId": "tT", "show": "labelPage" } }),
+                t(&format!(
+                    ". {}",
+                    "Words fill the line so justification shows across the measure. ".repeat(6)
+                )),
+            ],
+        ),
+        h(2, "hB", "Lists"),
+        json!({ "type": "orderedList", "attrs": { "listStyle": "upperRoman" }, "content": [item("First point"), item("Second point")] }),
+        json!({ "type": "bulletList", "attrs": { "listStyle": "square" }, "content": [item("A square bullet")] }),
+        json!({ "type": "horizontalRule", "attrs": { "segmentId": "hr" } }),
+        h(2, "hC", "A table"),
+        json!({ "type": "table", "attrs": { "segmentId": "tT", "borders": "all", "tableTitle": "Incidents by year" }, "content": [
+            { "type": "tableRow", "content": [cell("tableHeader", "Year", json!({ "colwidth": [200], "background": "#cde0f3" })), cell("tableHeader", "Count", json!({ "colwidth": [100], "align": "center" }))] },
+            { "type": "tableRow", "content": [cell("tableCell", "Both columns", json!({ "colspan": 2 }))] },
+            { "type": "tableRow", "content": [cell("tableCell", "2023", json!({})), cell("tableCell", "14", json!({ "align": "center" }))] }] }),
+        json!({ "type": "sectionBreak", "attrs": { "segmentId": "sb", "kind": "nextPage", "setup": { "orientation": "landscape", "columns": 2, "header": { "left": "{title}", "center": "", "right": "Page {page} of {pages}" } } } }),
+        h(1, "hD", "A landscape section in two columns"),
+    ];
+    for i in 0..6 {
+        blocks.push(p(vec![t(&format!(
+            "Paragraph {i}. {}",
+            "Two columns on a landscape page carry the text across and down. ".repeat(5)
+        ))]));
+    }
+    let body = doc(blocks);
+    let s = settings(
+        "apa7",
+        json!({ "page": { "footer": { "left": "", "center": "{author}", "right": "" } } }),
+    );
+    for (f, ext) in [
+        (Format::Pdf, "pdf"),
+        (Format::Docx, "docx"),
+        (Format::Html, "html"),
+    ] {
+        std::fs::write(
+            format!("{base}.{ext}"),
+            render(&body, &s, &[], &Assets::new(), f).expect("render"),
+        )
+        .expect("write");
+    }
 }
