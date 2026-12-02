@@ -19,7 +19,7 @@ import { newId } from "../../data/ids.ts";
 export const BLOCK_TYPES = [
   "paragraph", "heading", "bulletList", "orderedList", "listItem", "blockquote",
   "table", "tableRow", "tableHeader", "tableCell", "pageBreak", "image", "caption",
-  // Layout (ADR-0045).
+  // Layout (ADR-0047).
   "horizontalRule", "sectionBreak", "tableOfContents",
 ];
 const IDS_META = "folioIds";

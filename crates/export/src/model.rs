@@ -1,6 +1,6 @@
 //! The layout model every format writes: paragraphs with runs, tables, images, page and section
 //! breaks, rules, contents lists and notes, with the style's front matter and reference list
-//! already in place, and every paragraph's named style and direct formatting (ADR-0044).
+//! already in place, and every paragraph's named style and direct formatting (ADR-0047).
 //!
 //! Lengths in the model are twips (1/20 point), font sizes half points and line spacing 240ths
 //! of single spacing, as in WordprocessingML, so the model is exact and every writer converts.
@@ -35,6 +35,8 @@ pub enum PKind {
     /// A block quotation paragraph.
     Quote,
     Caption,
+    /// A plain paragraph with no indent (report sections).
+    Plain,
 }
 
 /// Where a list item sits: which list (each list in the paper has its own number, so ordered
@@ -413,6 +415,10 @@ pub struct Doc {
     pub styles: BTreeMap<String, Style>,
     /// Sections: the first, then one per section break.
     pub sections: Vec<Section>,
+    /// A line printed at the foot of every page (PDF), e.g. the record's fingerprint.
+    pub footer: Option<String>,
+    /// Blocks whose lines are single-spaced (PDF; an instructor report's cover and sections).
+    pub single_spaced: Vec<std::ops::Range<usize>>,
 }
 
 impl Doc {
@@ -1814,6 +1820,8 @@ pub fn build(body: &Value, settings: &Settings, sources: &[Source]) -> Result<Do
         number_title_page,
         styles,
         sections,
+        footer: None,
+        single_spaced: Vec::new(),
     })
 }
 

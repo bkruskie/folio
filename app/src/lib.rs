@@ -114,6 +114,23 @@ async fn assistant_ask(app: tauri::AppHandle, command: Value) -> Result<Value, E
     })?
 }
 
+/// Check the paper's writing (Folio's deterministic checker, ADR-0045) off the window's thread.
+#[tauri::command]
+async fn writing_check(
+    app: tauri::AppHandle,
+    request: csm::WritingCheckRequest,
+) -> Result<csm::WritingReport, ErrorEnvelope> {
+    tauri::async_runtime::spawn_blocking(move || app.state::<CoreHost>().writing_check(request))
+        .await
+        .map_err(|_| {
+            ErrorEnvelope::new(
+                csm::ErrorCode::InternalInvariant,
+                "The check could not be run.",
+                "writing",
+            )
+        })?
+}
+
 /// Test the model assigned to a role with a tiny request (off the window's thread).
 #[tauri::command]
 async fn test_model_role(app: tauri::AppHandle, role: String) -> Result<csm::ModelTestReport, ErrorEnvelope> {
@@ -523,11 +540,27 @@ fn export_document_dialog(
     format: String,
 ) -> Result<(), String> {
     use tauri_plugin_dialog::DialogExt;
-    let Some(fmt) = export::Format::parse(&format) else {
+    // "instructor": the instructor report, one PDF (paper, citation check, AI use, process).
+    let instructor = format == "instructor";
+    let Some(fmt) = (if instructor {
+        Some(export::Format::Pdf)
+    } else {
+        export::Format::parse(&format)
+    }) else {
         return Err("Folio cannot export to that format.".into());
     };
     // Check there is something to export before asking where to put it.
-    let (name, _) = host.export_document(&document_id, fmt).map_err(|e| e.summary)?;
+    let (name, _) = if instructor {
+        host.export_instructor_report(&document_id)
+    } else {
+        host.export_document(&document_id, fmt)
+    }
+    .map_err(|e| e.summary)?;
+    let name = if instructor {
+        format!("{name} - instructor report")
+    } else {
+        name
+    };
     let safe: String = name
         .chars()
         .map(|c| {
@@ -546,7 +579,7 @@ fn export_document_dialog(
     let handle = app.clone();
     app.dialog()
         .file()
-        .set_title("Export your paper")
+        .set_title(if instructor { "Save the instructor report" } else { "Export your paper" })
         .set_file_name(format!("{safe}.{}", fmt.extension()))
         .add_filter(fmt.label(), &[fmt.extension()])
         .save_file(move |picked| {
@@ -560,9 +593,14 @@ fn export_document_dialog(
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            let said = match host.export_document_to(&document_id, fmt, &path) {
+            let written = if instructor {
+                host.export_instructor_report_to(&document_id, &path)
+            } else {
+                host.export_document_to(&document_id, fmt, &path)
+            };
+            let said = match written {
                 Ok(bytes) => {
-                    json!({ "ok": true, "file_name": file_name, "bytes": bytes, "format": fmt.extension() })
+                    json!({ "ok": true, "file_name": file_name, "bytes": bytes, "format": if instructor { "instructor" } else { fmt.extension() } })
                 }
                 Err(e) => json!({ "ok": false, "summary": e.summary }),
             };
@@ -938,7 +976,8 @@ pub fn run() {
             app_ready,
             smoke_report,
             assistant_ask,
-            test_model_role
+            test_model_role,
+            writing_check
         ])
         .on_window_event(|window, event| {
             // Files dropped on the window go to the core from here; the window only learns that
@@ -969,6 +1008,10 @@ pub fn run() {
             }
         })
         .setup(move |app| {
+            // Load the writing checker's dictionary and grammar models in the background.
+            let _ = std::thread::Builder::new()
+                .name("writing-warm".into())
+                .spawn(prose::Checker::warm);
             // The self-test never touches the user's real data.
             let root = match &smoke_report_path {
                 Some(report) => {

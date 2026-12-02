@@ -13,8 +13,6 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 # Flate for PDF streams and embedded fonts (MIT/Zlib/Apache-2.0).
 miniz_oxide = "0.8"
-# PNG decoding (alpha, 16-bit, interlaced) for PDF images; pure safe Rust (MIT/Apache-2.0).
-png = "0.18"
 
 [dev-dependencies]
 sha2 = { workspace = true }

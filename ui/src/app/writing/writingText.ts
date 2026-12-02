@@ -1,0 +1,132 @@
+// The paper as the writing checker reads it, and the underlines it draws.
+// - Each text block with a segment id is one passage. Its text is the block's inline content with
+//   a citation as U+E000, a footnote as U+E001 and a line break as "\n": every inline node is
+//   exactly as long in this text as in ProseMirror, so an offset in the text is an offset in the
+//   block (the core reads saved papers the same way, `domain::writing::segments_of`).
+// - Underlines are decorations only: they never change the document. A fix is a transaction the
+//   student starts, declared with origin `writing_check{rule}` (never AI).
+import { Extension } from "@tiptap/core";
+import type { Node as PMNode } from "@tiptap/pm/model";
+import { Plugin, PluginKey, type EditorState } from "@tiptap/pm/state";
+import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import type { ChangeOrigin } from "../../contracts/ChangeOrigin";
+import type { WritingBlockKind } from "../../contracts/WritingBlockKind";
+import type { WritingIssue } from "../../contracts/WritingIssue";
+import type { WritingSegment } from "../../contracts/WritingSegment";
+import { ORIGIN_META } from "../paper/extensions.ts";
+
+export const CITE = "";
+export const NOTE = "";
+
+export function blockText(node: PMNode): string {
+  let out = "";
+  node.forEach((child) => {
+    if (child.isText) out += child.text ?? "";
+    else if (child.type.name === "citation") out += CITE;
+    else if (child.type.name === "footnote") out += NOTE;
+    else if (child.type.name === "hardBreak") out += "\n";
+    else out += "￼".repeat(child.nodeSize); // any other inline atom keeps its length
+  });
+  return out;
+}
+
+/** The paper's passages in order, with where each sits (body, heading, quotation, list…). */
+export function paperSegments(doc: PMNode): WritingSegment[] {
+  const out: WritingSegment[] = [];
+  const walk = (node: PMNode, ctx: WritingBlockKind | null) => {
+    const t = node.type.name;
+    if (node.isTextblock) {
+      const id = node.attrs.segmentId as string | null;
+      if (!id) return;
+      const kind: WritingBlockKind = t === "heading" ? "heading" : t === "caption" ? "caption" : ctx ?? "paragraph";
+      out.push({ segment_id: id, kind, level: t === "heading" ? Number(node.attrs.level ?? 1) : null, text: blockText(node) });
+      return;
+    }
+    const inner: WritingBlockKind | null = t === "blockquote" ? "blockquote"
+      : t === "listItem" && !ctx ? "list_item"
+      : t === "tableCell" || t === "tableHeader" ? "table_cell" : ctx;
+    node.forEach((c) => walk(c, inner));
+  };
+  walk(doc, null);
+  return out;
+}
+
+/** Where each passage starts in the document (the position of its first character). */
+export function segmentStarts(doc: PMNode): Map<string, { from: number; node: PMNode }> {
+  const m = new Map<string, { from: number; node: PMNode }>();
+  doc.descendants((n, pos) => {
+    if (n.isTextblock) {
+      const id = n.attrs.segmentId as string | null;
+      if (id) m.set(id, { from: pos + 1, node: n });
+      return false;
+    }
+    return true;
+  });
+  return m;
+}
+
+export interface CheckedState {
+  issues: WritingIssue[];
+  /** The text each passage had when it was checked; changed passages draw nothing until rechecked. */
+  texts: Map<string, string>;
+  active: string | null;
+  hidden: boolean;
+}
+
+export const writingKey = new PluginKey<CheckedState>("folioWriting");
+
+/** Document range of an issue, only if its passage still reads as it did when checked. */
+export function issueRange(doc: PMNode, st: Pick<CheckedState, "texts">, i: WritingIssue): { from: number; to: number } | null {
+  const at = segmentStarts(doc).get(i.segment_id);
+  if (!at) return null;
+  const now = blockText(at.node);
+  if (st.texts.get(i.segment_id) !== now) return null;
+  if (now.slice(i.start, i.end) !== i.flagged) return null;
+  return { from: at.from + i.start, to: at.from + i.end };
+}
+
+function decorations(state: EditorState, st: CheckedState): DecorationSet {
+  if (st.hidden || !st.issues.length) return DecorationSet.empty;
+  const starts = segmentStarts(state.doc);
+  const fresh = new Map<string, boolean>();
+  const decos: Decoration[] = [];
+  for (const i of st.issues) {
+    if (i.severity === "info" || i.end <= i.start) continue;
+    const at = starts.get(i.segment_id);
+    if (!at) continue;
+    let ok = fresh.get(i.segment_id);
+    if (ok === undefined) { ok = st.texts.get(i.segment_id) === blockText(at.node); fresh.set(i.segment_id, ok); }
+    if (!ok) continue;
+    const cls = `fo-wc fo-wc-${i.category}${st.active === i.key ? " fo-wc-active" : ""}`;
+    decos.push(Decoration.inline(at.from + i.start, at.from + i.end, { class: cls, "data-wc": i.key, "data-wc-category": i.category }));
+  }
+  return DecorationSet.create(state.doc, decos);
+}
+
+export const WritingMarks = Extension.create({
+  name: "writingMarks",
+  addProseMirrorPlugins() {
+    return [new Plugin<CheckedState>({
+      key: writingKey,
+      state: {
+        init: () => ({ issues: [], texts: new Map(), active: null, hidden: false }),
+        apply: (tr, v) => (tr.getMeta(writingKey) as CheckedState | undefined) ?? v,
+      },
+      props: {
+        decorations(state) {
+          const st = writingKey.getState(state);
+          return st ? decorations(state, st) : null;
+        },
+      },
+    })];
+  },
+});
+
+/** The transaction that applies one suggestion, declared as a writing-check change. */
+export function applySuggestion(state: EditorState, st: Pick<CheckedState, "texts">, issue: WritingIssue, text: string) {
+  const r = issueRange(state.doc, st, issue);
+  if (!r) return null;
+  const origin: ChangeOrigin = { type: "writing_check", rule: issue.rule };
+  const tr = text ? state.tr.insertText(text, r.from, r.to) : state.tr.delete(r.from, r.to);
+  return tr.setMeta(ORIGIN_META, origin);
+}

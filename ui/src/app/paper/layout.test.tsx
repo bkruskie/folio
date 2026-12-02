@@ -1,4 +1,4 @@
-// Layout tools in the editor (ADR-0045): styles resolve as the export resolves them, formatting
+// Layout tools in the editor (ADR-0047): styles resolve as the export resolves them, formatting
 // lands in the document as the core's contract has it and is not reported as writing, contents
 // lists and cross-references follow the paper, and the menus, toolbar and dialogs work and are
 // accessible.

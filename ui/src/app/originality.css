@@ -1,0 +1,56 @@
+/* Originality check. Every category and word mark says what it is in text too (a label, a
+   tooltip and screen-reader words), never by colour alone; text keeps 4.5:1 on its surface. */
+.fo-or { padding: 16px 22px 40px; display: flex; flex-direction: column; gap: 10px; max-width: 960px; }
+.fo-or-top { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.fo-or-top h2 { margin: 0; font: 600 20px/1.3 var(--fo-font-serif); color: var(--fo-ink); flex: 1 1 auto; }
+.fo-or-top select { border: 1px solid var(--fo-field-line); border-radius: var(--fo-radius-md); padding: 4px 8px; background: var(--fo-paper); color: var(--fo-ink); font: inherit; }
+.fo-or h3 { margin: 14px 0 6px; font: 600 15px/1.3 var(--fo-font-serif); color: var(--fo-ink); }
+.fo-or-intro { margin: 0; max-width: 70ch; }
+.fo-or-problem { margin: 0; background: var(--fo-danger-bg); color: var(--fo-danger); padding: 6px 10px; border-radius: var(--fo-radius-md); }
+.fo-or-status { margin: 0; color: var(--fo-ink-soft); font-size: 13px; }
+.fo-or-counts { border-collapse: collapse; font-size: 13.5px; color: var(--fo-ink); }
+.fo-or-counts caption { text-align: left; caption-side: top; padding-bottom: 6px; color: var(--fo-ink-soft); font-size: 13px; }
+.fo-or-counts th, .fo-or-counts td { text-align: left; padding: 5px 12px 5px 0; border-bottom: 1px solid var(--fo-line); font-weight: 400; }
+.fo-or-counts thead th { font-weight: 600; color: var(--fo-ink-soft); }
+.fo-or-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 8px; border: 1px solid var(--fo-line-strong); }
+.fo-or-dot[data-tone="danger"] { background: var(--fo-danger); }
+.fo-or-dot[data-tone="warn"] { background: var(--fo-warn); }
+.fo-or-dot[data-tone="ok"] { background: var(--fo-ok); }
+.fo-or-dot[data-tone="info"] { background: var(--fo-info); }
+.fo-or-details { font-size: 13px; color: var(--fo-ink); }
+.fo-or-details summary { cursor: pointer; color: var(--fo-accent); font-weight: 600; }
+.fo-or-details ul, .fo-or-details ol { margin: 6px 0 0; padding-left: 20px; }
+.fo-or-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--fo-line); margin-top: 6px; flex-wrap: wrap; }
+.fo-or-tabs button { background: none; border: none; border-bottom: 2px solid transparent; padding: 6px 10px; color: var(--fo-ink-soft); font: inherit; cursor: pointer; }
+.fo-or-tabs button[aria-selected="true"] { color: var(--fo-accent); border-bottom-color: var(--fo-accent); font-weight: 600; }
+.fo-or-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.fo-or-match { background: var(--fo-panel); border: 1px solid var(--fo-line); border-left: 4px solid var(--fo-line-strong); border-radius: var(--fo-radius-lg); padding: 10px 14px; display: flex; flex-direction: column; gap: 6px; }
+.fo-or-match[data-tone="danger"] { border-left-color: var(--fo-danger); }
+.fo-or-match[data-tone="warn"] { border-left-color: var(--fo-warn); }
+.fo-or-match[data-tone="ok"] { border-left-color: var(--fo-ok); }
+.fo-or-match[data-tone="info"] { border-left-color: var(--fo-info); }
+.fo-or-match-head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; font-size: 12.5px; }
+.fo-or-badge { font-weight: 700; padding: 1px 8px; border-radius: var(--fo-radius-pill); font-size: 12.5px; }
+.fo-or-badge[data-tone="danger"] { background: var(--fo-danger-bg); color: var(--fo-danger); }
+.fo-or-badge[data-tone="warn"] { background: var(--fo-warn-bg); color: var(--fo-warn); }
+.fo-or-badge[data-tone="ok"] { background: var(--fo-ok-bg); color: var(--fo-ok); }
+.fo-or-badge[data-tone="info"] { background: var(--fo-info-bg); color: var(--fo-info); }
+.fo-or-sides { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; }
+.fo-or-sides figure { margin: 0; }
+.fo-or-sides figcaption { font-size: 12px; font-weight: 600; color: var(--fo-ink-soft); margin-bottom: 3px; }
+.fo-or-sides blockquote { margin: 0; padding: 8px 10px; background: var(--fo-paper); color: var(--fo-ink); border: 1px solid var(--fo-line-faint); border-radius: var(--fo-radius-md); font: 14.5px/1.6 var(--fo-font-serif); }
+.fo-or-word { background: var(--fo-warn-bg); color: var(--fo-ink); text-decoration: underline 2px; text-underline-offset: 3px; text-decoration-color: var(--fo-warn); border-radius: 2px; }
+.fo-or-word[data-mark="form"] { background: transparent; text-decoration-style: dotted; text-decoration-color: var(--fo-info); }
+.fo-or-measure { margin: 0; font-size: 12.5px; color: var(--fo-info); }
+.fo-or-why { margin: 0; font-size: 13.5px; color: var(--fo-ink); }
+.fo-or-fix { margin: 0; font-size: 13px; color: var(--fo-ink); }
+.fo-or-arrived { margin: 0; font-size: 12.5px; }
+.fo-or-paper { background: var(--fo-paper); border: 1px solid var(--fo-line); border-radius: var(--fo-radius-lg); padding: 16px 22px; }
+.fo-or-legend { margin: 0 0 10px; font-size: 12.5px; display: flex; flex-wrap: wrap; gap: 6px; }
+.fo-or-passage { font: 15px/1.8 var(--fo-font-serif); color: var(--fo-ink); margin: 0 0 12px; white-space: pre-wrap; }
+.fo-or-hl { color: var(--fo-ink); border-radius: 2px; padding: 0 1px; }
+.fo-or-hl[data-tone="danger"] { background: var(--fo-danger-bg); box-shadow: inset 0 -2px 0 var(--fo-danger); }
+.fo-or-hl[data-tone="warn"] { background: var(--fo-warn-bg); box-shadow: inset 0 -2px 0 var(--fo-warn); }
+.fo-or-hl[data-tone="ok"] { background: var(--fo-ok-bg); box-shadow: inset 0 -2px 0 var(--fo-ok); }
+.fo-or-hl[data-tone="info"] { background: var(--fo-info-bg); box-shadow: inset 0 -2px 0 var(--fo-info); }
+.fo-or-meaning { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }

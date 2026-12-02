@@ -303,3 +303,129 @@ fn a_region_is_cut_from_its_own_pixels_and_small_regions_are_enlarged_for_readin
     .expect("child ran");
     assert!(matches!(parse_response(&out), Ok(Response::Refused { .. })));
 }
+
+/// A 2×1 palette PNG: entry 0 red and fully transparent (tRNS), entry 1 opaque blue.
+fn palette_png() -> Vec<u8> {
+    fn chunk(out: &mut Vec<u8>, ty: &[u8], data: &[u8]) {
+        out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+        let mut c = ty.to_vec();
+        c.extend_from_slice(data);
+        out.extend_from_slice(&c);
+        out.extend_from_slice(&crc32(&c).to_be_bytes());
+    }
+    let raw = [0u8, 0, 1];
+    let (mut a, mut b) = (1u32, 0u32);
+    for &x in &raw {
+        a = (a + x as u32) % 65521;
+        b = (b + a) % 65521;
+    }
+    let mut z = vec![0x78, 0x01, 0x01];
+    z.extend_from_slice(&(raw.len() as u16).to_le_bytes());
+    z.extend_from_slice(&(!(raw.len() as u16)).to_le_bytes());
+    z.extend_from_slice(&raw);
+    z.extend_from_slice(&((b << 16) | a).to_be_bytes());
+    let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
+    let mut ihdr = Vec::new();
+    ihdr.extend_from_slice(&2u32.to_be_bytes());
+    ihdr.extend_from_slice(&1u32.to_be_bytes());
+    ihdr.extend_from_slice(&[8, 3, 0, 0, 0]);
+    chunk(&mut out, b"IHDR", &ihdr);
+    chunk(&mut out, b"PLTE", &[255, 0, 0, 0, 0, 255]);
+    chunk(&mut out, b"tRNS", &[0]);
+    chunk(&mut out, b"IDAT", &z);
+    chunk(&mut out, b"IEND", &[]);
+    out
+}
+
+fn encoded(img: image::DynamicImage) -> Vec<u8> {
+    let mut out = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut out, image::ImageFormat::Png).expect("encode");
+    out.into_inner()
+}
+
+#[test]
+fn pictures_for_export_are_decoded_here_to_rgba_within_the_cap() {
+    use extractor::{export_pixels, picture_request_bytes, MAX_EXPORT_PX};
+    // Alpha kept.
+    let alpha = encoded(image::DynamicImage::ImageRgba8(image::RgbaImage::from_fn(
+        4,
+        2,
+        |x, _| {
+            if x < 2 {
+                image::Rgba([255, 0, 0, 0])
+            } else {
+                image::Rgba([0, 0, 255, 255])
+            }
+        },
+    )));
+    let (w, h, px) = export_pixels("image/png", &alpha, None, None, None, 2000).expect("alpha");
+    assert_eq!((w, h), (4, 2));
+    assert_eq!(&px[..4], &[255, 0, 0, 0]);
+    assert_eq!(&px[8..12], &[0, 0, 255, 255]);
+    // 16-bit samples are scaled to 8 bits (0xC000 / 257 = 191).
+    let deep = encoded(image::DynamicImage::ImageRgb16(image::ImageBuffer::from_pixel(
+        3,
+        3,
+        image::Rgb([0u16, 0xC000, 0]),
+    )));
+    let (_, _, px) = export_pixels("image/png", &deep, None, None, None, 2000).expect("16-bit");
+    assert_eq!(&px[..4], &[0, 191, 0, 255], "0xC000 scaled to 8 bits");
+    // Palette transparency becomes alpha.
+    let (_, _, px) = export_pixels("image/png", &palette_png(), None, None, None, 2000).expect("palette");
+    assert_eq!(px, vec![255, 0, 0, 0, 0, 0, 255, 255]);
+    // JPEG and WebP too; large pictures are reduced to the cap, never enlarged.
+    for (fmt, mime) in [
+        (image::ImageFormat::Jpeg, "image/jpeg"),
+        (image::ImageFormat::WebP, "image/webp"),
+    ] {
+        let (w, h, px) = export_pixels(mime, &picture(fmt, 3000, 1500), None, None, None, 5000).expect(mime);
+        assert_eq!((w, h), (MAX_EXPORT_PX, MAX_EXPORT_PX / 2));
+        assert_eq!(px.len(), (w * h * 4) as usize);
+    }
+    let (w, h, _) = export_pixels(
+        "image/png",
+        &picture(image::ImageFormat::Png, 30, 20),
+        None,
+        None,
+        None,
+        2000,
+    )
+    .expect("small");
+    assert_eq!((w, h), (30, 20));
+    // Through the child, as the app asks: an answer of RGBA pixels, or a refusal for a hostile file.
+    let limits = Limits {
+        memory_bytes: 512 * 1024 * 1024,
+        cpu_time: std::time::Duration::from_secs(20),
+        wall_time: std::time::Duration::from_secs(30),
+        max_output_bytes: 64 * 1024 * 1024,
+    };
+    let out = run_limited(
+        &exe(),
+        &[],
+        &picture_request_bytes("image/png", &alpha, None, None, None, 2000),
+        &limits,
+    )
+    .expect("ran");
+    match parse_response(&out).expect("parsed") {
+        Response::Picture {
+            width, height, rgba, ..
+        } => {
+            assert_eq!((width, height), (4, 2));
+            let px = base64::engine::general_purpose::STANDARD
+                .decode(rgba)
+                .expect("b64");
+            assert_eq!(px.len(), 32);
+        }
+        other => panic!("{other:?}"),
+    }
+    for bad in [bomb(), alpha[..alpha.len() / 2].to_vec()] {
+        let out = run_limited(
+            &exe(),
+            &[],
+            &picture_request_bytes("image/png", &bad, None, None, None, 2000),
+            &limits,
+        )
+        .expect("ran");
+        assert!(matches!(parse_response(&out), Ok(Response::Refused { .. })));
+    }
+}

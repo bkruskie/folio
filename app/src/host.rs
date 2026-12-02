@@ -29,10 +29,13 @@ use crate::models::ModelRuntime;
 
 mod assist;
 mod capture_ingest;
+mod doctor;
 mod glass;
+mod originality;
 pub use assist::{ASSIST_STOP, MODELS_TEST};
 pub use capture_ingest::PAIRING_TTL;
 pub use glass::{set_child, set_pdfium, READ_FIGURE};
+pub use originality::{CHECK as ORIGINALITY_CHECK, MEANING as ORIGINALITY_MEANING};
 
 /// Event stream name for the app database. A project's stream is named by its project ID.
 pub const APP_STREAM: &str = "app";
@@ -188,6 +191,7 @@ impl CoreHost {
         assistant::grant(&mut policy);
         domain::vision::grant(&mut policy);
         domain::annotations::grant(&mut policy);
+        domain::writing::grant(&mut policy);
         let mut core = Core::new(db, policy).with_data_root(&dirs.data);
         settings::register(&mut core);
         project::register(&mut core);
@@ -206,6 +210,7 @@ impl CoreHost {
         assistant::register(&mut core);
         domain::vision::register(&mut core);
         domain::annotations::register(&mut core);
+        domain::writing::register(&mut core);
         // Tidy anything a crash left half-made (never touches registered projects).
         match project::reconcile(core.app_db().conn(), &dirs.data) {
             Ok(r) if r != project::Reconciled::default() => tracing::warn!(
@@ -482,6 +487,9 @@ impl CoreHost {
         for (kind, job) in models::jobs(crate::models::benchmarker(self.models.clone())) {
             sched.register(kind, job);
         }
+        for (kind, job) in domain::originality::jobs() {
+            sched.register(kind, job);
+        }
         *self.scheduler.lock().map_err(|_| "scheduler lock".to_string())? = Some(sched);
         Ok(interrupted)
     }
@@ -518,6 +526,9 @@ impl CoreHost {
             ));
         }
         if let Some(r) = self.vision_command(&cmd) {
+            return r;
+        }
+        if let Some(r) = self.originality_command(&cmd) {
             return r;
         }
         self.run(&cmd)
@@ -856,7 +867,93 @@ impl CoreHost {
         document_id: &str,
         format: export::Format,
     ) -> Result<(String, Vec<u8>), ErrorEnvelope> {
-        let (name, settings, body, sources, mut files, figures) = {
+        let p = self.paper_for_export(document_id)?;
+        let bytes = export::render(&p.body, &p.settings, &p.sources, &p.files, format).map_err(|e| {
+            ErrorEnvelope::new(
+                ErrorCode::ValidationPayload,
+                format!("{e} Nothing was exported."),
+                "export",
+            )
+        })?;
+        Ok((p.name, bytes))
+    }
+
+    /// The instructor report (one PDF): the paper as exported, the citation check, the AI use
+    /// statement and the process summary, the record's fingerprint (its last hash) on every page.
+    pub fn export_instructor_report(&self, document_id: &str) -> Result<(String, Vec<u8>), ErrorEnvelope> {
+        let p = self.paper_for_export(document_id)?;
+        let (facts, sections) = {
+            let core = self.core.lock().map_err(|_| stopped())?;
+            let db = core.project_db().ok_or_else(no_project)?;
+            let conn = db.conn();
+            let project = core
+                .open_project_id()
+                .and_then(|id| {
+                    project::list(core.app_db().conn(), core.data_root())
+                        .ok()?
+                        .into_iter()
+                        .find(|x| x.id == id)
+                        .map(|x| x.name)
+                })
+                .unwrap_or_else(|| "this project".into());
+            let now = csm::now_ms();
+            let style = p.settings.citation_style();
+            let check = domain::citecheck::check(conn, style)
+                .map_err(|_| internal("Could not check the citations."))?;
+            let refs = domain::citecheck::references(conn, style, true)
+                .map_err(|_| internal("Could not build the reference list."))?;
+            let fail = |_| internal("Could not write the report.");
+            let ai = domain::provreport::ai_statement_parts(conn, &project, now).map_err(fail)?;
+            let made = domain::provreport::project_report_parts(conn, &project, now).map_err(fail)?;
+            let blocks =
+                |b: &[domain::provreport::Block]| -> Result<Vec<export::ReportBlock>, ErrorEnvelope> {
+                    serde_json::from_value(domain::provreport::blocks_json(b))
+                        .map_err(|_| internal("Could not write the report."))
+                };
+            let sections = vec![
+                export::citation_report_blocks(&p.name, &check, &refs),
+                blocks(&ai.blocks)?,
+                blocks(&made.blocks)?,
+            ];
+            (
+                export::ReportFacts {
+                    project,
+                    paper: p.name.clone(),
+                    made: domain::provreport::when(now),
+                    fingerprint: ai.fingerprint,
+                    record_intact: ai.record_intact,
+                },
+                sections,
+            )
+        };
+        let bytes = export::instructor_pdf(&p.body, &p.settings, &p.sources, &p.files, &facts, &sections)
+            .map_err(|e| {
+                ErrorEnvelope::new(
+                    ErrorCode::ValidationPayload,
+                    format!("{e} Nothing was exported."),
+                    "export",
+                )
+            })?;
+        Ok((p.name, bytes))
+    }
+
+    /// Write the instructor report at a path the user chose. Written beside, then renamed.
+    pub fn export_instructor_report_to(&self, document_id: &str, path: &Path) -> Result<u64, ErrorEnvelope> {
+        let (_, bytes) = self.export_instructor_report(document_id)?;
+        let fail = |_| internal("The file could not be saved there. Nothing was changed.");
+        let part = path.with_extension(format!("pdf.{}.part", std::process::id()));
+        std::fs::write(&part, &bytes).map_err(fail)?;
+        if let Err(e) = std::fs::rename(&part, path) {
+            let _ = std::fs::remove_file(&part);
+            return Err(fail(e));
+        }
+        Ok(bytes.len() as u64)
+    }
+
+    /// Everything a paper export needs: its body (evidence places filled in, figures expanded),
+    /// settings, the sources it may cite, and its pictures decoded in the extractor child.
+    fn paper_for_export(&self, document_id: &str) -> Result<PaperForExport, ErrorEnvelope> {
+        let (name, settings, body, sources, stored, figures) = {
             let core = self.core.lock().map_err(|_| stopped())?;
             let db = core.project_db().ok_or_else(no_project)?;
             let conn = db.conn();
@@ -888,10 +985,14 @@ impl CoreHost {
                     fields: s.fields,
                 })
                 .collect();
-            let mut files = export::Assets::new();
+            let mut stored = Vec::new();
             let mut ids = Vec::new();
             let mut figures = Vec::new();
             image_ids(&body, &mut ids, &mut figures);
+            ids.sort();
+            ids.dedup();
+            figures.sort();
+            figures.dedup();
             if let (Some(root), Some(pid)) = (core.data_root(), core.open_project_id()) {
                 let blobs = storage::BlobStore::open(&project::project_dir(root, pid).join("blobs")).ok();
                 for id in ids {
@@ -902,49 +1003,34 @@ impl CoreHost {
                         continue;
                     };
                     if let Some(bytes) = blobs.as_ref().and_then(|b| b.read(&a.sha256).ok()) {
-                        files.insert(
-                            id,
-                            export::Asset {
-                                media_type: a.media_type,
-                                bytes,
-                            },
-                        );
+                        stored.push((id, a.media_type, bytes));
                     }
                 }
             }
-            (name, settings, body, sources, files, figures)
+            (name, settings, body, sources, stored, figures)
         };
-        // A figure is a region of a picture or page: cut out in the extractor child, as Glass
-        // Screen shows it. One that cannot be drawn is left out and labelled by the export.
-        for id in figures {
-            match self.figure_export_png(&id) {
-                Ok(bytes) => {
-                    files.insert(
-                        id,
-                        export::Asset {
-                            media_type: "image/png".into(),
-                            bytes,
-                        },
-                    );
-                }
-                Err(e) => tracing::warn!(error = %e.summary, "a figure could not be drawn for export"),
-            }
+        // Pictures are decoded only in the limited extractor child, one picture per child, so a
+        // hostile file can stop only its own picture: that one is printed as a labelled
+        // placeholder and the rest of the paper is written (ADR-0034, ADR-0037).
+        let mut files = export::Assets::new();
+        for (id, media, bytes) in stored {
+            let decoded = glass::child()
+                .and_then(|c| c.picture(&media, &bytes, None, None, None, extractor::MAX_EXPORT_PX));
+            files.insert(id, export_asset(decoded));
         }
-        let bytes = export::render(
-            &body,
-            &export::Settings::from_json(&settings),
-            &sources,
-            &files,
-            format,
-        )
-        .map_err(|e| {
-            ErrorEnvelope::new(
-                ErrorCode::ValidationPayload,
-                format!("{e} Nothing was exported."),
-                "export",
-            )
-        })?;
-        Ok((name, bytes))
+        // A figure is a region of a picture or page: cut out in the child, as Glass Screen
+        // shows it.
+        for id in figures {
+            let decoded = self.figure_export_picture(&id).map_err(|e| e.summary);
+            files.insert(id, export_asset(decoded));
+        }
+        Ok(PaperForExport {
+            name,
+            settings: export::Settings::from_json(&settings),
+            body,
+            sources,
+            files,
+        })
     }
 
     /// Write an export at a path the user chose in the save dialog. Written beside, then renamed.
@@ -1003,12 +1089,47 @@ impl CoreHost {
         }
     }
 
+    /// Check the paper's passages as they are in the editor (`writing_check`). The core lock is
+    /// held only to read the paper's settings; the checking itself runs without it.
+    pub fn writing_check(&self, req: csm::WritingCheckRequest) -> Result<csm::WritingReport, ErrorEnvelope> {
+        if req.segments.len() > 20_000
+            || req.segments.iter().map(|s| s.text.len()).sum::<usize>() > 4 * 1024 * 1024
+        {
+            return Err(ErrorEnvelope::new(
+                ErrorCode::ValidationPayload,
+                "The paper is too large to check.",
+                "writing",
+            ));
+        }
+        let id: Id<kinds::Document> = req
+            .document_id
+            .parse()
+            .map_err(|_| ErrorEnvelope::new(ErrorCode::ValidationPayload, "Which document?", "writing"))?;
+        let opts = {
+            let core = self.core.lock().map_err(|_| stopped())?;
+            let db = core.project_db().ok_or_else(no_project)?;
+            let style = domain::documents::get(db.conn(), id)
+                .map_err(|_| internal("Could not read the document."))?
+                .ok_or_else(|| {
+                    ErrorEnvelope::new(ErrorCode::NotFoundRecord, "That paper does not exist.", "writing")
+                })?
+                .settings
+                .style;
+            domain::writing::options(db.conn(), id, style)
+                .map_err(|_| internal("Could not read the checker settings."))?
+        };
+        Ok(prose::Checker::shared().check(&req.segments, &opts, req.deep))
+    }
+
     /// Read-only queries the window may make. Unknown names are refused.
     pub fn query(&self, name: &str, args: &Value) -> Result<Value, ErrorEnvelope> {
         if let Some(r) = self.package_query(name, args) {
             return r;
         }
         if let Some(r) = self.vision_query(name, args) {
+            return r;
+        }
+        if let Some(r) = self.originality_query(name, args) {
             return r;
         }
         let core = self.core.lock().map_err(|_| stopped())?;
@@ -1236,6 +1357,35 @@ impl CoreHost {
                     }
                 }
             }
+            // The writing checker: a paper's settings and the project's dictionary, Folio's rules,
+            // and the writing summary for Project insights.
+            "writing.settings" | "writing.rules" => {
+                let db = core.project_db().ok_or_else(no_project)?;
+                let id: Id<kinds::Document> = args["document_id"]
+                    .as_str()
+                    .and_then(|s| s.parse().ok())
+                    .ok_or_else(|| {
+                        ErrorEnvelope::new(ErrorCode::ValidationPayload, "Which document?", "query")
+                    })?;
+                if name == "writing.rules" {
+                    let style = domain::documents::get(db.conn(), id)
+                        .map_err(|_| internal("Could not read the document."))?
+                        .map(|d| d.settings.style)
+                        .unwrap_or_default();
+                    return encode(prose::catalogue(style));
+                }
+                encode(
+                    domain::writing::settings(db.conn(), id)
+                        .map_err(|_| internal("Could not read the checker settings."))?,
+                )
+            }
+            "writing.summary" => {
+                let db = core.project_db().ok_or_else(no_project)?;
+                encode(
+                    domain::writing::summary(db.conn())
+                        .map_err(|_| internal("Could not read the writing summary."))?,
+                )
+            }
             // The project's assignment details (instructions, question, discipline, style, format).
             "assignment.get" => {
                 let db = core.project_db().ok_or_else(no_project)?;
@@ -1276,6 +1426,28 @@ impl CoreHost {
                         ErrorEnvelope::new(ErrorCode::ValidationPayload, "Which details?", "query")
                     })?;
                 encode(domain::sourcedetails::preview(style_arg(args)?, kind, &fields))
+            }
+            // Older figures (picture + written caption) in a paper, and what converting keeps.
+            "document.old_figures" => {
+                let db = core.project_db().ok_or_else(no_project)?;
+                let id: Id<kinds::Document> = args["document_id"]
+                    .as_str()
+                    .and_then(|s| s.parse().ok())
+                    .ok_or_else(|| {
+                        ErrorEnvelope::new(ErrorCode::ValidationPayload, "Which document?", "query")
+                    })?;
+                let d = domain::documents::get(db.conn(), id)
+                    .map_err(|_| internal("Could not read the document."))?
+                    .ok_or_else(|| {
+                        ErrorEnvelope::new(
+                            ErrorCode::NotFoundRecord,
+                            "That document does not exist.",
+                            "query",
+                        )
+                    })?;
+                let figures = domain::paperfigures::old_figures(db.conn(), &d.body)
+                    .map_err(|why| ErrorEnvelope::new(ErrorCode::ValidationPayload, why, "query"))?;
+                encode(json!({ "revision": d.summary.revision, "figures": figures }))
             }
             // A figure's label and credit as the paper shows them now (numbered by its place).
             "figure.caption" => {
@@ -1446,6 +1618,16 @@ impl CoreHost {
                 encode(models::admission(&m, ctx, runtime::hardware::memory_available()))
             }
             "runtime.status" => encode(self.models.status()),
+            // Is a registered model ready, and for what (header, runtime, projector), in words.
+            "models.doctor" => {
+                let id: Id<kinds::ModelProfile> = args["model_id"]
+                    .as_str()
+                    .and_then(|s| s.parse().ok())
+                    .ok_or_else(|| {
+                        ErrorEnvelope::new(ErrorCode::ValidationPayload, "Which model?", "query")
+                    })?;
+                encode(doctor::examine(core.app_db().conn(), &self.models, id)?)
+            }
             "models.folder" => encode(self.models_folder().to_string_lossy().into_owned()),
             "model.label_image" => {
                 let id: Id<kinds::ModelProfile> = args["model_id"]
@@ -1557,6 +1739,26 @@ fn style_arg(args: &Value) -> Result<csm::CitationStyle, ErrorEnvelope> {
         Some(s) => csm::CitationStyle::parse(s).ok_or_else(|| {
             ErrorEnvelope::new(ErrorCode::ValidationPayload, "Unknown citation style.", "query")
         }),
+    }
+}
+
+struct PaperForExport {
+    name: String,
+    settings: export::Settings,
+    body: Value,
+    sources: Vec<cite::Source>,
+    files: export::Assets,
+}
+
+/// A picture for the export: decoded, or the reason it could not be (logged, and printed in the
+/// paper's placeholder).
+fn export_asset(decoded: Result<export::Picture, String>) -> export::Asset {
+    match decoded {
+        Ok(p) => export::Asset::Picture(p),
+        Err(why) => {
+            tracing::warn!(error = %why, "a picture could not be decoded for export");
+            export::Asset::Unreadable(why)
+        }
     }
 }
 

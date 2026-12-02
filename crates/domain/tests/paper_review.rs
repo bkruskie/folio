@@ -847,3 +847,180 @@ fn one_passage_is_restored_from_an_older_version_as_a_new_version() {
         Revision(6)
     );
 }
+
+/// An older figure as Folio wrote it before ADR-0042: a plain picture (no `figure`) with caption
+/// paragraphs holding the label, the title and the credit, in `style`.
+fn old_figure(
+    fx: &Fx,
+    asset: Id<kinds::SourceAsset>,
+    src: Option<&str>,
+    style: csm::CitationStyle,
+    title: &str,
+    page: Option<&str>,
+) -> (String, Vec<Value>) {
+    let id = seg();
+    let mut attrs = json!({ "segmentId": id, "assetId": asset.to_string(), "alt": "A chart" });
+    if let Some(s) = src {
+        attrs["sourceId"] = json!(s);
+    }
+    let mut gen = attrs.clone();
+    gen["figureTitle"] = json!(title);
+    gen["figurePage"] = json!(page);
+    let gen = json!({ "type": "image", "attrs": gen });
+    let cap = paperfigures::caption(fx.conn(), style, 1, &gen).expect("caption");
+    let (above, below) = paperfigures::caption_blocks(&cap, &gen);
+    let mut nodes = above;
+    nodes.push(json!({ "type": "image", "attrs": attrs }));
+    nodes.extend(below);
+    (id, nodes)
+}
+
+#[test]
+fn older_figures_convert_to_figure_nodes_on_confirmation_keeping_the_students_words() {
+    let mut fx = Fx::new();
+    let (asset, src) = picture_source(&mut fx, "a.png", "Machines and blame", "Abbott");
+    let (apa, apa_nodes) = old_figure(
+        &fx,
+        asset,
+        Some(&src),
+        csm::CitationStyle::Apa7,
+        "Blame by year",
+        Some("45"),
+    );
+    let (mla, mla_nodes) = old_figure(
+        &fx,
+        asset,
+        Some(&src),
+        csm::CitationStyle::Mla9,
+        "Duty by sector",
+        None,
+    );
+    let (ieee, ieee_nodes) = old_figure(
+        &fx,
+        asset,
+        Some(&src),
+        csm::CitationStyle::Ieee,
+        "Speed",
+        Some("12"),
+    );
+    // A caption the student edited: words added to Folio's credit are theirs and are kept.
+    let (edited, mut edited_nodes) = old_figure(
+        &fx,
+        asset,
+        Some(&src),
+        csm::CitationStyle::Chicago17AuthorDate,
+        "Risk",
+        None,
+    );
+    let cap = edited_nodes.last_mut().expect("caption");
+    let words = cap["content"].as_array_mut().expect("runs");
+    words.push(json!({ "type": "text", "text": " Redrawn by the author." }));
+    // No source and a hand-written caption.
+    let hand = seg();
+    let hand_nodes = vec![
+        json!({ "type": "image", "attrs": { "segmentId": hand, "assetId": asset.to_string(), "alt": "" } }),
+        json!({ "type": "caption", "attrs": { "segmentId": seg() }, "content": [{ "type": "text", "text": "Figure 5. Written by hand." }] }),
+    ];
+    let p = seg();
+    let mut blocks = vec![para(&p, "Intro.")];
+    for n in [apa_nodes, mla_nodes, ieee_nodes, edited_nodes, hand_nodes] {
+        blocks.extend(n);
+    }
+    let d = fx.paper(blocks);
+
+    // The preview: each older figure, its caption as written and the title that would be kept.
+    let found = paperfigures::old_figures(fx.conn(), &d.body).expect("found");
+    let by = |id: &str| found.iter().find(|f| f.segment_id == id).expect(id).clone();
+    assert_eq!(found.len(), 5, "{found:?}");
+    let f = by(&apa);
+    assert_eq!(
+        (f.title.as_str(), f.page.as_deref()),
+        ("Blame by year", Some("45"))
+    );
+    assert!(
+        f.label_found && f.credit_found && f.caption_segments.len() == 2,
+        "{f:?}"
+    );
+    assert!(
+        f.caption_text.contains("Note. From Machines and blame (p. 45)"),
+        "{f:?}"
+    );
+    let f = by(&mla);
+    assert_eq!((f.title.as_str(), f.page), ("Duty by sector", None));
+    let f = by(&ieee);
+    assert_eq!((f.title.as_str(), f.page.as_deref()), ("Speed", Some("12")));
+    let f = by(&edited);
+    assert_eq!(f.title, "Risk. Redrawn by the author");
+    let f = by(&hand);
+    assert_eq!(
+        (f.title.as_str(), f.label_found, f.credit_found),
+        ("Written by hand", true, false)
+    );
+
+    // Nothing changes until the student confirms; an id that is not an older figure is refused.
+    assert!(fx
+        .run(
+            &user(),
+            documents::CONVERT_FIGURES,
+            json!({ "segment_ids": [p] }),
+            Some((d.summary.id.to_string(), d.summary.revision.0)),
+        )
+        .is_err());
+    // Confirmed (all but the hand-written one): a new version, an audited event.
+    let v = fx
+        .run(
+            &user(),
+            documents::CONVERT_FIGURES,
+            json!({ "segment_ids": [apa, mla, ieee, edited] }),
+            Some((d.summary.id.to_string(), d.summary.revision.0)),
+        )
+        .expect("converted");
+    let d2: DocumentView = serde_json::from_value(v).expect("view");
+    assert_eq!(d2.summary.revision.0, d.summary.revision.0 + 1);
+    let kids = d2.body["content"].as_array().expect("content");
+    let figs: Vec<&Value> = kids.iter().filter(|k| paperfigures::is_structured(k)).collect();
+    assert_eq!(figs.len(), 4);
+    assert_eq!(figs[0]["attrs"]["segmentId"], json!(apa));
+    assert_eq!(figs[0]["attrs"]["figureTitle"], "Blame by year");
+    assert_eq!(figs[0]["attrs"]["figurePage"], "45");
+    assert_eq!(figs[0]["attrs"]["sourceId"], json!(src));
+    assert_eq!(figs[0]["attrs"]["alt"], "A chart");
+    assert_eq!(figs[3]["attrs"]["figureTitle"], "Risk. Redrawn by the author");
+    // Only the hand-written figure's caption is left; it still counts in the numbering.
+    let caps = kids.iter().filter(|k| k["type"] == "caption").count();
+    assert_eq!(caps, 1);
+    assert_eq!(
+        labels(&fx, &d2.body, csm::CitationStyle::Apa7),
+        vec![
+            "Figure 1\nBlame by year",
+            "Figure 2\nDuty by sector",
+            "Figure 3\nSpeed",
+            "Figure 4\nRisk. Redrawn by the author",
+            "Figure 5. Written by hand."
+        ]
+    );
+    assert_eq!(fx.events("figures.converted"), 1);
+    let payload: String = fx
+        .conn()
+        .query_row(
+            "SELECT payload FROM audit WHERE event_type = 'figures.converted'",
+            [],
+            |r| r.get(0),
+        )
+        .expect("event");
+    assert!(payload.contains("Redrawn by the author") && payload.contains("caption_as_written"));
+    // The earlier version is still there, unchanged.
+    let old = documents::version(fx.conn(), d.summary.id, d.summary.revision.0)
+        .expect("version")
+        .expect("old");
+    assert_eq!(old.body, d.body);
+    // A stale revision is refused.
+    assert!(fx
+        .run(
+            &user(),
+            documents::CONVERT_FIGURES,
+            json!({ "segment_ids": [hand] }),
+            Some((d.summary.id.to_string(), d.summary.revision.0)),
+        )
+        .is_err());
+}

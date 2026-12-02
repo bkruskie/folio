@@ -1,4 +1,4 @@
-//! Layout in the paper (ADR-0044): every formatting feature is kept exactly and checked by the
+//! Layout in the paper (ADR-0047): every formatting feature is kept exactly and checked by the
 //! core, older papers are unchanged, and formatting is recorded as formatting, never as
 //! authorship.
 

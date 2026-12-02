@@ -7,6 +7,6 @@ import type { PaperLayout } from "./PaperLayout";
  */
 export type DocumentSettings = { style: DocumentStyle, title: string, author: string, course: string, instructor: string, date: string, running_head: string | null, 
 /**
- * Page setup and named styles (ADR-0044); absent on papers that never changed them.
+ * Page setup and named styles (ADR-0047); absent on papers that never changed them.
  */
 layout?: PaperLayout, };

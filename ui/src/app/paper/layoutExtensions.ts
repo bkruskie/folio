@@ -1,4 +1,4 @@
-// Layout in the editor (ADR-0045), on MIT TipTap/ProseMirror only: formatting marks (strike,
+// Layout in the editor (ADR-0047), on MIT TipTap/ProseMirror only: formatting marks (strike,
 // superscript, subscript, small capitals, typeface/size/colour, highlight, links), paragraph
 // settings (alignment, spacing, indents, keep options, page break before, widow control, named
 // style, bookmark, tab stops), list marker styles and continued numbering, table borders,

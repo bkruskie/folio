@@ -196,6 +196,31 @@ impl ModelRuntime {
     }
 
     /// Where state changes are reported (the shell emits them to the window).
+    /// The runtime as this build has it: what was built (if anything) and whether every file in
+    /// its folder still matches the build record (each file hashed now).
+    pub fn facts(&self) -> inference::doctor::RuntimeFacts {
+        match (&self.dir, &self.manifest) {
+            (Some(dir), Some(m)) => inference::doctor::RuntimeFacts {
+                commit: Some(m.llama_commit.clone()),
+                source: Some(m.source.clone()),
+                files: m.files.len(),
+                verified: inference::verify(dir, m).map_err(|e| e.to_string()),
+            },
+            (None, Some(m)) => inference::doctor::RuntimeFacts {
+                commit: Some(m.llama_commit.clone()),
+                source: Some(m.source.clone()),
+                files: m.files.len(),
+                verified: Err("the runtime's folder was not found".into()),
+            },
+            _ => inference::doctor::RuntimeFacts {
+                commit: None,
+                source: None,
+                files: 0,
+                verified: Err("not installed".into()),
+            },
+        }
+    }
+
     pub fn set_sink(&self, sink: StatusSink) {
         if let Ok(mut s) = self.sink.lock() {
             *s = Some(sink);

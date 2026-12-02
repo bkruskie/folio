@@ -1,4 +1,4 @@
-//! Page layout and named paragraph styles of a paper (ADR-0044).
+//! Page layout and named paragraph styles of a paper (ADR-0047).
 //!
 //! A paper's layout lives in its settings (`DocumentSettings.layout`): the page setup of its first
 //! section and the student's changes to its named styles. Every field is optional: what is not

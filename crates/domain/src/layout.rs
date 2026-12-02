@@ -1,4 +1,4 @@
-//! Layout in the paper body (ADR-0044): the formatting marks, paragraph and list and table
+//! Layout in the paper body (ADR-0047): the formatting marks, paragraph and list and table
 //! attributes, section breaks, contents lists and cross-references the core accepts, and how a
 //! save's formatting changes are told apart from changes to the words.
 //!

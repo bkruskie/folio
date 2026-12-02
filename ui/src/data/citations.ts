@@ -26,6 +26,7 @@ export const EXPORT_FORMATS: { id: ExportFormat; label: string }[] = [
   { id: "html", label: "Web page" },
   { id: "md", label: "Markdown" },
   { id: "txt", label: "Plain text" },
+  { id: "instructor", label: "instructor report (PDF)" },
 ];
 
 /** The mark and the words for a step's state; the words go to screen readers and tooltips. */

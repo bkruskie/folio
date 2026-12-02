@@ -1,4 +1,4 @@
-//! Layout tools carried into every export (ADR-0044): character and paragraph formatting,
+//! Layout tools carried into every export (ADR-0047): character and paragraph formatting,
 //! named styles and presets, page setup and sections, headers and footers, lists, tables, rules,
 //! bookmarks, cross-references and contents lists. PDFs are read back with PDFium (words,
 //! positions, page sizes, pixels); DOCX parts are unzipped and their XML checked.

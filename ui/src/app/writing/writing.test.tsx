@@ -1,0 +1,178 @@
+// The writing check in the editor against a fake core: passages are read exactly as the core
+// reads them, underlines are drawn by kind only on unchanged text, a fix is applied only by a
+// click and is declared as a writing-check change (not AI), and the panels pass axe.
+import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { Editor, type JSONContent } from "@tiptap/core";
+import axe from "axe-core";
+import { paperExtensions } from "../paper/Paper.tsx";
+import { pendingOrigins } from "../paper/extensions.ts";
+import type { WritingApi } from "../../data/writing.ts";
+import type { WritingIssue } from "../../contracts/WritingIssue";
+import type { WritingReport } from "../../contracts/WritingReport";
+import type { WritingSummary } from "../../contracts/WritingSummary";
+import { applySuggestion, paperSegments, writingKey } from "./writingText.ts";
+import { WritingPanel, useWritingCheck } from "./WritingPanel.tsx";
+import { WritingSummaryView } from "./WritingSummary.tsx";
+
+beforeAll(() => {
+  const rects = () => Object.assign([], { item: () => null }) as unknown as DOMRectList;
+  Range.prototype.getClientRects = rects;
+  Element.prototype.getClientRects = rects;
+  document.elementFromPoint = () => null;
+});
+
+let editors: Editor[] = [];
+afterEach(() => { editors.forEach((e) => e.destroy()); editors = []; });
+
+const S1 = "seg_01a232ba910774afa1d223b5757c9f01";
+const S2 = "seg_01a232ba910774afa1d223b5757c9f02";
+const S3 = "seg_01a232ba910774afa1d223b5757c9f03";
+const S4 = "seg_01a232ba910774afa1d223b5757c9f04";
+const DOC = "doc_01a232ba910774afa1d223b5757c9fff";
+const cite = { type: "citation", attrs: { citationId: "cit_01a232ba910774afa1d223b5757c9f10", claimId: null, evidenceIds: [], sourceIds: [], locator: null } };
+
+function makeEditor(content: JSONContent[]) {
+  const e = new Editor({ element: document.createElement("div"), extensions: paperExtensions(), content: { type: "doc", content } });
+  editors.push(e);
+  return e;
+}
+
+const body = (): JSONContent[] => [
+  { type: "heading", attrs: { level: 1, segmentId: S1 }, content: [{ type: "text", text: "Method and results" }] },
+  { type: "paragraph", attrs: { segmentId: S2 }, content: [{ type: "text", text: "The resluts rose " }, cite, { type: "text", text: " by 12%." }] },
+  { type: "blockquote", attrs: { segmentId: S3 }, content: [{ type: "paragraph", attrs: { segmentId: S4 }, content: [{ type: "text", text: "Its a quote." }] }] },
+];
+
+const issue = (over: Partial<WritingIssue> = {}): WritingIssue => ({
+  key: "k1", segment_id: S2, start: 4, end: 11, rule: "spelling", category: "spelling", severity: "error",
+  message: "\"resluts\" is not in Folio's dictionary.", flagged: "resluts", suggestions: ["results"], ...over,
+});
+
+const report = (issues: WritingIssue[], deep: boolean): WritingReport => ({
+  issues, paragraphs: [{ segment_id: S2, sentences: 1, words: 5, average_sentence_words: 5, longest_sentence_words: 5, grade_level: null }],
+  rules: [{ id: "spelling", category: "spelling", severity: "error", title: "Spelling", explanation: "Folio does not know this word.",
+    why: "Misspellings distract a reader from your argument.", default_on: true, engine: "folio" }],
+  style: "apa7", dialect: "us", deep, checked: 3, reused: 0, elapsed_ms: 4, hidden: 0, engine: "Folio writing rules",
+});
+
+function fakeApi(issues: WritingIssue[]): WritingApi & { check: ReturnType<typeof vi.fn> } {
+  return {
+    check: vi.fn(async (req) => report(issues, req.deep)),
+    settings: vi.fn(async () => ({ document_id: DOC, dialect: "auto" as const, rules_off: [], rules_on: [], words: ["ngata"], source_words: 12 })),
+    rules: vi.fn(async () => report([], false).rules),
+    summary: vi.fn(),
+    setRule: vi.fn(async () => ({})),
+    setDialect: vi.fn(async () => ({})),
+    ignore: vi.fn(async () => ({})),
+    addWord: vi.fn(async () => ({})),
+    removeWord: vi.fn(async () => ({})),
+    record: vi.fn(async () => ({})),
+  } as WritingApi & { check: ReturnType<typeof vi.fn> };
+}
+
+describe("reading the paper", () => {
+  test("passages carry their kind, and citations and notes are one character", () => {
+    const e = makeEditor(body());
+    const segs = paperSegments(e.state.doc);
+    expect(segs.map((s) => [s.kind, s.text])).toEqual([
+      ["heading", "Method and results"],
+      ["paragraph", "The resluts rose  by 12%."],
+      ["blockquote", "Its a quote."],
+    ]);
+    expect(segs[0]!.level).toBe(1);
+  });
+});
+
+describe("underlines and fixes", () => {
+  test("draw by kind on unchanged text only, and a fix is declared as a writing check", () => {
+    const e = makeEditor(body());
+    const texts = new Map(paperSegments(e.state.doc).map((s) => [s.segment_id, s.text]));
+    const i = issue();
+    e.view.dispatch(e.state.tr.setMeta(writingKey, { issues: [i], texts, active: null, hidden: false }));
+    const mark = e.view.dom.querySelector(".fo-wc-spelling");
+    expect(mark?.textContent).toBe("resluts");
+    // Nothing changed in the paper by drawing.
+    expect(pendingOrigins(e)).toEqual([]);
+    const tr = applySuggestion(e.state, { texts }, i, "results");
+    expect(tr).not.toBeNull();
+    e.view.dispatch(tr!);
+    expect(paperSegments(e.state.doc)[1]!.text).toBe("The results rose  by 12%.");
+    expect(pendingOrigins(e)).toContainEqual({ segment_id: S2, origin: { type: "writing_check", rule: "spelling" } });
+    // The passage changed: the old underline is not drawn and the fix cannot be applied again.
+    expect(e.view.dom.querySelector(".fo-wc-spelling")).toBeNull();
+    expect(applySuggestion(e.state, { texts }, i, "results")).toBeNull();
+  });
+
+  test("hidden underlines draw nothing", () => {
+    const e = makeEditor(body());
+    const texts = new Map(paperSegments(e.state.doc).map((s) => [s.segment_id, s.text]));
+    e.view.dispatch(e.state.tr.setMeta(writingKey, { issues: [issue()], texts, active: null, hidden: true }));
+    expect(e.view.dom.querySelector(".fo-wc")).toBeNull();
+  });
+});
+
+function Harness({ editor, api }: { editor: Editor; api: WritingApi }) {
+  const check = useWritingCheck(editor, api, "prj_01a232ba910774afa1d223b5757c9fff", DOC);
+  return <WritingPanel editor={editor} api={api} check={check} projectId="prj_01a232ba910774afa1d223b5757c9fff" documentId={DOC} segment={S2} onProblem={(e) => { throw e; }} />;
+}
+
+describe("the writing panel", () => {
+  test("explains, applies only on a click, ignores once, and passes axe", async () => {
+    const e = makeEditor(body());
+    const api = fakeApi([issue()]);
+    const { container } = render(<Harness editor={e} api={api} />);
+    await waitFor(() => expect(api.check).toHaveBeenCalledWith(expect.objectContaining({ deep: true })));
+    await screen.findByText(/Grammar checked in depth/);
+    expect(api.check.mock.calls[0]![0].segments).toHaveLength(3);
+    expect(api.record).toHaveBeenCalled();
+    // Nothing is applied before the student asks.
+    expect(paperSegments(e.state.doc)[1]!.text).toContain("resluts");
+    fireEvent.click(screen.getByRole("button", { name: /not in Folio's dictionary/ }));
+    expect(screen.getByText(/Misspellings distract/)).toBeTruthy();
+    expect(screen.getByText(/This paragraph/)).toBeTruthy();
+    const r = await axe.run(container, { rules: { "color-contrast": { enabled: false } } });
+    expect(r.violations.map((v) => v.id)).toEqual([]);
+    act(() => { fireEvent.click(screen.getByRole("button", { name: "Use “results”" })); });
+    expect(paperSegments(e.state.doc)[1]!.text).toContain("results");
+    expect(pendingOrigins(e)).toContainEqual({ segment_id: S2, origin: { type: "writing_check", rule: "spelling" } });
+    fireEvent.click(screen.getByRole("button", { name: /not in Folio's dictionary/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Ignore once" }));
+    await waitFor(() => expect(api.ignore).toHaveBeenCalledWith(expect.any(String), DOC, expect.objectContaining({ rule: "spelling", flagged: "resluts" })));
+  });
+
+  test("settings list the rules and the project's dictionary", async () => {
+    const e = makeEditor(body());
+    const api = fakeApi([]);
+    const { container } = render(<Harness editor={e} api={api} />);
+    await screen.findByText(/Nothing found/);
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    await screen.findByText("ngata");
+    expect(screen.getByLabelText("English")).toBeTruthy();
+    fireEvent.click(screen.getByRole("checkbox", { name: /Spelling/ }));
+    await waitFor(() => expect(api.setRule).toHaveBeenCalledWith(expect.any(String), DOC, "spelling", false));
+    const r = await axe.run(container, { rules: { "color-contrast": { enabled: false } } });
+    expect(r.violations.map((v) => v.id)).toEqual([]);
+  });
+});
+
+describe("the writing summary", () => {
+  test("shows found, gone and applied by kind, never a grade, and passes axe", async () => {
+    const s: WritingSummary = {
+      points: [
+        { document_id: DOC, document_name: "Essay", revision: 2, at: 1, words: 400, open: [{ category: "spelling", count: 3 }], new_found: [{ category: "spelling", count: 3 }], no_longer_flagged: [] },
+        { document_id: DOC, document_name: "Essay", revision: 5, at: 2, words: 420, open: [{ category: "spelling", count: 1 }], new_found: [], no_longer_flagged: [{ category: "spelling", count: 2 }] },
+      ],
+      applied: [{ category: "spelling", count: 1 }], applied_rules: [{ rule: "spelling", count: 1 }], ignored: 1, words_added: 2, rules_off: [],
+    };
+    const api = { ...fakeApi([]), summary: vi.fn(async () => s) };
+    const { container } = render(<WritingSummaryView api={api} onProblem={(e) => { throw e; }} />);
+    const row = await screen.findByRole("row", { name: /Spelling/ });
+    expect(row.textContent).toContain("3");
+    expect(row.textContent).toContain("2");
+    expect(container.textContent).toMatch(/not a grade/);
+    expect(container.textContent).not.toMatch(/%|score:/i);
+    const r = await axe.run(container, { rules: { "color-contrast": { enabled: false } } });
+    expect(r.violations.map((v) => v.id)).toEqual([]);
+  });
+});

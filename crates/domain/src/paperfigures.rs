@@ -357,3 +357,305 @@ pub fn caption_for(conn: &Connection, req: &CaptionRequest) -> Result<FigureCapt
         &json!({ "type": "image", "attrs": req.attrs }),
     )
 }
+
+// ---------------------------------------------------------------------------------------------
+// Older figures (ADR-0042 §4): a picture with written caption paragraphs, converted to the
+// figure node with the student's confirmation.
+
+/// An older figure found in the paper, and what converting it would keep.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct OldFigure {
+    /// The picture's passage id (kept by the converted figure).
+    pub segment_id: String,
+    /// The caption passages that go (their words are kept in `title` where they are not Folio's).
+    pub caption_segments: Vec<String>,
+    /// The captions as written, one per line.
+    pub caption_text: String,
+    /// The words that differ from what Folio generates (label and credit): the figure's title.
+    pub title: String,
+    /// The printed page found inside Folio's credit, when there was one.
+    pub page: Option<String>,
+    /// Folio's label was found and left out.
+    pub label_found: bool,
+    /// Folio's credit was found and left out (it is written again from the source record).
+    pub credit_found: bool,
+    /// Why this figure cannot be converted, when it cannot (it then stays as written).
+    pub refused: Option<String>,
+}
+
+const PAGE_MARK: &str = "\u{E000}";
+const CITE_MARK: char = '\u{FFFC}';
+
+fn ty(n: &Value) -> &str {
+    n.get("type").and_then(Value::as_str).unwrap_or("")
+}
+
+fn seg_id(n: &Value) -> Option<&str> {
+    n.pointer("/attrs/segmentId").and_then(Value::as_str)
+}
+
+/// A caption's words: text as written, a line break for `hardBreak`, a mark for a citation (its
+/// locator kept so a page can be read back from an IEEE credit).
+fn caption_words(n: &Value, out: &mut String, locators: &mut Vec<Option<String>>) {
+    match ty(n) {
+        "text" => out.push_str(n.get("text").and_then(Value::as_str).unwrap_or("")),
+        "hardBreak" => out.push('\n'),
+        "citation" => {
+            out.push(CITE_MARK);
+            locators.push(
+                n.pointer("/attrs/locator")
+                    .and_then(Value::as_str)
+                    .map(str::to_string),
+            );
+        }
+        "footnote" => {}
+        _ => {
+            for k in n.get("content").and_then(Value::as_array).into_iter().flatten() {
+                caption_words(k, out, locators);
+            }
+        }
+    }
+}
+
+/// Remove Folio's label ("Figure 3", "Figure 3.", "Fig. 3.") from the start of a caption line.
+fn strip_label(s: &str) -> Option<String> {
+    let t = s.trim_start();
+    let rest = t.strip_prefix("Figure ").or_else(|| t.strip_prefix("Fig. "))?;
+    let digits = rest.chars().take_while(char::is_ascii_digit).count();
+    if digits == 0 {
+        return None;
+    }
+    let rest = &rest[digits..];
+    let rest = rest.strip_prefix('.').unwrap_or(rest);
+    Some(rest.to_string())
+}
+
+/// Find Folio's generated credit `gen` (where [`PAGE_MARK`] stands for the page) in `text`;
+/// return the text without it and the page.
+fn strip_credit(text: &str, gen: &str) -> Option<(String, Option<String>)> {
+    if gen.trim().is_empty() {
+        return None;
+    }
+    match gen.split_once(PAGE_MARK) {
+        None => {
+            let at = text.find(gen)?;
+            Some((format!("{}{}", &text[..at], &text[at + gen.len()..]), None))
+        }
+        Some((pre, post)) => {
+            let mut from = 0;
+            while let Some(i) = text[from..].find(pre).map(|i| i + from) {
+                let after = i + pre.len();
+                if let Some(j) = text[after..].find(post).map(|j| j + after) {
+                    let page = &text[after..j];
+                    if !page.trim().is_empty() && page.chars().count() <= 40 && !page.contains('\n') {
+                        return Some((
+                            format!("{}{}", &text[..i], &text[j + post.len()..]),
+                            Some(page.trim().to_string()),
+                        ));
+                    }
+                }
+                from = after;
+            }
+            None
+        }
+    }
+}
+
+/// Tidy what is left of a caption into a title: whitespace collapsed, separators Folio wrote
+/// around the parts ("." and ":" at either end) removed. The student's words are not changed.
+fn tidy(s: &str) -> String {
+    let joined = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    joined
+        .trim_matches(|c: char| c == '.' || c == ':' || c == ' ' || c == ',')
+        .to_string()
+}
+
+/// Read one older figure: its picture and caption nodes.
+fn read_old(conn: &Connection, image: &Value, captions: &[&Value]) -> Result<OldFigure, String> {
+    let mut lines = Vec::new();
+    let mut locators = Vec::new();
+    for c in captions {
+        let mut s = String::new();
+        caption_words(c, &mut s, &mut locators);
+        lines.push(s);
+    }
+    let caption_text = lines.join("\n").replace(CITE_MARK, "[citation]");
+    // The label: at the start of the first caption that has one.
+    let mut label_found = false;
+    for l in lines.iter_mut() {
+        if let Some(rest) = strip_label(l) {
+            *l = rest;
+            label_found = true;
+            break;
+        }
+    }
+    let mut text = lines.join("\n");
+    // The credit: Folio's credit in any style for the figure's source, with or without a page.
+    let mut credit_found = false;
+    let mut page = None;
+    if let Some(s) = str_attr(image, "sourceId") {
+        if let Ok(id) = s.parse::<Id<kinds::Source>>() {
+            if let Some(src) = crate::research::source(conn, id)
+                .map_err(|_| "Folio could not read the figure's source.".to_string())?
+            {
+                let source = cite::Source {
+                    key: src.id.to_string(),
+                    kind: src.kind,
+                    fields: src.fields.clone(),
+                };
+                'styles: for style in CitationStyle::ALL {
+                    for with_page in [true, false] {
+                        let gen = cite::plain(
+                            &cite::figure_credit(style, &source, with_page.then_some(PAGE_MARK)).runs,
+                        );
+                        if let Some((rest, p)) = strip_credit(&text, &gen) {
+                            text = rest;
+                            page = p;
+                            credit_found = true;
+                            break 'styles;
+                        }
+                    }
+                }
+            }
+        }
+        // IEEE: "Reproduced from" and the citation of the figure's source.
+        if !credit_found {
+            if let Some(i) = text.find(&format!("Reproduced from{CITE_MARK}")) {
+                let n = text[..i].matches(CITE_MARK).count();
+                page = locators.get(n).cloned().flatten();
+                let end = i + "Reproduced from".len() + CITE_MARK.len_utf8();
+                text = format!("{}{}", &text[..i], &text[end..]);
+                credit_found = true;
+            }
+        }
+    }
+    let title = tidy(&text.replace(CITE_MARK, "[citation]"));
+    let refused = (title.chars().count() > 500).then(|| {
+        "Its caption has more than 500 characters of your own words, more than a figure title holds. It stays as written."
+            .to_string()
+    });
+    Ok(OldFigure {
+        segment_id: seg_id(image).unwrap_or_default().to_string(),
+        caption_segments: captions
+            .iter()
+            .filter_map(|c| seg_id(c).map(str::to_string))
+            .collect(),
+        caption_text,
+        title,
+        page,
+        label_found,
+        credit_found,
+        refused,
+    })
+}
+
+/// For each child list: (image index, caption indices) of every older figure — a picture that
+/// is not a structured figure, with the captions right after it and, when not already another
+/// picture's, the caption right before it.
+fn old_in(kids: &[Value]) -> Vec<(usize, Vec<usize>)> {
+    let mut claimed = vec![false; kids.len()];
+    let mut out = Vec::new();
+    for (i, k) in kids.iter().enumerate() {
+        if ty(k) != "image" || is_structured(k) {
+            continue;
+        }
+        let mut caps = Vec::new();
+        let mut j = i + 1;
+        while j < kids.len() && ty(&kids[j]) == "caption" {
+            caps.push(j);
+            claimed[j] = true;
+            j += 1;
+        }
+        out.push((i, caps));
+    }
+    for (i, caps) in out.iter_mut() {
+        if *i > 0 && ty(&kids[*i - 1]) == "caption" && !claimed[*i - 1] {
+            claimed[*i - 1] = true;
+            caps.insert(0, *i - 1);
+        }
+    }
+    out.retain(|(_, caps)| !caps.is_empty());
+    out
+}
+
+/// The older figures in a paper (read-only), in document order.
+pub fn old_figures(conn: &Connection, body: &Value) -> Result<Vec<OldFigure>, String> {
+    fn go(conn: &Connection, n: &Value, out: &mut Vec<OldFigure>) -> Result<(), String> {
+        let Some(kids) = n.get("content").and_then(Value::as_array) else {
+            return Ok(());
+        };
+        let found = old_in(kids);
+        for (i, k) in kids.iter().enumerate() {
+            if let Some((_, caps)) = found.iter().find(|(at, _)| *at == i) {
+                let caps: Vec<&Value> = caps.iter().map(|c| &kids[*c]).collect();
+                out.push(read_old(conn, k, &caps)?);
+            } else {
+                go(conn, k, out)?;
+            }
+        }
+        Ok(())
+    }
+    let mut out = Vec::new();
+    go(conn, body, &mut out)?;
+    Ok(out)
+}
+
+/// Convert the older figures the student confirmed (by picture passage id) to figure nodes: the
+/// caption passages go, the picture keeps its id, alt text, source and evidence, and gains
+/// `figure: true`, the title (the caption words that are not Folio's) and the page found in
+/// Folio's credit. Every id named must be an older figure that can be converted.
+pub fn convert_old(
+    conn: &Connection,
+    body: &Value,
+    confirmed: &[String],
+) -> Result<(Value, Vec<OldFigure>), String> {
+    let all = old_figures(conn, body)?;
+    for id in confirmed {
+        match all.iter().find(|f| &f.segment_id == id) {
+            None => {
+                return Err(
+                    "That picture is not an older figure in this version of the paper. Nothing was changed."
+                        .into(),
+                )
+            }
+            Some(f) if f.refused.is_some() => return Err(f.refused.clone().unwrap_or_default()),
+            Some(_) => {}
+        }
+    }
+    let chosen: Vec<OldFigure> = all
+        .into_iter()
+        .filter(|f| confirmed.contains(&f.segment_id))
+        .collect();
+    fn go(n: &Value, chosen: &[OldFigure]) -> Value {
+        let mut out = n.clone();
+        let Some(kids) = n.get("content").and_then(Value::as_array) else {
+            return out;
+        };
+        let found = old_in(kids);
+        let mut drop = std::collections::HashSet::new();
+        let mut converted = std::collections::HashMap::new();
+        for (i, caps) in &found {
+            let Some(f) = seg_id(&kids[*i]).and_then(|s| chosen.iter().find(|f| f.segment_id == s)) else {
+                continue;
+            };
+            drop.extend(caps.iter().copied());
+            let mut img = kids[*i].clone();
+            let attrs = img["attrs"].as_object_mut();
+            if let Some(a) = attrs {
+                a.insert("figure".into(), json!(true));
+                a.insert("figureTitle".into(), json!(f.title));
+                a.insert("figurePage".into(), json!(f.page));
+            }
+            converted.insert(*i, img);
+        }
+        let next: Vec<Value> = kids
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| !drop.contains(i))
+            .map(|(i, k)| converted.remove(&i).unwrap_or_else(|| go(k, chosen)))
+            .collect();
+        out["content"] = Value::Array(next);
+        out
+    }
+    Ok((go(body, &chosen), chosen))
+}

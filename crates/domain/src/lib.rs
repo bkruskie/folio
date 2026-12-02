@@ -35,6 +35,7 @@ pub mod learning;
 pub mod maps;
 pub mod migrations;
 pub mod models;
+pub mod originality;
 pub mod outbox;
 pub mod paperfigures;
 mod pipeline;
@@ -49,6 +50,7 @@ pub mod settings;
 pub mod sourcedetails;
 pub mod tasks;
 pub mod vision;
+pub mod writing;
 
 pub use authz::{ActorClass, Policy};
 pub use outbox::{dispatch_pending, Subscriber};

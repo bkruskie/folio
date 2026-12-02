@@ -1,6 +1,6 @@
-# ADR-0045: Layout tools — formatting, named styles and presets, page setup and sections, tables, contents and cross-references
+# ADR-0047: Layout tools — formatting, named styles and presets, page setup and sections, tables, contents and cross-references
 
-Status: accepted (built). (Written as 0044; renumbered because 0044 was taken.)
+Status: accepted (built). (Renumbered to 0047 at the merge; 0044–0046 are originality, sandboxed pictures and the writing checker.)
 
 ## Context
 

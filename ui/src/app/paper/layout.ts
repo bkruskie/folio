@@ -1,4 +1,4 @@
-// The paper's layout as the window shows it (ADR-0045): named styles resolved exactly as the
+// The paper's layout as the window shows it (ADR-0047): named styles resolved exactly as the
 // export does (the style guide's preset, Normal with the student's changes, what the guide sets
 // differently for each style, then the student's changes to it), page geometry, and the CSS
 // that draws the paper in print layout. Presets come from the core (layout-presets.json is

@@ -40,6 +40,7 @@ fn main() {
             "smoke_report",
             "assistant_ask",
             "test_model_role",
+            "writing_check",
         ]),
     ))
     .expect("tauri build script");

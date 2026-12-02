@@ -41,6 +41,8 @@ pub const SET_SETTINGS: &str = "document.settings.set";
 pub const SAVE: &str = "document.save";
 pub const RESTORE: &str = "document.restore";
 pub const RESTORE_PASSAGE: &str = "document.restore_passage";
+/// Convert older figures (picture + written caption) to figure nodes, as the student confirmed.
+pub const CONVERT_FIGURES: &str = "document.convert_figures";
 
 /// A whole body is kept every this many versions (and for the first).
 pub const SNAPSHOT_EVERY: u64 = 20;
@@ -121,13 +123,14 @@ pub fn grant(policy: &mut Policy) {
         SAVE,
         RESTORE,
         RESTORE_PASSAGE,
+        CONVERT_FIGURES,
     ] {
         policy.grant(c, &[ActorClass::User]);
     }
 }
 
 pub fn register(core: &mut Core) {
-    let handlers: [(&'static str, crate::Handler); 8] = [
+    let handlers: [(&'static str, crate::Handler); 9] = [
         (CREATE, create),
         (RENAME, rename),
         (ARCHIVE, archive),
@@ -136,6 +139,7 @@ pub fn register(core: &mut Core) {
         (SAVE, save),
         (RESTORE, restore),
         (RESTORE_PASSAGE, restore_passage),
+        (CONVERT_FIGURES, convert_figures),
     ];
     for (command_type, handler) in handlers {
         core.register(CommandSpec {
@@ -167,7 +171,7 @@ const BLOCKS: &[&str] = &[
     "image",
     "caption",
     "pageBreak",
-    // Layout (ADR-0044).
+    // Layout (ADR-0047).
     "horizontalRule",
     "sectionBreak",
     "tableOfContents",
@@ -1139,6 +1143,9 @@ fn origins_of(
             {
                 return Err(invalid(ctx, "An AI suggestion reference is malformed."))
             }
+            ChangeOrigin::WritingCheck { rule } if !csm::writing::valid_rule_id(rule) => {
+                return Err(invalid(ctx, "A writing-check rule name is malformed."))
+            }
             _ => {}
         }
         // A report for a segment no longer in the body changed nothing that remains.
@@ -1690,6 +1697,68 @@ fn restore_passage(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, E
             "from_revision": p.revision,
             "revision": revision,
             "action": what.as_str(),
+        }),
+    );
+    Ok(view)
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ConvertFigures {
+    /// The pictures (passage ids) the student saw in the preview and confirmed.
+    segment_ids: Vec<String>,
+}
+
+/// `document.convert_figures {segment_ids}` (student; target = the paper at the revision seen):
+/// each named older figure (picture + written caption, from before ADR-0042) becomes one figure
+/// node; caption words that differ from Folio's label and credit are kept as its title. Written
+/// as a new version (`document.figures_converted`) plus `figures.converted` listing each figure
+/// with its caption as written and the title kept. Nothing earlier changes.
+fn convert_figures(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvelope> {
+    let p: ConvertFigures = decode(ctx, payload)?;
+    let d = current(ctx)?;
+    if d.summary.status == DocumentStatus::Archived {
+        return Err(invalid(
+            ctx,
+            "This document is archived; restore it from the archive first.",
+        ));
+    }
+    if p.segment_ids.is_empty() {
+        return Err(invalid(ctx, "Choose at least one figure to convert."));
+    }
+    let (body, done) =
+        crate::paperfigures::convert_old(ctx.tx(), &d.body, &p.segment_ids).map_err(|w| invalid(ctx, &w))?;
+    body_ok(ctx, &body)?;
+    let revision = d.summary.revision.0 + 1;
+    let view = write_version(
+        ctx,
+        d.summary.id,
+        revision,
+        NewVersion {
+            kind: "figures_converted",
+            body: &body,
+            previous: Some(&d.body),
+            origins: &HashMap::new(),
+            restored_from: None,
+            name: None,
+            settings: None,
+            status: None,
+        },
+    )?;
+    ctx.emit(
+        "figures.converted",
+        Some(d.summary.id.to_string()),
+        Some(Revision(revision)),
+        json!({
+            "document_id": d.summary.id,
+            "revision": revision,
+            "figures": done.iter().map(|f| json!({
+                "segment_id": f.segment_id,
+                "caption_segments": f.caption_segments,
+                "caption_as_written": f.caption_text,
+                "title_kept": f.title,
+                "page": f.page,
+            })).collect::<Vec<_>>(),
         }),
     );
     Ok(view)

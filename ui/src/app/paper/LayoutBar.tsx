@@ -1,4 +1,4 @@
-// The paper's menus and formatting toolbar (ADR-0045): File, Edit, View, Insert, Format and
+// The paper's menus and formatting toolbar (ADR-0047): File, Edit, View, Insert, Format and
 // Tools like Docs and Word, a compact toolbar, keyboard shortcuts, and the dialogs for
 // paragraphs, page setup and sections, headers and footers, styles and presets, tables, links,
 // bookmarks, cross-references, symbols, word count and the shortcut list. Every change goes

@@ -10,7 +10,7 @@ use crate::model::{
     fill_fields, format_number, Block, Borders, Doc, FontFamily, PKind, Para, Run, Section, Start, Style,
     Table, TextAlign, VAlign, Vert,
 };
-use crate::Assets;
+use crate::{placeholder, Asset, Assets};
 
 pub fn esc(s: &str) -> String {
     let mut o = String::with_capacity(s.len());
@@ -356,12 +356,18 @@ pub fn write(doc: &Doc, assets: &Assets) -> String {
                     _ => String::new(),
                 };
                 match &p.kind {
-                    PKind::Heading(l) => cur.push_str(&format!("<h{l} class=\"{class}\"{id}{own}>{extra_anchor}{inner}</h{l}>\n")),
+                    PKind::Heading(l) => cur.push_str(&format!(
+                        "<h{l} class=\"{class}\"{id}{own}>{extra_anchor}{inner}</h{l}>\n"
+                    )),
                     PKind::ListItem(m) => {
                         let ordered = m.ordered;
                         if list_open.as_ref() != Some(&(ordered, m.style.clone())) {
                             close_list(cur, &mut list_open);
-                            let start = if ordered && m.start != 1 { format!(" start=\"{}\"", m.start) } else { String::new() };
+                            let start = if ordered && m.start != 1 {
+                                format!(" start=\"{}\"", m.start)
+                            } else {
+                                String::new()
+                            };
                             cur.push_str(&format!(
                                 "<{}{start} style=\"list-style-type:{}\">\n",
                                 if ordered { "ol" } else { "ul" },
@@ -371,8 +377,12 @@ pub fn write(doc: &Doc, assets: &Assets) -> String {
                         }
                         cur.push_str(&format!("<li class=\"{class}\"{id}>{extra_anchor}{inner}</li>\n"));
                     }
-                    PKind::Front if p.runs.is_empty() => cur.push_str(&format!("<p class=\"{class}\"{own}>&nbsp;</p>\n")),
-                    _ => cur.push_str(&format!("<p class=\"{class}\"{id}{own}>{extra_anchor}{inner}</p>\n")),
+                    PKind::Front if p.runs.is_empty() => {
+                        cur.push_str(&format!("<p class=\"{class}\"{own}>&nbsp;</p>\n"))
+                    }
+                    _ => cur.push_str(&format!(
+                        "<p class=\"{class}\"{id}{own}>{extra_anchor}{inner}</p>\n"
+                    )),
                 }
             }
             Block::Table(t) => cur.push_str(&table_html(t)),
@@ -396,16 +406,15 @@ pub fn write(doc: &Doc, assets: &Assets) -> String {
                 }
                 cur.push_str("</ul></nav>\n");
             }
-            Block::Image { asset_id, alt } => match assets.get(asset_id) {
+            Block::Image { asset_id, alt } => match assets.get(asset_id).and_then(Asset::picture) {
                 Some(a) => cur.push_str(&format!(
-                    "<img src=\"data:{};base64,{}\" alt=\"{}\">\n",
-                    esc(&a.media_type),
-                    img::base64(&a.bytes),
+                    "<img src=\"data:image/png;base64,{}\" alt=\"{}\">\n",
+                    img::base64(&a.to_png()),
                     esc(alt)
                 )),
                 None => cur.push_str(&format!(
-                    "<p class=\"s-normal\" style=\"text-align:center;text-indent:0\">[Image not available: {}]</p>\n",
-                    esc(alt)
+                    "<p class=\"s-normal\" style=\"text-align:center;text-indent:0\">{}</p>\n",
+                    esc(&placeholder(assets, asset_id, alt))
                 )),
             },
             Block::PageBreak | Block::SectionBreak(_) => {}
