@@ -61,10 +61,24 @@ const listeners = new Set<(term: LookupRequest) => void>();
 export function setReference(api: ReferenceApi | null) { current = api; }
 export function referenceApi(): ReferenceApi | null { return current; }
 
+// The paper open in the editor (its spelling check is what packs may join).
+let paper: string | null = null;
+export function setCurrentPaper(id: string | null) { paper = id; }
+export function currentPaper(): string | null { return paper; }
+
 /** Ask the Reference panel to look something up (from the paper or the source viewer). */
 export interface LookupRequest { term: string; from: "paper" | "source" | "search" }
+let pending: LookupRequest | null = null;
 export function requestLookup(r: LookupRequest) {
+  // Kept until a panel takes it: the panel may only now be opening.
+  pending = r;
   for (const l of listeners) l(r);
+}
+/** The last request not yet shown (a panel that just opened shows it). */
+export function takeLookup(): LookupRequest | null {
+  const r = pending;
+  pending = null;
+  return r;
 }
 export function onLookup(cb: (r: LookupRequest) => void): () => void {
   listeners.add(cb);

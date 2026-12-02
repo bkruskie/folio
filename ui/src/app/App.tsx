@@ -40,6 +40,8 @@ import { SourceViewer } from "./SourceViewer.tsx";
 import { ClaimsPanel } from "./ClaimsPanel.tsx";
 import { SourceDetails, citationStyleOf } from "./SourceDetails.tsx";
 import type { CitationStyle } from "../contracts/CitationStyle";
+import { ReferencePanel } from "./reference/ReferencePanel.tsx";
+import { onLookup, referenceApi } from "../data/reference.ts";
 import "./app.css";
 
 export interface AppProps {
@@ -74,7 +76,8 @@ const KIND_WORD: Record<EvidenceKind, string> = {
 
 export function App({ projects, sources, research, provenance, capture, packages, documents, citations, originality, assistant, vision, maps, annotations, writing, unavailable }: AppProps) {
   const [centerTab, setCenterTab] = useState<"paper" | "source">("paper");
-  const [rightTab, setRightTab] = useState<"evidence" | "assistant">("evidence");
+  const [rightTab, setRightTab] = useState<"evidence" | "assistant" | "reference">("evidence");
+  useEffect(() => onLookup(() => setRightTab("reference")), []);
   const [list, setList] = useState<ProjectSummary[]>([]);
   const [openId, setOpenId] = useState<string | null>(null);
   const [assets, setAssets] = useState<AssetSummary[]>([]);
@@ -265,14 +268,16 @@ export function App({ projects, sources, research, provenance, capture, packages
 
         {open ? <PanelHandle side="right" /> : null}
         {open ? (
-          <aside className="fo-right" aria-label={rightTab === "assistant" ? "Assistant panel" : "Evidence"}>
-            {assistant ? (
+          <aside className="fo-right" aria-label={rightTab === "assistant" ? "Assistant panel" : rightTab === "reference" ? "Reference" : "Evidence"}>
+            {assistant || referenceApi() ? (
               <div role="tablist" aria-label="Right panel" className="fo-right-tabs">
                 <button role="tab" aria-selected={rightTab === "evidence"} onClick={() => setRightTab("evidence")}>Evidence</button>
-                <button role="tab" aria-selected={rightTab === "assistant"} onClick={() => setRightTab("assistant")}>Assistant</button>
+                {assistant ? <button role="tab" aria-selected={rightTab === "assistant"} onClick={() => setRightTab("assistant")}>Assistant</button> : null}
+                {referenceApi() ? <button role="tab" aria-selected={rightTab === "reference"} onClick={() => setRightTab("reference")}>Reference</button> : null}
               </div>
             ) : null}
-            {assistant && rightTab === "assistant" && openId ? (
+            {rightTab === "reference" && referenceApi() ? <ReferencePanel api={referenceApi()!} projectId={openId} />
+            : assistant && rightTab === "assistant" && openId ? (
               <AssistantPanel api={assistant} projectId={openId} assets={assets} onOpenSource={(id) => { const a = assets.find((x) => x.id === id); if (a) void read(a); }} />
             ) : <>
             <div className="fo-label">Evidence</div>

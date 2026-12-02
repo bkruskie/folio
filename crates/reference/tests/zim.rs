@@ -274,7 +274,10 @@ fn check_reads(z: &Zim) {
         .find(|s| s.heading.as_deref() == Some("Early life"))
         .expect("section");
     assert_eq!(early.level, 2);
-    assert_eq!(early.paragraphs, vec!["He was born in Albany, Georgia."]);
+    assert_eq!(
+        early.paragraphs,
+        vec!["He was born in Albany, Georgia.", "One", "Two & three"]
+    );
     let r = z.read_article("Ray_Robinson").expect("redirect");
     assert_eq!(r.title, "Ray Charles");
     assert_eq!(r.path, "Ray_Charles");

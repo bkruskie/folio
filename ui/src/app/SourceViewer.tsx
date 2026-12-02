@@ -18,6 +18,7 @@ import { placeOf, type ResearchApi } from "../data/research.ts";
 import type { SourcesApi } from "../data/sources.ts";
 import type { VisionApi } from "../data/vision.ts";
 import "./sourceviewer.css";
+import { referenceApi, requestLookup } from "../data/reference.ts";
 
 const KIND_WORD: Record<EvidenceKind, string> = {
   quote: "Quote", paraphrase: "Paraphrase", statistic: "Statistic", figure: "Figure", observation: "Your observation",
@@ -257,6 +258,7 @@ function SourcePane({ projectId, text, research, provenance, annotations, vision
         <div className="fo-pickbar" role="toolbar" aria-label="Save the selected passage">
           <span className="fo-muted">Save “{clip(picked.words)}” as</span>
           {SAVE_KINDS.map((k) => <button key={k} onClick={() => void save(k)}>{KIND_WORD[k]}</button>)}
+          {referenceApi() && picked.words.trim().length <= 100 ? <button onClick={() => requestLookup({ term: picked.words.trim(), from: "source" })}>Look up</button> : null}
           {annotations ? <>
             <span className="fo-muted">or highlight</span>
             {COLOURS.map((c) => (

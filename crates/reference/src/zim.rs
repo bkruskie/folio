@@ -140,9 +140,19 @@ impl Zim {
             .map_err(|_| "Folio could not read that file.".to_string())?
             .len();
         let mut h = [0u8; 80];
-        f.read_exact(&mut h).map_err(|_| damaged("too short"))?;
-        if le32(&h, 0) != MAGIC {
+        let mut got = 0;
+        while got < h.len() {
+            match f.read(&mut h[got..]) {
+                Ok(0) => break,
+                Ok(n) => got += n,
+                Err(_) => return Err("Folio could not read that file.".into()),
+            }
+        }
+        if got < 4 || le32(&h, 0) != MAGIC {
             return Err("This is not a ZIM file.".into());
+        }
+        if got < h.len() {
+            return Err(damaged("too short"));
         }
         let header = Header {
             major: le16(&h, 4),
