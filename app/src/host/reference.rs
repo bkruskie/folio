@@ -239,6 +239,9 @@ impl CoreHost {
             })()),
             records::PACK_REMOVE => Some((|| {
                 let (r, events) = self.run(cmd)?;
+                // Reload first so the removed pack's open handle is closed: Windows will not
+                // delete a file that is still open.
+                self.reference_load();
                 // Only Folio's own copies are deleted; a ZIM file read in place is left alone.
                 if let Some(f) = r["file"].as_str() {
                     let p = PathBuf::from(f);
@@ -246,7 +249,6 @@ impl CoreHost {
                         let _ = std::fs::remove_file(&p);
                     }
                 }
-                self.reference_load();
                 Ok((r, events))
             })()),
             CITE => Some(self.reference_cite(&cmd.payload)),
