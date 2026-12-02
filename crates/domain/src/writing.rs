@@ -1,4 +1,4 @@
-//! `writing`: the student's choices for the writing checker (ADR-0045) and the writing summary.
+//! `writing`: the student's choices for the writing checker (ADR-0046) and the writing summary.
 //! The only writer of `writing_settings`, `writing_ignores`, `writing_words` and
 //! `writing_checks`.
 //!

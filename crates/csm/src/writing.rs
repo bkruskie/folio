@@ -1,4 +1,4 @@
-//! The writing checker's contract (ADR-0045): what the window sends to be checked, the issues
+//! The writing checker's contract (ADR-0046): what the window sends to be checked, the issues
 //! Folio finds, the rules and their explanations, the student's choices (rules turned off, issues
 //! ignored, words added to the project's dictionary) and the writing summary in Project insights.
 //!

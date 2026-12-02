@@ -1,4 +1,4 @@
-// Writing checker client (ADR-0045). The checking is Folio's deterministic checker in the core,
+// Writing checker client (ADR-0046). The checking is Folio's deterministic checker in the core,
 // run off the window's thread; this only asks it, and records the student's choices (rules off,
 // ignore once, the project's dictionary) as commands.
 import type { WritingCategory } from "../contracts/WritingCategory";

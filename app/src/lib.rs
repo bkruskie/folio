@@ -114,7 +114,7 @@ async fn assistant_ask(app: tauri::AppHandle, command: Value) -> Result<Value, E
     })?
 }
 
-/// Check the paper's writing (Folio's deterministic checker, ADR-0045) off the window's thread.
+/// Check the paper's writing (Folio's deterministic checker, ADR-0046) off the window's thread.
 #[tauri::command]
 async fn writing_check(
     app: tauri::AppHandle,
