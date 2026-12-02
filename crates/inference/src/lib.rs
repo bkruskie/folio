@@ -27,6 +27,7 @@ use sha2::{Digest, Sha256};
 pub mod adapter;
 pub mod backends;
 pub mod client;
+pub mod doctor;
 pub mod embed;
 pub mod gguf;
 pub mod http;

@@ -29,6 +29,7 @@ use crate::models::ModelRuntime;
 
 mod assist;
 mod capture_ingest;
+mod doctor;
 mod glass;
 pub use assist::{ASSIST_STOP, MODELS_TEST};
 pub use capture_ingest::PAIRING_TTL;
@@ -1465,6 +1466,16 @@ impl CoreHost {
                 encode(models::admission(&m, ctx, runtime::hardware::memory_available()))
             }
             "runtime.status" => encode(self.models.status()),
+            // Is a registered model ready, and for what (header, runtime, projector), in words.
+            "models.doctor" => {
+                let id: Id<kinds::ModelProfile> = args["model_id"]
+                    .as_str()
+                    .and_then(|s| s.parse().ok())
+                    .ok_or_else(|| {
+                        ErrorEnvelope::new(ErrorCode::ValidationPayload, "Which model?", "query")
+                    })?;
+                encode(doctor::examine(core.app_db().conn(), &self.models, id)?)
+            }
             "models.folder" => encode(self.models_folder().to_string_lossy().into_owned()),
             "model.label_image" => {
                 let id: Id<kinds::ModelProfile> = args["model_id"]

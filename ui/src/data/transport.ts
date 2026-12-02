@@ -121,6 +121,8 @@ export interface Queries {
   "runtime.connections": { reachable: boolean; port: number; models: string[]; reason?: string };
   /** A role's model tested with a tiny request; figures only as the runtime reports them. */
   "models.test": import("../contracts/ModelTestReport").ModelTestReport;
+  /** A registered model's readiness: what Folio checked and what will and will not work. */
+  "models.doctor": DoctorReport;
   // Glass Screen: pictures, PDF pages and figures.
   "asset.visual": import("../contracts/AssetVisual").AssetVisual | null;
   "asset.image": { data_url: string };
@@ -138,6 +140,14 @@ export interface Queries {
   // Source details: what a file says about its source, and a reference previewed as typed.
   "source.detect": import("../contracts/FileDetection").FileDetection;
   "reference.preview": import("../contracts/ReferencePreview").ReferencePreview;
+}
+
+/** `models.doctor`: each check (ok / warn / fail / unknown) and what will and will not work. */
+export interface DoctorReport {
+  checks: { id: string; status: "ok" | "warn" | "fail" | "unknown"; title: string; detail: string }[];
+  works: string[];
+  wont: string[];
+  summary: string;
 }
 
 /** Queries that take arguments. */
@@ -168,6 +178,7 @@ export interface QueryArgs {
   "citations.report": { style?: CitationStyle; format?: "markdown" | "html"; title?: string };
   "runtime.connections": { backend: "ollama" | "lm_studio"; address?: string };
   "models.test": { role: "writing" | "reasoning" | "vision" | "embeddings" };
+  "models.doctor": { model_id: string };
   "asset.visual": { asset_id: string };
   "asset.image": { asset_id: string };
   "asset.page_image": { asset_id: string; page: number; max_px?: number };
