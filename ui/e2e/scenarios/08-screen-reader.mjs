@@ -30,7 +30,7 @@ export default async function run(s) {
   if (s.expect(reached, "the new-project field is reachable with Tab")) {
     await page.keyboard.type("Sleep and memory");
     await page.keyboard.press("Enter");
-    await page.getByText("No files yet").waitFor();
+    await page.getByText("No files yet").first().waitFor();
     s.step("created a project with the keyboard only");
   }
   await page.invoke("journey_import", { names: ["okonkwo-2023-sleep.pdf"] });

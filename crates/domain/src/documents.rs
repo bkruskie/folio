@@ -1827,143 +1827,6 @@ fn convert_figures(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, E
     Ok(view)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn s(id: &str, t: &str) -> (String, String) {
-        (id.to_string(), t.to_string())
-    }
-
-    fn p(id: &str, t: &str) -> Value {
-        json!({ "type": "paragraph", "attrs": { "segmentId": id }, "content": [{ "type": "text", "text": t }] })
-    }
-    fn li(id: &str, kids: Vec<Value>) -> Value {
-        json!({ "type": "listItem", "attrs": { "segmentId": id }, "content": kids })
-    }
-    fn ul(id: &str, kids: Vec<Value>) -> Value {
-        json!({ "type": "bulletList", "attrs": { "segmentId": id }, "content": kids })
-    }
-    fn body(kids: Vec<Value>) -> Value {
-        json!({ "type": "doc", "content": kids })
-    }
-
-    #[test]
-    fn a_passage_in_a_list_is_restored_in_place_and_an_emptied_list_goes_with_it() {
-        // Put back inside a list item that is still there, after its old neighbour.
-        let old = body(vec![ul(
-            "l",
-            vec![
-                li("i1", vec![p("a", "One")]),
-                li("i2", vec![p("b", "Two"), p("c", "Two more")]),
-            ],
-        )]);
-        let cur = body(vec![ul(
-            "l",
-            vec![li("i1", vec![p("a", "One")]), li("i2", vec![p("b", "Two")])],
-        )]);
-        let (out, what) = restore_passage_in(&old, &cur, "c").expect("put back");
-        assert_eq!(what, PassageRestore::PutBack);
-        assert_eq!(out, old);
-        // Its list was removed since: say so instead of guessing a place.
-        let gone = body(vec![p("z", "Other")]);
-        assert!(restore_passage_in(&old, &gone, "c")
-            .expect_err("no list")
-            .contains("removed since"));
-        // Taking out the only passage of the only item removes the item and the list.
-        let older = body(vec![p("z", "Other")]);
-        let cur = body(vec![
-            p("z", "Other"),
-            ul("l", vec![li("i1", vec![p("a", "One")])]),
-        ]);
-        let (out, what) = restore_passage_in(&older, &cur, "a").expect("taken out");
-        assert_eq!(what, PassageRestore::TakenOut);
-        assert_eq!(out, older);
-        // A table cell is never left empty.
-        let cell = json!({ "type": "table", "attrs": { "segmentId": "t" }, "content": [
-            { "type": "tableRow", "attrs": { "segmentId": "r" }, "content": [
-                { "type": "tableCell", "attrs": { "segmentId": "tc" }, "content": [p("q", "Cell")] }]}]});
-        assert!(restore_passage_in(&body(vec![]), &body(vec![cell]), "q").is_err());
-        assert!(restore_passage_in(&body(vec![]), &body(vec![]), "q").is_err());
-    }
-
-    #[test]
-    fn a_restored_passage_gets_new_ids_for_citations_the_paper_now_uses_elsewhere() {
-        let cite = json!({ "type": "citation", "attrs": { "citationId": "cit_1", "claimId": null, "evidenceIds": [], "sourceIds": ["s"], "locator": null } });
-        let old = body(vec![
-            json!({ "type": "paragraph", "attrs": { "segmentId": "a" }, "content": [{ "type": "text", "text": "Was " }, cite.clone()] }),
-        ]);
-        let cur = body(vec![
-            p("a", "Now"),
-            json!({ "type": "paragraph", "attrs": { "segmentId": "b" }, "content": [cite] }),
-        ]);
-        let (out, _) = restore_passage_in(&old, &cur, "a").expect("restored");
-        let restored = out["content"][0]["content"][1]["attrs"]["citationId"]
-            .as_str()
-            .expect("id");
-        assert_ne!(restored, "cit_1");
-        assert_eq!(out["content"][1]["content"][0]["attrs"]["citationId"], "cit_1");
-    }
-
-    #[test]
-    fn edits_moves_splits_merges_and_deletions_are_told_apart() {
-        let old = vec![
-            s("a", "One two."),
-            s("b", "Three four."),
-            s("c", "Five six."),
-            s("d", "Seven."),
-        ];
-        let new = vec![
-            s("c", "Five six."),
-            s("a", "One"),
-            s("x", "two."),
-            s("b", "Three four. Seven."),
-            s("y", "Brand new."),
-        ];
-        let ch = diff(&old, &new);
-        let find = |id: &str, k: SegmentChange| ch.iter().find(|c| c.segment == id && c.change == k);
-        assert!(find("c", SegmentChange::Moved).is_some(), "{ch:#?}");
-        assert!(find("a", SegmentChange::Moved).is_none());
-        assert_eq!(
-            find("x", SegmentChange::Split)
-                .and_then(|c| c.related.clone())
-                .as_deref(),
-            Some("a")
-        );
-        assert!(find("a", SegmentChange::Edited).is_some());
-        assert!(find("y", SegmentChange::Created).is_some());
-        // "d" was not right after "b" in the old order, so it is a deletion, not a merge.
-        assert!(find("d", SegmentChange::Deleted).is_some());
-        let ch2 = diff(&[s("p", "Alpha."), s("q", "Beta.")], &[s("p", "Alpha. Beta.")]);
-        assert_eq!(
-            ch2.iter()
-                .find(|c| c.segment == "q")
-                .map(|c| (c.change, c.related.clone())),
-            Some((SegmentChange::Merged, Some("p".into())))
-        );
-    }
-
-    #[test]
-    fn the_contract_is_enforced() {
-        let seg = || Id::<kinds::Segment>::new().to_string();
-        let ok = json!({"type":"doc","content":[{"type":"paragraph","attrs":{"segmentId":seg()},"content":[{"type":"text","text":"Hi","marks":[{"type":"bold"}]}]}]});
-        assert!(validate(&ok).is_ok());
-        let dup = seg();
-        for bad in [
-            json!({"type":"doc","content":[{"type":"paragraph","content":[]}]}),
-            json!({"type":"doc","content":[{"type":"paragraph","attrs":{"segmentId":dup},"content":[]},{"type":"paragraph","attrs":{"segmentId":dup},"content":[]}]}),
-            json!({"type":"doc","content":[{"type":"codeBlock","attrs":{"segmentId":seg(),"language":"cobol"}}]}),
-            json!({"type":"doc","content":[{"type":"marquee","attrs":{"segmentId":seg()}}]}),
-            json!({"type":"doc","content":[{"type":"paragraph","attrs":{"segmentId":seg()},"content":[{"type":"text","text":"x","marks":[{"type":"link"}]}]}]}),
-            json!({"type":"doc","content":[{"type":"heading","attrs":{"segmentId":seg(),"level":7}}]}),
-            json!({"type":"doc","content":[{"type":"paragraph","attrs":{"segmentId":seg()},"content":[{"type":"citation","attrs":{"citationId":Id::<kinds::Citation>::new().to_string()}}]}]}),
-            json!({"type":"doc","content":[],"script":"x"}),
-        ] {
-            assert!(validate(&bad).is_err(), "{bad}");
-        }
-    }
-}
-
 // ---------------------------------------------------------------------------------------------
 // Draft journal (ADR-0052) and exports
 
@@ -2117,4 +1980,141 @@ fn export_written(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, Er
         body.clone(),
     );
     Ok(body)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn s(id: &str, t: &str) -> (String, String) {
+        (id.to_string(), t.to_string())
+    }
+
+    fn p(id: &str, t: &str) -> Value {
+        json!({ "type": "paragraph", "attrs": { "segmentId": id }, "content": [{ "type": "text", "text": t }] })
+    }
+    fn li(id: &str, kids: Vec<Value>) -> Value {
+        json!({ "type": "listItem", "attrs": { "segmentId": id }, "content": kids })
+    }
+    fn ul(id: &str, kids: Vec<Value>) -> Value {
+        json!({ "type": "bulletList", "attrs": { "segmentId": id }, "content": kids })
+    }
+    fn body(kids: Vec<Value>) -> Value {
+        json!({ "type": "doc", "content": kids })
+    }
+
+    #[test]
+    fn a_passage_in_a_list_is_restored_in_place_and_an_emptied_list_goes_with_it() {
+        // Put back inside a list item that is still there, after its old neighbour.
+        let old = body(vec![ul(
+            "l",
+            vec![
+                li("i1", vec![p("a", "One")]),
+                li("i2", vec![p("b", "Two"), p("c", "Two more")]),
+            ],
+        )]);
+        let cur = body(vec![ul(
+            "l",
+            vec![li("i1", vec![p("a", "One")]), li("i2", vec![p("b", "Two")])],
+        )]);
+        let (out, what) = restore_passage_in(&old, &cur, "c").expect("put back");
+        assert_eq!(what, PassageRestore::PutBack);
+        assert_eq!(out, old);
+        // Its list was removed since: say so instead of guessing a place.
+        let gone = body(vec![p("z", "Other")]);
+        assert!(restore_passage_in(&old, &gone, "c")
+            .expect_err("no list")
+            .contains("removed since"));
+        // Taking out the only passage of the only item removes the item and the list.
+        let older = body(vec![p("z", "Other")]);
+        let cur = body(vec![
+            p("z", "Other"),
+            ul("l", vec![li("i1", vec![p("a", "One")])]),
+        ]);
+        let (out, what) = restore_passage_in(&older, &cur, "a").expect("taken out");
+        assert_eq!(what, PassageRestore::TakenOut);
+        assert_eq!(out, older);
+        // A table cell is never left empty.
+        let cell = json!({ "type": "table", "attrs": { "segmentId": "t" }, "content": [
+            { "type": "tableRow", "attrs": { "segmentId": "r" }, "content": [
+                { "type": "tableCell", "attrs": { "segmentId": "tc" }, "content": [p("q", "Cell")] }]}]});
+        assert!(restore_passage_in(&body(vec![]), &body(vec![cell]), "q").is_err());
+        assert!(restore_passage_in(&body(vec![]), &body(vec![]), "q").is_err());
+    }
+
+    #[test]
+    fn a_restored_passage_gets_new_ids_for_citations_the_paper_now_uses_elsewhere() {
+        let cite = json!({ "type": "citation", "attrs": { "citationId": "cit_1", "claimId": null, "evidenceIds": [], "sourceIds": ["s"], "locator": null } });
+        let old = body(vec![
+            json!({ "type": "paragraph", "attrs": { "segmentId": "a" }, "content": [{ "type": "text", "text": "Was " }, cite.clone()] }),
+        ]);
+        let cur = body(vec![
+            p("a", "Now"),
+            json!({ "type": "paragraph", "attrs": { "segmentId": "b" }, "content": [cite] }),
+        ]);
+        let (out, _) = restore_passage_in(&old, &cur, "a").expect("restored");
+        let restored = out["content"][0]["content"][1]["attrs"]["citationId"]
+            .as_str()
+            .expect("id");
+        assert_ne!(restored, "cit_1");
+        assert_eq!(out["content"][1]["content"][0]["attrs"]["citationId"], "cit_1");
+    }
+
+    #[test]
+    fn edits_moves_splits_merges_and_deletions_are_told_apart() {
+        let old = vec![
+            s("a", "One two."),
+            s("b", "Three four."),
+            s("c", "Five six."),
+            s("d", "Seven."),
+        ];
+        let new = vec![
+            s("c", "Five six."),
+            s("a", "One"),
+            s("x", "two."),
+            s("b", "Three four. Seven."),
+            s("y", "Brand new."),
+        ];
+        let ch = diff(&old, &new);
+        let find = |id: &str, k: SegmentChange| ch.iter().find(|c| c.segment == id && c.change == k);
+        assert!(find("c", SegmentChange::Moved).is_some(), "{ch:#?}");
+        assert!(find("a", SegmentChange::Moved).is_none());
+        assert_eq!(
+            find("x", SegmentChange::Split)
+                .and_then(|c| c.related.clone())
+                .as_deref(),
+            Some("a")
+        );
+        assert!(find("a", SegmentChange::Edited).is_some());
+        assert!(find("y", SegmentChange::Created).is_some());
+        // "d" was not right after "b" in the old order, so it is a deletion, not a merge.
+        assert!(find("d", SegmentChange::Deleted).is_some());
+        let ch2 = diff(&[s("p", "Alpha."), s("q", "Beta.")], &[s("p", "Alpha. Beta.")]);
+        assert_eq!(
+            ch2.iter()
+                .find(|c| c.segment == "q")
+                .map(|c| (c.change, c.related.clone())),
+            Some((SegmentChange::Merged, Some("p".into())))
+        );
+    }
+
+    #[test]
+    fn the_contract_is_enforced() {
+        let seg = || Id::<kinds::Segment>::new().to_string();
+        let ok = json!({"type":"doc","content":[{"type":"paragraph","attrs":{"segmentId":seg()},"content":[{"type":"text","text":"Hi","marks":[{"type":"bold"}]}]}]});
+        assert!(validate(&ok).is_ok());
+        let dup = seg();
+        for bad in [
+            json!({"type":"doc","content":[{"type":"paragraph","content":[]}]}),
+            json!({"type":"doc","content":[{"type":"paragraph","attrs":{"segmentId":dup},"content":[]},{"type":"paragraph","attrs":{"segmentId":dup},"content":[]}]}),
+            json!({"type":"doc","content":[{"type":"codeBlock","attrs":{"segmentId":seg(),"language":"cobol"}}]}),
+            json!({"type":"doc","content":[{"type":"marquee","attrs":{"segmentId":seg()}}]}),
+            json!({"type":"doc","content":[{"type":"paragraph","attrs":{"segmentId":seg()},"content":[{"type":"text","text":"x","marks":[{"type":"link"}]}]}]}),
+            json!({"type":"doc","content":[{"type":"heading","attrs":{"segmentId":seg(),"level":7}}]}),
+            json!({"type":"doc","content":[{"type":"paragraph","attrs":{"segmentId":seg()},"content":[{"type":"citation","attrs":{"citationId":Id::<kinds::Citation>::new().to_string()}}]}]}),
+            json!({"type":"doc","content":[],"script":"x"}),
+        ] {
+            assert!(validate(&bad).is_err(), "{bad}");
+        }
+    }
 }

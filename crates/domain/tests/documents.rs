@@ -512,10 +512,10 @@ fn words_typed_before_a_crash_are_offered_back_and_recovered_as_restored_never_s
     let d = fx
         .save(&d, doc(vec![para(&a, "Saved before the crash.")]), json!([]))
         .expect("save");
-    let dir = project::project_dir(fx.core.data_root().unwrap(), fx.project);
+    let dir = project::project_dir(fx.core.data_root().expect("ok"), fx.project);
     // Nothing journaled: nothing offered, nothing to recover.
     assert!(domain::drafts::offer(fx.conn(), &dir, d.summary.id)
-        .unwrap()
+        .expect("ok")
         .is_none());
     let none = fx.run(
         &user(),
@@ -523,7 +523,7 @@ fn words_typed_before_a_crash_are_offered_back_and_recovered_as_restored_never_s
         json!({}),
         Some((d.summary.id.to_string(), d.summary.revision.0)),
     );
-    assert_eq!(none.unwrap_err().code, ErrorCode::NotFoundRecord);
+    assert_eq!(none.expect_err("refused").code, ErrorCode::NotFoundRecord);
 
     // The editor journals the passage it changed and a new one, then Folio dies.
     let b = seg();
@@ -537,14 +537,15 @@ fn words_typed_before_a_crash_are_offered_back_and_recovered_as_restored_never_s
             para(&a, "Saved before the crash. Typed in the second before it."),
             para(&b, "A new paragraph."),
         ],
-        origins: serde_json::from_value(json!([{ "segment_id": b, "origin": { "type": "typed" } }])).unwrap(),
+        origins: serde_json::from_value(json!([{ "segment_id": b, "origin": { "type": "typed" } }]))
+            .expect("ok"),
     };
-    w.append(&dir, &write, 1234).unwrap();
+    w.append(&dir, &write, 1234).expect("ok");
     w.sync();
     drop(w);
 
     let offer = domain::drafts::offer(fx.conn(), &dir, d.summary.id)
-        .unwrap()
+        .expect("ok")
         .expect("offered")
         .0;
     assert_eq!(
@@ -555,8 +556,8 @@ fn words_typed_before_a_crash_are_offered_back_and_recovered_as_restored_never_s
     // Offering changes nothing.
     assert_eq!(
         documents::get(fx.conn(), d.summary.id)
-            .unwrap()
-            .unwrap()
+            .expect("ok")
+            .expect("ok")
             .summary
             .revision,
         d.summary.revision
@@ -571,18 +572,18 @@ fn words_typed_before_a_crash_are_offered_back_and_recovered_as_restored_never_s
         )
         .expect("recovered"),
     )
-    .unwrap();
+    .expect("ok");
     let text = documents::plain_text(&v.body);
     assert!(text.contains("Typed in the second before it.") && text.contains("A new paragraph."));
     let restored = ChangeOrigin::Restored {
         from_revision: d.summary.revision.0,
         draft_at: Some(1234),
     };
-    let hist = documents::segment_history(fx.conn(), d.summary.id, &a).unwrap();
-    assert_eq!(hist.versions.last().unwrap().origins, vec![restored.clone()]);
-    let hist = documents::segment_history(fx.conn(), d.summary.id, &b).unwrap();
+    let hist = documents::segment_history(fx.conn(), d.summary.id, &a).expect("ok");
+    assert_eq!(hist.versions.last().expect("ok").origins, vec![restored.clone()]);
+    let hist = documents::segment_history(fx.conn(), d.summary.id, &b).expect("ok");
     assert_eq!(
-        hist.versions.last().unwrap().origins,
+        hist.versions.last().expect("ok").origins,
         vec![ChangeOrigin::Typed, restored]
     );
     let rec = events_of(fx.conn(), "document.draft_recovered");
@@ -591,7 +592,7 @@ fn words_typed_before_a_crash_are_offered_back_and_recovered_as_restored_never_s
     // The journal is gone once recovered.
     assert!(!domain::drafts::journal_path(&dir, d.summary.id).exists());
     assert!(domain::drafts::offer(fx.conn(), &dir, d.summary.id)
-        .unwrap()
+        .expect("ok")
         .is_none());
 
     // A journal the student sets aside is recorded as discarded, not applied.
@@ -608,7 +609,7 @@ fn words_typed_before_a_crash_are_offered_back_and_recovered_as_restored_never_s
         },
         99,
     )
-    .unwrap();
+    .expect("ok");
     drop(w);
     fx.run(
         &user(),
@@ -620,8 +621,8 @@ fn words_typed_before_a_crash_are_offered_back_and_recovered_as_restored_never_s
     assert_eq!(events_of(fx.conn(), "document.draft_discarded").len(), 1);
     assert_eq!(
         documents::get(fx.conn(), d.summary.id)
-            .unwrap()
-            .unwrap()
+            .expect("ok")
+            .expect("ok")
             .summary
             .revision,
         v.summary.revision
@@ -642,9 +643,9 @@ fn words_typed_before_a_crash_are_offered_back_and_recovered_as_restored_never_s
         },
         100,
     )
-    .unwrap();
+    .expect("ok");
     assert!(domain::drafts::offer(fx.conn(), &dir, d.summary.id)
-        .unwrap()
+        .expect("ok")
         .is_none());
 }
 
@@ -670,7 +671,7 @@ fn an_export_is_recorded_with_format_version_and_fingerprint_and_only_the_file_n
     assert_eq!(e[0]["revision"], d.summary.revision.0);
     assert_eq!(e[0]["format"], "docx");
     assert!(!e[0].to_string().contains("secret"));
-    let ms = domain::provenance::milestones(fx.conn()).unwrap();
+    let ms = domain::provenance::milestones(fx.conn()).expect("ok");
     assert!(ms.iter().any(|m| m.kind == csm::MilestoneKind::FirstExport));
     // Not a format, a malformed fingerprint: refused.
     for bad in [

@@ -26,5 +26,23 @@ export default async function run(s) {
   await page.waitForFunction(() => document.querySelectorAll(".fo-nav").length >= 200, null, { timeout: 60000 });
   s.measure("open the project in the window until 200 sources are listed", performance.now() - t0);
   s.budget("open the project in the window until 200 sources are listed", 10000);
-  s.limitation("the sources list has no filter or sort: finding one file among 200 means scrolling (search finds passages, not files)");
+  // R3: find one file among 200, by keyboard.
+  const search = page.getByRole("searchbox", { name: /Search sources/ });
+  if (s.expect(await search.waitFor({ timeout: 15000 }).then(() => true, () => false), "a long sources list has a search box, filters and a sort")) {
+    const t1 = performance.now();
+    await search.focus();
+    await page.keyboard.type("note-137");
+    await page.waitForFunction(() => document.querySelectorAll(".fo-list[aria-label=Sources] .fo-nav").length === 1, null, { timeout: 10000 }).catch(() => {});
+    s.measure("filter 200 sources to one by name", performance.now() - t1);
+    const shown = await page.locator(".fo-list[aria-label=Sources] .fo-nav").allInnerTexts();
+    s.expect(shown.length === 1 && shown[0].includes("note-137.md"), `typing a name leaves one file (${shown.length})`);
+    s.expect(/1 of 200 files/.test(await page.getByRole("search", { name: "Find a source" }).innerText()), "it says how many of the 200 match");
+    await page.keyboard.press("Escape");
+    const tools = page.getByRole("search", { name: "Find a source" });
+    await tools.getByLabel("Sort").selectOption("name");
+    await tools.getByLabel("Evidence", { exact: true }).selectOption("without");
+    const sorted = await page.locator(".fo-list[aria-label=Sources] .fo-nav-name").allInnerTexts();
+    s.expect(sorted.length === 200 && sorted[0] === "note-001.md" && sorted[199] === "note-200.md", "sorted by name, filtered to files with no evidence yet");
+    await s.shot(page, "find-a-source");
+  }
 }

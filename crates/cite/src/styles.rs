@@ -1561,6 +1561,8 @@ pub(crate) fn social_reference(style: CitationStyle, s: &Source, suffix: Option<
     let f = &s.fields;
     let handle = f.handle.as_deref();
     let text = title_or_placeholder(f);
+    // The post's own closing full stop is not doubled by the style's.
+    let text = text.trim_end().trim_end_matches('.').to_string();
     let platform = f.container_title.as_deref();
     let url = f.url.as_deref();
     let mut r = R::default();
@@ -1708,7 +1710,7 @@ fn social_full_note(s: &Source) -> String {
     }
     parts.push(format!(
         "\u{201C}{}\u{201D}",
-        first_chars(&title_or_placeholder(f), 160)
+        first_chars(title_or_placeholder(f).trim_end().trim_end_matches('.'), 160)
     ));
     if let Some(p) = &f.container_title {
         parts.push(p.clone());

@@ -379,7 +379,7 @@ export function App({ projects, sources, research, provenance, capture, packages
               <ul className="fo-list" ref={projectList} onKeyDown={projectKeys} aria-label="Projects">
                 {list.filter((p) => p.status === "active").map((p) => (
                   <li key={p.id} className="fo-project-item"><button className="fo-nav" onClick={() => void openProject(p.id)} title={p.name}><span className="fo-nav-name">{p.name}</span></button>
-                    {projects.review ? <MoreMenu label={`More for ${p.name}`} items={[{ label: "Open for review (read-only)", onSelect: () => void reviewProject(p.id) }]} /> : null}</li>
+                    {projects.review ? <MoreMenu label="Review options" items={[{ label: "Open for review (read-only)", onSelect: () => void reviewProject(p.id) }]} /> : null}</li>
                 ))}
               </ul>
               <form className="fo-new" onSubmit={(e) => { e.preventDefault(); void create(); }}>

@@ -13,7 +13,7 @@ export default async function run(s) {
   // What she tries first: a project, named after the essay.
   await page.getByLabel("New project").fill("ENG 101 essay: all-nighters");
   await page.getByRole("button", { name: "Create" }).click();
-  await page.getByText("No files yet").waitFor();
+  await page.getByText("No files yet").first().waitFor();
   s.step("created a project from the start screen");
 
   await page.invoke("journey_import", { names: ["okonkwo-2023-sleep.pdf"] });
@@ -34,7 +34,24 @@ export default async function run(s) {
   await page.getByRole("button", { name: "Cite a claim or evidence" }).click();
   const cite = page.getByRole("dialog", { name: "Cite" });
   await cite.waitFor();
-  const offersWork = await cite.getByText("Sources (the whole work)").isVisible().catch(() => false);
+  // R2: a file with no source details yet is citable from what Folio found in it, unverified.
+  const offersFile = await cite.getByText("Files without source details").isVisible().catch(() => false);
+  s.expect(offersFile, "the Cite dialog offers the PDF itself, from the details found in it");
+  if (offersFile) {
+    await cite.getByLabel("Page for the file citation").fill("2");
+    await cite.getByRole("button", { name: /^Use the details found in okonkwo-2023-sleep\.pdf/ }).click();
+    await page.locator("[data-save='saved']").waitFor({ timeout: 15000 });
+    const label = await page.locator(".fo-prose [data-citation], .fo-prose .fo-cite").first().innerText().catch(() => "");
+    s.expect(/p\. 2/.test(label), `the file is cited at the page she gave (“${label}”)`);
+    const made = (await b.query("sources.list"))[0];
+    s.expect(made && made.field_states.length > 0 && made.field_states.every((f) => f.origin === "file" && !f.verified), "the source was made from the file's details, all unverified");
+    // Autosave saves the citation after a pause.
+    let check = await b.query("citations.check", { style: "apa7" });
+    for (let i = 0; i < 40 && !check.units.length; i++) { await new Promise((r) => setTimeout(r, 250)); check = await b.query("citations.check", { style: "apa7" }); }
+    const step2 = check.units.find((u) => u.source_id === made?.id)?.steps.find((x) => x.step === 2);
+    s.expect(step2 && /Not checked|Missing/.test(step2.detail), `the citation check says the details are not verified yet (“${step2?.detail}”)`);
+  }
+  const offersWork = offersFile || await cite.getByText("Sources (the whole work)").isVisible().catch(() => false);
   if (!offersWork) {
     const text = await cite.innerText();
     s.expect(/Source details/.test(text), "with no evidence and no source details, the Cite dialog says what to do next");
@@ -58,7 +75,7 @@ export default async function run(s) {
     await page.getByRole("button", { name: "Cite a claim or evidence" }).click();
     await cite.waitFor();
   }
-  if (s.expect(await cite.getByText("Sources (the whole work)").isVisible().catch(() => false), "the Cite dialog offers the source as a whole work, with a page")) {
+  if (!offersFile && s.expect(await cite.getByText("Sources (the whole work)").isVisible().catch(() => false), "the Cite dialog offers the source as a whole work, with a page")) {
     await cite.getByLabel("Page for the source citation").fill("2");
     await cite.getByRole("button", { name: /^Cite Sleep and Memory/ }).click();
     await page.locator("[data-save='saved']").waitFor({ timeout: 15000 });
@@ -118,4 +135,20 @@ export default async function run(s) {
   const shown = await warn.waitFor({ timeout: 8000 }).then(() => true, () => false);
   s.expect(shown, "the citation check says the assignment asks for MLA 9 but the paper is in APA 7");
   await s.shot(page2, "citation-check-style-mismatch");
+
+  // Exports are recorded (document.exported): Next steps ticks Export from the record.
+  await b.call("export_document_dialog", { documentId: docs[0].id, format: "docx" });
+  let recorded = null;
+  for (let i = 0; i < 40 && !recorded; i++) {
+    recorded = (await b.query("provenance.timeline", { after: 0, limit: 1000 })).entries.find((e) => e.entry.event_type === "document.exported");
+    if (!recorded) await new Promise((r) => setTimeout(r, 250));
+  }
+  s.expect(!!recorded && recorded.entry.payload.format === "docx" && /^[0-9a-f]{64}$/.test(recorded.entry.payload.sha256) && !String(recorded.entry.payload.file_name).includes("/"),
+    "the Word export is in the record with its format, version and fingerprint, and only the file's name");
+  const ms = await b.query("provenance.milestones");
+  s.expect(ms.some((m) => m.kind === "first_export"), "the record's first-export milestone is there");
+  await page2.reload();
+  const exportStep = page2.locator(".fo-next-list li", { hasText: "Export" });
+  const ticked = await exportStep.getByText("Exported at least once (in the record)").waitFor({ state: "attached", timeout: 10000 }).then(() => true, () => false);
+  s.expect(ticked, "Next steps ticks Export from the record");
 }

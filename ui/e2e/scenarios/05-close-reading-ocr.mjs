@@ -1,6 +1,7 @@
 // Amara, an English literature student, close-reads a novel she only has as photographs of the
 // printed pages. She imports a page, expects Folio to read its words (OCR), and saves several
 // short quotations with their exact place, then cites them in her essay.
+import { seg, newId } from "./lib.mjs";
 export const persona = "Humanities student, close reading of a photographed book page (OCR) with many quotations";
 
 export default async function run(s) {
@@ -16,6 +17,8 @@ export default async function run(s) {
     s.limitation("a photographed page that OCR cannot read leaves the student to type the quotation as an observation");
     return;
   }
+  // The book the page comes from (so each quotation names its source).
+  const book = await b.execute((await import("./lib.mjs")).command("source.create", pid, { kind: "book", asset_id: pic.id, fields: { title: "Counting Boats", authors: [{ family: "Adeyemi", given: "Tolu" }], issued: "2019", publisher: "Harbour Press" } }));
   // Save three quotations at their exact place.
   const full = text.text;
   let saved = 0;
@@ -33,5 +36,28 @@ export default async function run(s) {
   s.expect(saved === 3, "three quotations saved from the OCR text at their exact place");
   const ev = await b.query("evidence.list", {});
   s.step(`evidence places: ${ev.map((e) => JSON.stringify(e.locator ?? e.place ?? null).slice(0, 60)).join(" | ")}`);
-  s.limitation("OCR quotations are matched to the recognised text, not to the picture: a misread letter becomes part of the 'exact' quotation unless the student checks it against the photograph (Glass Screen shows both)");
+  // R7: words cut from OCR text are "found in OCR text" until she compares them with the picture.
+  s.expect(ev.length === 3 && ev.every((e) => e.ocr === "unconfirmed"), "each OCR quotation waits to be compared with the picture");
+  const { command, doc, para } = await import("./lib.mjs");
+  const view = await s.newPaper(b, pid, "Close reading");
+  const cited = { type: "paragraph", attrs: { segmentId: seg() }, content: [{ type: "text", text: "“She counted them twice” " },
+    { type: "citation", attrs: { citationId: newId("cit"), claimId: null, evidenceIds: [ev[1].id], sourceIds: [book.id], locator: "1" } }] };
+  await s.savePaper(b, pid, view, doc(cited), []);
+  const check = await b.query("citations.check", { style: "mla9" });
+  const step3 = check.units.find((u) => u.evidence_id === ev[1].id)?.steps.find((x) => x.step === 3);
+  s.expect(step3?.status === "attention" && /OCR text/.test(step3.detail), `the citation check says it was found in the OCR text, not yet checked (“${step3?.detail}”)`);
+  const page = await s.page(b);
+  const compare = page.getByRole("button", { name: "Compare with the picture" }).first();
+  if (s.expect(await compare.waitFor({ timeout: 15000 }).then(() => true, () => false), "the evidence offers to compare the words with the picture")) {
+    await compare.click();
+    const dlg = page.getByRole("dialog", { name: "Compare with the picture" });
+    await dlg.getByRole("img").waitFor({ timeout: 15000 });
+    await s.shot(page, "ocr-compare");
+    await dlg.getByRole("button", { name: "The words match the picture" }).click();
+    await dlg.waitFor({ state: "detached", timeout: 10000 }).catch(() => {});
+  }
+  const after = await b.query("evidence.list", {});
+  s.expect(after.filter((e) => e.ocr === "matches").length === 1, "the one she compared is checked by her; the others still wait");
+  const rep = await b.execute(command("originality.check", pid, { document_id: view.summary.id })).catch((e) => ({ error: e.message }));
+  s.step(`originality check: ${rep.error ? rep.error : "queued"}`);
 }

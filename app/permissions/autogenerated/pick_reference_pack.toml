@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-pick-reference-pack"
+description = "Enables the pick_reference_pack command without any pre-configured scope."
+commands.allow = ["pick_reference_pack"]
+
+[[permission]]
+identifier = "deny-pick-reference-pack"
+description = "Denies the pick_reference_pack command without any pre-configured scope."
+commands.deny = ["pick_reference_pack"]

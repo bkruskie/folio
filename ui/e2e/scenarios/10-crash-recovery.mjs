@@ -17,7 +17,11 @@ export default async function run(s) {
   await page.keyboard.type("This paragraph was saved before the crash.");
   await page.locator("[data-save='saved']").waitFor({ timeout: 15000 });
   await page.keyboard.type(" These words were typed in the second before it.");
-  // The core dies (kill -9) while the window still has unsaved words.
+  // The core dies (kill -9) while the window still has unsaved words: well before autosave's
+  // 1.2 s pause, after the draft journal's quarter second (ADR-0052).
+  await page.waitForTimeout(500);
+  const unsaved = await page.locator("[data-save]").innerText();
+  s.expect(!/^Saved$/.test(unsaved.trim()), `the last words were not saved yet when Folio died (“${unsaved}”)`);
   b.kill9();
   await page.waitForTimeout(2500);
   const label = await page.locator("[data-save]").innerText();
@@ -41,7 +45,27 @@ export default async function run(s) {
   const paper = await b.query("document.get", { document_id: docs[0].id });
   const body = JSON.stringify(paper.body);
   s.expect(body.includes("saved before the crash"), "what was saved is there");
-  if (!body.includes("typed in the second before")) s.limitation("words typed in the last second before a crash (before autosave's pause) are lost when the whole app dies: no local draft journal yet");
+  s.expect(!body.includes("typed in the second before"), "the last words were not in the last save (the journal is what keeps them)");
+  // Reopening the paper offers the journaled words back; nothing is applied until Kofi says so.
+  await page.getByRole("tablist", { name: "Workspace" }).getByRole("tab", { name: "Paper" }).click();
+  const offer = page.locator("[data-draft-offer]");
+  const offered = await offer.waitFor({ timeout: 15000 }).then(() => true, () => false);
+  s.expect(offered, "the paper offers the words typed before Folio closed");
+  if (offered) {
+    const said = await offer.innerText();
+    s.expect(/Recover \d+ words typed before Folio closed/.test(said), `it says how many (“${said.split("\n")[0]}”)`);
+    await s.shot(page, "draft-offer");
+    await offer.getByRole("button", { name: "Recover" }).click();
+    await offer.waitFor({ state: "detached", timeout: 15000 }).catch(() => {});
+    const after = JSON.stringify((await b.query("document.get", { document_id: docs[0].id })).body);
+    s.expect(after.includes("These words were typed in the second before it."), "the last words are back after the crash");
+    const seg = (await b.query("document.get", { document_id: docs[0].id })).body.content.find((n) => JSON.stringify(n).includes("second before"));
+    const hist = seg ? await b.query("segment.history", { document_id: docs[0].id, segment_id: seg.attrs.segmentId }) : null;
+    const last = hist?.versions?.[hist.versions.length - 1];
+    s.expect(last?.origins?.some((o) => o.type === "restored" && o.draft_at), "they are recorded as restored from the journal, with its time");
+    const recorded = (await b.query("provenance.timeline", { after: 0, limit: 1000 })).entries.some((e) => e.entry.event_type === "document.draft_recovered");
+    s.expect(recorded, "the recovery is in the record (document.draft_recovered)");
+  }
 
   // A crash while a 300-page PDF is being read.
   await b.call("journey_import", { names: ["long-book.pdf"] });

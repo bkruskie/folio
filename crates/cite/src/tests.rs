@@ -734,6 +734,15 @@ fn social_posts_are_cited_with_handle_date_first_words_and_platform() {
     );
 
     // Without a handle and a date, they are reported missing, never invented.
+    // A post that ends with a full stop does not get a second one.
+    let mut dotted = post(true);
+    dotted.fields.title = Some("Reefs bleached again.".into());
+    assert!(format(CitationStyle::Mla9, &dotted)
+        .text()
+        .contains("\u{201C}Reefs bleached again.\u{201D} X,"));
+    assert!(!format(CitationStyle::Chicago17AuthorDate, &dotted)
+        .text()
+        .contains(".."));
     let mut bare = post(false);
     bare.fields.handle = None;
     bare.fields.issued = None;
@@ -746,9 +755,9 @@ fn social_posts_are_cited_with_handle_date_first_words_and_platform() {
 
     // In the text: the handle when there is no name.
     let b = Bibliography::new(CitationStyle::Apa7, &[post(false)]);
-    assert_eq!(b.in_text("sp", None, false).unwrap(), "(@reefwatch, 2024)");
+    assert_eq!(b.in_text("sp", None, false).expect("cited"), "(@reefwatch, 2024)");
     let n = Bibliography::new(CitationStyle::Chicago17Notes, &[post(true)]);
-    let note = n.note("sp", None).unwrap();
+    let note = n.note("sp", None).expect("cited");
     assert!(
         note.starts_with("Chidi Okafor (@reefwatch), \u{201C}Reef surveys"),
         "{note}"

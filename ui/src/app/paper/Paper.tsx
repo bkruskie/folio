@@ -302,19 +302,26 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
 
   // The draft journal (ADR-0052): typing is kept on disk within a quarter second. Words a crash
   // left in the journal are offered back first; the journal starts once the student has answered.
+  // Set up once per paper and version: the editor and the api are read through refs.
+  const apiRef = useRef(api);
+  apiRef.current = api;
+  const viewRef = useRef(view);
   useEffect(() => {
-    if (!api.journal || !api.clearDraft || readOnly) return;
-    const savedIds = new Set(((view.body as { content?: { attrs?: { segmentId?: string } }[] }).content ?? []).map((b) => b.attrs?.segmentId ?? ""));
-    const j = new DraftJournal(view.summary.id, view.summary.revision, editor.state.doc, savedIds,
-      (w) => api.journal!(projectId, w), (n) => api.clearDraft!(projectId, view.summary.id, n),
+    const a = apiRef.current;
+    const ed = editorRef.current;
+    const v = viewRef.current;
+    if (!a.journal || !a.clearDraft || readOnly || !ed) return;
+    const savedIds = new Set(((v.body as { content?: { attrs?: { segmentId?: string } }[] }).content ?? []).map((b) => b.attrs?.segmentId ?? ""));
+    const j = new DraftJournal(v.summary.id, v.summary.revision, ed.state.doc, savedIds,
+      (w) => apiRef.current.journal!(projectId, w), (n) => apiRef.current.clearDraft!(projectId, v.summary.id, n),
       () => (editorRef.current ? { doc: editorRef.current.state.doc, origins: pendingOrigins(editorRef.current) } : null));
     journalRef.current = j;
     let live = true;
     const start = () => { if (live) j.enabled = true; };
-    if (api.draftPending) api.draftPending(view.summary.id).then((o) => { if (!live) return; if (o) setOffer(o); else start(); }, start);
+    if (a.draftPending) a.draftPending(v.summary.id).then((o) => { if (!live) return; if (o) setOffer(o); else start(); }, start);
     else start();
-    return () => { live = false; j.dispose(); journalRef.current = null; };
-  }, [api, editor, projectId, view.summary.id, view.summary.revision, view.body, readOnly]);
+    return () => { live = false; j.dispose(); if (journalRef.current === j) journalRef.current = null; };
+  }, [projectId, view.summary.id, view.summary.revision, readOnly]);
   const recoverDraft = async () => {
     if (!api.recoverDraft) return;
     try { await saver.flush(); onReplaced(await api.recoverDraft(projectId, summary.current)); setOffer(null); } catch (e) { onProblem(e); }

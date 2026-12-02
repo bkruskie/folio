@@ -353,7 +353,7 @@ mod tests {
             blocks: vec![p("seg_c", "Three words here."), p("seg_a", "One more.")],
             origins: vec![],
         };
-        let body = reconstruct(&base, &e).unwrap();
+        let body = reconstruct(&base, &e).expect("test");
         let texts: Vec<String> = crate::documents::text_segments(&body)
             .into_iter()
             .map(|(_, t)| t)
@@ -365,12 +365,12 @@ mod tests {
         };
         assert!(reconstruct(&base, &missing).is_err());
 
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().expect("test");
         let path = dir.path().join("j.jsonl");
-        let mut text = serde_json::to_string(&e).unwrap();
+        let mut text = serde_json::to_string(&e).expect("test");
         text.push('\n');
         text.push_str("{\"document_id\":\"doc_x\",\"base_rev");
-        fs::write(&path, text).unwrap();
+        fs::write(&path, text).expect("test");
         assert_eq!(latest(&path), Some(e));
     }
 
@@ -386,7 +386,7 @@ mod tests {
 
     #[test]
     fn the_writer_appends_syncs_compacts_and_clears_only_what_was_saved() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().expect("test");
         let doc: Id<kinds::Document> = Id::new();
         let mut w = DraftWriter::new();
         let write = |seq: u64, text: &str| DraftJournalWrite {
@@ -397,22 +397,22 @@ mod tests {
             blocks: vec![p("seg_a", text)],
             origins: vec![],
         };
-        w.append(dir.path(), &write(1, "first"), 10).unwrap();
-        w.append(dir.path(), &write(2, "second"), 11).unwrap();
+        w.append(dir.path(), &write(1, "first"), 10).expect("test");
+        w.append(dir.path(), &write(2, "second"), 11).expect("test");
         assert_eq!(w.sync(), 1);
         assert_eq!(w.sync(), 0);
         let path = journal_path(dir.path(), doc);
-        assert_eq!(latest(&path).unwrap().seq, 2);
-        assert_eq!(fs::read_to_string(&path).unwrap().lines().count(), 2);
+        assert_eq!(latest(&path).expect("test").seq, 2);
+        assert_eq!(fs::read_to_string(&path).expect("test").lines().count(), 2);
         // Saved through 1 only: the journal stays.
         assert!(!w.clear(dir.path(), doc, 1));
         assert!(path.exists());
         // A long journal is rewritten as its last entry.
         let big = "word ".repeat(70_000);
-        w.append(dir.path(), &write(3, &big), 12).unwrap();
-        w.append(dir.path(), &write(4, "short"), 13).unwrap();
-        assert_eq!(fs::read_to_string(&path).unwrap().lines().count(), 1);
-        assert_eq!(latest(&path).unwrap().seq, 4);
+        w.append(dir.path(), &write(3, &big), 12).expect("test");
+        w.append(dir.path(), &write(4, "short"), 13).expect("test");
+        assert_eq!(fs::read_to_string(&path).expect("test").lines().count(), 1);
+        assert_eq!(latest(&path).expect("test").seq, 4);
         assert!(w.clear(dir.path(), doc, 4));
         assert!(!path.exists());
     }

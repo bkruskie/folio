@@ -1158,9 +1158,9 @@ fn a_social_post_is_user_generated_and_any_source_can_be_marked_contested() {
             [],
             |r| r.get(0),
         )
-        .unwrap();
+        .expect("ok");
     assert_eq!(n, 1);
-    let all = research::marks_by_source(fx.conn()).unwrap();
+    let all = research::marks_by_source(fx.conn()).expect("ok");
     assert_eq!(all.len(), 2);
     // The assistant cannot mark a source.
     assert!(fx
@@ -1184,11 +1184,11 @@ fn a_quotation_from_ocr_text_waits_for_the_student_to_compare_it_with_the_pictur
             "UPDATE assets SET text_origin = 'ocr' WHERE id = ?1",
             [asset.to_string()],
         )
-        .unwrap();
+        .expect("ok");
     let id = fx.evidence(asset, body, "the old harbour wall", "quote");
-    let e = research::evidence_item(fx.conn(), id.parse().unwrap())
-        .unwrap()
-        .unwrap();
+    let e = research::evidence_item(fx.conn(), id.parse().expect("ok"))
+        .expect("ok")
+        .expect("ok");
     assert_eq!(e.ocr, Some(csm::OcrCheck::Unconfirmed));
     let v = fx
         .run(
@@ -1207,9 +1207,9 @@ fn a_quotation_from_ocr_text_waits_for_the_student_to_compare_it_with_the_pictur
         "typed by someone",
         "quote",
     );
-    let pe = research::evidence_item(fx.conn(), pid.parse().unwrap())
-        .unwrap()
-        .unwrap();
+    let pe = research::evidence_item(fx.conn(), pid.parse().expect("ok"))
+        .expect("ok")
+        .expect("ok");
     assert_eq!(pe.ocr, None);
     assert!(fx
         .run(
