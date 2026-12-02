@@ -3,24 +3,31 @@
 //! Deterministic and fully offline: the same text and settings always give the same issues, and
 //! nothing leaves the computer. Two passes:
 //!
-//! * **Fast** (every keystroke pause): Folio's own rules — spelling against Harper's bundled
-//!   English dictionary plus the project's words, grammar, punctuation, academic style,
-//!   readability and evidence checks — per passage, cached by the passage's text, then the
-//!   paper-wide consistency checks.
-//! * **Deep** (asked for after the fast pass answers): Harper's grammar rules
-//!   ([harper-core](https://github.com/automattic/harper), Apache-2.0), also per passage and cached.
+//! * **Fast** (every keystroke pause): Folio's own engine — its tokenizer, sentence splitter,
+//!   part-of-speech tagger, grammar rules and word list (SCOWL, see `data/`) plus the project's
+//!   words, punctuation, academic style, readability and evidence checks — per passage, cached by
+//!   the passage's text, then the paper-wide consistency checks.
+//! * **Deep** (optional, cargo feature `harper`, asked for after the fast pass answers): Harper's
+//!   grammar rules ([harper-core](https://github.com/automattic/harper), Apache-2.0), also per
+//!   passage and cached; with Harper chosen, spelling uses Harper's dictionary too.
+//!   [`Engine::Own`] (or turning off [`HARPER_SWITCH`] for a paper) uses Folio's engine alone.
 //!
 //! Quoted words are never corrected: any issue inside a quotation (or a block quotation) is
 //! dropped unless the rule is about the quotation itself. Fixes are only ever suggestions; the
 //! student applies them.
 
 mod catalog;
+#[cfg(feature = "harper")]
 mod deep;
 mod document;
+mod grammar;
+mod lexicon;
 mod lists;
 mod readability;
 mod rules;
+mod sound;
 mod spell;
+mod tagger;
 mod text;
 
 use std::collections::{HashMap, HashSet};
@@ -32,15 +39,21 @@ use csm::{
     DocumentStyle, ParagraphStats, WritingBlockKind, WritingCategory, WritingDialect, WritingIssue,
     WritingReport, WritingRuleInfo, WritingSegment, WritingSeverity,
 };
-use harper_core::spell::FstDictionary;
 use sha2::{Digest, Sha256};
 
 pub use catalog::{Rule, RULES};
 pub use text::{CITE, NOTE};
 
-/// The engine named in reports.
+/// The engine named in reports when Harper is used too.
 pub const ENGINE: &str =
     "Folio writing rules with Harper 3.2.0 (dictionary and grammar rules, Apache-2.0), on this computer";
+/// The engine named in reports when Folio's own engine works alone.
+pub const ENGINE_OWN: &str =
+    "Folio's own writing engine (its grammar rules and the SCOWL English word list), on this computer";
+
+/// The per-paper switch (a rule id for `writing.rule.set`): turned off, Folio's own engine checks
+/// the paper alone, without Harper's dictionary and grammar rules.
+pub const HARPER_SWITCH: &str = "harper_engine";
 
 /// One thing found, in char offsets of the passage.
 #[derive(Debug, Clone, Default)]
@@ -50,13 +63,37 @@ pub struct Found {
     pub rule: String,
     pub message: String,
     pub suggestions: Vec<String>,
-    /// Harper's kind, for Harper's rules.
-    pub harper_kind: Option<harper_core::linting::LintKind>,
+    /// Category and severity given by another engine (Harper's rules), not Folio's catalogue.
+    pub external: Option<(WritingCategory, WritingSeverity)>,
+}
+
+/// Whether Harper's crates are compiled in (cargo feature `harper`).
+pub const HARPER: bool = cfg!(feature = "harper");
+
+/// Which engines check the paper.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Engine {
+    /// Folio's own engine only: its tokenizer, tagger, grammar rules and word list.
+    Own,
+    /// Folio's own engine, with Harper's dictionary for spelling and Harper's grammar rules as a
+    /// second ("deep") pass. Falls back to [`Engine::Own`] when the `harper` feature is off.
+    WithHarper,
+}
+
+impl Default for Engine {
+    fn default() -> Self {
+        if HARPER {
+            Engine::WithHarper
+        } else {
+            Engine::Own
+        }
+    }
 }
 
 /// What the student chose for this paper and project.
 #[derive(Debug, Clone, Default)]
 pub struct Options {
+    pub engine: Engine,
     pub style: DocumentStyle,
     pub dialect: WritingDialect,
     /// The project's dictionary, lower case: the student's words and words from the sources.
@@ -68,6 +105,15 @@ pub struct Options {
 }
 
 impl Options {
+    /// The engine after the paper's own switch.
+    pub fn effective_engine(&self) -> Engine {
+        if !HARPER || self.rules_off.contains(HARPER_SWITCH) {
+            Engine::Own
+        } else {
+            self.engine
+        }
+    }
+
     fn enabled(&self, rule: &str) -> bool {
         if self.rules_off.contains(rule) {
             return false;
@@ -89,9 +135,13 @@ struct SegResult {
 const CACHE_MAX: usize = 20_000;
 
 pub struct Checker {
-    dict: Arc<FstDictionary>,
+    own: spell::Own,
+    #[cfg(feature = "harper")]
+    harper: spell::harper::HarperDict,
+    #[cfg(feature = "harper")]
     deep: deep::Deep,
     fast_cache: Mutex<HashMap<u64, Arc<SegResult>>>,
+    #[cfg_attr(not(feature = "harper"), allow(dead_code))]
     deep_cache: Mutex<HashMap<u64, Arc<Vec<Found>>>>,
 }
 
@@ -137,10 +187,14 @@ impl Default for Checker {
 
 impl Checker {
     pub fn new() -> Checker {
-        let dict = FstDictionary::curated();
+        #[cfg(feature = "harper")]
+        let dict = harper_core::spell::FstDictionary::curated();
         Checker {
+            own: spell::Own::get(),
+            #[cfg(feature = "harper")]
             deep: deep::Deep::new(dict.clone()),
-            dict,
+            #[cfg(feature = "harper")]
+            harper: spell::harper::HarperDict(dict),
             fast_cache: Mutex::new(HashMap::new()),
             deep_cache: Mutex::new(HashMap::new()),
         }
@@ -161,13 +215,23 @@ impl Checker {
             text: "Folio checks this sentence once at start-up.".into(),
         };
         let _ = c.check(std::slice::from_ref(&seg), &Options::default(), true);
+        #[cfg(feature = "harper")]
         let _ = c.deep.description("SpellCheck");
     }
 
-    /// Whether a word is in the bundled dictionary (any capitalisation).
+    /// Whether a word is in Folio's own word list (any capitalisation).
     pub fn knows(&self, word: &str) -> bool {
-        use harper_core::spell::Dictionary;
-        self.dict.contains_word_str(word)
+        use spell::Dict;
+        self.own.contains(word) || self.own.contains(&word.to_lowercase())
+    }
+
+    fn dict(&self, engine: Engine) -> &dyn spell::Dict {
+        #[cfg(feature = "harper")]
+        if engine == Engine::WithHarper {
+            return &self.harper;
+        }
+        let _ = engine;
+        &self.own
     }
 
     /// Information about a rule, Folio's or Harper's.
@@ -175,6 +239,19 @@ impl Checker {
         if let Some(r) = catalog::rule(id) {
             return Some(r.info(style));
         }
+        if id == HARPER_SWITCH && HARPER {
+            return Some(harper_switch_info());
+        }
+        self.harper_rule_info(id)
+    }
+
+    #[cfg(not(feature = "harper"))]
+    fn harper_rule_info(&self, _id: &str) -> Option<WritingRuleInfo> {
+        None
+    }
+
+    #[cfg(feature = "harper")]
+    fn harper_rule_info(&self, id: &str) -> Option<WritingRuleInfo> {
         let key = id.strip_prefix("harper:")?;
         let explanation = self.deep.description(key)?;
         Some(WritingRuleInfo {
@@ -190,7 +267,9 @@ impl Checker {
     }
 
     fn segment(&self, s: &WritingSegment, opts: &Options, wfp: u64) -> (Arc<SegResult>, bool) {
+        let engine = opts.effective_engine();
         let key = hash_of(&[
+            &(engine == Engine::Own),
             &s.text,
             &s.kind,
             &s.level,
@@ -213,7 +292,7 @@ impl Checker {
         let mut found = cx.out;
         let mut dialect_words = Vec::new();
         if !matches!(s.kind, WritingBlockKind::Blockquote) {
-            spell::check(&t, &self.dict, &opts.words, &mut found, &mut dialect_words);
+            spell::check(&t, self.dict(engine), &opts.words, &mut found, &mut dialect_words);
         }
         let stats = matches!(s.kind, WritingBlockKind::Paragraph | WritingBlockKind::ListItem)
             .then(|| readability::run(&t, &s.segment_id, &mut found));
@@ -232,6 +311,92 @@ impl Checker {
             c.insert(key, r.clone());
         }
         (r, false)
+    }
+
+    #[cfg(feature = "harper")]
+    fn deep_pass(
+        &self,
+        segments: &[WritingSegment],
+        results: &[Arc<SegResult>],
+        resolved: WritingDialect,
+        deep_found: &mut [Arc<Vec<Found>>],
+    ) {
+        let hdialect = if resolved == WritingDialect::Uk {
+            harper_core::Dialect::British
+        } else {
+            harper_core::Dialect::American
+        };
+        let mut todo: Vec<(usize, u64)> = Vec::new();
+        for (i, s) in segments.iter().enumerate() {
+            if !matches!(
+                s.kind,
+                WritingBlockKind::Paragraph | WritingBlockKind::ListItem | WritingBlockKind::Caption
+            ) {
+                continue;
+            }
+            let key = hash_of(&[&s.text, &(hdialect as u8)]);
+            match self.deep_cache.lock().ok().and_then(|c| c.get(&key).cloned()) {
+                Some(r) => deep_found[i] = r,
+                None => todo.push((i, key)),
+            }
+        }
+        let texts: Vec<&[char]> = todo
+            .iter()
+            .map(|(i, _)| results[*i].text.chars.as_slice())
+            .collect();
+        let out = self.deep.check(&texts, hdialect);
+        if let Ok(mut c) = self.deep_cache.lock() {
+            if c.len() > CACHE_MAX {
+                c.clear();
+            }
+            for ((i, key), f) in todo.iter().zip(out) {
+                let f = Arc::new(f);
+                c.insert(*key, f.clone());
+                deep_found[*i] = f;
+            }
+        }
+    }
+
+    /// Harper alone on these passages (its dictionary and its grammar rules, none of Folio's
+    /// rules): for measuring the engines against each other (`tests/grammar_compare.rs`).
+    /// Empty when Harper is not compiled in.
+    #[doc(hidden)]
+    pub fn harper_only(&self, segments: &[WritingSegment], opts: &Options) -> Vec<WritingIssue> {
+        #[cfg_attr(not(feature = "harper"), allow(unused_mut))]
+        let mut issues = Vec::new();
+        #[cfg(feature = "harper")]
+        for s in segments {
+            let t = text::Text::new(&s.text);
+            let mut found = Vec::new();
+            spell::check(&t, &self.harper, &opts.words, &mut found, &mut Vec::new());
+            let hd = if opts.dialect == WritingDialect::Uk {
+                harper_core::Dialect::British
+            } else {
+                harper_core::Dialect::American
+            };
+            found.extend(self.deep.check(&[t.chars.as_slice()], hd).into_iter().flatten());
+            let utf16 = text::utf16_offsets(&t.chars);
+            for f in finish(&t, s, found) {
+                let (category, severity) = f
+                    .external
+                    .unwrap_or((WritingCategory::Spelling, WritingSeverity::Error));
+                issues.push(WritingIssue {
+                    key: String::new(),
+                    segment_id: s.segment_id.clone(),
+                    start: utf16[f.start.min(t.chars.len())],
+                    end: utf16[f.end.min(t.chars.len())],
+                    flagged: t.slice(f.start, f.end),
+                    rule: f.rule,
+                    category,
+                    severity,
+                    message: f.message,
+                    suggestions: f.suggestions,
+                });
+            }
+        }
+        #[cfg(not(feature = "harper"))]
+        let _ = (segments, opts);
+        issues
     }
 
     /// Check a paper's passages, in paper order.
@@ -260,45 +425,14 @@ impl Checker {
         let paper = document::run(&segs, opts.style, opts.dialect, resolved);
 
         // The deeper pass: body text only, cached per passage text and variety.
+        #[cfg_attr(not(feature = "harper"), allow(unused_mut))]
         let mut deep_found: Vec<Arc<Vec<Found>>> =
             (0..segments.len()).map(|_| Arc::new(Vec::new())).collect();
-        if deep {
-            let hdialect = if resolved == WritingDialect::Uk {
-                harper_core::Dialect::British
-            } else {
-                harper_core::Dialect::American
-            };
-            let mut todo: Vec<(usize, u64)> = Vec::new();
-            for (i, s) in segments.iter().enumerate() {
-                if !matches!(
-                    s.kind,
-                    WritingBlockKind::Paragraph | WritingBlockKind::ListItem | WritingBlockKind::Caption
-                ) {
-                    continue;
-                }
-                let key = hash_of(&[&s.text, &(hdialect as u8)]);
-                match self.deep_cache.lock().ok().and_then(|c| c.get(&key).cloned()) {
-                    Some(r) => deep_found[i] = r,
-                    None => todo.push((i, key)),
-                }
-            }
-            let texts: Vec<&[char]> = todo
-                .iter()
-                .map(|(i, _)| results[*i].text.chars.as_slice())
-                .collect();
-            let out = self.deep.check(&texts, hdialect);
-            if let Ok(mut c) = self.deep_cache.lock() {
-                if c.len() > CACHE_MAX {
-                    c.clear();
-                }
-                for ((i, key), f) in todo.iter().zip(out) {
-                    let f = Arc::new(f);
-                    c.insert(*key, f.clone());
-                    deep_found[*i] = f;
-                }
-            }
+        let engine = opts.effective_engine();
+        #[cfg(feature = "harper")]
+        if deep && engine == Engine::WithHarper {
+            self.deep_pass(segments, &results, resolved, &mut deep_found);
         }
-
         let uk = resolved == WritingDialect::Uk;
         let mut issues = Vec::new();
         let mut hidden = 0u32;
@@ -329,8 +463,8 @@ impl Checker {
                     hidden += 1;
                     continue;
                 }
-                let (category, severity) = match f.harper_kind {
-                    Some(k) => catalog::harper_kind(k),
+                let (category, severity) = match f.external {
+                    Some(k) => k,
                     None => match catalog::rule(&f.rule) {
                         Some(r) => (r.category, r.severity),
                         None => continue,
@@ -377,12 +511,12 @@ impl Checker {
             rules,
             style: opts.style,
             dialect: resolved,
-            deep,
+            deep: deep && engine == Engine::WithHarper,
             checked: segments.len() as u32 - reused,
             reused,
             elapsed_ms: started.elapsed().as_millis().min(u32::MAX as u128) as u32,
             hidden,
-            engine: ENGINE.into(),
+            engine: if engine == Engine::Own { ENGINE_OWN } else { ENGINE }.into(),
         }
     }
 }
@@ -400,7 +534,7 @@ fn finish(t: &text::Text, s: &WritingSegment, mut all: Vec<Found>) -> Vec<Found>
         !t.in_quote(f.start, f.end)
     });
     let priority = |f: &Found| -> u8 {
-        if f.harper_kind.is_some() {
+        if f.external.is_some() {
             return 9;
         }
         match catalog::rule(&f.rule).map(|r| r.category) {
@@ -430,6 +564,7 @@ fn finish(t: &text::Text, s: &WritingSegment, mut all: Vec<Found>) -> Vec<Found>
     out
 }
 
+#[cfg(feature = "harper")]
 fn split_camel(s: &str) -> String {
     let mut out = String::new();
     for (i, c) in s.chars().enumerate() {
@@ -443,9 +578,27 @@ fn split_camel(s: &str) -> String {
     out
 }
 
-/// Every Folio rule, for the settings list.
+/// Every Folio rule, for the settings list (and, with Harper compiled in, the switch that turns
+/// Harper's second opinion off for a paper).
 pub fn catalogue(style: DocumentStyle) -> Vec<WritingRuleInfo> {
-    RULES.iter().map(|r| r.info(style)).collect()
+    let mut v: Vec<WritingRuleInfo> = RULES.iter().map(|r| r.info(style)).collect();
+    if HARPER {
+        v.push(harper_switch_info());
+    }
+    v
+}
+
+fn harper_switch_info() -> WritingRuleInfo {
+    WritingRuleInfo {
+        id: HARPER_SWITCH.into(),
+        category: WritingCategory::Grammar,
+        severity: WritingSeverity::Suggestion,
+        title: "Harper's second opinion".into(),
+        explanation: "Also use Harper (an open-source grammar checker, run on this computer): its dictionary for spelling and its grammar rules after Folio's. Turned off, Folio's own engine checks this paper alone.".into(),
+        why: "Two engines catch more slips; one engine gives fewer, more predictable notes. Either way every change is yours.".into(),
+        default_on: true,
+        engine: "harper".into(),
+    }
 }
 
 /// Words worth accepting from a project's source texts: words that appear at least twice, or

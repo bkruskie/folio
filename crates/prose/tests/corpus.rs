@@ -88,6 +88,13 @@ const POSITIVE: &[(&str, &str, &str)] = &[
     ("quote_uncited", "The report called the response \"a failure of planning at every level\" and moved on.", "\"a failure of planning at every level\""),
     ("typed_citation", "Sleep improves memory (Walker, 2017).", "(Walker, 2017)"),
     ("ampersand", "Smith & Lee (2020) found a similar effect.", "&"),
+    ("there_their", "The authors defend there method in the appendix.", "there"),
+    ("your_youre", "Cite every source in you're reference list.", "you're"),
+    ("verb_form", "The committee has wrote to every school.", "wrote"),
+    ("article", "She is student at the university.", "is student"),
+    ("pronoun_number", "The universities changed its admission rules.", "its"),
+    ("double_negative", "The authors didn't find no evidence of bias.", "didn't find no"),
+    ("confusable", "Students may loose marks for late submission.", "loose"),
 ];
 
 /// (rule, text): the rule must not flag anything here.
@@ -156,6 +163,16 @@ const NEGATIVE: &[(&str, &str)] = &[
         "The survey (n = 120) ran for two weeks in (late) 2019.",
     ),
     ("ampersand", "Similar effects were found (Smith & Lee, 2020)."),
+    ("there_their", "There are three reasons for this decline."),
+    ("your_youre", "If you are a new student, your tutor will explain."),
+    ("verb_form", "The committee has written to every school."),
+    ("article", "She is a student at the university."),
+    (
+        "pronoun_number",
+        "The universities changed their admission rules.",
+    ),
+    ("double_negative", "The authors found no evidence of bias."),
+    ("confusable", "Students may lose marks for late submission."),
 ];
 
 #[test]
@@ -477,6 +494,7 @@ fn readability_is_information() {
     assert!(r.paragraphs[0].grade_level.is_some());
 }
 
+#[cfg(feature = "harper")]
 #[test]
 fn deep_pass_adds_harper_grammar_without_duplicates() {
     let o = opts(DocumentStyle::Apa7, WritingDialect::Us);
@@ -634,10 +652,68 @@ fn a_5000_word_paper_is_checked_in_under_300_ms() {
     let r2 = checker.check(&edited, &o, false);
     assert_eq!(r2.checked, 1);
     assert!(r2.elapsed_ms < 50, "incremental check took {} ms", r2.elapsed_ms);
-    // The deep pass after one edit reuses every other paragraph's result.
+    // The deep pass (Harper's) after one edit reuses every other paragraph's result.
+    if !prose::HARPER {
+        return;
+    }
     let _ = checker.check(&segs, &o, true);
     let t = std::time::Instant::now();
     let r3 = checker.check(&edited, &o, true);
     assert!(r3.deep);
     eprintln!("deep pass, one paragraph changed: {} ms", t.elapsed().as_millis());
+}
+
+#[test]
+fn folios_own_engine_checks_5000_words_in_under_300_ms() {
+    Checker::warm();
+    let clean = paper(5000);
+    let o = Options {
+        engine: prose::Engine::Own,
+        ..opts(DocumentStyle::Apa7, WritingDialect::Auto)
+    };
+    let r = Checker::new().check(&clean, &o, true);
+    eprintln!("own engine, 5,000 clean words: {} ms", r.elapsed_ms);
+    assert!(r.elapsed_ms < 300, "own engine took {} ms", r.elapsed_ms);
+    let mut segs = clean;
+    // Twenty slips that need spelling suggestions and grammar notes.
+    for (n, s) in segs.iter_mut().enumerate().take(20) {
+        s.text.push_str(if n % 2 == 0 {
+            " The resluts was recieved by the comittee."
+        } else {
+            " Their are less studies then expected, it is unclear weather they matter."
+        });
+    }
+    let checker = Checker::new(); // a cold cache (the word list is shared and already loaded)
+    let r = checker.check(&segs, &o, true);
+    assert_eq!(r.reused, 0);
+    assert!(!r.deep, "Folio's own engine has no separate deep pass");
+    assert_eq!(r.engine, prose::ENGINE_OWN);
+    assert!(r
+        .issues
+        .iter()
+        .any(|i| i.rule == "spelling" && i.suggestions.first().is_some_and(|s| s == "results")));
+    assert!(r.issues.iter().any(|i| i.rule == "there_their"));
+    assert!(
+        r.elapsed_ms < 300,
+        "own engine took {} ms for {} passages",
+        r.elapsed_ms,
+        segs.len()
+    );
+    eprintln!("own engine, 5,000 words with 20 slips: {} ms", r.elapsed_ms);
+}
+
+#[test]
+fn the_paper_switch_turns_harper_off() {
+    let mut o = opts(DocumentStyle::Apa7, WritingDialect::Us);
+    o.rules_off.insert(prose::HARPER_SWITCH.into());
+    assert_eq!(o.effective_engine(), prose::Engine::Own);
+    let r = Checker::shared().check(
+        &[seg(1, K::Paragraph, "He go to the meeting every week.")],
+        &o,
+        true,
+    );
+    assert_eq!(r.engine, prose::ENGINE_OWN);
+    assert!(r.issues.iter().all(|i| !i.rule.starts_with("harper:")));
+    let all = prose::catalogue(DocumentStyle::Apa7);
+    assert_eq!(all.iter().any(|r| r.id == prose::HARPER_SWITCH), prose::HARPER);
 }

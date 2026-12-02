@@ -12,7 +12,8 @@ ignore = [
   # no `ZipStreamReader`, and zip's AES and legacy (Shrink/Reduce/Implode) features are not
   # compiled. None of these advisories is reachable. Accepted by the owner 2026-12-02, with the
   # direction to grow Folio's own grammar rules so the writing checker does not depend on harper
-  # long term. Revisit when harper-core moves to a fixed zip.
+  # long term. Revisit when harper-core moves to a fixed zip. Harper is now an optional cargo
+  # feature of `prose` (ADR-0050, default on); dropping the feature removes zip 8.6 and these entries.
   { id = "RUSTSEC-2026-0367", reason = "zip extract(): not called (harper reads by index only)" },
   { id = "RUSTSEC-2026-0368", reason = "zip extract() symlinks: not called" },
   { id = "RUSTSEC-2026-0369", reason = "zip extract() permissions via symlinks: not called" },

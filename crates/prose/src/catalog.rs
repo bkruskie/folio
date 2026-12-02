@@ -108,8 +108,8 @@ pub const RULES: &[Rule] = &[
     r("affect_effect", C::Grammar, S::Error, "Affect or effect",
       "As a noun meaning a result, the word is usually \"effect\" (an effect on, the effect of).",
       "Precise word choice matters when you report what a study found; \"affect\" as a noun is a technical term in psychology."),
-    r("less_fewer", C::Grammar, S::Suggestion, "Less or fewer",
-      "Formal writing uses \"fewer\" for things you can count (fewer participants) and \"less\" for amounts (less time).",
+    r("less_fewer", C::Grammar, S::Suggestion, "Less or fewer, amount or number",
+      "Formal writing uses \"fewer\", \"many\" and \"number\" for things you can count (fewer participants, a number of studies) and \"less\", \"much\" and \"amount\" for amounts (less time, an amount of funding).",
       "Readers of academic work, and many style guides, expect the distinction to be kept."),
     r("comma_splice", C::Grammar, S::Suggestion, "Comma splice",
       "Two complete sentences are joined only by a comma. Use a full stop, a semicolon, or a joining word (and, but, because).",
@@ -120,6 +120,27 @@ pub const RULES: &[Rule] = &[
     r("fragment", C::Grammar, S::Suggestion, "Possible sentence fragment",
       "This starts like a dependent clause (Because…, Although…, Such as…) but has no main clause to complete it.",
       "A fragment leaves the reader waiting for the rest of the thought; attach it to the sentence before or after, or finish it."),
+    r("there_their", C::Grammar, S::Error, "There, their or they're",
+      "\"Their\" shows possession (their results), \"there\" says where or that something exists (there are), and \"they're\" means \"they are\".",
+      "These sound alike but mean different things; a reader stops when the wrong one appears."),
+    r("your_youre", C::Grammar, S::Error, "Your or you're",
+      "\"Your\" shows possession (your sources); \"you're\" means \"you are\".",
+      "A slip between them is one of the most noticed errors in writing."),
+    r("verb_form", C::Grammar, S::Error, "Verb form",
+      "The verb's form does not fit the word before it: after \"can\", \"should\", \"did not\" use the base form (can study); after \"has\" or \"was\" the participle (has written, was given).",
+      "A wrong verb form makes the sentence ungrammatical and can blur when or whether something happened."),
+    r("article", C::Grammar, S::Suggestion, "A, an or the",
+      "An article is missing or not needed: a singular countable noun usually needs one (is a student), uncountable nouns take none (advice, information, evidence).",
+      "Articles tell the reader whether you mean one thing, any thing or a known thing; slips here are common and noticeable."),
+    r("pronoun_number", C::Grammar, S::Suggestion, "Pronoun and noun number",
+      "A pronoun does not match the noun it refers to in number (the universities changed its rules).",
+      "A mismatched pronoun makes the reader search for what it refers to."),
+    r("double_negative", C::Grammar, S::Error, "Double negative",
+      "Two negative words in one clause (not… no, can't hardly) cancel each other out in formal English.",
+      "In academic writing a double negative can say the opposite of what you mean."),
+    r("confusable", C::Grammar, S::Error, "Commonly confused words",
+      "A word that is easily confused with another that sounds or looks alike (lose/loose, principle/principal, whether/weather, cite/site).",
+      "The wrong word changes the meaning, and spelling checks cannot catch it because both are real words."),
     // Punctuation and spacing
     r("double_space", C::Punctuation, S::Error, "Extra spaces",
       "There is more than one space here.",
@@ -244,6 +265,7 @@ pub fn rule(id: &str) -> Option<&'static Rule> {
 }
 
 /// The category and severity Folio gives a Harper rule, from Harper's own kind.
+#[cfg(feature = "harper")]
 pub fn harper_kind(kind: harper_core::linting::LintKind) -> (C, S) {
     use harper_core::linting::LintKind as K;
     match kind {

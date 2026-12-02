@@ -7,9 +7,15 @@ license.workspace = true
 rust-version.workspace = true
 description = "Folio's writing checker: deterministic, offline spelling, grammar, academic style, consistency, readability and evidence checks."
 
+[features]
+default = ["harper"]
+# Harper (Automattic, Apache-2.0) as a second opinion: its dictionary for spelling and its grammar
+# rules as the deep pass. Folio's own engine works without it (ADR-0050).
+harper = ["dep:harper-core"]
+
 [dependencies]
 csm = { path = "../csm" }
-harper-core = { version = "=3.2.0", default-features = false, features = ["concurrent"] }
+harper-core = { version = "=3.2.0", default-features = false, features = ["concurrent"], optional = true }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true

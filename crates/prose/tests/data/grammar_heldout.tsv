@@ -1,0 +1,171 @@
+# Held-out corpus: written after Folio's rules were tuned on grammar_corpus.tsv and never used to
+# tune them. Same format. Its numbers are the fairer estimate of how the engine does on new text.
+spelling	sufficent	The evidence was not sufficent to support the claim.
+spelling	experiance	Prior teaching experiance predicted retention.
+spelling	knowlege	The test measured knowlege of basic statistics.
+spelling	relevent	Only relevent studies were included in the review.
+spelling	thier	The nurses described thier working conditions.
+spelling	tommorow	The workshop was moved to tommorow afternoon.
+spelling	foriegn	Many foriegn students lived off campus.
+spelling	acheive	Few schools managed to acheive the national target.
+spelling	existance	The report questioned the existance of a single cause.
+spelling	persistant	Persistant absence was defined as missing ten percent of sessions.
+agreement	were	The survey of local businesses were completed in June.
+agreement	has	The hospitals has reduced waiting times.
+agreement	shows	The interviews shows a mixed picture.
+agreement	is	The causes of the decline is still debated.
+agreement	support	This finding support the second hypothesis.
+agreement	have	The minister have resigned after the report.
+agreement	was	Several studies was excluded from the analysis.
+agreement	depend	The outcome depend on the quality of teaching.
+a_an	a	The authors propose a innovative method.
+a_an	an	Each participant wore an heart-rate monitor.
+a_an	a	The interview lasted about a hour.
+a_an	an	The council commissioned an university study.
+a_an	a	It was a honest attempt to measure change.
+a_an	an	The researchers used an European dataset.
+its_its	Its	Its unlikely that the trend will reverse.
+its_its	it's	The charity explained it's priorities in a report.
+its_its	its	The theory is popular, but its rarely tested.
+its_its	it's	The town expanded it's library in 2015.
+its_its	Its	Its been difficult to recruit older participants.
+there_their	their	Their is little evidence for this claim.
+there_their	there	The pupils left there coats in the hall.
+there_their	they're	Nurses said they're shifts were too long.
+there_their	their	Researchers agree that their will be further delays.
+there_their	there	The firms reported there profits each quarter.
+your_youre	your	If your unsure, ask the librarian.
+your_youre	you're	Save you're work regularly.
+your_youre	your	Check whether your eligible for the grant.
+your_youre	you're	Note you're sources as you read.
+then_than	then	The cost was higher then expected.
+then_than	then	Older pupils read faster then younger ones.
+then_than	than	The samples were frozen, than they were sent to the laboratory.
+then_than	then	Fewer men then women applied for the course.
+then_than	then	The new estimate is lower then the old one.
+affect_effect	affect	The drug had no affect on blood pressure.
+affect_effect	effect	Noise can effect sleep quality.
+affect_effect	effected	Rural areas were effected by the floods.
+affect_effect	affect	The overall affect was modest.
+affect_effect	effect	Changes in diet effect weight over time.
+repeated_word	the the	Participants completed the the second questionnaire.
+repeated_word	with with	The scores correlated with with income.
+repeated_word	are are	The results are are robust to other specifications.
+repeated_word	on on	The report focuses on on primary schools.
+article	is teacher	He is teacher at a rural school.
+article	an advice	The leaflet gave an advice on healthy eating.
+article	The most	The most of the respondents agreed.
+article	difficult decision	It was difficult decision for the committee.
+article	an equipment	The lab bought an equipment for testing water.
+verb_form	took	The process has took several months.
+verb_form	improves	The intervention may improves reading.
+verb_form	began	The trial was began in 2017.
+verb_form	showed	The data did not showed a clear trend.
+verb_form	to	Students should to submit the form by Friday.
+verb_form	goed	The children goed home early.
+verb_form	knowing	The council will knowing the outcome next week.
+verb_form	wrote	The guidelines were wrote by a panel of experts.
+pronoun_number	its	The schools updated its policies.
+pronoun_number	his	The nurses were asked about his training.
+pronoun_number	their	Each hospital must report their waiting times.
+pronoun_number	its	Parents said its children were tired.
+comma_splice	, it	The study was small, it cannot be generalised.
+comma_splice	, they	The pupils enjoyed the lessons, they asked for more.
+comma_splice	, this	Funding fell by a third, this forced schools to cut staff.
+comma_splice	, the	The interviews were recorded, the transcripts were checked twice.
+comma_splice	, she	Garcia collected the data in 2018, she published the results a year later.
+run_on	The	The survey was sent to every household most families replied within a week and the rest replied after a reminder was sent by post.
+run_on	Teachers	Teachers reported more stress they also reported longer hours and many of them said that they planned to leave the profession soon.
+run_on	The	The model was trained on older data it did not account for recent changes in the labour market.
+fragment	Because	Because the funding ended.
+fragment	Especially	Especially among older adults.
+fragment	Whereas	Whereas the second group improved.
+fragment	For	For instance, the drop in attendance after the holidays.
+fragment	Which	Which suggests that the effect is real.
+countable	less	The second model made less mistakes.
+countable	amount	The amount of respondents fell in the second wave.
+countable	fewer	The project received fewer support than planned.
+countable	much	The survey did not reach much households.
+double_negative	don't have no	Many students don't have no quiet place to study.
+double_negative	never had no	The school never had no library.
+double_negative	can't find nothing	Researchers can't find nothing wrong with the method.
+double_negative	not hardly	The difference is not hardly noticeable.
+confusable	loose	Patients may loose weight during treatment.
+confusable	except	Few journals will except papers without data.
+confusable	principle	The principle reason for the delay was cost.
+confusable	weather	Nobody knows weather the policy will last.
+confusable	who's	The scholar, who's book changed the field, retired in 2010.
+confusable	to	The questionnaire was to long to finish.
+confusable	site	Authors should site the original study.
+confusable	discreet	Income was coded into discreet categories.
+confusable	advise	The students followed the advise of the counsellor.
+confusable	breath	Participants were told to breath deeply.
+ok_general	-	The survey of local businesses was completed in June.
+ok_general	-	The hospitals have reduced waiting times.
+ok_general	-	The causes of the decline are still debated.
+ok_general	-	Several studies were excluded from the analysis.
+ok_general	-	The outcome depends on the quality of teaching.
+ok_general	-	The authors propose an innovative method.
+ok_general	-	It was an honest attempt to measure change.
+ok_general	-	The charity explained its priorities in a report.
+ok_general	-	There is little evidence for this claim.
+ok_general	-	The pupils left their coats in the hall.
+ok_general	-	If you are unsure, ask the librarian.
+ok_general	-	The cost was higher than expected.
+ok_general	-	The samples were frozen, then they were sent to the laboratory.
+ok_general	-	The drug had no effect on blood pressure.
+ok_general	-	Noise can affect sleep quality.
+ok_general	-	The process has taken several months.
+ok_general	-	The trial began in 2017.
+ok_general	-	The data did not show a clear trend.
+ok_general	-	The schools updated their policies.
+ok_general	-	Each hospital must report its waiting times.
+ok_general	-	The study was small; it cannot be generalised.
+ok_general	-	The second model made fewer mistakes.
+ok_general	-	The difference is hardly noticeable.
+ok_general	-	Patients may lose weight during treatment.
+ok_general	-	The principal reason for the delay was cost.
+ok_general	-	Nobody knows whether the policy will last.
+ok_general	-	The questionnaire was too long to finish.
+ok_general	-	Income was coded into discrete categories.
+ok_general	-	Participants were told to breathe deeply.
+ok_general	-	The students followed the advice of the counsellor.
+ok_general	-	Attendance improved after the school introduced free breakfasts.
+ok_general	-	Most respondents, however, did not answer the final question.
+ok_general	-	Neither of the two models explains the sudden rise in 2016.
+ok_general	-	What the authors call resilience is closer to persistence.
+ok_general	-	The team, which included two statisticians, met weekly.
+ok_general	-	These results held when the outliers were removed.
+ok_general	-	Some of the participants had taken part in an earlier study.
+ok_general	-	Unemployment, inflation and interest rates rose together.
+ok_general	-	The longer the intervention lasted, the larger the effect.
+ok_general	-	Data from the second wave are reported in the appendix.
+ok_general	-	The book the students read was written in 1962.
+ok_general	-	They told the participants that the survey was optional.
+ok_general	-	Whether the effect lasts remains an open question.
+ok_general	-	A number of schools declined to take part.
+ok_general	-	The board has approved the new budget.
+ok_general	-	The economics of higher education have changed.
+ok_general	-	Physics is taught by specialist teachers in most schools.
+ok_general	-	Having collected the data, the team began the analysis.
+ok_general	-	Each of the authors has published widely on the topic.
+ok_general	-	It is the quality of feedback, not its quantity, that matters.
+ok_general	-	The effects were small but consistent across groups.
+ok_general	-	Only one in five pupils reached the expected standard.
+ok_general	-	The first wave was collected in 2015 and the second in 2017.
+ok_general	-	The researchers set out to test a simple idea.
+ok_general	-	The children were given a short reading test.
+ok_quotation	-	The minister said the reforms were "to little, to late" {cite}.
+ok_quotation	-	One nurse wrote, "Their was never enough staff" {cite}.
+ok_quotation	-	The pamphlet promised “a affordable home for everyone” {cite}.
+ok_citation	-	Similar effects were reported in Canada (Smith & Brown, 2016; Lee, 2019).
+ok_citation	-	Patel (2020, p. 12) calls this a "quiet revolution."
+ok_citation	-	The method is described elsewhere [12].
+ok_abbrev	-	Responses were coded (e.g., yes, no, unsure) by two raters.
+ok_abbrev	-	The NHS and the CDC publish similar guidance.
+ok_abbrev	-	Prof. Garcia reviewed the protocol in Jan. 2019.
+ok_code	-	The p value was below .05 in all models.
+ok_code	-	Missing values were coded as NA in the file data_clean.csv.
+ok_etal	-	Lee et al. used the same scale with nurses.
+ok_hedge	-	These findings may not generalise to older adults.
+ok_hedge	-	The pattern appears to be stronger in cities.
