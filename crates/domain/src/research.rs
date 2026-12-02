@@ -520,6 +520,60 @@ pub fn evidence_item(conn: &Connection, id: Id<kinds::Evidence>) -> rusqlite::Re
     .optional()
 }
 
+/// `source.history {source_id}`: every recorded change to a source, from the record (the hash
+/// chain), oldest first: what each field was before and after, and its check.
+pub fn history(conn: &Connection, id: Id<kinds::Source>) -> rusqlite::Result<Vec<csm::SourceChange>> {
+    let mut st = conn.prepare(
+        "SELECT at, event_type, actor, payload FROM audit
+         WHERE record_id = ?1 AND event_type LIKE 'source.%' ORDER BY seq",
+    )?;
+    let rows = st
+        .query_map([id.to_string()], |r| {
+            Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut out = Vec::new();
+    let mut before: Option<SourceView> = None;
+    for (at, event, actor, payload) in rows {
+        let Ok(after) = serde_json::from_str::<SourceView>(&payload) else {
+            continue;
+        };
+        let actor = serde_json::from_str::<Value>(&actor)
+            .ok()
+            .and_then(|a| a.get("type").and_then(|t| t.as_str()).map(str::to_string))
+            .unwrap_or_else(|| "unknown".into());
+        let state = |v: Option<&SourceView>, n: &str| v.and_then(|v| v.field_states.iter().find(|s| s.field == n).cloned());
+        let changes = FIELD_NAMES
+            .iter()
+            .filter_map(|n| {
+                let b = before.as_ref().and_then(|v| field_value(&v.fields, n));
+                let a = field_value(&after.fields, n);
+                let (sb, sa) = (state(before.as_ref(), n), state(Some(&after), n));
+                let vb = sb.as_ref().is_some_and(|s| s.verified);
+                let va = sa.as_ref().is_some_and(|s| s.verified);
+                (b != a || vb != va).then(|| csm::FieldChange {
+                    field: n.to_string(),
+                    before: b,
+                    after: a,
+                    verified_before: vb,
+                    verified_after: va,
+                    origin_after: sa.map(|s| s.origin),
+                })
+            })
+            .collect();
+        out.push(csm::SourceChange {
+            at,
+            event,
+            actor,
+            changes,
+            kind_before: before.as_ref().map(|v| v.kind),
+            kind_after: Some(after.kind),
+        });
+        before = Some(after);
+    }
+    Ok(out)
+}
+
 // ---------------------------------------------------------------------------------------------
 // Handlers: sources
 
@@ -704,6 +758,19 @@ fn source_create(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, Err
         &SourceFields::default(),
         &mut states,
     )?;
+    if let Some(r) = &p.from_reference {
+        asset_exists(ctx, r.asset_id)?;
+        let entry = crate::sourcedetails::reference(ctx.tx(), r.asset_id, r.index)
+            .map_err(|e| storage(ctx, e))?
+            .ok_or_else(|| invalid(ctx, "That entry is not in the reference file."))?;
+        // Values exactly as the entry gives them are from the file; anything changed is typed.
+        for n in crate::sourcedetails::matching_reference_fields(&entry, &fields) {
+            if let Some(s) = states.iter_mut().find(|s| s.field == n) {
+                s.origin = FieldOrigin::File;
+                s.verified = false;
+            }
+        }
+    }
     let v = view_of(Id::new(), p.kind, fields, states, p.asset_id, 1, now, now);
     write_source(ctx, &v, true)?;
     emit_source(ctx, "source.created", &v)
@@ -714,6 +781,19 @@ fn source_update(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, Err
     let fields = clean(&p.fields).map_err(|w| invalid(ctx, &w))?;
     let (id, seen) = target::<kinds::Source>(ctx)?;
     let cur = current_source(ctx, id, seen)?;
+    // A verified value changes only after the student takes the check back (`source.verify`
+    // with `verified: false`), so both steps stand in the record.
+    for st in cur.field_states.iter().filter(|s| s.verified) {
+        if field_value(&cur.fields, &st.field) != field_value(&fields, &st.field) {
+            return Err(invalid(
+                ctx,
+                &format!(
+                    "The {} is verified. Take back the check first (Un-verify), then change it; both steps are kept in the record.",
+                    label(&st.field)
+                ),
+            ));
+        }
+    }
     let mut states = next_states(&cur.fields, &cur.field_states, &fields, FieldOrigin::Typed);
     from_file(ctx, cur.asset_id, &p.from_file, &fields, &cur.fields, &mut states)?;
     let v = view_of(

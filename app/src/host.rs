@@ -126,6 +126,8 @@ pub struct CoreHost {
     assist_backend: Mutex<Option<Arc<dyn ChatBackend>>>,
     /// Answers being written now, by session: Stop cancels them.
     asking: Mutex<std::collections::HashMap<Id<kinds::AiSession>, inference::http::Cancel>>,
+    /// True once a detector runs in the background (files are then looked at on project open).
+    detecting: std::sync::atomic::AtomicBool,
 }
 
 /// The open project's projections: the search index follows its events.
@@ -188,6 +190,7 @@ impl CoreHost {
         assistant::grant(&mut policy);
         domain::vision::grant(&mut policy);
         domain::annotations::grant(&mut policy);
+        domain::sourcedetails::grant(&mut policy);
         let mut core = Core::new(db, policy).with_data_root(&dirs.data);
         settings::register(&mut core);
         project::register(&mut core);
@@ -206,6 +209,7 @@ impl CoreHost {
         assistant::register(&mut core);
         domain::vision::register(&mut core);
         domain::annotations::register(&mut core);
+        domain::sourcedetails::register(&mut core);
         // Tidy anything a crash left half-made (never touches registered projects).
         match project::reconcile(core.app_db().conn(), &dirs.data) {
             Ok(r) if r != project::Reconciled::default() => tracing::warn!(
@@ -229,6 +233,7 @@ impl CoreHost {
             backup_stop: Mutex::new(None),
             assist_backend: Mutex::new(None),
             asking: Mutex::new(std::collections::HashMap::new()),
+            detecting: std::sync::atomic::AtomicBool::new(false),
         })
     }
 
@@ -466,6 +471,17 @@ impl CoreHost {
         notify: Arc<dyn Fn() + Send + Sync>,
         extractor: Extractor,
     ) -> Result<usize, String> {
+        self.start_background_with(notify, extractor, None)
+    }
+
+    /// As [`CoreHost::start_background`], with a detector that reads stored originals for their
+    /// source details (files imported before detection existed, and "Look again").
+    pub fn start_background_with(
+        &self,
+        notify: Arc<dyn Fn() + Send + Sync>,
+        extractor: Extractor,
+        detector: Option<domain::sourcedetails::Detector>,
+    ) -> Result<usize, String> {
         let app_db = self.dirs.data.join("app.sqlite");
         let mut conn = storage::connect(&app_db, APP_DB_VERSION).map_err(|e| e.to_string())?;
         let interrupted = tasks::recover(&mut conn).map_err(|e| e.to_string())?;
@@ -478,6 +494,12 @@ impl CoreHost {
         });
         for (kind, job) in assets::jobs(extractor) {
             sched.register(kind, job);
+        }
+        if let Some(d) = detector {
+            for (kind, job) in domain::sourcedetails::jobs(d) {
+                sched.register(kind, job);
+            }
+            self.detecting.store(true, std::sync::atomic::Ordering::SeqCst);
         }
         for (kind, job) in models::jobs(crate::models::benchmarker(self.models.clone())) {
             sched.register(kind, job);
@@ -642,7 +664,7 @@ impl CoreHost {
             }
             _ => {
                 let r = core.execute(&self.session, cmd)?.result;
-                if cmd.command_type == assets::EXTRACT {
+                if cmd.command_type == assets::EXTRACT || cmd.command_type == domain::sourcedetails::LOOK_AGAIN {
                     self.resume_extraction(&core);
                 }
                 r
@@ -1000,6 +1022,12 @@ impl CoreHost {
             if let Err(e) = assets::resume(pdb.conn(), core.app_db().conn(), id) {
                 tracing::warn!(error = %e, "could not queue interrupted extraction");
             }
+            // Files not yet read by the current detection are looked at in the background.
+            if self.detecting.load(std::sync::atomic::Ordering::SeqCst) {
+                if let Err(e) = domain::sourcedetails::resume(pdb.conn(), core.app_db().conn(), id) {
+                    tracing::warn!(error = %e, "could not queue source detail detection");
+                }
+            }
         }
     }
 
@@ -1254,17 +1282,26 @@ impl CoreHost {
                     .ok_or_else(|| {
                         ErrorEnvelope::new(ErrorCode::ValidationPayload, "Which file?", "query")
                     })?;
-                encode(
-                    domain::sourcedetails::detect(db.conn(), id)
-                        .map_err(|_| internal("Could not read the file's details."))?
-                        .ok_or_else(|| {
-                            ErrorEnvelope::new(
-                                ErrorCode::NotFoundRecord,
-                                "That file is not in this project.",
-                                "query",
-                            )
-                        })?,
-                )
+                let mut found = domain::sourcedetails::detect(db.conn(), id)
+                    .map_err(|_| internal("Could not read the file's details."))?
+                    .ok_or_else(|| {
+                        ErrorEnvelope::new(
+                            ErrorCode::NotFoundRecord,
+                            "That file is not in this project.",
+                            "query",
+                        )
+                    })?;
+                found.looking = domain::sourcedetails::looking(core.app_db().conn(), id).unwrap_or(false);
+                encode(found)
+            }
+            // Every recorded change to a source's details, read from the record.
+            "source.history" => {
+                let db = core.project_db().ok_or_else(no_project)?;
+                let id: Id<kinds::Source> = args["source_id"]
+                    .as_str()
+                    .and_then(|s| s.parse().ok())
+                    .ok_or_else(|| ErrorEnvelope::new(ErrorCode::ValidationPayload, "Which source?", "query"))?;
+                encode(research::history(db.conn(), id).map_err(|_| internal("Could not read the source's history."))?)
             }
             // How a source would read in a reference list, as typed; nothing is stored.
             "reference.preview" => {

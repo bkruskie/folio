@@ -302,15 +302,34 @@ fn detected_details_fill_gaps_only_and_only_the_student_verifies() {
             .verified
     );
 
-    // Changing a verified value makes it typed and unverified again; untouched fields keep theirs.
+    // A verified value is not changed in passing: the check is taken back first, then the value
+    // changes (typed, unverified); both steps stand in the record. Untouched fields keep theirs.
     let mut fields = s.fields.clone();
     fields.issued = Some("2023".into());
+    let e = fx
+        .run(
+            &user(),
+            research::SOURCE_UPDATE,
+            json!({ "kind": "journal_article", "fields": fields }),
+            Some((s.id.to_string(), 3)),
+        )
+        .expect_err("verified first");
+    assert!(e.summary.contains("Un-verify"), "{}", e.summary);
+    let s = source_of(
+        &fx.run(
+            &user(),
+            research::SOURCE_VERIFY,
+            json!({ "fields": ["issued"], "verified": false }),
+            Some((s.id.to_string(), 3)),
+        )
+        .expect("un-verified"),
+    );
     let s = source_of(
         &fx.run(
             &user(),
             research::SOURCE_UPDATE,
             json!({ "kind": "journal_article", "fields": fields }),
-            Some((s.id.to_string(), 3)),
+            Some((s.id.to_string(), 4)),
         )
         .expect("updated"),
     );
@@ -326,13 +345,33 @@ fn detected_details_fill_gaps_only_and_only_the_student_verifies() {
         .find(|f| f.field == "volume")
         .expect("state");
     assert_eq!(volume.origin, FieldOrigin::File);
+    // The history shows every step, from the record.
+    let h = research::history(fx.conn(), s.id).expect("history");
+    let steps: Vec<(&str, Option<&str>, Option<&str>, bool, bool)> = h
+        .iter()
+        .flat_map(|c| {
+            c.changes
+                .iter()
+                .filter(|f| f.field == "issued")
+                .map(move |f| (c.event.as_str(), f.before.as_deref(), f.after.as_deref(), f.verified_before, f.verified_after))
+        })
+        .collect();
+    assert_eq!(
+        steps,
+        vec![
+            ("source.detected", None, Some("2024"), false, false),
+            ("source.verified", Some("2024"), Some("2024"), false, true),
+            ("source.verified", Some("2024"), Some("2024"), true, false),
+            ("source.updated", Some("2024"), Some("2023"), false, false),
+        ]
+    );
     // A stale write is refused.
     let e = fx
         .run(
             &user(),
             research::SOURCE_UPDATE,
             json!({ "kind": "book", "fields": {} }),
-            Some((s.id.to_string(), 3)),
+            Some((s.id.to_string(), 4)),
         )
         .expect_err("stale");
     assert_eq!(e.code, ErrorCode::ConflictStaleRevision);

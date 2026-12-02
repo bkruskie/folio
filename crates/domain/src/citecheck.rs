@@ -113,7 +113,7 @@ fn linked(ctx: &HandlerCtx<'_>, p: &DecideRelevance) -> Result<(), ErrorEnvelope
         .tx()
         .query_row(
             "SELECT COUNT(*) FROM claim_links WHERE claim_id = ?1 AND target_type = 'evidence'
-               AND target_id = ?2 AND state = 'accepted'",
+               AND target_id = ?2 AND state = 'accepted' AND withdrawn_at IS NULL",
             params![p.claim_id.to_string(), p.evidence_id.to_string()],
             |r| r.get(0),
         )

@@ -217,7 +217,13 @@ fn import_dialog(app: tauri::AppHandle) {
     app.dialog()
         .file()
         .set_title("Import files into this project")
-        .add_filter("Text, Markdown and PDF", &["txt", "md", "markdown", "pdf"])
+        .add_filter(
+            "Papers, pages, pictures and reference files",
+            &[
+                "pdf", "docx", "pptx", "xlsx", "epub", "html", "htm", "xhtml", "txt", "md", "markdown", "json", "png",
+                "jpg", "jpeg", "webp", "bib", "bibtex", "ris",
+            ],
+        )
         .pick_files(move |picked| {
             let paths: Vec<std::path::PathBuf> = picked
                 .unwrap_or_default()
@@ -1031,7 +1037,11 @@ pub fn run() {
             }
             match app
                 .state::<CoreHost>()
-                .start_background(notify, extract::process_extractor(pdfium))
+                .start_background_with(
+                    notify,
+                    extract::process_extractor(pdfium.clone()),
+                    Some(extract::process_detector(pdfium)),
+                )
             {
                 Ok(0) => {}
                 Ok(n) => tracing::warn!(
