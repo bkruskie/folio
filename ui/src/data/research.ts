@@ -13,6 +13,7 @@ import type { LinkTarget } from "../contracts/LinkTarget";
 import type { FileDetection } from "../contracts/FileDetection";
 import type { ReferencePreview } from "../contracts/ReferencePreview";
 import type { CitationStyle } from "../contracts/CitationStyle";
+import type { SourceChange } from "../contracts/SourceChange";
 import { makeCommand } from "./contractCheck.ts";
 import { EventClient } from "./eventClient.ts";
 import { subscription, type CoreTransport, type Subscription } from "./transport.ts";
@@ -29,6 +30,13 @@ export interface ResearchApi {
   verifySource(projectId: string, s: SourceView, fields: string[], verified: boolean): Promise<SourceView>;
   /** What the file itself says about its source, as suggestions; nothing is written. */
   detect(assetId: string): Promise<FileDetection>;
+  /** Add one entry of an imported reference file as a source; fields kept exactly as the entry
+   *  gives them are recorded as from the file, anything changed as typed. */
+  addReference(projectId: string, kind: SourceKind, fields: SourceFields, assetId: string, index: number): Promise<SourceView>;
+  /** Ask Folio to read a file's details again from its stored original (in the background). */
+  lookAgain(projectId: string, assetId: string): Promise<unknown>;
+  /** Every recorded change to a source's details, from the record. */
+  sourceHistory(sourceId: string): Promise<SourceChange[]>;
   /** How these details would read in a reference list, as typed; nothing is stored. */
   previewReference(style: CitationStyle, kind: SourceKind, fields: SourceFields): Promise<ReferencePreview>;
   /** Save the passage `char_start..char_end` of a file's extracted text. The core cuts the words
@@ -46,6 +54,9 @@ export interface ResearchApi {
   decideLink(projectId: string, linkId: string, accept: boolean, reason?: string): Promise<ClaimView>;
   /** Declare or confirm what kind of statement a claim is. */
   setClaimKind(projectId: string, c: ClaimView, kind: ClaimKind): Promise<ClaimView>;
+  /** Withdraw one link with a reason (kept in the claim's history); with `replaceWith`, a new
+   *  link to the same thing with that relation is made in the same step. */
+  withdrawLink(projectId: string, linkId: string, reason: string, replaceWith?: ClaimRelation): Promise<ClaimView>;
   /** Withdraw a claim: it stays in the record, marked withdrawn. */
   withdrawClaim(projectId: string, c: ClaimView): Promise<ClaimView>;
   /** The project's record recomputed from its hash chain. */
@@ -73,6 +84,10 @@ export function researchFrom(t: CoreTransport): ResearchApi {
     verifySource: (p, s, fields, verified) =>
       run("source.verify", p, { fields, verified }, { record_id: s.id, expected_revision: s.revision }),
     detect: (assetId) => t.query("source.detect", { asset_id: assetId }),
+    addReference: (p, kind, fields, assetId, index) =>
+      run("source.create", p, { kind, fields, from_reference: { asset_id: assetId, index } }),
+    lookAgain: (p, assetId) => run("source.look_again", p, {}, { record_id: assetId, expected_revision: null }),
+    sourceHistory: (sourceId) => t.query("source.history", { source_id: sourceId }),
     previewReference: (style, kind, fields) => t.query("reference.preview", { style, kind, fields }),
     capture: (p, asset_id, char_start, char_end, kind, note) =>
       run("evidence.capture", p, note ? { asset_id, char_start, char_end, kind, note } : { asset_id, char_start, char_end, kind }),
@@ -86,6 +101,8 @@ export function researchFrom(t: CoreTransport): ResearchApi {
     decideLink: (p, linkId, accept, reason) =>
       run("claim.decide_link", p, reason ? { accept, reason } : { accept }, { record_id: linkId, expected_revision: null }),
     setClaimKind: (p, c, kind) => run("claim.set_kind", p, { kind }, { record_id: c.id, expected_revision: c.revision }),
+    withdrawLink: (p, linkId, reason, replaceWith) =>
+      run("claim.withdraw_link", p, replaceWith ? { reason, replace_with: replaceWith } : { reason }, { record_id: linkId, expected_revision: null }),
     withdrawClaim: (p, c) => run("claim.withdraw", p, {}, { record_id: c.id, expected_revision: c.revision }),
     verifyRecord: () => t.query("record.verify"),
     watch: (onChanged) => {

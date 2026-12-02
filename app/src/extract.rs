@@ -10,6 +10,7 @@ use std::time::Duration;
 use std::path::PathBuf;
 
 use domain::assets::{Extracted, Extractor};
+use domain::sourcedetails::{Detector, FileDetails};
 use runtime::{run_limited, Limits, RunError};
 use sha2::{Digest, Sha256};
 
@@ -103,6 +104,29 @@ impl Child {
         extractor::parse_response(&out)
     }
 
+    /// Read a file's own source details in the child, under limits (no text is extracted).
+    pub fn detect(
+        &self,
+        media_type: &str,
+        bytes: &[u8],
+        pdfium: Option<&Path>,
+    ) -> Result<FileDetails, String> {
+        let limits = Limits {
+            memory_bytes: 1024 * 1024 * 1024,
+            cpu_time: Duration::from_secs(60),
+            wall_time: Duration::from_secs(90),
+            max_output_bytes: 16 * 1024 * 1024,
+        };
+        match self.ask(
+            &extractor::detect_request_bytes(media_type, bytes, pdfium),
+            &limits,
+        )? {
+            extractor::Response::Detected { details, .. } => Ok(own_details(&details)),
+            extractor::Response::Refused { reason, .. } => Err(reason),
+            _ => Err("The extractor answered the wrong question.".into()),
+        }
+    }
+
     /// Cut a region out of a picture or PDF page as PNG (drawn in the child, under limits).
     pub fn region_png(
         &self,
@@ -129,9 +153,9 @@ impl Child {
                 .decode(png)
                 .map_err(|_| "The extractor returned an unreadable picture.".to_string()),
             extractor::Response::Refused { reason, .. } => Err(reason),
-            extractor::Response::Extracted { .. } | extractor::Response::Picture { .. } => {
-                Err("The extractor answered the wrong question.".into())
-            }
+            extractor::Response::Extracted { .. }
+            | extractor::Response::Detected { .. }
+            | extractor::Response::Picture { .. } => Err("The extractor answered the wrong question.".into()),
         }
     }
 
@@ -221,6 +245,7 @@ pub fn extractor_with(
                 pages,
                 page_texts,
                 doc_meta,
+                details,
                 ..
             } => {
                 extractor::verify(&text, &segments)?;
@@ -288,6 +313,9 @@ pub fn extractor_with(
                         x.text_origin = csm::TextOrigin::Ocr;
                     }
                 }
+                let mut found = details.map(|d| own_details(&d)).unwrap_or_default();
+                add_clues(&mut found, media_type, &x);
+                x.details = Some(found);
                 Ok(x)
             }
             extractor::Response::Refused {
@@ -321,20 +349,113 @@ pub fn extractor_with(
                     .collect();
                 let (text, segs) = extractor::join_pages(&texts)?;
                 extractor::verify(&text, &segs)?;
-                Ok(Extracted {
+                let mut x = Extracted {
                     text,
                     segments: segs.into_iter().map(|s| (s.text, s.locator)).collect(),
                     text_origin: csm::TextOrigin::Ocr,
                     pages: Some(n),
                     ocr_pages,
                     ..Default::default()
-                })
+                };
+                // The file's own details (properties, XMP) are read in the child as for any PDF.
+                let mut found = child
+                    .detect(media_type, &bytes, Some(lib.as_path()))
+                    .unwrap_or_else(|why| FileDetails {
+                        notes: vec![why],
+                        ..Default::default()
+                    });
+                add_clues(&mut found, media_type, &x);
+                x.details = Some(found);
+                Ok(x)
             }
-            extractor::Response::Rendered { .. } | extractor::Response::Picture { .. } => {
-                Err("The extractor answered the wrong question.".into())
-            }
+            extractor::Response::Rendered { .. }
+            | extractor::Response::Detected { .. }
+            | extractor::Response::Picture { .. } => Err("The extractor answered the wrong question.".into()),
         }
     })
+}
+
+/// The child's details in the core's own type (same shape; anything malformed is dropped).
+fn own_details(d: &extractor::FileDetails) -> FileDetails {
+    serde_json::to_value(d)
+        .ok()
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_default()
+}
+
+/// File types whose text is the student's reading matter (clues on the first page make sense);
+/// reference files and data are left out (their DOIs are other works').
+fn clue_worthy(media_type: &str) -> bool {
+    !matches!(
+        media_type,
+        "application/json" | "application/x-bibtex" | "application/x-research-info-systems"
+    ) && !media_type.starts_with("image/")
+}
+
+/// Add clues from the first page of the extracted text (DOI, arXiv, ISSN, journal lines, dates).
+fn add_clues(found: &mut FileDetails, media_type: &str, x: &Extracted) {
+    if !clue_worthy(media_type) {
+        return;
+    }
+    let first_page = x.segments.iter().filter_map(|(_, l)| l.page).min();
+    let (text, page) = match first_page {
+        Some(p) => {
+            let (a, b) = x
+                .segments
+                .iter()
+                .filter(|(_, l)| l.page == Some(p))
+                .fold((u32::MAX, 0), |(a, b), (_, l)| {
+                    (a.min(l.char_start), b.max(l.char_end))
+                });
+            let t: String = x
+                .text
+                .chars()
+                .skip(a as usize)
+                .take(b.saturating_sub(a) as usize)
+                .collect();
+            (t, Some(p))
+        }
+        None => (x.text.chars().take(8_000).collect(), None),
+    };
+    push_clues(found, &text, page);
+}
+
+fn push_clues(found: &mut FileDetails, text: &str, page: Option<u32>) {
+    let clues = extractor::details::text_clues(text, page);
+    let mine: FileDetails = own_details(&extractor::FileDetails {
+        details: clues,
+        ..Default::default()
+    });
+    found.details.extend(mine.details);
+}
+
+/// The app's detector for files imported before detection existed, or "Look again": the
+/// child reads the stored original's own details (no text is extracted again), and clues are
+/// taken from the first page of the text Folio already stored.
+pub fn process_detector(pdfium: Result<PathBuf, String>) -> Detector {
+    detector_with(Child::current, pdfium)
+}
+
+/// The detector, with how to start the child given (tests pass their own).
+pub fn detector_with(
+    child: impl Fn() -> Result<Child, String> + Send + Sync + 'static,
+    pdfium: Result<PathBuf, String>,
+) -> Detector {
+    Arc::new(
+        move |path: &Path, media_type: &str, first: Option<(&str, Option<u32>)>| {
+            let lib = if media_type == "application/pdf" {
+                Some(pdfium.clone()?)
+            } else {
+                None
+            };
+            let bytes = std::fs::read(path).map_err(|_| "The stored copy could not be read.".to_string())?;
+            let mut found = child()?.detect(media_type, &bytes, lib.as_deref())?;
+            if let (Some((text, page)), true) = (first, clue_worthy(media_type)) {
+                push_clues(&mut found, text, page);
+            }
+            Ok(found)
+        },
+    )
 }
 
 /// Text, segments and the pages read by OCR.

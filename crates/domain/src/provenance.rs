@@ -400,7 +400,7 @@ pub fn source_use(conn: &Connection) -> rusqlite::Result<Vec<SourceUse>> {
             )?,
             claims: count(
                 "SELECT COUNT(DISTINCT l.claim_id) FROM claim_links l JOIN evidence e ON e.id = l.target_id
-                 WHERE l.target_type = 'evidence' AND l.state = 'accepted' AND e.asset_id = ?1",
+                 WHERE l.target_type = 'evidence' AND l.state = 'accepted' AND l.withdrawn_at IS NULL AND e.asset_id = ?1",
                 &id,
             )?,
             set_aside: conn
@@ -853,7 +853,7 @@ impl<'c> Walk<'c> {
         if depth < 2 {
             let claims: Vec<(String, String)> = {
                 let mut st = self.conn.prepare(
-                    "SELECT claim_id, relation FROM claim_links WHERE target_type = 'evidence' AND target_id = ?1 AND state = 'accepted'",
+                    "SELECT claim_id, relation FROM claim_links WHERE target_type = 'evidence' AND target_id = ?1 AND state = 'accepted' AND withdrawn_at IS NULL",
                 )?;
                 let rows = st.query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?;
                 rows.collect::<Result<_, _>>()?
@@ -879,7 +879,7 @@ impl<'c> Walk<'c> {
         }
         let links: Vec<(String, String, String, String, Option<String>)> = {
             let mut st = self.conn.prepare(
-                "SELECT relation, target_type, target_id, basis, suggested_by FROM claim_links WHERE claim_id = ?1 AND state = 'accepted'",
+                "SELECT relation, target_type, target_id, basis, suggested_by FROM claim_links WHERE claim_id = ?1 AND state = 'accepted' AND withdrawn_at IS NULL",
             )?;
             let rows = st.query_map([id], |r| {
                 Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))

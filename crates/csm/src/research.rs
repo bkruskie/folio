@@ -167,6 +167,23 @@ pub struct CreateSource {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(as = "Option<Vec<String>>", optional)]
     pub from_file: Vec<String>,
+    /// An entry of an imported reference file (BibTeX, RIS, CSL-JSON) the student is adding as
+    /// a source. The core reads the entry again; fields given exactly as the entry gives them
+    /// are recorded as from the file (unverified), anything else as typed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub from_reference: Option<FromReference>,
+}
+
+/// Which entry of which reference file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct FromReference {
+    #[ts(type = "string")]
+    pub asset_id: crate::Id<crate::kinds::SourceAsset>,
+    /// 1-based entry number, as listed by `source.detect`.
+    pub index: u32,
 }
 
 /// `source.update` (student; target: the source and the revision you saw). The fields given
@@ -184,19 +201,73 @@ pub struct UpdateSource {
     pub from_file: Vec<String>,
 }
 
+/// How much a detected value can be relied on, by where it was found (never by guessing).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum DetectConfidence {
+    /// Written for citation (publisher tags, PRISM, a reference entry) or an identifier whose form
+    /// or check digit is right.
+    High,
+    /// General properties, often right and often not (document properties, OpenGraph, EXIF).
+    Medium,
+    /// A guess by a stated rule (a page title, a byline, a labelled line in the text).
+    Low,
+}
+
 /// One value Folio found in a file, offered to the student as a suggestion. It is not part of
 /// the source until the student uses it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct DetectedValue {
-    /// The source field (`title`, `authors`, `doi`, `isbn`).
+    /// A source field (`title`, `authors`, `issued`, `container_title`, `publisher`, `volume`,
+    /// `issue`, `pages`, `doi`, `isbn`, `url`, `retrieved`), or one Folio has no field for
+    /// (`issn`, `arxiv`, `pmid`, `pmcid`, `rights`, `credit`, `created`, `received`, `accepted`,
+    /// `keywords`, `subject`, `description`, `language`, `company`), shown for information.
     pub field: String,
-    /// The value as the file gives it (for authors, the file's own words).
+    /// The value as Folio read it (dates as `YYYY[-MM[-DD]]`; for authors, the file's words).
     pub value: String,
+    /// The value exactly as written, when Folio's reading differs (a date's written form).
+    #[serde(default)]
+    pub raw: Option<String>,
     /// For `authors`: the names as Folio reads them (family, given), which the student checks.
     pub authors: Vec<Author>,
-    /// Where it was found, in words ("the PDF's document properties", "page 1 of the text").
+    /// Where it was found, in words ("the PDF's XMP metadata (prism:doi)", "page 1 of the text").
     pub found_in: String,
+    /// The page it was found on, when it was found in the text.
+    #[serde(default)]
+    pub page: Option<u32>,
+    pub confidence: DetectConfidence,
+    /// True when it can fill a source field (and would be accepted as typed).
+    pub usable: bool,
+}
+
+/// A field for which places in the file disagree. All their values are listed; Folio never
+/// picks one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct DetectConflict {
+    pub field: String,
+    pub values: Vec<String>,
+}
+
+/// One entry of an imported reference file (BibTeX, RIS, CSL-JSON): a source the student may add.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct DetectedReference {
+    /// 1-based, in the file's order.
+    pub index: u32,
+    pub kind: SourceKind,
+    /// The entry's fields that would be accepted as typed (others are listed in `skipped`).
+    pub fields: SourceFields,
+    /// The entry's key or type as written.
+    pub label: String,
+    pub found_in: String,
+    /// What the entry has that Folio could not use, in words.
+    pub skipped: Vec<String>,
+    /// A source already in the project with the same DOI, ISBN or title.
+    #[ts(type = "string | null")]
+    pub already: Option<crate::Id<crate::kinds::Source>>,
 }
 
 /// `source.detect {asset_id}`: what Folio can read about a file's source from the file itself.
@@ -206,8 +277,44 @@ pub struct FileDetection {
     #[ts(type = "string")]
     pub asset_id: crate::Id<crate::kinds::SourceAsset>,
     pub values: Vec<DetectedValue>,
-    /// Why there is less than one might expect (file read before properties were kept…).
+    /// Fields for which the file gives different values in different places.
+    pub conflicts: Vec<DetectConflict>,
+    /// Entries of a reference file.
+    pub references: Vec<DetectedReference>,
+    /// Why there is less than one might expect (file read before detection existed…).
     pub notes: Vec<String>,
+    /// When Folio last read the file for its details; `None` when it has not yet.
+    #[ts(type = "number | null")]
+    pub detected_at: Option<TimestampMs>,
+    /// True while a look at the file is waiting or running.
+    pub looking: bool,
+}
+
+/// One recorded change to a source, read from the record (`source.history`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct SourceChange {
+    #[ts(type = "number")]
+    pub at: TimestampMs,
+    /// `source.created`, `source.updated`, `source.verified`, `source.detected`.
+    pub event: String,
+    /// Who: `user`, `system` or `assistant`.
+    pub actor: String,
+    pub changes: Vec<FieldChange>,
+    pub kind_before: Option<SourceKind>,
+    pub kind_after: Option<SourceKind>,
+}
+
+/// One field in one change: its value and its check before and after.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct FieldChange {
+    pub field: String,
+    pub before: Option<String>,
+    pub after: Option<String>,
+    pub verified_before: bool,
+    pub verified_after: bool,
+    pub origin_after: Option<FieldOrigin>,
 }
 
 /// `reference.preview {style, kind, fields}`: how a source would read in a reference list,
@@ -582,6 +689,31 @@ pub struct ClaimLinkView {
     pub created_at: TimestampMs,
 }
 
+/// A link the student withdrew: kept, with why and when, and the link that replaced it if the
+/// student changed how it bears.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct WithdrawnLinkView {
+    pub link: ClaimLinkView,
+    pub withdraw_reason: String,
+    #[ts(type = "number")]
+    pub withdrawn_at: TimestampMs,
+    #[ts(type = "string | null")]
+    pub replaced_by: Option<crate::Id<crate::kinds::Relationship>>,
+}
+
+/// `claim.withdraw_link` (student; target: the link): take one link back, with a reason. With
+/// `replace_with`, a new link to the same thing with that relation is made at the same time —
+/// changing a relation is a withdrawal plus a new link, and both stay in the history.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct WithdrawLink {
+    pub reason: String,
+    #[serde(default)]
+    pub replace_with: Option<ClaimRelation>,
+}
+
 /// Where a claim stands, computed from its links each time it is read, by stated rules.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -616,7 +748,11 @@ pub struct ClaimView {
     /// The assistant's suggested kind, when it differs from what the student declared.
     pub suggested_kind: Option<ClaimKind>,
     pub withdrawn: bool,
+    /// Live links (accepted, proposed or rejected); withdrawn ones are in `withdrawn_links`.
     pub links: Vec<ClaimLinkView>,
+    /// Links the student withdrew, kept with their reasons.
+    #[serde(default)]
+    pub withdrawn_links: Vec<WithdrawnLinkView>,
     pub standing: ClaimStanding,
     pub revision: Revision,
     #[ts(type = "number")]

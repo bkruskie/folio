@@ -32,8 +32,8 @@ pub mod vision;
 pub mod writing;
 
 pub use annotations::{
-    AddHighlight, AddSourceNote, HighlightColour, HighlightToEvidence, HighlightView, RecolourHighlight,
-    RemoveAnnotation, SourceAnnotations, SourceNoteView,
+    AddHighlight, AddSourceNote, EditSourceNote, HighlightColour, HighlightToEvidence, HighlightView,
+    NoteEarlier, RecolourHighlight, RemoveAnnotation, SourceAnnotations, SourceNoteView,
 };
 pub use asset::{AssetSummary, AssetText, ExtractionState, Retention, TextLocator, TextSegment};
 pub use assistant::{
@@ -86,10 +86,11 @@ pub use provenance::{
 };
 pub use research::{
     AddObservation, Author, Basis, CaptureEvidence, ClaimKind, ClaimLinkView, ClaimRelation, ClaimStanding,
-    ClaimView, CreateClaim, CreateSource, DecideEvidence, DecideLink, DetectedFields, DetectedValue,
-    EvidenceAuthor, EvidenceKind, EvidenceState, EvidenceView, FieldOrigin, FieldState, FileDetection,
-    LinkClaim, LinkTarget, ProposeEvidence, QuoteCheck, ReferencePreview, SetKind, SourceFields, SourceKind,
-    SourceView, SuggestKind, UpdateSource, VerifyFields,
+    ClaimView, CreateClaim, CreateSource, DecideEvidence, DecideLink, DetectConfidence, DetectConflict,
+    DetectedFields, DetectedReference, DetectedValue, EvidenceAuthor, EvidenceKind, EvidenceState,
+    EvidenceView, FieldChange, FieldOrigin, FieldState, FileDetection, FromReference, LinkClaim, LinkTarget,
+    ProposeEvidence, QuoteCheck, ReferencePreview, SetKind, SourceChange, SourceFields, SourceKind,
+    SourceView, SuggestKind, UpdateSource, VerifyFields, WithdrawLink, WithdrawnLinkView,
 };
 pub use search::{SearchHit, SearchResults, MATCH_END, MATCH_START};
 pub use settings::{AppearanceSettings, MotionPreference, SetAppearance, ThemePreference};

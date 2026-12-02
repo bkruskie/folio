@@ -139,6 +139,7 @@ export interface Queries {
   "annotations.list": import("../contracts/SourceAnnotations").SourceAnnotations;
   // Source details: what a file says about its source, and a reference previewed as typed.
   "source.detect": import("../contracts/FileDetection").FileDetection;
+  "source.history": import("../contracts/SourceChange").SourceChange[];
   "reference.preview": import("../contracts/ReferencePreview").ReferencePreview;
   // Originality check: the stored report of a paper, and its section for the instructor.
   "originality.report": import("../contracts/OriginalityReport").OriginalityReport | null;
@@ -194,6 +195,7 @@ export interface QueryArgs {
   "maps.timeline": { writing_limit?: number };
   "annotations.list": { asset_id: string };
   "source.detect": { asset_id: string };
+  "source.history": { source_id: string };
   "originality.report": { document_id: string };
   "originality.export": { document_id: string };
   "writing.settings": { document_id: string };

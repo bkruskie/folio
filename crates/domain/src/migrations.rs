@@ -72,6 +72,9 @@ pub const PROJECT: &[Migration] = &[
     crate::sourcedetails::SOURCE_DETAILS_V1,
     crate::originality::ORIGINALITY_V1,
     crate::writing::WRITING_V1,
+    crate::sourcedetails::SOURCE_DETAILS_V2,
+    crate::claims::CLAIM_LINKS_V2,
+    crate::annotations::NOTE_HISTORY_V1,
 ];
 
 /// Schema version of a fully migrated app database.

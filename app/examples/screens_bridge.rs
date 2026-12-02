@@ -86,8 +86,12 @@ fn main() {
             emit_all(h.drain());
         }
     });
-    host.start_background(notify, extract::process_extractor(extract::locate_pdfium(None)))
-        .expect("background");
+    host.start_background_with(
+        notify,
+        extract::process_extractor(extract::locate_pdfium(None)),
+        Some(extract::process_detector(extract::locate_pdfium(None))),
+    )
+    .expect("background");
 
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
     let port = listener.local_addr().expect("addr").port();

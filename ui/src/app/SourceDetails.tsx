@@ -11,6 +11,9 @@ import type { Author } from "../contracts/Author";
 import type { CitationStyle } from "../contracts/CitationStyle";
 import type { DocumentStyle } from "../contracts/DocumentStyle";
 import type { DetectedValue } from "../contracts/DetectedValue";
+import type { DetectConfidence } from "../contracts/DetectConfidence";
+import type { DetectedReference } from "../contracts/DetectedReference";
+import type { SourceChange } from "../contracts/SourceChange";
 import type { FieldOrigin } from "../contracts/FieldOrigin";
 import type { FileDetection } from "../contracts/FileDetection";
 import type { ReferencePreview } from "../contracts/ReferencePreview";
@@ -20,6 +23,7 @@ import type { SourceView } from "../contracts/SourceView";
 import { STYLES } from "../data/citations.ts";
 import type { ResearchApi } from "../data/research.ts";
 import { failureText } from "../data/transport.ts";
+import { MoreMenu } from "./MoreMenu.tsx";
 import "./sourcedetails.css";
 
 export type FieldName = keyof SourceFields;
@@ -107,20 +111,35 @@ export function valueKey(f: SourceFields, name: FieldName): string {
   if (name === "authors") return f.authors.length ? JSON.stringify(f.authors.map((a) => [a.family, a.given ?? null])) : "";
   return f[name] ?? "";
 }
-function detectedFields(v: DetectedValue): SourceFields {
+function detectedFields(v: Pick<DetectedValue, "field" | "value" | "authors">): SourceFields {
   if (v.field === "authors") return { ...EMPTY_FIELDS, authors: v.authors };
   return { ...EMPTY_FIELDS, [v.field]: v.value };
 }
 /** Is the form's value exactly what the file gives? */
-export function sameAsDetected(form: SourceFields, v: DetectedValue): boolean {
+export function sameAsDetected(form: SourceFields, v: Pick<DetectedValue, "field" | "value" | "authors">): boolean {
   const name = v.field as FieldName;
   const want = valueKey(cleanFields(detectedFields(v)), name);
   return want !== "" && valueKey(cleanFields(form), name) === want;
 }
+/** Words for a detected value Folio has no source field for (shown for information). */
+const INFO_LABEL: Record<string, string> = {
+  issn: "ISSN", arxiv: "arXiv identifier", pmid: "PubMed ID (PMID)", pmcid: "PubMed Central ID (PMCID)",
+  rights: "Rights", credit: "Credit", created: "Date the file or picture was made", received: "Received",
+  accepted: "Accepted", keywords: "Keywords", subject: "Subject", description: "Description", language: "Language",
+  company: "Organisation in the file's properties",
+};
+const CONFIDENCE_WORD: Record<DetectConfidence, string> = {
+  high: "Declared for citing", medium: "General file property", low: "A guess by a stated rule",
+};
+const isField = (f: string): f is FieldName => (ALL_FIELDS as string[]).includes(f);
+export const detectedLabel = (kind: SourceKind, f: string): string => (isField(f) ? fieldLabel(kind, f) : INFO_LABEL[f] ?? f);
+const showValue = (v: string | null | undefined) => (v == null || v === "" ? "(empty)" : v.startsWith("[{") ? authorsWord(JSON.parse(v) as Author[]) : v);
+
 const authorsWord = (a: Author[]) => a.map((x) => (x.given ? `${x.family}, ${x.given}` : x.family)).join("; ");
 
 export function SourceDetails({ api, projectId, asset, style: initialStyle, onClose, onProblem }: {
-  api: Pick<ResearchApi, "sources" | "createSource" | "updateSource" | "verifySource" | "detect" | "previewReference" | "watch">;
+  api: Pick<ResearchApi, "sources" | "createSource" | "updateSource" | "verifySource" | "detect" | "previewReference" | "watch">
+    & Partial<Pick<ResearchApi, "lookAgain" | "sourceHistory" | "addReference">>;
   projectId: string;
   asset: AssetSummary;
   /** The project's citation style (from the assignment), if stated. */
@@ -139,6 +158,8 @@ export function SourceDetails({ api, projectId, asset, style: initialStyle, onCl
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  const [history, setHistory] = useState<{ field: FieldName; changes: SourceChange[] } | null>(null);
+  const [detectTick, setDetectTick] = useState(0);
 
   useEffect(() => { if (initialStyle) setStyle(initialStyle); }, [initialStyle]);
 
@@ -162,9 +183,9 @@ export function SourceDetails({ api, projectId, asset, style: initialStyle, onCl
     let live = true;
     api.detect(asset.id).then((d) => { if (live) setFound(d); }, () => { if (live) setFound(null); });
     return () => { live = false; };
-  }, [api, asset.id]);
+  }, [api, asset.id, detectTick]);
   useEffect(() => {
-    const stop = api.watch(() => void load(true));
+    const stop = api.watch(() => { void load(true); setDetectTick((n) => n + 1); });
     return () => stop();
   }, [api, load]);
 
@@ -193,7 +214,7 @@ export function SourceDetails({ api, projectId, asset, style: initialStyle, onCl
   };
 
   const dirty = !saved || saved.kind !== kind || ALL_FIELDS.some((f) => valueKey(clean, f) !== valueKey(saved.fields, f));
-  const fromFile = (found?.values ?? []).filter((v) => used.includes(v.field) && sameAsDetected(fields, v)).map((v) => v.field);
+  const fromFile = [...new Set((found?.values ?? []).filter((v) => v.usable && used.includes(v.field) && sameAsDetected(fields, v)).map((v) => v.field))];
 
   const save = async () => {
     setBusy(true); setError(null); setNote(null);
@@ -208,8 +229,40 @@ export function SourceDetails({ api, projectId, asset, style: initialStyle, onCl
   const verify = async (f: FieldName, yes: boolean) => {
     if (!saved) return;
     setBusy(true); setError(null);
-    try { adopt(await api.verifySource(projectId, saved, [f], yes)); } catch (e) { setError(failureText(e)); } finally { setBusy(false); }
+    try {
+      const v = await api.verifySource(projectId, saved, [f], yes);
+      // Keep anything the student is typing; take the saved record's checks.
+      if (dirty) setSaved(v); else adopt(v);
+      if (!yes) setNote(`Check taken back for ${fieldLabel(kind, f).toLowerCase()}: you can change it now. Both steps are kept in the record.`);
+    } catch (e) { setError(failureText(e)); } finally { setBusy(false); }
   };
+  const showHistory = async (f: FieldName) => {
+    if (!saved || !api.sourceHistory) return;
+    try {
+      const all = await api.sourceHistory(saved.id);
+      setHistory({ field: f, changes: all.filter((c) => c.changes.some((x) => x.field === f)) });
+    } catch (e) { setError(failureText(e)); }
+  };
+  const lookAgain = async () => {
+    if (!api.lookAgain) return;
+    setError(null);
+    try { await api.lookAgain(projectId, asset.id); setDetectTick((n) => n + 1); setNote("Folio is reading the file's details again from its stored original. What you typed or verified is not changed."); }
+    catch (e) { setError(failureText(e)); }
+  };
+  const addReference = async (r: DetectedReference) => {
+    if (!api.addReference) return;
+    setBusy(true); setError(null);
+    try { await api.addReference(projectId, r.kind, r.fields, asset.id, r.index); setDetectTick((n) => n + 1); setNote(`Added “${r.fields.title ?? r.label}” to your sources. Its details are from the file and not verified yet.`); }
+    catch (e) { setError(failureText(e)); } finally { setBusy(false); }
+  };
+  const isVerified = (f: FieldName) => !!saved?.field_states.find((s) => s.field === f)?.verified && valueKey(saved.fields, f) === valueKey(clean, f);
+  /** The rare changes to a saved field: take back its check, see its history. */
+  const fieldMenu = (f: FieldName) => saved && saved.field_states.some((s) => s.field === f) ? (
+    <MoreMenu label={`More for ${fieldLabel(kind, f).toLowerCase()}`} items={[
+      ...(isVerified(f) ? [{ label: "Un-verify to change it", onSelect: () => void verify(f, false) }] : []),
+      ...(api.sourceHistory ? [{ label: "History of this detail", onSelect: () => void showHistory(f) }] : []),
+    ]} />
+  ) : null;
 
   /** What a field's value is now, in words: where it came from and whether it is checked. */
   const status = (f: FieldName) => {
@@ -221,16 +274,16 @@ export function SourceDetails({ api, projectId, asset, style: initialStyle, onCl
         <span className="fo-sd-status">
           <span className="fo-tag" data-tone={state.origin === "typed" ? undefined : "info"}>{ORIGIN_WORD[state.origin]}</span>
           {state.verified
-            ? <><span className="fo-tag" data-tone="ok">Verified by you</span> <button type="button" className="fo-link" disabled={busy} onClick={() => void verify(f, false)}>Undo</button></>
+            ? <span className="fo-tag" data-tone="ok">Verified by you</span>
             : <><span className="fo-tag" data-tone="warn">Not verified</span> <button type="button" className="fo-link" disabled={busy}
                 aria-label={`Mark ${fieldLabel(kind, f).toLowerCase()} verified`} onClick={() => void verify(f, true)}>Mark verified</button></>}
+          {fieldMenu(f)}
         </span>
       );
     }
     if (now === before) return null;
     if (!now) return <span className="fo-sd-status fo-muted">Removed when you save</span>;
-    const det = found?.values.find((v) => v.field === f);
-    const fileValue = det && used.includes(f) && sameAsDetected(fields, det);
+    const fileValue = used.includes(f) && (found?.values ?? []).some((v) => v.field === f && v.usable && sameAsDetected(fields, v));
     return <span className="fo-sd-status fo-muted">{fileValue ? "From the file" : "Typed by you"} · not saved yet</span>;
   };
 
@@ -247,27 +300,77 @@ export function SourceDetails({ api, projectId, asset, style: initialStyle, onCl
         <p className="fo-muted">
           {saved ? "What a reference to this file needs. Check each detail against the original and mark it verified." : "No source details yet. Folio does not guess them: type what the original says, or use what Folio found in the file."}
         </p>
-        {found && (found.values.length || found.notes.length) ? (
+        {found ? (
           <div className="fo-sd-found" role="group" aria-label="Found in the file">
-            <div className="fo-label">Found in the file</div>
+            <div className="fo-sd-found-head">
+              <span className="fo-label">Found in the file</span>
+              <span className="fo-muted">
+                {found.looking ? "Reading the file again…" : found.detected_at != null ? `Read ${new Date(Number(found.detected_at)).toLocaleString()}` : "Not read with the current detection yet"}
+              </span>
+              <span className="fo-grow" />
+              {api.lookAgain ? <button type="button" className="fo-link" disabled={found.looking} onClick={() => void lookAgain()}>Look again</button> : null}
+            </div>
+            {(found.conflicts ?? []).map((c) => (
+              <p key={c.field} className="fo-sd-conflict" role="note">
+                The file gives different {detectedLabel(kind, c.field).toLowerCase()} values in different places ({c.values.map((v) => `“${v}”`).join(", ")}). Folio does not pick one: check the original.
+              </p>
+            ))}
             {offers.length ? (
               <ul>
-                {offers.map((v) => {
-                  const inForm = sameAsDetected(fields, v);
+                {offers.map((v, i) => {
+                  const inForm = v.usable && sameAsDetected(fields, v);
+                  const label = detectedLabel(kind, v.field);
                   return (
-                    <li key={v.field}>
-                      <span><strong>{fieldLabel(kind, v.field as FieldName)}:</strong> {v.value}
+                    <li key={`${v.field}-${i}`}>
+                      <span><strong>{label}:</strong> {v.value}
                         {v.field === "authors" ? <span className="fo-muted"> (read as {authorsWord(v.authors)})</span> : null}
-                        <span className="fo-muted"> · {v.found_in}</span></span>
-                      {inForm ? <span className="fo-tag" data-tone="info">In the details</span>
-                        : <button type="button" className="fo-secondary" aria-label={`Use the ${fieldLabel(kind, v.field as FieldName).toLowerCase()} found in the file`} onClick={() => use(v)}>Use</button>}
+                        {v.raw ? <span className="fo-muted"> (written “{v.raw}”)</span> : null}
+                        <span className="fo-muted"> · {v.found_in}</span>
+                        {" "}<span className="fo-tag" data-tone={v.confidence === "high" ? "ok" : v.confidence === "low" ? "warn" : undefined}>{CONFIDENCE_WORD[v.confidence]}</span></span>
+                      {!v.usable ? <span className="fo-muted">For information</span>
+                        : inForm ? <span className="fo-tag" data-tone="info">In the details</span>
+                        : <button type="button" className="fo-secondary" aria-label={`Use the ${label.toLowerCase()} found in ${v.found_in}`} onClick={() => use(v)}>Use</button>}
                     </li>
                   );
                 })}
               </ul>
             ) : null}
+            {found.references?.length ? (
+              <div className="fo-sd-refs" role="group" aria-label="Entries in this reference file">
+                <div className="fo-label">{found.references.length === 1 ? "1 entry" : `${found.references.length} entries`} in this reference file</div>
+                <ul>
+                  {found.references.map((r) => (
+                    <li key={r.index}>
+                      <span><strong>{r.fields.title ?? r.label}</strong>
+                        <span className="fo-muted"> · {authorsWord(r.fields.authors) || "no author"} · {r.fields.issued ?? "no date"} · {kindLabel(r.kind)} · {r.found_in}</span>
+                        {r.skipped.length ? <span className="fo-muted"> · not used: {r.skipped.join("; ")}</span> : null}</span>
+                      {r.already ? <span className="fo-tag" data-tone="info">In your sources</span>
+                        : api.addReference ? <button type="button" className="fo-secondary" disabled={busy} aria-label={`Add “${r.fields.title ?? r.label}” as a source`} onClick={() => void addReference(r)}>Add as a source</button> : null}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
             {found.notes.map((n) => <p key={n} className="fo-muted">{n}</p>)}
             <p className="fo-muted">A suggestion is not part of the source until you use it, and it stays not verified until you check it.</p>
+          </div>
+        ) : null}
+        {history ? (
+          <div className="fo-sd-history" role="group" aria-label={`History of ${fieldLabel(kind, history.field).toLowerCase()}`}>
+            <div className="fo-sd-found-head">
+              <span className="fo-label">History of {fieldLabel(kind, history.field).toLowerCase()}</span>
+              <span className="fo-grow" />
+              <button type="button" className="fo-link" onClick={() => setHistory(null)}>Close history</button>
+            </div>
+            <ul className="fo-history">
+              {history.changes.map((c, i) => c.changes.filter((x) => x.field === history.field).map((x) => (
+                <li key={`${i}-${x.field}`}>
+                  {new Date(Number(c.at)).toLocaleString()} · {c.actor === "user" ? "you" : c.actor === "system" ? "Folio" : "the assistant"}:{" "}
+                  {x.before !== x.after ? <>{x.before != null ? <><del>{showValue(x.before)}</del> → </> : null}{showValue(x.after)}</> : null}
+                  {x.verified_before !== x.verified_after ? (x.verified_after ? " marked verified" : " check taken back") : null}
+                </li>
+              )))}
+            </ul>
           </div>
         ) : null}
         <form className="fo-sd-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
@@ -283,14 +386,14 @@ export function SourceDetails({ api, projectId, asset, style: initialStyle, onCl
               {fields.authors.map((a, i) => (
                 <div key={i} className="fo-sd-author">
                   <label className="fo-field"><span>Family name or organisation ({i + 1})</span>
-                    <input value={a.family} maxLength={1000} onChange={(e) => setAuthor(i, "family", e.target.value)} /></label>
+                    <input value={a.family} maxLength={1000} readOnly={isVerified("authors")} onChange={(e) => setAuthor(i, "family", e.target.value)} /></label>
                   <label className="fo-field"><span>Given names ({i + 1})</span>
-                    <input value={a.given ?? ""} maxLength={1000} onChange={(e) => setAuthor(i, "given", e.target.value)} /></label>
-                  <button type="button" className="fo-link" aria-label={`Remove author ${i + 1}`}
+                    <input value={a.given ?? ""} maxLength={1000} readOnly={isVerified("authors")} onChange={(e) => setAuthor(i, "given", e.target.value)} /></label>
+                  <button type="button" className="fo-link" disabled={isVerified("authors")} aria-label={`Remove author ${i + 1}`}
                     onClick={() => setFields((x) => ({ ...x, authors: x.authors.filter((_, j) => j !== i) }))}>Remove</button>
                 </div>
               ))}
-              <button type="button" className="fo-link" onClick={() => setFields((x) => ({ ...x, authors: [...x.authors, { family: "", given: null }] }))}>
+              <button type="button" className="fo-link" disabled={isVerified("authors")} onClick={() => setFields((x) => ({ ...x, authors: [...x.authors, { family: "", given: null }] }))}>
                 {fields.authors.length ? "Add another author" : "Add an author"}
               </button>
             </fieldset>
@@ -298,7 +401,8 @@ export function SourceDetails({ api, projectId, asset, style: initialStyle, onCl
             <div key={f} className="fo-sd-row">
               <label className="fo-field">
                 <span>{fieldLabel(kind, f)}</span>
-                <input value={fields[f] ?? ""} maxLength={1000} placeholder={HINT[f]} onChange={(e) => setText(f, e.target.value)} />
+                <input value={fields[f] ?? ""} maxLength={1000} placeholder={HINT[f]} readOnly={isVerified(f)}
+                  aria-describedby={isVerified(f) ? "fo-sd-verified-hint" : undefined} onChange={(e) => setText(f, e.target.value)} />
               </label>
               {status(f)}
             </div>
@@ -327,6 +431,9 @@ export function SourceDetails({ api, projectId, asset, style: initialStyle, onCl
               </>}
             <p className="fo-muted">As typed{saved && dirty ? ", not saved yet" : ""}. Nothing is filled in for you.</p>
           </div>
+          {saved?.field_states.some((x) => x.verified) ? (
+            <p id="fo-sd-verified-hint" className="fo-muted">A verified detail is kept as checked. To change one (rarely needed), choose ⋯ then “Un-verify to change it”; both steps are kept in the record.</p>
+          ) : null}
           {error ? <p className="fo-sd-problem" role="alert">{error}</p> : null}
           {note ? <p className="fo-muted" role="status">{note}</p> : null}
           <div className="fo-dialog-actions">
