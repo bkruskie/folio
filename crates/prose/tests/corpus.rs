@@ -48,6 +48,11 @@ fn flagged(issues: &[WritingIssue], rule: &str) -> Vec<String> {
 
 /// (rule, text, words that must be flagged)
 const POSITIVE: &[(&str, &str, &str)] = &[
+    ("preposition", "The outcome depends of the quality of teaching.", "of"),
+    ("preposition", "The results were consistent to earlier studies.", "to"),
+    ("preposition", "The authors discuss about the limits of the method.", "about "),
+    ("tense_shift", "The survey was sent to 400 teachers in 2019. The teachers reply within a week. The response rate was high. The teachers say that workload is the main problem. They describe long hours.", "reply"),
+    ("dangling_modifier", "Having analysed the interviews, it was clear that workload mattered most.", "Having analysed the interviews"),
     ("spelling", "The resluts were clear.", "resluts"),
     ("repeated_word", "The the results were clear.", " the"),
     ("a_an", "This is a important finding.", "a"),
@@ -360,10 +365,12 @@ fn ignore_once_hides_only_that_issue() {
 
 #[test]
 fn project_words_are_accepted() {
-    let text = "Kahnemanian framing shaped the Ngata reforms.";
+    // A name Folio does not know, with no word one slip away, is not flagged at all (ADR-0050);
+    // an unknown lower-case term is, until the project knows it.
+    let text = "The kahnemanian framing shaped the Ngata reforms.";
     let mut o = opts(DocumentStyle::Apa7, WritingDialect::Us);
     let before = flagged(&check_with(&o, &[seg(1, K::Paragraph, text)], false), "spelling");
-    assert!(before.contains(&"Kahnemanian".to_string()), "{before:?}");
+    assert!(before.contains(&"kahnemanian".to_string()), "{before:?}");
     o.words = Arc::new(
         ["kahnemanian".to_string(), "ngata".to_string()]
             .into_iter()

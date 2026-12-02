@@ -89,7 +89,11 @@ fn sentences<'a>(t: &'a Text, tags: &'a [Tagged]) -> Vec<S<'a>> {
 pub fn run(cx: &mut Ctx<'_>) {
     let tags = tagger::tag(cx.t);
     let t = cx.t;
-    for s in sentences(t, &tags) {
+    let all = sentences(t, &tags);
+    if cx.body_text() {
+        tense_shift(cx, &all);
+    }
+    for s in all {
         agreement(cx, &s);
         verb_form(cx, &s);
         there_their(cx, &s);
@@ -102,10 +106,12 @@ pub fn run(cx: &mut Ctx<'_>) {
         countable(cx, &s);
         double_negative(cx, &s);
         confusables(cx, &s);
+        prepositions(cx, &s);
         if cx.body_text() {
             comma_splice(cx, &s);
             fused(cx, &s);
             fragment(cx, &s);
+            dangling(cx, &s);
         }
     }
 }
@@ -209,11 +215,46 @@ struct Np {
     end: usize,
     num: Num,
     head: usize,
+    /// "X and Y": plural by grammar, though writers often mean one thing ("design and
+    /// implementation … makes"), so a finding on it is only worth a look.
+    and: bool,
 }
 
 /// A simple noun phrase starting at `i`: determiner, modifiers, head noun, up to two
 /// prepositional phrases.
+fn possessive(s: &S<'_>, i: usize) -> bool {
+    let w = s.w(i);
+    s.word(i)
+        && (w.ends_with("'s") || w.ends_with("\u{2019}s") || w.ends_with("s'") || w.ends_with("s\u{2019}"))
+        && !matches!(
+            w,
+            "it's" | "it\u{2019}s" | "that's" | "there's" | "what's" | "who's" | "here's" | "let's"
+        )
+}
+
+/// The lexicon bits of a word, or of the last part of a hyphenated word ("y-intercept").
+fn bits_of(s: &S<'_>, i: usize) -> u16 {
+    let b = s.bits(i);
+    if b != 0 || !s.w(i).contains('-') {
+        return b;
+    }
+    s.w(i).rsplit('-').next().map_or(0, |last| s.lex.bits_lower(last))
+}
+
 fn noun_phrase(s: &S<'_>, i: usize, with_pp: bool) -> Option<Np> {
+    // "one of the reasons", "each of the schools": one, whatever follows "of".
+    if s.is(i, &["one", "each", "either", "neither"]) && s.is(i + 1, &["of"]) {
+        let inner = noun_phrase(s, i + 2, with_pp)?;
+        if inner.num != Num::Pl {
+            return None;
+        }
+        return Some(Np {
+            end: inner.end,
+            num: Num::Sg,
+            head: i,
+            and: false,
+        });
+    }
     let mut j = i;
     let mut det: Option<Num> = None;
     if matches!(s.tag(j), Tag::Det | Tag::Poss | Tag::Num) || s.is(j, &["the"]) {
@@ -226,32 +267,56 @@ fn noun_phrase(s: &S<'_>, i: usize, with_pp: bool) -> Option<Np> {
             &[
                 "the", "my", "your", "his", "her", "its", "our", "their", "no", "any", "some",
             ],
-        ) {
+        ) && s.tag(j) != Tag::Num
+        {
             return None;
         }
         j += 1;
     }
+    // "the country's industrial centers", "users' password choices": a possessive noun is part
+    // of the determiner.
+    if possessive(s, j) && s.word(j + 1) {
+        det = None;
+        j += 1;
+    }
     // Modifiers: adjectives, and nouns before another noun.
+    // (A participle or an -ing word counts as a modifier only after a determiner: "Deriving
+    // credentials is…" has a gerund subject.)
     while j + 1 < s.len()
         && (matches!(s.tag(j), Tag::Adj | Tag::Adv)
-            || (s.tag(j) == Tag::Noun && matches!(s.tag(j + 1), Tag::Noun | Tag::Plural | Tag::Adj)))
+            || ((s.tag(j) == Tag::Noun
+                || (j > i && matches!(s.tag(j), Tag::Proper | Tag::Past | Tag::Part | Tag::Ing)))
+                && matches!(s.tag(j + 1), Tag::Noun | Tag::Plural | Tag::Adj)))
         && s.word(j + 1)
     {
         j += 1;
     }
-    if !matches!(s.tag(j), Tag::Noun | Tag::Plural) || !s.word(j) {
+    let demonym =
+        s.tag(j) == Tag::Proper && s.w(j).ends_with('s') && s.lex.bits_lower(s.w(j)) & L::PLURAL != 0;
+    if !(matches!(s.tag(j), Tag::Noun | Tag::Plural) || demonym) || !s.word(j) {
         return None;
     }
     let head = j;
     let hw = s.w(head);
-    let bits = s.bits(head);
+    let bits = bits_of(s, head);
     if bits == 0 && !PLURAL_WORDS.contains(&hw) {
         return None; // not a word the lexicon knows (code, a name)
+    }
+    // A capitalised head is a name or a title ("the United States", "Google Analytics",
+    // "Chapel Hill"): its number is not what its last word shows. Plural names of peoples and
+    // groups ("Americans", "Patriots") standing alone are plural.
+    let capital = |m: usize| m > first_word(s) && s.surface(m).chars().next().is_some_and(char::is_uppercase);
+    if capital(head) && !(demonym && !(i..head).any(capital)) {
+        return None;
+    }
+    // "statistics", "biometrics", "ethics": either number.
+    if hw.ends_with("ics") {
+        return None;
     }
     let the_number = hw == "number" && j > i && s.is(j - 1, &["the"]) && s.is(j + 1, &["of"]);
     let mut num = if the_number {
         Num::Sg
-    } else if PLURAL_WORDS.contains(&hw) {
+    } else if PLURAL_WORDS.contains(&hw) || demonym {
         Num::Pl
     } else if EITHER.contains(&hw) || (bits & L::NOUN != 0 && bits & L::PLURAL != 0 && !hw.ends_with('s')) {
         return None;
@@ -266,21 +331,37 @@ fn noun_phrase(s: &S<'_>, i: usize, with_pp: bool) -> Option<Np> {
         }
     }
     let mut end = head + 1;
+    let mut and = false;
     // "teachers and parents" is plural.
     if s.is(end, &["and"]) {
         let np2 = noun_phrase(s, end + 1, false)?;
         num = Num::Pl;
         end = np2.end;
+        and = true;
     }
     if with_pp {
         for _ in 0..2 {
             if s.is(end, NP_PREPS) && s.tag(end) == Tag::Prep {
                 let mut m = end + 1;
+                // "of developing a specific disease"
+                if s.tag(m) == Tag::Ing
+                    && matches!(
+                        s.tag(m + 1),
+                        Tag::Det | Tag::Poss | Tag::Adj | Tag::Noun | Tag::Plural
+                    )
+                {
+                    m += 1;
+                }
                 if matches!(s.tag(m), Tag::Det | Tag::Poss | Tag::Num) {
                     m += 1;
                 }
-                while matches!(s.tag(m), Tag::Adj | Tag::Noun | Tag::Num)
-                    && s.word(m + 1)
+                if possessive(s, m) {
+                    m += 1;
+                }
+                while matches!(
+                    s.tag(m),
+                    Tag::Adj | Tag::Noun | Tag::Num | Tag::Past | Tag::Part | Tag::Ing | Tag::Proper
+                ) && s.word(m + 1)
                     && matches!(s.tag(m + 1), Tag::Adj | Tag::Noun | Tag::Plural | Tag::Proper)
                 {
                     m += 1;
@@ -294,7 +375,7 @@ fn noun_phrase(s: &S<'_>, i: usize, with_pp: bool) -> Option<Np> {
             break;
         }
     }
-    Some(Np { end, num, head })
+    Some(Np { end, num, head, and })
 }
 
 /// The number a finite verb shows, and its other form.
@@ -343,6 +424,9 @@ fn verb_number(s: &S<'_>, v: usize) -> Option<(Num, String)> {
 fn clause_starts(s: &S<'_>) -> Vec<usize> {
     let mut v = vec![first_word(s)];
     for i in 0..s.len() {
+        if s.is(i, &["that"]) && !that_opens_clause(s, i) {
+            continue;
+        }
         if (s.tag(i) == Tag::Sub
             && s.is(
                 i,
@@ -359,8 +443,116 @@ fn clause_starts(s: &S<'_>) -> Vec<usize> {
     v
 }
 
+/// "that" opens a clause with its own subject ("showed that the results were…") only after a
+/// verb, an adjective or a comma, and only before a determiner, a pronoun, a plural or an
+/// uncountable noun. After a preposition it is a determiner ("on that list"); after a noun a
+/// relative pronoun ("the measures that generated…"); before a bare singular noun most often a
+/// determiner ("generated that value").
+fn that_opens_clause(s: &S<'_>, i: usize) -> bool {
+    if i == 0 {
+        return false;
+    }
+    let prev = s.tag(i - 1);
+    if matches!(
+        prev,
+        Tag::Prep | Tag::Det | Tag::Noun | Tag::Plural | Tag::Proper | Tag::Pron | Tag::To
+    ) {
+        return false;
+    }
+    let n = i + 1;
+    if s.tag(n) == Tag::Noun && !mass_like(s.w(n)) {
+        return false;
+    }
+    true
+}
+
+/// Where a subject can start: clause starts, and a noun phrase after a comma, a conjunction, a
+/// linking adverb or a verb ("…believed the legislature were…", "However, the decade were…"),
+/// but never after a preposition (its object is not a subject: "the effect of these policies").
+fn subject_starts(s: &S<'_>) -> Vec<usize> {
+    // Verbs whose object can be the subject of a clause without "that" ("believed the
+    // legislature were…").
+    const COMPLEMENT: &[&str] = &[
+        "believe",
+        "believed",
+        "believes",
+        "think",
+        "thought",
+        "thinks",
+        "feel",
+        "felt",
+        "ensure",
+        "ensuring",
+        "ensured",
+        "ensures",
+        "assume",
+        "assumed",
+        "suppose",
+        "say",
+        "said",
+        "says",
+        "argue",
+        "argued",
+        "argues",
+        "claim",
+        "claimed",
+        "claims",
+        "find",
+        "found",
+        "finds",
+        "show",
+        "showed",
+        "shows",
+        "suggest",
+        "suggested",
+        "suggests",
+        "realize",
+        "realized",
+        "realise",
+        "realised",
+        "hope",
+        "hoped",
+        "expect",
+        "expected",
+        "noted",
+        "note",
+        "notes",
+        "insisted",
+        "worried",
+        "feared",
+        "concluded",
+    ];
+    let mut v = clause_starts(s);
+    for i in 1..s.len() {
+        let prev = s.tag(i - 1);
+        // Not after "and"/"or": they join noun phrases far more often than clauses ("the
+        // section and the guidance supplement…").
+        let after_break = matches!(prev, Tag::Punct(',' | ';'))
+            || s.is(i - 1, &["but", "yet", "so"])
+            || (prev == Tag::Adv && i - 1 == first_word(s))
+            || (s.is(i - 1, COMPLEMENT)
+                && s.is(
+                    i,
+                    &[
+                        "the", "this", "these", "those", "their", "its", "his", "her", "our", "my", "your",
+                    ],
+                ))
+            || (prev == Tag::Adj && s.is(i - 1, &["sure", "certain", "clear"]));
+        let np_start = matches!(s.tag(i), Tag::Det | Tag::Poss | Tag::Num)
+            || possessive(s, i)
+            || (matches!(prev, Tag::Punct(',' | ';'))
+                && !(i >= 2 && s.tag(i - 2) == Tag::Adj)
+                && matches!(s.tag(i), Tag::Noun | Tag::Plural | Tag::Adj)
+                && s.surface(i).chars().next().is_some_and(char::is_lowercase));
+        if after_break && np_start && !v.contains(&i) {
+            v.push(i);
+        }
+    }
+    v
+}
+
 fn agreement(cx: &mut Ctx<'_>, s: &S<'_>) {
-    for c in clause_starts(s) {
+    for c in subject_starts(s) {
         // "It were the teachers who…" (a cleft sentence) is "It was".
         if c == first_word(s)
             && s.is(c, &["it"])
@@ -375,6 +567,10 @@ fn agreement(cx: &mut Ctx<'_>, s: &S<'_>) {
                 "\"It\" takes \"was\", not \"were\".",
                 vec![match_case(&s.surface(c + 1), "was")],
             );
+            continue;
+        }
+        // An instruction ("Test at a 1 percent level", "Take advantage of…") starts with a verb.
+        if c == first_word(s) && s.bits(c) & L::VERB != 0 && !matches!(s.tag(c), Tag::Det | Tag::Poss) {
             continue;
         }
         let Some(np) = noun_phrase(s, c, true) else {
@@ -396,6 +592,22 @@ fn agreement(cx: &mut Ctx<'_>, s: &S<'_>) {
         if vn == np.num {
             continue;
         }
+        // A word that is also a noun is a verb here only if an object starts after it ("this
+        // finding support the hypothesis"); otherwise it is most likely the end of a compound
+        // noun ("the high mortality rate to…", "the emergency action plan.").
+        if matches!(s.tag(v), Tag::Verb | Tag::VerbS)
+            && s.bits(v) & L::NOMINAL != 0
+            && !matches!(
+                s.tag(v + 1),
+                Tag::Det | Tag::Poss | Tag::Num | Tag::Pron | Tag::Subj
+            )
+        {
+            continue;
+        }
+        // "need only", "need not": a modal use.
+        if s.is(v, &["need", "dare"]) && s.is(v + 1, &["only", "not"]) {
+            continue;
+        }
         // A base form that can also be a noun, with another finite verb later, is more likely
         // part of the subject ("the principle reason for the delay was…").
         if s.tag(v) == Tag::Verb
@@ -413,6 +625,29 @@ fn agreement(cx: &mut Ctx<'_>, s: &S<'_>) {
         if s.is(c.saturating_sub(1), &["that"]) && vn == Num::Pl && s.tag(v) == Tag::Verb {
             continue;
         }
+        // "were" after "if" can be a subjunctive ("If the null hypothesis were true").
+        if s.is(v, &["were"]) && np.num == Num::Sg && s.is(c.saturating_sub(1), &["if", "as", "though"]) {
+            continue;
+        }
+        // A plural noun read as a verb ("the large and small states, and…"): a finite verb is
+        // rarely followed straight away by a comma, a conjunction or "of".
+        if s.tag(v) == Tag::VerbS
+            && s.bits(v) & L::PLURAL != 0
+            && (s.punct(v + 1) || s.is(v + 1, &["and", "or", "of"]))
+        {
+            continue;
+        }
+        // A base form that is also a noun right after the head could be a compound noun
+        // ("a good topic sentence draws…", "authenticator type usually does…") when another
+        // word later can be the verb.
+        if s.tag(v) == Tag::Verb
+            && v == np.end
+            && s.bits(v) & L::NOMINAL != 0
+            && (v + 1..s.len())
+                .any(|j| s.word(j) && s.bits(j) & (L::VERB_S | L::PAST) != 0 || finite_at(s, j))
+        {
+            continue;
+        }
         let (a, b) = s.span(v);
         let vs = s.surface(v);
         let subject = s.surface(np.head);
@@ -428,7 +663,11 @@ fn agreement(cx: &mut Ctx<'_>, s: &S<'_>) {
                 sugs[0]
             )
         };
-        cx.push("agreement", a, b, msg, sugs);
+        if np.and {
+            cx.push_maybe("agreement", a, b, msg, sugs);
+        } else {
+            cx.push("agreement", a, b, msg, sugs);
+        }
     }
 }
 
@@ -487,8 +726,11 @@ fn verb_form(cx: &mut Ctx<'_>, s: &S<'_>) {
         }
         match tg {
             Tag::Modal => {
-                if i > 0 && matches!(s.tag(i - 1), Tag::Det | Tag::Poss) {
-                    continue; // "the will", "his will"
+                if i > 0
+                    && (matches!(s.tag(i - 1), Tag::Det | Tag::Poss | Tag::Adj | Tag::Num)
+                        || s.w(i - 1).contains('-'))
+                {
+                    continue; // "the will", "his will", "a 16-ounce can"
                 }
                 let x = s.skip_adv(i + 1);
                 if !s.word(x) {
@@ -565,8 +807,8 @@ fn verb_form(cx: &mut Ctx<'_>, s: &S<'_>) {
                     continue;
                 }
                 let x = s.skip_adv(i + 1);
-                if !s.word(x) {
-                    continue;
+                if !s.word(x) || matches!(s.tag(x), Tag::Be | Tag::Have | Tag::Modal | Tag::Do) {
+                    continue; // "the only option they had was to…"
                 }
                 let xw = s.w(x).to_string();
                 let mut fix: Option<String> = past_only(&xw).map(str::to_string);
@@ -636,10 +878,155 @@ fn noun_then_verb(s: &S<'_>, i: usize) -> bool {
     finite_at(s, j + 1) || (s.word(j + 1) && s.bits(j + 1) & L::VERB != 0 && s.bits(j + 1) & L::NOMINAL == 0)
 }
 
+/// Prepositions after which a pronoun with "is"/"are" cannot follow ("in it's scale", "of
+/// you're readers", "for they're support"): only a possessive fits. Not "than", "as", "like",
+/// "before", "after", "until", "since", which can also open a clause.
+const CORE_PREPS: &[&str] = &[
+    "of",
+    "in",
+    "on",
+    "to",
+    "for",
+    "with",
+    "from",
+    "by",
+    "into",
+    "about",
+    "at",
+    "under",
+    "over",
+    "through",
+    "between",
+    "among",
+    "during",
+    "without",
+    "within",
+    "despite",
+    "toward",
+    "towards",
+    "against",
+    "upon",
+    "via",
+    "across",
+    "throughout",
+    "behind",
+    "beyond",
+];
+
+/// Verbs that are followed by a clause ("think it's", "realize you're"), so a contraction after
+/// them is right.
+const CLAUSE_VERBS: &[&str] = &[
+    "think",
+    "thinks",
+    "thought",
+    "hope",
+    "hoped",
+    "guess",
+    "feel",
+    "felt",
+    "mean",
+    "means",
+    "realize",
+    "realise",
+    "realized",
+    "realised",
+    "know",
+    "knew",
+    "knows",
+    "suppose",
+    "seems",
+    "seemed",
+    "sure",
+    "ensure",
+    "say",
+    "said",
+    "says",
+    "believe",
+    "believed",
+    "believes",
+    "find",
+    "found",
+    "show",
+    "shows",
+    "showed",
+    "agree",
+    "agreed",
+    "argue",
+    "argued",
+    "argues",
+    "claim",
+    "claimed",
+    "notice",
+    "noticed",
+    "assume",
+    "assumed",
+    "understand",
+    "understood",
+    "remember",
+    "forget",
+    "admit",
+    "admitted",
+];
+
+/// "it's", "you're", "they're" where only the possessive fits: after a preposition, or after
+/// a verb that takes an object, before a noun ("changed it's mind", "assigning you're
+/// students", "shared they're frustration"). Returns whether it is sure.
+fn possessive_slot(s: &S<'_>, i: usize) -> Option<bool> {
+    if i == 0 || !s.word(i + 1) {
+        return None;
+    }
+    let x = i + 1;
+    let noun_next = (s.nominal_any(x) && !matches!(s.tag(x), Tag::Adj | Tag::Det | Tag::Adv))
+        || (matches!(s.tag(x), Tag::Adj | Tag::Ing | Tag::Past | Tag::Part)
+            && s.nominal_any(x + 1)
+            && s.word(x + 1));
+    if !noun_next
+        || s.is(
+            x,
+            &[
+                "not", "never", "also", "all", "both", "only", "just", "still", "going", "being", "been",
+            ],
+        )
+    {
+        return None;
+    }
+    let p = i - 1;
+    if s.is(p, CORE_PREPS) {
+        return Some(true);
+    }
+    if matches!(s.tag(p), Tag::Verb | Tag::VerbS | Tag::Past | Tag::Ing)
+        && !s.is(p, CLAUSE_VERBS)
+        && !s.is(p, REPORTING)
+        && !s.is(p, REPORTING_ING)
+    {
+        return Some(s.nominal_only(x));
+    }
+    if s.is(p, &["and", "or"]) && s.nominal_only(x) && (s.punct(x + 1) || s.tag(x + 1) == Tag::Prep) {
+        return Some(false);
+    }
+    None
+}
+
 fn there_their(cx: &mut Ctx<'_>, s: &S<'_>) {
     for i in 0..s.len() {
         let w = s.w(i);
         let x = i + 1;
+        // "a piece of property their, with…", "did not end their—": a place, so "there".
+        if w == "their"
+            && i > 0
+            && matches!(s.tag(x), Tag::Punct(',' | '.' | ';' | '\u{2014}'))
+            && !s.is(i - 1, &["of"])
+        {
+            let (a, b) = s.span(i);
+            cx.push(
+                "there_their",
+                a,
+                b,
+                "\"Their\" shows possession; for a place, write \"there\".",
+                vec![match_case(&s.surface(i), "there")],
+            );
+            continue;
+        }
         if !s.word(x) {
             continue;
         }
@@ -692,6 +1079,33 @@ fn there_their(cx: &mut Ctx<'_>, s: &S<'_>) {
                     vec![match_case(&sur, "their")],
                 );
             }
+        } else if (w == "they're" || w == "they\u{2019}re") && possessive_slot(s, i).is_some() {
+            let (a, b) = s.span(i);
+            let msg = format!("\"{sur}\" means \"they are\"; before a noun the possessive is \"their\".");
+            if possessive_slot(s, i) == Some(true) {
+                cx.push("there_their", a, b, msg, vec![match_case(&sur, "their")]);
+            } else {
+                cx.push_maybe("there_their", a, b, msg, vec![match_case(&sur, "their")]);
+            }
+        } else if w == "there"
+            && i > 0
+            && s.is(i - 1, CORE_PREPS)
+            && !s.is(
+                i - 1,
+                &[
+                    "in", "from", "over", "through", "to", "at", "on", "up", "down", "out",
+                ],
+            )
+            && s.nominal_only(x)
+        {
+            let (a, b) = s.span(i);
+            cx.push(
+                "there_their",
+                a,
+                b,
+                format!("Before a noun, the possessive is \"their\" (their {xw})."),
+                vec![match_case(&sur, "their")],
+            );
         } else if (w == "they're" || w == "they\u{2019}re")
             && (s.is(x, &["own"]) || (s.nominal_any(x) && s.tag(x) != Tag::Adj && noun_then_verb(s, x)))
         {
@@ -771,9 +1185,16 @@ fn your_youre(cx: &mut Ctx<'_>, s: &S<'_>) {
         }
         let sur = s.surface(i);
         if w == "your" {
+            // "When your writing a review" is "you're"; "your writing more accessible" and "I
+            // appreciate your reading the draft" (a gerund after a verb) are possessive.
+            let clause_opening = i == first_word(s)
+                || matches!(s.tag(i - 1), Tag::Sub | Tag::Conj | Tag::Wh | Tag::Punct(_))
+                || s.is(i - 1, CLAUSE_VERBS);
             let ing_object = s.w(x).ends_with("ing")
                 && s.bits(x) & L::ING != 0
-                && matches!(s.tag(x + 1), Tag::Det | Tag::Poss | Tag::Pron | Tag::Subj);
+                && clause_opening
+                && matches!(s.tag(x + 1), Tag::Det | Tag::Poss | Tag::Pron | Tag::Subj)
+                && !s.is(x + 1, &["more", "less", "most", "much", "many", "enough", "all"]);
             if s.is(x, PREDICATE) || ing_object {
                 let (a, b) = s.span(i);
                 cx.push(
@@ -783,6 +1204,14 @@ fn your_youre(cx: &mut Ctx<'_>, s: &S<'_>) {
                     "\"Your\" shows possession; \"you're\" means \"you are\".",
                     vec![match_case(&sur, "you are"), match_case(&sur, "you're")],
                 );
+            }
+        } else if (w == "you're" || w == "you\u{2019}re") && possessive_slot(s, i).is_some() {
+            let (a, b) = s.span(i);
+            let msg = "\"You're\" means \"you are\"; before a noun the possessive is \"your\".";
+            if possessive_slot(s, i) == Some(true) {
+                cx.push("your_youre", a, b, msg, vec![match_case(&sur, "your")]);
+            } else {
+                cx.push_maybe("your_youre", a, b, msg, vec![match_case(&sur, "your")]);
             }
         } else if w == "you're" || w == "you\u{2019}re" {
             let noun_next = s.is(x, &["own"])
@@ -817,7 +1246,34 @@ fn its(cx: &mut Ctx<'_>, s: &S<'_>) {
         if w == "its" {
             let adj_then = s.tag(x) == Tag::Adj
                 && s.bits(x) & L::NOMINAL == 0
-                && (s.is(x + 1, &["to", "that", "for", "whether"]) || s.punct(x + 1));
+                && (s.is(x + 1, &["to", "that", "for", "whether"])
+                    || s.punct(x + 1)
+                    || matches!(s.tag(x + 1), Tag::Subj | Tag::There));
+            // "if its in the notice", "its almost misleading", "its rarely tested", "its time
+            // for…": a possessive is followed by what it owns, not by these.
+            let clause_like = s.is(
+                x,
+                &[
+                    "in", "for", "about", "at", "like", "because", "as", "up", "over", "worth",
+                ],
+            ) || (s.tag(x) == Tag::Adv
+                && s.bits(x) & L::ADJ == 0
+                && matches!(
+                    s.tag(x + 1),
+                    Tag::Adj | Tag::Part | Tag::Past | Tag::Ing | Tag::Det
+                ))
+                || (s.is(x, &["time"]) && s.is(x + 1, &["for", "to"]));
+            if clause_like {
+                let (a, b) = s.span(i);
+                cx.push(
+                    "its_its",
+                    a,
+                    b,
+                    "Did you mean \"it is\"? \"Its\" shows possession.",
+                    vec![match_case(&sur, "it is"), match_case(&sur, "it's")],
+                );
+                continue;
+            }
             if s.is(
                 x,
                 &[
@@ -834,6 +1290,14 @@ fn its(cx: &mut Ctx<'_>, s: &S<'_>) {
                     format!("Did you mean \"{want}\"? \"Its\" shows possession."),
                     vec![match_case(&sur, want)],
                 );
+            }
+        } else if (w == "it's" || w == "it\u{2019}s") && possessive_slot(s, i).is_some() {
+            let (a, b) = s.span(i);
+            let msg = "Possession is \"its\", without an apostrophe.";
+            if possessive_slot(s, i) == Some(true) {
+                cx.push("its_its", a, b, msg, vec![match_case(&sur, "its")]);
+            } else {
+                cx.push_maybe("its_its", a, b, msg, vec![match_case(&sur, "its")]);
             }
         } else if w == "it's" || w == "it\u{2019}s" {
             let noun = s.is(x, &["own"])
@@ -917,9 +1381,110 @@ fn then_than(cx: &mut Ctx<'_>, s: &S<'_>) {
 }
 
 fn affect_effect(cx: &mut Ctx<'_>, s: &S<'_>) {
+    const PSYCH: &[&str] = &[
+        "positive",
+        "negative",
+        "flat",
+        "blunted",
+        "high",
+        "low",
+        "trait",
+        "state",
+        "depressed",
+    ];
+    const CHANGE: &[&str] = &[
+        "change",
+        "changes",
+        "reform",
+        "reforms",
+        "improvement",
+        "improvements",
+        "transformation",
+        "transition",
+        "cure",
+        "cures",
+        "repairs",
+        "rescue",
+        "settlement",
+        "compromise",
+        "merger",
+    ];
     for i in 0..s.len() {
         let w = s.w(i);
         let sur = s.surface(i);
+        // Set phrases with the noun: "went into effect", "in effect", "took effect", "to great
+        // effect", "cause and effect", "the same effect as".
+        if matches!(w, "affect" | "affects") && i > 0 {
+            let set_phrase = s.is(i - 1, &["into", "in"])
+                || s.is(
+                    i - 1,
+                    &[
+                        "took",
+                        "take",
+                        "takes",
+                        "taking",
+                        "same",
+                        "desired",
+                        "intended",
+                        "opposite",
+                        "wholesome",
+                        "devastating",
+                        "great",
+                        "little",
+                        "full",
+                        "chilling",
+                        "ripple",
+                        "domino",
+                    ],
+                )
+                || (s.t.chars.get(s.span(i).0.wrapping_sub(1)) == Some(&'-') && s.is(i - 1, &["and"]));
+            if set_phrase && !s.is(i - 1, PSYCH) {
+                let (a, b) = s.span(i);
+                cx.push(
+                    "affect_effect",
+                    a,
+                    b,
+                    "As a noun meaning a result, the word is \"effect\".",
+                    vec![match_case(&sur, if w == "affect" { "effect" } else { "effects" })],
+                );
+                continue;
+            }
+        }
+        // "effected the expansion", "may have effected colonists": to influence is to affect.
+        if matches!(w, "effected" | "effects" | "effect")
+            && matches!(
+                s.tag(i + 1),
+                Tag::Det | Tag::Poss | Tag::Plural | Tag::Pron | Tag::Proper
+            )
+            && !(i + 1..(i + 4).min(s.len())).any(|j| s.is(j, CHANGE))
+            && i > 0
+            && (w == "effected"
+                && matches!(
+                    s.tag(i - 1),
+                    Tag::Have | Tag::Noun | Tag::Plural | Tag::Proper | Tag::Subj | Tag::Adv | Tag::Wh
+                )
+                || w != "effected"
+                    && matches!(
+                        s.tag(i - 1),
+                        Tag::Noun | Tag::Plural | Tag::Proper | Tag::Subj | Tag::Wh
+                    )
+                    && !matches!(s.tag(i - 1), Tag::Det))
+            && !s.is(i - 1, &["side", "the", "an", "its", "their"])
+        {
+            let (a, b) = s.span(i);
+            let want = match w {
+                "effected" => "affected",
+                "effects" => "affects",
+                _ => "affect",
+            };
+            let msg = "To influence something is to \"affect\" it (\"to effect\" means to bring about).";
+            if w == "effected" {
+                cx.push("affect_effect", a, b, msg, vec![match_case(&sur, want)]);
+            } else {
+                cx.push_maybe("affect_effect", a, b, msg, vec![match_case(&sur, want)]);
+            }
+            continue;
+        }
         let prev = if i > 0 {
             s.tag(s.skip_back(i))
         } else {
@@ -1052,6 +1617,10 @@ pub const MASS: &[&str] = &[
     "data",
 ];
 const NOT_MISSING_ARTICLE: &[&str] = &[
+    "today",
+    "tomorrow",
+    "yesterday",
+    "tonight",
     "part",
     "home",
     "time",
@@ -1434,6 +2003,10 @@ fn pronoun_number(cx: &mut Ctx<'_>, s: &S<'_>) {
                     } else {
                         what.to_string()
                     };
+                    // "its"/"his" may point to a noun later in the sentence or in an earlier
+                    // one ("Six days after announcing its opinion, the Court…"): worth a look.
+                    let sure = !what.is_empty();
+                    let n = cx.out.len();
                     cx.push(
                         "pronoun_number",
                         a,
@@ -1444,6 +2017,11 @@ fn pronoun_number(cx: &mut Ctx<'_>, s: &S<'_>) {
                         ),
                         vec![match_case(&shown, "their")],
                     );
+                    if !sure {
+                        if let Some(f) = cx.out.get_mut(n) {
+                            f.maybe = true;
+                        }
+                    }
                     break;
                 }
             } else {
@@ -1562,6 +2140,80 @@ fn confusables(cx: &mut Ctx<'_>, s: &S<'_>) {
             s.tag(i + 1),
             Tag::Det | Tag::Poss | Tag::Noun | Tag::Plural | Tag::Num | Tag::Adj | Tag::Proper
         );
+        // "weather or not", "about weather the…", "determining weather teenagers…"
+        if w == "weather"
+            && !matches!(prev, Tag::Det | Tag::Adj | Tag::Poss | Tag::Noun)
+            && (s.is(i + 1, &["or"])
+                || matches!(
+                    s.tag(i + 1),
+                    Tag::Subj | Tag::There | Tag::Det | Tag::Poss | Tag::Plural
+                ))
+            && !matches!(s.tag(i + 1), Tag::Be | Tag::Modal)
+        {
+            say(
+                cx,
+                i,
+                "whether",
+                "\"whether\" introduces alternatives; \"weather\" is rain and sun.",
+            );
+            continue;
+        }
+        // "constitutional principals", "the principal that…": a rule or belief is a principle.
+        if matches!(w.as_str(), "principal" | "principals")
+            && (s.is(
+                i.saturating_sub(1),
+                &[
+                    "constitutional",
+                    "democratic",
+                    "moral",
+                    "ethical",
+                    "basic",
+                    "guiding",
+                    "scientific",
+                    "fundamental",
+                    "core",
+                    "general",
+                    "legal",
+                    "religious",
+                    "political",
+                    "economic",
+                    "founding",
+                    "underlying",
+                    "first",
+                ],
+            ) || (w == "principal" && s.is(i + 1, &["that"]) && i > 0 && s.is(i - 1, &["the", "a"])))
+        {
+            say(
+                cx,
+                i,
+                if w == "principal" {
+                    "principle"
+                } else {
+                    "principles"
+                },
+                "a \"principle\" is a rule or belief; \"principal\" means main (or a head teacher).",
+            );
+            continue;
+        }
+        // "the largest increase ever past by Congress", "Congress past the act"
+        if w == "past"
+            && i > 0
+            && (s.is(
+                i - 1,
+                &["ever", "was", "were", "been", "be", "is", "are", "being"],
+            ) && s.is(i + 1, &["by"])
+                || (s.tag(i - 1) == Tag::Proper
+                    && matches!(s.tag(i + 1), Tag::Det)
+                    && !(0..i - 1).any(|j| finite_at(s, j))))
+        {
+            say(
+                cx,
+                i,
+                "passed",
+                "\"passed\" is the past tense of \"pass\"; \"past\" means before now or beyond.",
+            );
+            continue;
+        }
         match w.as_str() {
             "loose" if verb_slot && object_next => say(
                 cx,
@@ -1589,9 +2241,10 @@ fn confusables(cx: &mut Ctx<'_>, s: &S<'_>) {
                 "to \"accept\" is to agree to or receive; \"except\" means apart from.",
             ),
             "accept"
-                if (s.is(i + 1, &["one", "two", "three", "four", "five"]) && finite_at(s, i + 2))
-                    || (s.is(i + 1, &["for"])
-                        && !s.is(i + 2, &["publication", "review", "consideration", "payment"])) =>
+                if !matches!(prev, Tag::To | Tag::Modal | Tag::Neg | Tag::Do)
+                    && ((s.is(i + 1, &["one", "two", "three", "four", "five"]) && finite_at(s, i + 2))
+                        || (s.is(i + 1, &["for"])
+                            && !s.is(i + 2, &["publication", "review", "consideration", "payment"]))) =>
             {
                 say(
                     cx,
@@ -1600,12 +2253,19 @@ fn confusables(cx: &mut Ctx<'_>, s: &S<'_>) {
                     "\"except\" means apart from; to \"accept\" is to agree to or receive.",
                 )
             }
-            "principle" if s.nominal_any(i + 1) && !s.is(i + 1, &["of"]) && s.tag(i + 1) != Tag::Prep => say(
-                cx,
-                i,
-                "principal",
-                "\"principal\" means main; a \"principle\" is a rule or belief.",
-            ),
+            "principle"
+                if s.nominal_any(i + 1)
+                    && !s.is(i + 1, &["of"])
+                    && s.tag(i + 1) != Tag::Prep
+                    && s.bits(i + 1) & L::PAST == 0 =>
+            {
+                say(
+                    cx,
+                    i,
+                    "principal",
+                    "\"principal\" means main; a \"principle\" is a rule or belief.",
+                )
+            }
             "principal"
                 if s.is(i + 1, &["of"])
                     && s.word(i + 2)
@@ -1923,6 +2583,356 @@ fn confusables(cx: &mut Ctx<'_>, s: &S<'_>) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Tense within a paragraph (information), dangling modifiers (conservative)
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Tense {
+    Past,
+    Present,
+}
+
+/// The tense of a sentence's main verb, when it shows one: the first finite verb of its first
+/// clause. Modal and "will" sentences, questions and quotations show none.
+fn main_tense(s: &S<'_>) -> Option<(Tense, usize)> {
+    let start = first_word(s);
+    if (0..s.len()).any(|i| matches!(s.tag(i), Tag::Punct('"' | '\u{201C}' | '?'))) {
+        return None;
+    }
+    let v = clause_wide(s, start)?;
+    let t = match s.tag(v) {
+        Tag::Past => Tense::Past,
+        Tag::VerbS | Tag::Verb => Tense::Present,
+        Tag::Be if s.is(v, &["was", "were", "wasn't", "weren't"]) => Tense::Past,
+        Tag::Be if s.is(v, &["is", "are", "am", "isn't", "aren't"]) => Tense::Present,
+        Tag::Have if s.is(v, &["had", "hadn't"]) => Tense::Past,
+        Tag::Have => Tense::Present,
+        Tag::Do if s.is(v, &["did", "didn't"]) => Tense::Past,
+        Tag::Do => Tense::Present,
+        _ => return None,
+    };
+    // Findings and what a source says are in the present by convention ("the results show").
+    if t == Tense::Present
+        && s.is(
+            v,
+            &[
+                "show",
+                "shows",
+                "suggest",
+                "suggests",
+                "indicate",
+                "indicates",
+                "mean",
+                "means",
+                "argue",
+                "argues",
+                "note",
+                "notes",
+                "find",
+                "finds",
+                "remain",
+                "remains",
+                "seem",
+                "seems",
+                "appear",
+                "appears",
+                "is",
+                "are",
+            ],
+        )
+    {
+        return None;
+    }
+    Some((t, v))
+}
+
+/// A paragraph told in one tense with a single sentence in the other between two that agree
+/// ("…was sent in 2019. Most of them reply within a week. The response rate was high."):
+/// information, for the student to check.
+fn tense_shift(cx: &mut Ctx<'_>, all: &[S<'_>]) {
+    let tenses: Vec<Option<(Tense, usize)>> = all.iter().map(main_tense).collect();
+    for k in 1..tenses.len().saturating_sub(1) {
+        let (Some((before, _)), Some((here, v)), Some((after, _))) =
+            (tenses[k - 1], tenses[k], tenses[k + 1])
+        else {
+            continue;
+        };
+        if before == after && here != before {
+            let (a, b) = all[k].span(v);
+            let (now, then) = if here == Tense::Present {
+                ("present", "past")
+            } else {
+                ("past", "present")
+            };
+            cx.push(
+                "tense_shift",
+                a,
+                b,
+                format!("This sentence is in the {now} tense between sentences in the {then}. Is the change meant?"),
+                vec![],
+            );
+            return;
+        }
+    }
+}
+
+/// "Having analysed the data, it was clear…": an opening -ing or participle phrase whose
+/// subject can only be a person, followed by "it", "there" or "this". Conservative: only
+/// these empty subjects, never a noun, and set phrases ("Considering…", "Based on…") are fine.
+fn dangling(cx: &mut Ctx<'_>, s: &S<'_>) {
+    let start = first_word(s);
+    let opener = s.tag(start) == Tag::Ing
+        || (s.is(start, &["having"]) && matches!(s.tag(start + 1), Tag::Part | Tag::Past))
+        || (matches!(s.tag(start), Tag::Past | Tag::Part)
+            && s.bits(start) & L::PART != 0
+            && s.is(start + 1, &["by"]));
+    if !opener
+        || s.is(
+            start,
+            &[
+                "considering",
+                "assuming",
+                "given",
+                "regarding",
+                "concerning",
+                "including",
+                "following",
+                "according",
+                "depending",
+                "speaking",
+                "judging",
+                "based",
+                "compared",
+                "provided",
+                "excluding",
+                "barring",
+                "notwithstanding",
+                "allowing",
+                "taking",
+                "granted",
+            ],
+        )
+    {
+        return;
+    }
+    let Some(c) = (start + 1..s.len().min(start + 14)).find(|&j| s.tag(j) == Tag::Punct(',')) else {
+        return;
+    };
+    let from = if s.is(start, &["having"]) {
+        start + 2
+    } else {
+        start + 1
+    };
+    if (from..c).any(|j| finite_at(s, j) || matches!(s.tag(j), Tag::Sub | Tag::Wh)) {
+        return;
+    }
+    let subj = c + 1;
+    let empty = s.is(subj, &["it", "there"])
+        && matches!(
+            s.tag(subj + 1),
+            Tag::Be | Tag::Modal | Tag::Have | Tag::VerbS | Tag::Past
+        );
+    if empty {
+        let (a, b) = s.range(start, c - 1);
+        cx.push_maybe(
+            "dangling_modifier",
+            a,
+            b,
+            format!(
+                "Who is doing this? \"{}\" describes the subject that follows, but \"{}\" cannot do it.",
+                s.t.slice(a, b),
+                s.surface(subj)
+            ),
+            vec![],
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Prepositions after common academic verbs, adjectives and nouns
+
+/// (words, the preposition they take, prepositions that are slips after them, sure). Only
+/// pairings that are wrong in any variety of English are listed as slips ("different than" and
+/// "based in", "consist in", "access for" are fine and not listed).
+const COLLOCATIONS: &[(&[&str], &str, &[&str], bool)] = &[
+    (
+        &[
+            "depend",
+            "depends",
+            "depended",
+            "depending",
+            "dependent",
+            "dependence",
+            "dependency",
+        ],
+        "on",
+        &["of", "from"],
+        true,
+    ),
+    (
+        &["rely", "relies", "relied", "relying", "reliance"],
+        "on",
+        &["in", "of"],
+        true,
+    ),
+    (
+        &["focus", "focuses", "focused", "focusing", "focussed", "focussing"],
+        "on",
+        &["in", "at"],
+        true,
+    ),
+    (
+        &["consistent", "inconsistent", "consistently"],
+        "with",
+        &["to", "of"],
+        true,
+    ),
+    (&["compared", "comparing"], "to", &["than"], true),
+    (&["similar", "similarly"], "to", &["with", "as"], true),
+    (
+        &["different", "differs", "differ", "differed", "differing"],
+        "from",
+        &["of"],
+        true,
+    ),
+    (&["differ", "differs", "differed"], "from", &["than"], true),
+    (&["responsible"], "for", &["of"], true),
+    (&["capable", "incapable"], "of", &["to"], true),
+    (&["interested", "interest"], "in", &["on", "for", "about"], true),
+    (&["aware", "unaware", "awareness"], "of", &["about", "on"], true),
+    (
+        &[
+            "comply",
+            "complies",
+            "complied",
+            "complying",
+            "compliance",
+            "compliant",
+        ],
+        "with",
+        &["to"],
+        true,
+    ),
+    (
+        &[
+            "participate",
+            "participates",
+            "participated",
+            "participating",
+            "participation",
+        ],
+        "in",
+        &["on"],
+        true,
+    ),
+    (
+        &["consist", "consists", "consisted", "consisting"],
+        "of",
+        &["on", "from"],
+        true,
+    ),
+    (&["prior"], "to", &["than", "of"], true),
+    (&["afraid"], "of", &["from"], true),
+    (&["proud"], "of", &["for"], true),
+    (&["resulted", "resulting"], "in", &["on"], true),
+    (&["associated", "association"], "with", &["to"], false),
+    (
+        &[
+            "contribute",
+            "contributes",
+            "contributed",
+            "contributing",
+            "contribution",
+            "contributions",
+        ],
+        "to",
+        &["for", "on"],
+        false,
+    ),
+    (&["according"], "to", &["with"], false),
+    (
+        &["succeed", "succeeds", "succeeded", "succeeding"],
+        "in",
+        &["on"],
+        false,
+    ),
+    (
+        &["insist", "insists", "insisted", "insisting"],
+        "on",
+        &["in", "to"],
+        false,
+    ),
+    (&["impact", "impacts"], "on", &["to", "over"], false),
+    (&["married"], "to", &["with"], false),
+    (
+        &["arrive", "arrives", "arrived", "arriving"],
+        "at",
+        &["to"],
+        false,
+    ),
+];
+
+fn prepositions(cx: &mut Ctx<'_>, s: &S<'_>) {
+    for i in 0..s.len().saturating_sub(1) {
+        if !s.word(i) || s.tag(i + 1) != Tag::Prep && !s.is(i + 1, &["to", "than", "as", "about", "from"]) {
+            continue;
+        }
+        let w = s.w(i);
+        // "discuss about", "emphasise on": these verbs take an object directly.
+        if matches!(w, "discuss" | "discusses" | "discussed" | "discussing") && s.is(i + 1, &["about"])
+            || matches!(
+                w,
+                "emphasize"
+                    | "emphasizes"
+                    | "emphasized"
+                    | "emphasizing"
+                    | "emphasise"
+                    | "emphasises"
+                    | "emphasised"
+                    | "emphasising"
+            ) && s.is(i + 1, &["on", "about"])
+        {
+            let (a, _) = s.span(i + 1);
+            let e = s.span(i + 1).1 + usize::from(s.t.chars.get(s.span(i + 1).1) == Some(&' '));
+            cx.push(
+                "preposition",
+                a,
+                e,
+                format!(
+                    "\"{}\" takes its object directly, without \"{}\".",
+                    s.surface(i),
+                    s.surface(i + 1)
+                ),
+                vec![String::new()],
+            );
+            continue;
+        }
+        for (words, right, wrong, sure) in COLLOCATIONS {
+            if !words.contains(&w) || !s.is(i + 1, wrong) {
+                continue;
+            }
+            // "focus in on", "interest in" as money ("interest on a loan"), "compared to than"…
+            if (s.is(i + 1, &["in"]) && s.is(i + 2, &["on"]))
+                || (w.starts_with("interest") && s.is(i + 1, &["on"]))
+            {
+                continue;
+            }
+            let (a, b) = s.span(i + 1);
+            let msg = format!(
+                "After \"{}\", the usual preposition is \"{right}\".",
+                s.surface(i)
+            );
+            let sug = vec![match_case(&s.surface(i + 1), right)];
+            if *sure {
+                cx.push("preposition", a, b, msg, sug);
+            } else {
+                cx.push_maybe("preposition", a, b, msg, sug);
+            }
+            break;
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
 // Sentence shape: comma splices, fused sentences, fragments
 
 /// A subject and a finite verb starting at `i`; returns the verb's position.
@@ -1990,91 +3000,357 @@ fn has_finite(s: &S<'_>, a: usize, b: usize) -> bool {
     })
 }
 
+const PERSONAL: &[&str] = &[
+    "i", "he", "she", "we", "they", "you", "it", "this", "these", "there",
+];
+
+/// Verbs that report speech or thought: "X said, Y…" is a quotation, not a splice; "told the
+/// students it was…" has a complement without "that".
+const REPORTING: &[&str] = &[
+    "said",
+    "says",
+    "wrote",
+    "writes",
+    "argued",
+    "argues",
+    "asked",
+    "noted",
+    "explained",
+    "replied",
+    "stated",
+    "told",
+    "tell",
+    "tells",
+    "showed",
+    "show",
+    "shows",
+    "reminded",
+    "informed",
+    "warned",
+    "assured",
+    "taught",
+    "convinced",
+    "think",
+    "thought",
+    "believe",
+    "believed",
+    "found",
+    "argue",
+    "suggest",
+    "suggests",
+    "suggested",
+    "know",
+    "knew",
+    "felt",
+    "hope",
+    "hoped",
+    "expect",
+    "expected",
+    "claim",
+    "claimed",
+    "claims",
+    "admit",
+    "admitted",
+    "realise",
+    "realised",
+    "realize",
+    "realized",
+];
+
+const REPORTING_ING: &[&str] = &[
+    "saying",
+    "arguing",
+    "claiming",
+    "noting",
+    "explaining",
+    "suggesting",
+    "showing",
+    "stating",
+    "thinking",
+    "believing",
+    "knowing",
+    "finding",
+    "writing",
+    "telling",
+    "reporting",
+    "insisting",
+    "assuming",
+];
+
+/// The last clause (subject and finite verb) that starts at `from` or right after a comma
+/// between `from` and `end`, with its verb before `end`. An instruction at the start of the
+/// sentence counts ("Use the following information…, we…").
+fn clause_before(s: &S<'_>, from: usize, end: usize) -> Option<(usize, usize)> {
+    let mut starts = vec![from];
+    starts.extend(
+        (from..end)
+            .filter(|&j| s.tag(j) == Tag::Punct(','))
+            .map(|j| j + 1),
+    );
+    starts.into_iter().rev().find_map(|p| {
+        if p == first_word(s)
+            && s.bits(p) & L::VERB != 0
+            && (s.bits(p) & L::NOMINAL == 0 || matches!(s.tag(p + 1), Tag::Det | Tag::Poss))
+            && matches!(s.tag(p + 1), Tag::Det | Tag::Poss | Tag::Pron | Tag::Num)
+            && p + 1 < end
+        {
+            return Some((p, p));
+        }
+        clause_wide(s, p)
+            .filter(|&v| v < end)
+            .or_else(|| loose_clause(s, p, end))
+            .map(|v| (p, v))
+    })
+}
+
+/// A stretch that reads as a clause even where the tagger cannot parse its subject ("Keystroke
+/// logging and social engineering attacks are…"): it does not open like a phrase (a
+/// preposition, a subordinator, "to", a participle), and a finite verb follows a noun or a
+/// pronoun in it.
+fn loose_clause(s: &S<'_>, p: usize, end: usize) -> Option<usize> {
+    let p = s.skip_adv_only(p);
+    if p >= end
+        || matches!(
+            s.tag(p),
+            Tag::Prep
+                | Tag::Sub
+                | Tag::To
+                | Tag::Ing
+                | Tag::Part
+                | Tag::Past
+                | Tag::Wh
+                | Tag::Adv
+                | Tag::Conj
+        )
+        || s.punct(p)
+    {
+        return None;
+    }
+    (p + 1..end).find(|&j| {
+        let finite = matches!(s.tag(j), Tag::Be | Tag::Have | Tag::Modal | Tag::Do)
+            || (s.tag(j) == Tag::VerbS && s.bits(j) & L::PLURAL == 0)
+            || s.tag(j) == Tag::Past;
+        finite
+            && matches!(
+                s.tag(j - 1),
+                Tag::Noun | Tag::Plural | Tag::Proper | Tag::Subj | Tag::Adv | Tag::Pron
+            )
+            && !(p..j).any(|m| matches!(s.tag(m), Tag::Sub | Tag::Wh | Tag::Punct(_)))
+    })
+}
+
+/// Like `clause_at`, also with a subject without a determiner ("union members lost…"), with a
+/// prepositional phrase ("signals to that effect were…") or a quantity ("one of the groups
+/// must…"); the verb must then be plainly finite.
+fn clause_wide(s: &S<'_>, i: usize) -> Option<usize> {
+    if let Some(v) = clause_at(s, i) {
+        return Some(v);
+    }
+    let j = s.skip_adv_only(i);
+    let np = if s.is(
+        j,
+        &["all", "some", "many", "most", "none", "both", "several", "few"],
+    ) && s.is(j + 1, &["of"])
+    {
+        noun_phrase(s, j + 2, true)
+    } else if matches!(
+        s.tag(j),
+        Tag::Det | Tag::Poss | Tag::Noun | Tag::Plural | Tag::Adj | Tag::Num
+    ) || s.is(j, &["one", "each", "either", "neither"])
+    {
+        noun_phrase(s, j, true)
+    } else {
+        None
+    }?;
+    let v = s.skip_adv(np.end);
+    let plain = matches!(s.tag(v), Tag::Be | Tag::Have | Tag::Modal | Tag::Do)
+        || (s.tag(v) == Tag::VerbS && s.bits(v) & L::PLURAL == 0)
+        || (s.tag(v) == Tag::Past && matches!(s.tag(v + 1), Tag::Det | Tag::Poss | Tag::Num | Tag::Pron));
+    plain.then_some(v)
+}
+
+/// After a comma: an opening phrase of its own (", in fact,", ", exhausted from their
+/// journey,", ", during that winter,") up to the next comma, with no finite verb in it; returns
+/// where the words after it start.
+fn opening_phrase_end(s: &S<'_>, c: usize) -> Option<usize> {
+    let close = (c + 1..(c + 12).min(s.len())).find(|&j| s.tag(j) == Tag::Punct(','))?;
+    if close == c + 1 {
+        return None;
+    }
+    let first_ok = matches!(
+        s.tag(c + 1),
+        Tag::Prep | Tag::Adv | Tag::Past | Tag::Part | Tag::Ing | Tag::Num
+    ) || s.is(
+        c + 1,
+        &[
+            "however",
+            "therefore",
+            "thus",
+            "hence",
+            "consequently",
+            "instead",
+            "moreover",
+            "furthermore",
+            "nevertheless",
+            "meanwhile",
+            "initially",
+            "finally",
+            "regardless",
+        ],
+    );
+    let no_finite = !(c + 2..close).any(|j| {
+        matches!(
+            s.tag(j),
+            Tag::Be | Tag::Have | Tag::Modal | Tag::Do | Tag::VerbS | Tag::Sub | Tag::Wh | Tag::Conj
+        )
+    });
+    (first_ok && no_finite).then_some(close + 1)
+}
+
+/// A verb with nothing after it that it could take as an object: "the fort it called Fort…" is
+/// not this, but "the change they sought." and "the terms they think they might use" are
+/// relative clauses without "that", not new sentences. Auxiliaries are looked through ("items
+/// they could not previously afford.", "resources we have found.").
+fn object_missing(s: &S<'_>, v: usize) -> bool {
+    let mut v = v;
+    while matches!(s.tag(v), Tag::Be | Tag::Modal | Tag::Have | Tag::Do) {
+        let n = s.skip_adv(v + 1);
+        if matches!(
+            s.tag(n),
+            Tag::Verb | Tag::Ing | Tag::Part | Tag::Past | Tag::Be | Tag::Have
+        ) && s.word(n)
+        {
+            v = n;
+        } else if s.tag(n) == Tag::To && matches!(s.tag(v), Tag::Have) {
+            v = n + 1; // "has to flip"
+        } else {
+            return false;
+        }
+    }
+    let n = s.skip_adv(v + 1);
+    s.punct(n)
+        || matches!(s.tag(n), Tag::Prep | Tag::Conj | Tag::Sub | Tag::Wh | Tag::To)
+        || (s.tag(n) == Tag::Subj && s.tag(n + 1) != Tag::Det)
+        || (s.is(v, &["takes", "took", "take", "costs", "cost"]) && s.tag(v - 1) == Tag::Subj)
+}
+
 fn comma_splice(cx: &mut Ctx<'_>, s: &S<'_>) {
     let start = first_word(s);
     if matches!(
         s.tag(start),
-        Tag::Sub | Tag::Wh | Tag::Have | Tag::Be | Tag::Do | Tag::Modal | Tag::Ing | Tag::Part
-    ) || s.is(
-        start,
-        &[
-            "after", "before", "until", "since", "despite", "given", "as", "the",
-        ],
-    ) && s.is(
-        start + 1,
-        &[
-            "more", "less", "fewer", "after", "before", "until", "since", "despite", "given", "as",
-        ],
-    ) || s.is(
-        start,
-        &["after", "before", "until", "since", "despite", "given", "as"],
-    ) {
+        Tag::Wh | Tag::Have | Tag::Be | Tag::Do | Tag::Modal | Tag::Neg
+    ) || (s.tag(start) == Tag::Sub && !s.is(start, &["that"]))
+        || s.is(start, &["the"]) && comparative(s, start + 1)
+        || s.is(start, &["only"])
+    {
         return;
     }
     let mut clause_from = start;
-    for c in 0..s.len() {
+    let mut c = 0;
+    while c < s.len() {
         if s.tag(c) == Tag::Punct(';') {
             clause_from = c + 1;
         }
         if s.tag(c) != Tag::Punct(',') {
+            c += 1;
             continue;
         }
-        let before = clause_from..c;
-        if before.len() < 3 || !has_finite(s, clause_from, c) {
+        let here = c;
+        c += 1;
+        // A complete clause before the comma, not an opening phrase ("In a skewed
+        // distribution, it is…", "Born enslaved, Douglass…").
+        let Some((p, v)) = clause_before(s, clause_from, here) else {
+            continue;
+        };
+        // "That is, …", "The good part is, …": a clause cannot end on its verb.
+        if here - p < 3 || (v + 1 == here && matches!(s.tag(v), Tag::Be | Tag::Have | Tag::Do | Tag::Modal)) {
             continue;
         }
-        if (clause_from..c).any(|j| matches!(s.tag(j), Tag::Sub | Tag::Wh))
-            || s.is(
-                c.saturating_sub(1),
-                &[
-                    "said",
-                    "says",
-                    "wrote",
-                    "writes",
-                    "argued",
-                    "argues",
-                    "asked",
-                    "noted",
-                    "explained",
-                    "replied",
-                    "stated",
-                ],
-            )
+        let imperative = v == p;
+        // A conjunction that joins a second clause before this comma ("…, but, in fact, it…")
+        // or a subordinate clause ("…, though agriculture ranged…, the Jeffersonians…").
+        let joined = (v + 1..here).any(|j| {
+            (matches!(s.tag(j), Tag::Sub | Tag::Wh) && !s.is(j, &["as", "than"]))
+                || (s.tag(j) == Tag::Conj
+                    && (j + 1 == here
+                        || s.tag(j + 1) == Tag::Punct(',')
+                        || clause_wide(s, j + 1).is_some_and(|w| w < here)))
+        });
+        if joined
+            || (p..here).any(|j| s.is(j, &["so", "such"]) || s.is(j, REPORTING))
+            || s.is(here.saturating_sub(1), REPORTING)
         {
             continue;
         }
-        // "X, Y, and Z": a list of clauses.
-        if (c + 1..s.len()).any(|j| s.tag(j) == Tag::Punct(',') && s.is(j + 1, &["and", "or", "but"])) {
+        // "We came, we saw, and we left": a list of short clauses.
+        if here - p <= 6
+            && (here + 1..s.len()).any(|j| s.tag(j) == Tag::Punct(',') && s.is(j + 1, &["and", "or", "but"]))
+        {
             continue;
         }
-        if matches!(s.tag(c + 1), Tag::Conj | Tag::Sub | Tag::Wh) || s.punct(c + 1) {
+        if matches!(s.tag(here + 1), Tag::Conj | Tag::Sub | Tag::Wh) || s.punct(here + 1) {
             continue;
         }
-        if let Some(v) = clause_at(s, c + 1) {
-            // a parenthetical: ", however," / ", it seems,"
-            if s.tag(v + 1) == Tag::Punct(',') && v == c + 2 {
-                continue;
-            }
-            let (a, _) = s.span(c);
-            let e = s.span(c + 1).1;
-            let next = s.surface(c + 1);
-            cx.push(
-                "comma_splice",
-                a,
-                e,
-                "A comma joins two complete sentences here.",
-                vec![
-                    format!(
-                        "; {}",
-                        if next == "I" {
-                            next.clone()
-                        } else {
-                            next.to_lowercase()
-                        }
-                    ),
-                    format!(". {}", match_case("A", &next)),
-                ],
-            );
+        // The second clause, straight after the comma or after an opening phrase of its own.
+        let (after, v2, through_phrase) = match clause_wide(s, here + 1) {
+            Some(v2) => (here + 1, v2, false),
+            None => match opening_phrase_end(s, here).and_then(|a| clause_wide(s, a).map(|v2| (a, v2))) {
+                Some((a, v2)) => (a, v2, true),
+                None => continue,
+            },
+        };
+        // a parenthetical: ", however," / ", it seems,"
+        if !through_phrase && s.tag(v2 + 1) == Tag::Punct(',') && v2 == after + 1 {
+            continue;
+        }
+        let subj = s.skip_adv_only(after);
+        // "…, however, that eventually restored…": a relative clause, not a sentence.
+        if s.is(subj, &["that", "which", "who"]) {
+            continue;
+        }
+        // An appositive with a participle ("…Adams, a result denounced by…").
+        if s.is(subj, &["a", "an"]) && s.tag(v2) == Tag::Past && s.bits(v2) & L::PART != 0 {
+            continue;
+        }
+        // The suggestion replaces ", " and the next word.
+        let (a, _) = s.span(here);
+        let e = s.span(here + 1).1;
+        let next = s.surface(here + 1);
+        // Sure when a whole sentence stands on each side: the first starts the sentence (or
+        // follows a semicolon) and the second opens with a pronoun or a linking adverb ("…, it
+        // is", "…, however, the…").
+        let linking = s.is(
+            here + 1,
+            &[
+                "however",
+                "therefore",
+                "thus",
+                "hence",
+                "consequently",
+                "moreover",
+                "furthermore",
+                "nevertheless",
+            ],
+        );
+        let sure = p == clause_from
+            && !imperative
+            && ((!through_phrase && s.is(subj, PERSONAL) && !s.is(subj, &["this", "these"])) || linking);
+        let msg = "A comma joins two complete sentences here.";
+        let sugs = vec![
+            format!(
+                "; {}",
+                if next == "I" {
+                    next.clone()
+                } else {
+                    next.to_lowercase()
+                }
+            ),
+            format!(". {}", match_case("A", &next)),
+        ];
+        if sure {
+            cx.push("comma_splice", a, e, msg, sugs);
+        } else {
+            cx.push_maybe("comma_splice", a, e, msg, sugs);
         }
     }
 }
@@ -2083,7 +3359,7 @@ fn comma_splice(cx: &mut Ctx<'_>, s: &S<'_>) {
 fn fused(cx: &mut Ctx<'_>, s: &S<'_>) {
     let words = (0..s.len()).filter(|&i| s.word(i)).count();
     let start = first_word(s);
-    if words < 10 || s.tag(start) == Tag::Sub || (s.is(start, &["the"]) && comparative(s, start + 1)) {
+    if words < 8 || s.tag(start) == Tag::Sub || (s.is(start, &["the"]) && comparative(s, start + 1)) {
         return;
     }
     let mut reported = false;
@@ -2092,6 +3368,7 @@ fn fused(cx: &mut Ctx<'_>, s: &S<'_>) {
         let nominal_ing = prev == Tag::Ing && s.bits(p - 1) & L::NOMINAL != 0;
         if !(matches!(prev, Tag::Noun | Tag::Plural | Tag::Proper | Tag::Num | Tag::Adv) || nominal_ing)
             || s.is(p - 1, &["that", "there"])
+            || s.is(p, &["that", "this"])
         {
             continue;
         }
@@ -2113,60 +3390,46 @@ fn fused(cx: &mut Ctx<'_>, s: &S<'_>) {
         if !has_finite(s, seg_start, p) {
             continue;
         }
-        // that-less complements after "told the students it was…", "showed".
-        if (start..p).any(|j| {
-            s.is(
-                j,
-                &[
-                    "told",
-                    "tell",
-                    "tells",
-                    "showed",
-                    "show",
-                    "shows",
-                    "reminded",
-                    "informed",
-                    "warned",
-                    "assured",
-                    "taught",
-                    "convinced",
-                    "said",
-                    "says",
-                    "think",
-                    "thought",
-                    "believe",
-                    "believed",
-                    "found",
-                    "argue",
-                    "argued",
-                    "argues",
-                    "suggest",
-                    "suggests",
-                    "suggested",
-                    "know",
-                    "knew",
-                    "felt",
-                ],
-            )
-        }) {
+        // that-less complements after "told the students it was…", "showed", "by saying he…".
+        if (start..p).any(|j| s.is(j, REPORTING) || s.is(j, REPORTING_ING)) {
+            continue;
+        }
+        // "the number of times he has to…", "the way they work": a relative clause after a
+        // noun of time, place, manner or reason.
+        if s.is(
+            p - 1,
+            &[
+                "time", "times", "way", "ways", "reason", "reasons", "day", "days", "year", "years",
+                "moment", "point", "place", "places", "extent", "degree", "manner", "period", "minute",
+                "minutes", "hours", "week", "weeks",
+            ],
+        ) {
             continue;
         }
         let Some(v) = clause_at(s, p) else { continue };
-        // A relative clause without "that": "the evidence they found was weak".
-        if finite_at(s, v + 1) {
+        // "the images they think appropriate": a reporting verb in a relative clause.
+        if s.is(v, REPORTING) {
+            continue;
+        }
+        // A relative clause without "that": "the evidence they found was weak", "a fort it
+        // called Fort Caroline", "the change they sought."
+        if finite_at(s, v + 1) || object_missing(s, v) {
+            continue;
+        }
+        if s.is(p, &["it"]) && s.is(v, &["called", "named", "termed"]) {
             continue;
         }
         let (a, b) = s.range(start, s.len() - 1);
         let next = s.surface(p);
-        let at = s.span(p).0;
-        cx.push(
-            "run_on",
-            a,
-            b,
-            format!("Two sentences run together before \"{next}\" with no punctuation between them."),
-            vec![],
-        );
-        let _ = at;
+        let msg =
+            format!("Two sentences may run together before \"{next}\" with no punctuation between them.");
+        // Sure only when the second sentence opens with a personal pronoun and has more after
+        // its verb; a noun phrase there is too often a relative clause or an object.
+        if s.is(p, &["he", "she", "they", "we", "i"]) && !s.punct(v + 1) {
+            cx.push("run_on", a, b, msg, vec![]);
+        } else {
+            cx.push_maybe("run_on", a, b, msg, vec![]);
+        }
         reported = true;
         break;
     }
@@ -2182,7 +3445,7 @@ fn fused(cx: &mut Ctx<'_>, s: &S<'_>) {
             .count();
         if words >= 28 && ands >= 3 && inner == 0 {
             let (a, b) = s.range(start, s.len() - 1);
-            cx.push(
+            cx.push_maybe(
                 "run_on",
                 a,
                 b,
@@ -2217,20 +3480,58 @@ fn fragment(cx: &mut Ctx<'_>, s: &S<'_>) {
     );
     let no_comma = !(0..s.len()).any(|i| matches!(s.tag(i), Tag::Punct(',' | ';')));
     let which = s.is(start, &["which"]);
-    let verbless = !(start..s.len()).any(|i| {
+    if (sub_start && no_comma && words <= 15) || which {
+        let (a, b) = s.range(start, last);
+        cx.push(
+            "fragment",
+            a,
+            b,
+            "This reads as part of a sentence: it has no main clause.",
+            vec![],
+        );
+        return;
+    }
+    // No word that could be a verb at all: not an instruction ("Plot a histogram…"), not a
+    // contraction ("Here's…"), not a reference or a title.
+    let could_be_verb = |i: usize| {
+        let opening = i == start || s.tag(i - 1) == Tag::Punct(',');
         matches!(
             s.tag(i),
-            Tag::Be | Tag::Have | Tag::Do | Tag::Modal | Tag::VerbS | Tag::Past | Tag::Verb
-        ) || (s.word(i) && s.bits(i) & (L::VERB_S | L::PAST) != 0 && s.bits(i) & L::NOMINAL == 0)
-    });
-    if (sub_start && no_comma && words <= 15) || which || verbless {
+            Tag::Be
+                | Tag::Have
+                | Tag::Do
+                | Tag::Modal
+                | Tag::VerbS
+                | Tag::Past
+                | Tag::Verb
+                | Tag::Part
+                | Tag::Ing
+        ) || (s.word(i)
+            && s.bits(i) & (L::VERB | L::VERB_S | L::PAST | L::PART | L::ING) != 0
+            && (s.bits(i) & L::NOMINAL == 0
+                // an instruction: "Plot a histogram…", "Next, put the candies…"
+                || opening && s.bits(i) & L::VERB != 0 && matches!(s.tag(i + 1), Tag::Det | Tag::Poss | Tag::Pron | Tag::Num | Tag::Adj))
+            && !(i > 0 && matches!(s.tag(i - 1), Tag::Det | Tag::Poss | Tag::Adj | Tag::Prep)))
+            || s.w(i).contains('\'')
+            || s.w(i).contains('\u{2019}')
+    };
+    let verbless = !(start..s.len()).any(could_be_verb);
+    let capitals = (start + 1..s.len())
+        .filter(|&i| s.word(i) && s.surface(i).chars().next().is_some_and(char::is_uppercase))
+        .count();
+    // A reference or a title, not a sentence: mostly capitalised words, or "(2011)".
+    let reference = capitals * 2 > words
+        || (1..s.len())
+            .any(|i| s.tag(i) == Tag::Num && s.surface(i).len() == 4 && s.tag(i - 1) == Tag::Punct('('));
+    if verbless && words >= 4 && !reference {
         let (a, b) = s.range(start, last);
-        let msg = if verbless {
-            "This has no main verb, so it reads as part of a sentence."
-        } else {
-            "This reads as part of a sentence: it has no main clause."
-        };
-        cx.push("fragment", a, b, msg, vec![]);
+        cx.push_maybe(
+            "fragment",
+            a,
+            b,
+            "This has no main verb, so it reads as part of a sentence.",
+            vec![],
+        );
     }
 }
 

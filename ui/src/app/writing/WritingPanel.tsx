@@ -125,7 +125,10 @@ export function WritingPanel({ editor, api, check, projectId, documentId, segmen
     for (const i of issues) m.set(i.category, (m.get(i.category) ?? 0) + 1);
     return m;
   }, [issues]);
-  const shown = issues.filter((i) => !filter || i.category === filter);
+  // Findings Folio is sure of first; "worth a look" ones (low confidence) after them.
+  const shown = issues.filter((i) => !filter || i.category === filter)
+    .sort((a, b) => Number(a.confidence === "low") - Number(b.confidence === "low"));
+  const maybeCount = issues.filter((i) => i.confidence === "low").length;
   const paragraph = report?.paragraphs.find((p) => p.segment_id === segment) ?? null;
 
   const act = async (f: () => Promise<unknown>, done: string) => {
@@ -159,7 +162,7 @@ export function WritingPanel({ editor, api, check, projectId, documentId, segmen
       <p className="fo-muted fo-wc-note" role="status" aria-live="polite">
         {check.status === "failed" ? `Could not check: ${check.error ?? "unknown reason"}`
           : check.status === "checking" && !report ? "Checking on this computer…"
-          : report ? `${issues.length === 1 ? "1 thing" : `${issues.length} things`} to look at${report.hidden ? ` (${report.hidden} hidden by your choices)` : ""}. ${report.deep ? "Grammar checked in depth." : "Checking grammar in depth…"}` : ""}
+          : report ? `${issues.length === 1 ? "1 thing" : `${issues.length} things`} to look at${maybeCount ? ` (${maybeCount} only worth a look)` : ""}${report.hidden ? ` (${report.hidden} hidden by your choices)` : ""}. ${report.deep ? "Grammar checked in depth." : "Checking grammar in depth…"}` : ""}
       </p>
       <p className="fo-muted fo-wc-note">Folio's own rules on this computer, not AI. Nothing changes unless you apply a suggestion.</p>
       {notice ? <p className="fo-wc-notice" role="status">{notice} <button className="fo-link" onClick={() => setNotice(null)}>Close</button></p> : null}
@@ -190,11 +193,12 @@ export function WritingPanel({ editor, api, check, projectId, documentId, segmen
           return (
             <li key={i.key} className="fo-wc-item" data-open={open}>
               <button className="fo-wc-summary" aria-expanded={open} onClick={() => select(i)}>
-                <span className="fo-wc-cat"><span className={`fo-wc-swatch fo-wc-${i.category}`} aria-hidden="true">ab</span>{CATEGORY_WORDS[i.category]}{i.severity === "info" ? " (information)" : ""}</span>
+                <span className="fo-wc-cat"><span className={`fo-wc-swatch fo-wc-${i.category}`} aria-hidden="true">ab</span>{CATEGORY_WORDS[i.category]}{i.severity === "info" ? " (information)" : ""}{i.confidence === "low" ? <span className="fo-wc-maybe-tag"> · worth a look</span> : null}</span>
                 <span className="fo-wc-msg">{i.message}</span>
               </button>
               {open ? (
                 <div className="fo-wc-detail">
+                  {i.confidence === "low" ? <p className="fo-muted">Folio is not sure here: the words can be read more than one way. Look, and decide.</p> : null}
                   {r ? <>
                     <p><strong>{r.title}.</strong> {r.explanation}</p>
                     <p className="fo-wc-why"><strong>Why it matters:</strong> {r.why}</p>
@@ -221,6 +225,7 @@ export function WritingPanel({ editor, api, check, projectId, documentId, segmen
         <summary>What the underlines mean</summary>
         <ul>
           {ORDER.map((c) => <li key={c}><span className={`fo-wc-swatch fo-wc-${c}`} aria-hidden="true">ab</span> {CATEGORY_WORDS[c]}: {CATEGORY_LINE[c]}</li>)}
+          <li><span className="fo-wc-swatch fo-wc-grammar fo-wc-maybe" aria-hidden="true">ab</span> A thin line: worth a look. Folio is less sure, so it does not count it as a problem.</li>
         </ul>
         {report ? <p className="fo-muted">{report.engine}.</p> : null}
       </details>

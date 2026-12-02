@@ -13265,6 +13265,7 @@ algebras	16	P
 algorithm	38	N
 algorithmic	24	J
 algorithms	35	P
+alia	19	R
 alias	33	NR
 aliased	20	DE
 aliases	26	P
@@ -15896,6 +15897,7 @@ authenticating	20	G
 authentication	32	N
 authentications	10	P
 authenticator	27	wN
+authenticators	18	P
 authenticity	32	N
 author	44	NV
 authored	27	DE
@@ -18236,6 +18238,7 @@ biomarker	13
 biomarkers	15	P
 biomass	26	N
 biomedical	26	J
+biometric	23	J
 biometrics	21	wN
 bionic	26	J
 bionically	0	
@@ -19201,6 +19204,7 @@ bombshell	25	N
 bombshells	16	P
 bombsite	21	
 bombsites	15	P
+bona	27	J
 bonanza	21	N
 bonanzas	7	P
 bonbon	15	N
@@ -21578,6 +21582,7 @@ capeskin	0
 capillaries	23	P
 capillarity	0	N
 capillary	22	NJ
+capita	35	R
 capital	43	NJ
 capitalisation	20	bNJ
 capitalise	24	bV
@@ -22996,6 +23001,8 @@ chastity	28	N
 chasuble	5	N
 chasubles	0	P
 chat	45	NV
+chatbot	15	N
+chatbots	11	P
 chateau	23	N
 chateaus	9	P
 chateaux	9	P
@@ -23736,6 +23743,7 @@ cipher	27	NV
 ciphered	13	DE
 ciphering	8	G
 ciphers	22	PZ
+ciphertext	18	N
 cir	19	
 circa	32	
 circadian	25	J
@@ -28645,6 +28653,7 @@ curfew	29	N
 curfews	21	P
 curia	14	N
 curiae	10	P
+curiam	7	R
 curie	22	N
 curies	9	P
 curing	31	G
@@ -28842,6 +28851,7 @@ cybernetic	25	J
 cybernetics	22	NP
 cyberpunk	30	N
 cyberpunks	9	P
+cybersecurity	21	N
 cybersex	18	N
 cyberspace	22	N
 cyberspaces	0	P
@@ -37480,6 +37490,7 @@ facets	30	P
 facial	40	NJ
 facially	19	R
 facials	23	P
+facie	24	R
 facile	26	J
 facilely	0	R
 facilitate	34	V
@@ -37504,6 +37515,7 @@ factionalism	16
 factions	37	P
 factious	12	J
 factitious	14	J
+facto	34	R
 factoid	27	N
 factoids	22	P
 factor	46	NV
@@ -38403,6 +38415,7 @@ fiddlier	0	NC
 fiddliest	0	S
 fiddling	31	G
 fiddly	26	
+fide	27	R
 fidelity	31	N
 fidget	23	NV
 fidgeted	14	DE
@@ -41505,6 +41518,7 @@ generators	33	P
 generic	42	NJ
 generically	25	R
 generics	28	P
+generis	15	J
 generosities	0	P
 generosity	32	N
 generous	39	J
@@ -41611,6 +41625,7 @@ geographical	32	J
 geographically	31	R
 geographies	16	P
 geography	35	N
+geolocation	21	N
 geologic	23	J
 geological	28	J
 geologically	20	R
@@ -43591,6 +43606,7 @@ gyving	0	G
 h	41	N
 h'm	0	
 ha	44	N
+habeas	23	N
 haberdasher	12	N
 haberdasheries	0	P
 haberdashers	6	P
@@ -50557,6 +50573,7 @@ junkyard	27	N
 junkyards	19	P
 junta	24	N
 juntas	16	P
+jure	26	R
 juridic	8	J
 juridical	16	J
 juridically	6	R
@@ -57643,6 +57660,7 @@ multilingualism	12
 multimedia	27	N
 multimillionaire	22	
 multimillionaires	17	P
+multimodal	11	J
 multinational	29	J
 multinationals	23	P
 multipart	16	
@@ -57886,6 +57904,7 @@ mutably	0
 mutagen	20	N
 mutagenic	18	J
 mutagens	17	P
+mutandis	9	R
 mutant	33	NJ
 mutants	31	P
 mutate	27	V
@@ -57895,6 +57914,7 @@ mutating	23	G
 mutation	34	N
 mutational	13	J
 mutations	33	P
+mutatis	8	R
 mutative	6	J
 mute	37	NVJ
 muted	34	DE
@@ -59028,6 +59048,7 @@ nonbeliever	22	N
 nonbelievers	25	P
 nonbelligerent	0	J
 nonbelligerents	0	P
+nonbinary	20	J
 nonbinding	13	
 nonbreakable	0	
 nonburnable	0	
@@ -64882,6 +64903,7 @@ plainsmen	6
 plainsong	6	N
 plainspoken	7	J
 plaint	12	N
+plaintext	26	N
 plaintiff	29	N
 plaintiffs	25	P
 plaintive	15	J
@@ -66933,6 +66955,7 @@ priggishness	0	N
 prigs	12	P
 prilosec	17	wN
 prim	21	VJ
+prima	30	J
 primacy	23	N
 primal	33	J
 primaries	32	P
@@ -89513,6 +89536,7 @@ upside	41	N
 upsides	27	P
 upsilon	13	N
 upsilons	0	P
+upskilling	8	N
 upstage	18	NVJR
 upstaged	18	DE
 upstages	7	PZ
@@ -90679,6 +90703,7 @@ vitrines	5	P
 vitriol	32	NV
 vitriolic	27	J
 vitriolically	9	R
+vitro	26	R
 vittles	12	
 vituperate	0	V
 vituperated	0	DE
@@ -90715,6 +90740,7 @@ vivisectional	0
 vivisectionist	9	N
 vivisectionists	5	P
 vivisects	0	Z
+vivo	26	R
 vixen	21	N
 vixenish	0	J
 vixenishly	0	R
@@ -91628,6 +91654,7 @@ webmasters	18	P
 webmistress	0	
 webmistresses	0	P
 webpage	33	wN
+webpages	27	P
 webs	30	PZ
 website	48	N
 websites	42	P

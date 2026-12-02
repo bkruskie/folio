@@ -92,3 +92,33 @@ Piaget N
 Vygotsky N
 Kahneman N
 Tversky N
+# Latin in academic and legal prose (as words of a phrase: de facto, de jure, in vitro, inter alia…)
+facto R
+jure R
+habeas N
+curiam R
+vitro R
+vivo R
+alia R
+mutatis R
+mutandis R
+generis J
+bona J
+fide R
+prima J
+facie R
+capita R
+# Current terms in research, policy and technology writing
+biometric J
+biometrics N
+multimodal J
+cybersecurity N
+geolocation N
+nonbinary J
+plaintext N
+ciphertext N
+chatbot N
+chatbots P
+webpages P
+authenticators P
+upskilling N

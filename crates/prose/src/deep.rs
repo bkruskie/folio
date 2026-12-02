@@ -169,6 +169,8 @@ fn lint(g: &mut LintGroup, dict: &Arc<FstDictionary>, text: &[char]) -> Vec<Foun
             });
             if let Some(last) = out.last_mut() {
                 last.external = Some(crate::catalog::harper_kind(l.lint_kind));
+                // A second opinion: shown as "worth a look" (ADR-0050).
+                last.maybe = true;
             }
         }
     }

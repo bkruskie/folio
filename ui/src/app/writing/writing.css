@@ -9,6 +9,9 @@
 .fo-wc-consistency { text-decoration-color: var(--fo-info); text-decoration-style: dashed; }
 .fo-wc-evidence { text-decoration-color: var(--fo-ok); text-decoration-style: dashed; text-decoration-thickness: 3px; }
 .fo-wc-readability { text-decoration-color: var(--fo-muted); text-decoration-style: dotted; text-decoration-thickness: 1px; }
+/* Low confidence ("worth a look"): the same line style, thinner, so it reads as a hint. */
+.fo-wc.fo-wc-maybe, .fo-wc-swatch.fo-wc-maybe { text-decoration-thickness: 1px; }
+.fo-wc-maybe-tag { font-weight: 400; text-transform: none; letter-spacing: 0; }
 .fo-wc-active { background: var(--fo-highlight); }
 
 .fo-wc-panel { display: flex; flex-direction: column; gap: 8px; }

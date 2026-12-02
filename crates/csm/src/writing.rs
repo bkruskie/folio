@@ -65,6 +65,18 @@ pub enum WritingSeverity {
     Info,
 }
 
+/// How sure Folio is about one finding (ADR-0050). `High`: shown as a problem. `Low`: the words
+/// or the sentence's shape could be read more than one way (a name Folio does not know, an
+/// acronym, a long sentence that may be two), so it is shown as "worth a look".
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum WritingConfidence {
+    #[default]
+    High,
+    Low,
+}
+
 /// Which English the paper is written in. `auto` follows the paper's own majority.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
@@ -132,6 +144,9 @@ pub struct WritingIssue {
     pub rule: String,
     pub category: WritingCategory,
     pub severity: WritingSeverity,
+    /// How sure the rule is about this finding; low ones are shown as "worth a look".
+    #[serde(default)]
+    pub confidence: WritingConfidence,
     /// What was found here, in plain words.
     pub message: String,
     /// The words the issue covers.
