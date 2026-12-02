@@ -443,7 +443,7 @@ fn token_lines(f: &AiFacts) -> Vec<String> {
     out
 }
 
-fn record_footer(conn: &Connection) -> rusqlite::Result<(Block, String, bool)> {
+pub(crate) fn record_footer(conn: &Connection) -> rusqlite::Result<(Block, String, bool)> {
     let c = crate::audit::verify_chain(conn)?;
     let intact = c.broken_at.is_none();
     let text = if intact {
@@ -877,6 +877,9 @@ pub fn project_report(
     }
     work.push("Time is a record of activity, not a measure of effort or ability.".into());
     b.push(Block::Bullets(work));
+
+    // 8. Originality checks of the papers (stored reports; ADR-0044).
+    b.extend(crate::originality::instructor_blocks(conn)?);
 
     b.push(Block::H(2, "Limits of this record".into()));
     b.push(Block::Bullets(limits(conn, now)?));

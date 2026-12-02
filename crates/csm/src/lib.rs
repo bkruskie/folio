@@ -19,6 +19,7 @@ pub mod fileintel;
 pub mod id;
 pub mod maps;
 pub mod model;
+pub mod originality;
 pub mod package;
 pub mod project;
 pub mod provenance;
@@ -65,6 +66,10 @@ pub use model::{
     Admission, BenchmarkResult, HardwareProfile, LoadModel, MemoryEstimate, ModelAppearance, ModelFileState,
     ModelListing, ModelPlacement, ModelSummary, RegisterModel, RuntimeBuild, RuntimeState, RuntimeStatus,
     SetModelAppearance,
+};
+pub use originality::{
+    Arrival, CategoryCount, CorpusSummary, MarkedPiece, MatchJudgement, MatchKind, MatchPlace, MeaningMatch,
+    MeaningReport, OriginalityFlag, OriginalityMatch, OriginalityReport, Similarity, SourceTally, WordMark,
 };
 pub use package::{BackupEntry, BackupSettings, NetworkStatus, PackageInfo, SetBackupSettings, SetNetwork};
 pub use project::{

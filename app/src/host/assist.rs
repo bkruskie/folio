@@ -64,7 +64,7 @@ pub(super) enum Embedder {
 
 impl Embedder {
     /// What the vectors are keyed by: runtime, name and version (or the file's identity).
-    fn key(&self) -> String {
+    pub(super) fn key(&self) -> String {
         match self {
             Self::BuiltIn { key, .. } => key.clone(),
             Self::Ollama { model, digest, .. } => {
@@ -74,14 +74,14 @@ impl Embedder {
         }
     }
     /// In words, for the answer's footer.
-    fn label(&self) -> String {
+    pub(super) fn label(&self) -> String {
         match self {
             Self::BuiltIn { name, .. } => format!("{name} (Folio)"),
             Self::Ollama { model, .. } => format!("{model} (Ollama)"),
             Self::OpenAi { model, .. } => format!("{model} (LM Studio)"),
         }
     }
-    fn embed(&self, texts: &[String], cancel: &Cancel) -> Result<Vec<Vec<f32>>, String> {
+    pub(super) fn embed(&self, texts: &[String], cancel: &Cancel) -> Result<Vec<Vec<f32>>, String> {
         let r = match self {
             Self::BuiltIn { endpoint, .. } => inference::embed::embed(endpoint, texts, Some(cancel)),
             Self::Ollama { port, model, .. } => {
@@ -138,13 +138,13 @@ impl Drop for Asking<'_> {
 
 impl CoreHost {
     /// The embeddings role as assigned (None: not assigned).
-    fn embedding_role(core: &Core) -> Result<Option<RoleModel>, ErrorEnvelope> {
+    pub(super) fn embedding_role(core: &Core) -> Result<Option<RoleModel>, ErrorEnvelope> {
         Ok(settings::model_roles(core.app_db().conn())?.roles.embeddings)
     }
 
     /// Get the assigned embedding model ready (outside the core lock: the built-in one may have
     /// to start). Err says why it cannot be used.
-    fn embedder(&self, role: &RoleModel) -> Result<Embedder, String> {
+    pub(super) fn embedder(&self, role: &RoleModel) -> Result<Embedder, String> {
         match role.backend {
             BackendKind::BuiltIn => {
                 let id: Id<kinds::ModelProfile> = role.model.trim().parse().map_err(|_| {

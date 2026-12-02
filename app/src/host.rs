@@ -30,9 +30,11 @@ use crate::models::ModelRuntime;
 mod assist;
 mod capture_ingest;
 mod glass;
+mod originality;
 pub use assist::{ASSIST_STOP, MODELS_TEST};
 pub use capture_ingest::PAIRING_TTL;
 pub use glass::{set_child, set_pdfium, READ_FIGURE};
+pub use originality::{CHECK as ORIGINALITY_CHECK, MEANING as ORIGINALITY_MEANING};
 
 /// Event stream name for the app database. A project's stream is named by its project ID.
 pub const APP_STREAM: &str = "app";
@@ -482,6 +484,9 @@ impl CoreHost {
         for (kind, job) in models::jobs(crate::models::benchmarker(self.models.clone())) {
             sched.register(kind, job);
         }
+        for (kind, job) in domain::originality::jobs() {
+            sched.register(kind, job);
+        }
         *self.scheduler.lock().map_err(|_| "scheduler lock".to_string())? = Some(sched);
         Ok(interrupted)
     }
@@ -518,6 +523,9 @@ impl CoreHost {
             ));
         }
         if let Some(r) = self.vision_command(&cmd) {
+            return r;
+        }
+        if let Some(r) = self.originality_command(&cmd) {
             return r;
         }
         self.run(&cmd)
@@ -1009,6 +1017,9 @@ impl CoreHost {
             return r;
         }
         if let Some(r) = self.vision_query(name, args) {
+            return r;
+        }
+        if let Some(r) = self.originality_query(name, args) {
             return r;
         }
         let core = self.core.lock().map_err(|_| stopped())?;
