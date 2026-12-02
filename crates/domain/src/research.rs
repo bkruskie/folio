@@ -150,6 +150,7 @@ pub const FIELD_NAMES: &[&str] = &[
     "isbn",
     "url",
     "retrieved",
+    "edition",
 ];
 
 fn field_value(f: &SourceFields, name: &str) -> Option<String> {
@@ -167,6 +168,7 @@ fn field_value(f: &SourceFields, name: &str) -> Option<String> {
         "isbn" => s(&f.isbn),
         "url" => s(&f.url),
         "retrieved" => s(&f.retrieved),
+        "edition" => s(&f.edition),
         _ => None,
     }
 }
@@ -185,6 +187,7 @@ fn label(name: &str) -> &'static str {
         "isbn" => "ISBN",
         "url" => "web address",
         "retrieved" => "date retrieved",
+        "edition" => "edition or version",
         _ => "field",
     }
 }
@@ -207,6 +210,9 @@ fn required(kind: SourceKind) -> &'static [&'static str] {
         SourceKind::WebPage => &["authors", "issued", "title", "container_title", "url"],
         SourceKind::Image => &["authors", "issued", "title"],
         SourceKind::Personal => &[],
+        // A reference work's entry is cited by its headword and the work (APA 10.3); no author
+        // or date is required ("n.d." is the style's own form).
+        SourceKind::DictionaryEntry | SourceKind::EncyclopediaEntry => &["title", "container_title"],
         SourceKind::Other => &["authors", "issued", "title"],
     }
 }
@@ -247,6 +253,7 @@ pub fn clean(f: &SourceFields) -> Result<SourceFields, String> {
         isbn: t(&f.isbn, "ISBN")?,
         url: t(&f.url, "web address")?,
         retrieved: t(&f.retrieved, "date retrieved")?,
+        edition: t(&f.edition, "edition or version")?,
     };
     if f.authors.len() > MAX_AUTHORS {
         return Err(format!("A source can list at most {MAX_AUTHORS} authors."));
@@ -878,6 +885,7 @@ fn source_detected(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, E
     fill(&mut merged.isbn, &found.isbn);
     fill(&mut merged.url, &found.url);
     fill(&mut merged.retrieved, &found.retrieved);
+    fill(&mut merged.edition, &found.edition);
     let states = next_states(&cur.fields, &cur.field_states, &merged, p.origin);
     let v = view_of(
         id,

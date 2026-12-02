@@ -677,6 +677,7 @@ pub fn detected_fields(m: &DetectedMeta, url: &str, captured_at: i64) -> SourceF
         })
         .and_then(|f| f.url),
         retrieved: Some(utc_date(captured_at)),
+        edition: None,
     }
 }
 

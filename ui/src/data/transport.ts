@@ -148,6 +148,14 @@ export interface Queries extends ComputeQueries {
   "writing.settings": import("../contracts/WritingSettingsView").WritingSettingsView;
   "writing.rules": import("../contracts/WritingRuleInfo").WritingRuleInfo[];
   "writing.summary": import("../contracts/WritingSummary").WritingSummary;
+  // The Reference panel: dictionary, thesaurus, packs, encyclopedia articles (ADR-0051).
+  "reference.define": import("../contracts/DictionaryLookup").DictionaryLookup;
+  "reference.thesaurus": import("../contracts/ThesaurusResult").ThesaurusResult;
+  "reference.packs": import("../contracts/PacksOverview").PacksOverview;
+  "reference.wordnet_licence": { text: string };
+  "reference.pack.lookup": import("../contracts/PackLookup").PackLookup;
+  "reference.article.search": import("../contracts/ArticleSearch").ArticleSearch;
+  "reference.article": import("../contracts/ArticleView").ArticleView;
 }
 
 /** `models.doctor`: each check (ok / warn / fail / unknown) and what will and will not work. */
@@ -210,6 +218,12 @@ export interface QueryArgs {
   "maps.timeline": { writing_limit?: number };
   "annotations.list": { asset_id: string };
   "source.detect": { asset_id: string };
+  "reference.define": { query: string };
+  "reference.thesaurus": { request: import("../contracts/ThesaurusRequest").ThesaurusRequest };
+  "reference.packs": { document_id?: string };
+  "reference.pack.lookup": { pack_id: string; word: string };
+  "reference.article.search": { pack_id: string; query: string };
+  "reference.article": { pack_id: string; path: string };
   "source.history": { source_id: string };
   "originality.report": { document_id: string };
   "originality.export": { document_id: string };
@@ -295,6 +309,12 @@ export interface CoreTransport {
   testModelRole?(role: "writing" | "reasoning" | "vision" | "embeddings"): Promise<import("../contracts/ModelTestReport").ModelTestReport>;
   /** Check the paper's writing off the window's thread (desktop): Folio's deterministic checker. */
   writingCheck?(request: import("../contracts/WritingCheckRequest").WritingCheckRequest): Promise<import("../contracts/WritingReport").WritingReport>;
+  /** Choose a reference pack (.folio-dict or .zim) in the native picker (desktop only). */
+  pickReferencePack?(): Promise<void>;
+  /** How installing a chosen pack is going (its file name only). */
+  onReferencePack?(cb: (p: import("./reference.ts").PackProgress) => void): Subscription;
+  /** Keep a dictionary or encyclopedia entry as a source (desktop only, off the window's thread). */
+  referenceCite?(entry: import("../contracts/CiteEntry").CiteEntry): Promise<{ source: SourceView; asset_id: string }>;
   /** Core events (at-least-once, per-stream sequence). Call the result to unsubscribe. */
   subscribe?(onDelivery: (d: EventDelivery) => void): Subscription;
 }

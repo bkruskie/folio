@@ -562,6 +562,7 @@ export function originWords(o: ChangeOrigin): string {
     }
     case "ai_inserted": return "Inserted from an assistant suggestion you accepted";
     case "writing_check": return "A writing-check suggestion you applied (Folio's checker, not AI)";
+    case "thesaurus": return `A synonym you chose in the thesaurus: “${o.word}” → “${o.replacement}” (not AI)`;
     case "restored": return `Restored from version ${o.from_revision}`;
   }
 }

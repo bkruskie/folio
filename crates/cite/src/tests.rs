@@ -666,3 +666,197 @@ fn figure_labels_and_credits_follow_the_style() {
     assert!(n.missing.contains(&"author".to_string()), "{:?}", n.missing);
     assert!(!n.complete());
 }
+
+// ---------------------------------------------------------------------------------------------
+// Dictionary and encyclopedia entries (APA 10.3 dictionary/Wikipedia examples, MLA 9 reference
+// works, CMOS 14.233 "s.v.", IEEE reference guide for online sources)
+
+fn online_dictionary() -> Source {
+    src(
+        "d1",
+        SourceKind::DictionaryEntry,
+        SourceFields {
+            title: Some("culture".into()),
+            authors: vec![o("Merriam-Webster")],
+            container_title: Some("Merriam-Webster.com dictionary".into()),
+            publisher: Some("Merriam-Webster".into()),
+            url: Some("https://www.merriam-webster.com/dictionary/culture".into()),
+            retrieved: Some("2019-09-09".into()),
+            ..Default::default()
+        },
+    )
+}
+
+fn print_dictionary() -> Source {
+    src(
+        "d2",
+        SourceKind::DictionaryEntry,
+        SourceFields {
+            title: Some("litmus test".into()),
+            container_title: Some("Merriam-Webster's collegiate dictionary".into()),
+            edition: Some("11th ed.".into()),
+            publisher: Some("Merriam-Webster".into()),
+            issued: Some("2003".into()),
+            pages: Some("727".into()),
+            ..Default::default()
+        },
+    )
+}
+
+fn wikipedia() -> Source {
+    src(
+        "w1",
+        SourceKind::EncyclopediaEntry,
+        SourceFields {
+            title: Some("Oil painting".into()),
+            container_title: Some("Wikipedia".into()),
+            issued: Some("2019-12-03".into()),
+            url: Some("https://en.wikipedia.org/wiki/Oil_painting".into()),
+            ..Default::default()
+        },
+    )
+}
+
+fn slang() -> Source {
+    src(
+        "u1",
+        SourceKind::DictionaryEntry,
+        SourceFields {
+            title: Some("rizz".into()),
+            authors: vec![o("lexi_writes")],
+            container_title: Some("Urban Dictionary".into()),
+            issued: Some("2022-03-14".into()),
+            url: Some("https://www.urbandictionary.com/define.php?term=rizz".into()),
+            retrieved: Some("2026-12-02".into()),
+            ..Default::default()
+        },
+    )
+}
+
+fn wordnet_entry() -> Source {
+    src(
+        "n1",
+        SourceKind::DictionaryEntry,
+        SourceFields {
+            title: Some("dog".into()),
+            container_title: Some("WordNet".into()),
+            edition: Some("3.1".into()),
+            publisher: Some("Princeton University".into()),
+            issued: Some("2011".into()),
+            url: Some("https://wordnet.princeton.edu/".into()),
+            ..Default::default()
+        },
+    )
+}
+
+fn text(style: CitationStyle, s: &Source) -> String {
+    format(style, s).text()
+}
+
+#[test]
+fn apa_reference_works() {
+    assert_eq!(
+        text(CitationStyle::Apa7, &online_dictionary()),
+        "Merriam-Webster. (n.d.). culture. In Merriam-Webster.com dictionary. Retrieved September 9, 2019, from https://www.merriam-webster.com/dictionary/culture"
+    );
+    let f = format(CitationStyle::Apa7, &online_dictionary());
+    assert!(f
+        .runs
+        .iter()
+        .any(|r| r.italic && r.text == "Merriam-Webster.com dictionary"));
+    assert!(f.complete());
+    assert_eq!(
+        text(CitationStyle::Apa7, &print_dictionary()),
+        "litmus test. (2003). In Merriam-Webster's collegiate dictionary (11th ed., p. 727). Merriam-Webster."
+    );
+    assert_eq!(
+        text(CitationStyle::Apa7, &wikipedia()),
+        "Oil painting. (2019, December 3). In Wikipedia. https://en.wikipedia.org/wiki/Oil_painting"
+    );
+    assert_eq!(
+        text(CitationStyle::Apa7, &slang()),
+        "lexi_writes. (2022, March 14). rizz. In Urban Dictionary. https://www.urbandictionary.com/define.php?term=rizz"
+    );
+    assert_eq!(
+        text(CitationStyle::Apa7, &wordnet_entry()),
+        "dog. (2011). In WordNet (Version 3.1). Princeton University. https://wordnet.princeton.edu/"
+    );
+    let b = Bibliography::new(CitationStyle::Apa7, &[wikipedia(), online_dictionary()]);
+    assert_eq!(
+        b.in_text("w1", None, false).as_deref(),
+        Some("(\u{201C}Oil painting\u{201D}, 2019)")
+    );
+    assert_eq!(
+        b.in_text("d1", None, false).as_deref(),
+        Some("(Merriam-Webster, n.d.)")
+    );
+}
+
+#[test]
+fn mla_reference_works() {
+    assert_eq!(
+        text(CitationStyle::Mla9, &online_dictionary()),
+        "Merriam-Webster. \u{201C}culture.\u{201D} Merriam-Webster.com dictionary, www.merriam-webster.com/dictionary/culture. Accessed 9 Sept. 2019."
+    );
+    assert_eq!(
+        text(CitationStyle::Mla9, &print_dictionary()),
+        "\u{201C}litmus test.\u{201D} Merriam-Webster's collegiate dictionary, 11th ed., Merriam-Webster, 2003, p. 727."
+    );
+    assert_eq!(
+        text(CitationStyle::Mla9, &wikipedia()),
+        "\u{201C}Oil painting.\u{201D} Wikipedia, 3 Dec. 2019, en.wikipedia.org/wiki/Oil_painting."
+    );
+    let b = Bibliography::new(CitationStyle::Mla9, &[wikipedia()]);
+    assert_eq!(
+        b.in_text("w1", None, false).as_deref(),
+        Some("(\u{201C}Oil painting\u{201D})")
+    );
+}
+
+#[test]
+fn chicago_reference_works() {
+    assert_eq!(
+        text(CitationStyle::Chicago17Notes, &wikipedia()),
+        "Wikipedia. S.v. \u{201C}Oil painting.\u{201D} Last modified December 3, 2019. https://en.wikipedia.org/wiki/Oil_painting."
+    );
+    assert_eq!(
+        text(CitationStyle::Chicago17Notes, &print_dictionary()),
+        "Merriam-Webster's collegiate dictionary. 11th ed. S.v. \u{201C}litmus test.\u{201D} Merriam-Webster. 2003."
+    );
+    assert_eq!(
+        text(CitationStyle::Chicago17AuthorDate, &print_dictionary()),
+        "Merriam-Webster's collegiate dictionary. 2003. 11th ed. S.v. \u{201C}litmus test.\u{201D} Merriam-Webster."
+    );
+    let b = Bibliography::new(CitationStyle::Chicago17Notes, &[wikipedia(), print_dictionary()]);
+    assert_eq!(
+        b.note("w1", None).as_deref(),
+        Some("Wikipedia, s.v. \u{201C}Oil painting,\u{201D} last modified December 3, 2019, https://en.wikipedia.org/wiki/Oil_painting.")
+    );
+    assert_eq!(
+        b.note("d2", None).as_deref(),
+        Some("Merriam-Webster's collegiate dictionary, 11th ed. (Merriam-Webster, 2003), s.v. \u{201C}litmus test.\u{201D}")
+    );
+}
+
+#[test]
+fn ieee_reference_works() {
+    assert_eq!(
+        text(CitationStyle::Ieee, &online_dictionary()),
+        "Merriam-Webster, \u{201C}culture,\u{201D} in Merriam-Webster.com dictionary, n.d. Accessed: Sep. 9, 2019. [Online]. Available: https://www.merriam-webster.com/dictionary/culture"
+    );
+    assert_eq!(
+        text(CitationStyle::Ieee, &print_dictionary()),
+        "\u{201C}litmus test,\u{201D} in Merriam-Webster's collegiate dictionary, 11th ed., Merriam-Webster, 2003, p. 727."
+    );
+}
+
+#[test]
+fn reference_works_report_what_is_missing() {
+    let mut s = wikipedia();
+    s.fields.container_title = None;
+    let f = format(CitationStyle::Apa7, &s);
+    assert_eq!(f.missing, vec!["journal, book or site name"]);
+    let mut s = wikipedia();
+    s.fields.title = None;
+    assert!(text(CitationStyle::Apa7, &s).starts_with("[no title]."));
+}

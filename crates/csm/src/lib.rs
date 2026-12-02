@@ -24,6 +24,7 @@ pub mod originality;
 pub mod package;
 pub mod project;
 pub mod provenance;
+pub mod reference;
 pub mod research;
 pub mod schema;
 pub mod search;
@@ -84,6 +85,13 @@ pub use provenance::{
     PositionSuggestionView, QuestionStatus, QuestionView, RecordLearning, RenderedReport, ResearchActivity,
     SetIdleThreshold, SetQuestionStatus, SourceUse, Strand, Timeline, TimelineEntry, Trace, TraceEdge,
     TraceNode, WorkSessionView, WorkSummary,
+};
+pub use reference::{
+    ArticleHit, ArticleSearch, ArticleSection, ArticleView, CiteEntry, DictionaryLookup, Inflection,
+    LabelKind, OnlineService, OpenOnline, PackEntry, PackKind, PackLookup, PackSense, PackSource, PackView,
+    PacksOverview, ReferenceKind, ReferenceWork, RegisterLabel, RemovePack, SetPackSpelling,
+    SpellingVariants, ThesaurusGroup, ThesaurusOption, ThesaurusRequest, ThesaurusResult, WordClass,
+    WordEntry, WordSense,
 };
 pub use research::{
     AddObservation, Author, Basis, CaptureEvidence, ClaimKind, ClaimLinkView, ClaimRelation, ClaimStanding,
