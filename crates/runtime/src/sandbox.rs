@@ -192,7 +192,7 @@ pub fn isolation_supported() -> bool {
 
 #[cfg(target_os = "macos")]
 const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 const SANDBOX_EXEC: &str = "/nonexistent/sandbox-exec";
 
 /// Sentinel errno for "isolation required but not possible" from the child before exec.
