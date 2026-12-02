@@ -1205,3 +1205,87 @@ fn figure_captions_and_credits_export_with_their_marks_and_the_source_is_listed(
     assert!(md.contains("**Figure 1**"), "{md}");
     assert!(md.contains("*Note*. From *Machines and blame* (p. 45)"), "{md}");
 }
+
+#[test]
+fn the_instructor_report_is_one_pdf_with_the_record_fingerprint_on_every_page() {
+    let fp = "9f2c4be07a1d5e3386c1f0a2b4d6e8f00112233445566778899aabbccddeeff0";
+    let facts = ReportFacts {
+        project: "Security Studies".into(),
+        paper: "Who Decides?".into(),
+        made: "2026-12-01 10:00 UTC".into(),
+        fingerprint: fp.into(),
+        record_intact: true,
+    };
+    // Sections in the shape `domain::provreport::blocks_json` writes.
+    let section = |v: Value| -> Vec<ReportBlock> { serde_json::from_value(v).expect("blocks") };
+    let ai = section(json!([
+        { "type": "heading", "level": 1, "text": "Statement of AI use — Security Studies" },
+        { "type": "heading", "level": 2, "text": "Models" },
+        { "type": "table", "header": ["Model", "Version", "Runtime", "Sessions"], "rows": [["folio-tiny-test", "F32", "llama.cpp", "2"]] },
+        { "type": "bullets", "items": ["Sessions: 2", "Tokens in: not reported"] },
+        { "type": "paragraph", "text": "No AI-suggested text was recorded as incorporated into the paper." }
+    ]));
+    let process = section(json!([
+        { "type": "heading", "level": 1, "text": "How this project was made — Security Studies" },
+        { "type": "paragraph", "text": &"Active writing time was recorded in sessions. ".repeat(80) }
+    ]));
+    let cites = vec![
+        ReportBlock::Heading {
+            level: 1,
+            text: "Citation check: Who Decides?".into(),
+        },
+        ReportBlock::Paragraph {
+            text: "2 citations checked in APA 7.".into(),
+        },
+    ];
+    let bytes = instructor_pdf(
+        &body(),
+        &settings("apa7"),
+        &[source(), book()],
+        &assets(),
+        &facts,
+        &[cites, ai, process],
+    )
+    .expect("report");
+    let pages = read_pdf(&bytes);
+    assert!(
+        pages.len() >= 6,
+        "cover, paper pages, three sections: {}",
+        pages.len()
+    );
+    for (i, p) in pages.iter().enumerate() {
+        assert!(
+            p.text.contains(&format!("Folio record fingerprint: {fp}")),
+            "page {}: {}",
+            i + 1,
+            p.text
+        );
+        // Numbered throughout.
+        assert!(p.text.contains(&(i + 1).to_string()));
+    }
+    let text = all_text(&pages);
+    assert!(pages[0].text.contains("Instructor report") && pages[0].text.contains("Who Decides?"));
+    assert!(pages[0].text.contains("is not a verdict on who wrote the paper"));
+    assert!(pages[0].text.contains("checked out"));
+    // The paper as exported (its own title page, text, picture and references) …
+    let (paper_page, _) = find(&pages, "Introduction");
+    assert!(paper_page > 1);
+    assert!(text.contains("Responsibility for automated responses"));
+    assert_eq!(pages.iter().map(|p| p.images.len()).sum::<usize>(), 1);
+    // … then each section on its own pages, in order.
+    let (c, _) = find(&pages, "Citation check: Who Decides?");
+    let (a, _) = find(&pages, "Statement of AI use — Security");
+    let (h, _) = find(&pages, "How this project was made — Security");
+    assert!(paper_page < c && c < a && a < h, "{paper_page} {c} {a} {h}");
+    assert!(text.contains("folio-tiny-test") && text.contains("Tokens in: not reported"));
+    // The fingerprint line sits below the text, at the foot of the page.
+    let (_, r) = find(&pages[h - 1..], "Folio record fingerprint");
+    assert!(r.3 < 50.0, "{r:?}");
+    // A record that did not check out says so on the cover.
+    let broken = ReportFacts {
+        record_intact: false,
+        ..facts
+    };
+    let bytes = instructor_pdf(&body(), &settings("apa7"), &[source()], &assets(), &broken, &[]).expect("r");
+    assert!(read_pdf(&bytes)[0].text.contains("did NOT check out"));
+}

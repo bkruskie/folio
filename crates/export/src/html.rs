@@ -111,6 +111,7 @@ pub fn write(doc: &Doc, assets: &Assets) -> String {
                     PKind::Quote => cur.push_str(&format!("<p class=\"quote\"{indent}>{inner}</p>\n")),
                     PKind::Caption => cur.push_str(&format!("<p class=\"caption\">{inner}</p>\n")),
                     PKind::Body => cur.push_str(&format!("<p class=\"body{center}\"{indent}>{inner}</p>\n")),
+                    PKind::Plain => cur.push_str(&format!("<p>{inner}</p>\n")),
                 }
             }
             Block::Table(t) => {

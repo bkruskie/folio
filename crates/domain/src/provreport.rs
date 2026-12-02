@@ -512,8 +512,35 @@ fn limits(conn: &Connection, now: TimestampMs) -> rusqlite::Result<Vec<String>> 
     Ok(out)
 }
 
+/// A report's content before it is written as Markdown, HTML or PDF.
+#[derive(Debug, Clone)]
+pub struct Parts {
+    pub title: String,
+    pub blocks: Vec<Block>,
+    /// The record's fingerprint (last hash of the chain) when the report was made.
+    pub fingerprint: String,
+    pub record_intact: bool,
+}
+
+impl Parts {
+    fn render(self) -> RenderedReport {
+        RenderedReport {
+            markdown: markdown(&self.blocks),
+            html: html(&self.title, &self.blocks),
+            title: self.title,
+            fingerprint: self.fingerprint,
+            record_intact: self.record_intact,
+        }
+    }
+}
+
 /// The AI usage statement.
 pub fn ai_statement(conn: &Connection, project: &str, now: TimestampMs) -> rusqlite::Result<RenderedReport> {
+    ai_statement_parts(conn, project, now).map(Parts::render)
+}
+
+/// The AI usage statement's content (for the instructor PDF).
+pub fn ai_statement_parts(conn: &Connection, project: &str, now: TimestampMs) -> rusqlite::Result<Parts> {
     let f = ai_facts(conn)?;
     let title = format!("Statement of AI use — {project}");
     let mut b = vec![Block::H(1, title.clone())];
@@ -620,10 +647,9 @@ pub fn ai_statement(conn: &Connection, project: &str, now: TimestampMs) -> rusql
     b.push(Block::Bullets(limits(conn, now)?));
     let (footer, fingerprint, intact) = record_footer(conn)?;
     b.push(footer);
-    Ok(RenderedReport {
-        markdown: markdown(&b),
-        html: html(&title, &b),
+    Ok(Parts {
         title,
+        blocks: b,
         fingerprint,
         record_intact: intact,
     })
@@ -639,6 +665,11 @@ pub fn project_report(
     project: &str,
     now: TimestampMs,
 ) -> rusqlite::Result<RenderedReport> {
+    project_report_parts(conn, project, now).map(Parts::render)
+}
+
+/// The project provenance report's content (for the instructor PDF).
+pub fn project_report_parts(conn: &Connection, project: &str, now: TimestampMs) -> rusqlite::Result<Parts> {
     let title = format!("How this project was made — {project}");
     let mut b = vec![Block::H(1, title.clone())];
 
@@ -882,10 +913,9 @@ pub fn project_report(
     b.push(Block::Bullets(limits(conn, now)?));
     let (footer, fingerprint, intact) = record_footer(conn)?;
     b.push(footer);
-    Ok(RenderedReport {
-        markdown: markdown(&b),
-        html: html(&title, &b),
+    Ok(Parts {
         title,
+        blocks: b,
         fingerprint,
         record_intact: intact,
     })

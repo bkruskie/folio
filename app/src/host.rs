@@ -857,6 +857,92 @@ impl CoreHost {
         document_id: &str,
         format: export::Format,
     ) -> Result<(String, Vec<u8>), ErrorEnvelope> {
+        let p = self.paper_for_export(document_id)?;
+        let bytes = export::render(&p.body, &p.settings, &p.sources, &p.files, format).map_err(|e| {
+            ErrorEnvelope::new(
+                ErrorCode::ValidationPayload,
+                format!("{e} Nothing was exported."),
+                "export",
+            )
+        })?;
+        Ok((p.name, bytes))
+    }
+
+    /// The instructor report (one PDF): the paper as exported, the citation check, the AI use
+    /// statement and the process summary, the record's fingerprint (its last hash) on every page.
+    pub fn export_instructor_report(&self, document_id: &str) -> Result<(String, Vec<u8>), ErrorEnvelope> {
+        let p = self.paper_for_export(document_id)?;
+        let (facts, sections) = {
+            let core = self.core.lock().map_err(|_| stopped())?;
+            let db = core.project_db().ok_or_else(no_project)?;
+            let conn = db.conn();
+            let project = core
+                .open_project_id()
+                .and_then(|id| {
+                    project::list(core.app_db().conn(), core.data_root())
+                        .ok()?
+                        .into_iter()
+                        .find(|x| x.id == id)
+                        .map(|x| x.name)
+                })
+                .unwrap_or_else(|| "this project".into());
+            let now = csm::now_ms();
+            let style = p.settings.citation_style();
+            let check = domain::citecheck::check(conn, style)
+                .map_err(|_| internal("Could not check the citations."))?;
+            let refs = domain::citecheck::references(conn, style, true)
+                .map_err(|_| internal("Could not build the reference list."))?;
+            let fail = |_| internal("Could not write the report.");
+            let ai = domain::provreport::ai_statement_parts(conn, &project, now).map_err(fail)?;
+            let made = domain::provreport::project_report_parts(conn, &project, now).map_err(fail)?;
+            let blocks =
+                |b: &[domain::provreport::Block]| -> Result<Vec<export::ReportBlock>, ErrorEnvelope> {
+                    serde_json::from_value(domain::provreport::blocks_json(b))
+                        .map_err(|_| internal("Could not write the report."))
+                };
+            let sections = vec![
+                export::citation_report_blocks(&p.name, &check, &refs),
+                blocks(&ai.blocks)?,
+                blocks(&made.blocks)?,
+            ];
+            (
+                export::ReportFacts {
+                    project,
+                    paper: p.name.clone(),
+                    made: domain::provreport::when(now),
+                    fingerprint: ai.fingerprint,
+                    record_intact: ai.record_intact,
+                },
+                sections,
+            )
+        };
+        let bytes = export::instructor_pdf(&p.body, &p.settings, &p.sources, &p.files, &facts, &sections)
+            .map_err(|e| {
+                ErrorEnvelope::new(
+                    ErrorCode::ValidationPayload,
+                    format!("{e} Nothing was exported."),
+                    "export",
+                )
+            })?;
+        Ok((p.name, bytes))
+    }
+
+    /// Write the instructor report at a path the user chose. Written beside, then renamed.
+    pub fn export_instructor_report_to(&self, document_id: &str, path: &Path) -> Result<u64, ErrorEnvelope> {
+        let (_, bytes) = self.export_instructor_report(document_id)?;
+        let fail = |_| internal("The file could not be saved there. Nothing was changed.");
+        let part = path.with_extension(format!("pdf.{}.part", std::process::id()));
+        std::fs::write(&part, &bytes).map_err(fail)?;
+        if let Err(e) = std::fs::rename(&part, path) {
+            let _ = std::fs::remove_file(&part);
+            return Err(fail(e));
+        }
+        Ok(bytes.len() as u64)
+    }
+
+    /// Everything a paper export needs: its body (evidence places filled in, figures expanded),
+    /// settings, the sources it may cite, and its pictures decoded in the extractor child.
+    fn paper_for_export(&self, document_id: &str) -> Result<PaperForExport, ErrorEnvelope> {
         let (name, settings, body, sources, stored, figures) = {
             let core = self.core.lock().map_err(|_| stopped())?;
             let db = core.project_db().ok_or_else(no_project)?;
@@ -928,21 +1014,13 @@ impl CoreHost {
             let decoded = self.figure_export_picture(&id).map_err(|e| e.summary);
             files.insert(id, export_asset(decoded));
         }
-        let bytes = export::render(
-            &body,
-            &export::Settings::from_json(&settings),
-            &sources,
-            &files,
-            format,
-        )
-        .map_err(|e| {
-            ErrorEnvelope::new(
-                ErrorCode::ValidationPayload,
-                format!("{e} Nothing was exported."),
-                "export",
-            )
-        })?;
-        Ok((name, bytes))
+        Ok(PaperForExport {
+            name,
+            settings: export::Settings::from_json(&settings),
+            body,
+            sources,
+            files,
+        })
     }
 
     /// Write an export at a path the user chose in the save dialog. Written beside, then renamed.
@@ -1588,6 +1666,14 @@ fn style_arg(args: &Value) -> Result<csm::CitationStyle, ErrorEnvelope> {
             ErrorEnvelope::new(ErrorCode::ValidationPayload, "Unknown citation style.", "query")
         }),
     }
+}
+
+struct PaperForExport {
+    name: String,
+    settings: export::Settings,
+    body: Value,
+    sources: Vec<cite::Source>,
+    files: export::Assets,
 }
 
 /// A picture for the export: decoded, or the reason it could not be (logged, and printed in the

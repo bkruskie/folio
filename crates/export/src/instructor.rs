@@ -1,0 +1,193 @@
+//! The instructor report: one PDF with the paper, the citation verification report, the AI
+//! usage statement and the process (provenance) summary, every page carrying the record's
+//! fingerprint (the last hash of Folio's hash-chained record when the report was made), so a
+//! reader can match the printout to the project's record. Every section is written by Folio
+//! from its records; nothing is a verdict on authorship.
+
+use serde::Deserialize;
+use serde_json::Value;
+
+use crate::model::{self, Align, Block, ListMark, PKind, Para, Run, Table};
+use crate::{pdf, Assets, ExportError, Settings, Source};
+
+/// One block of a report section (the shape `domain::provreport::blocks_json` writes).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ReportBlock {
+    Heading {
+        level: u8,
+        text: String,
+    },
+    Paragraph {
+        text: String,
+    },
+    Bullets {
+        items: Vec<String>,
+    },
+    Table {
+        header: Vec<String>,
+        rows: Vec<Vec<String>>,
+    },
+}
+
+/// What the report is about and the record it was made from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReportFacts {
+    pub project: String,
+    pub paper: String,
+    /// When it was made, as written for people.
+    pub made: String,
+    /// The last hash of the record's chain.
+    pub fingerprint: String,
+    /// Whether the record's chain checked out when the report was made.
+    pub record_intact: bool,
+}
+
+fn plain(text: &str) -> Block {
+    Block::P(Para {
+        kind: PKind::Plain,
+        align: Align::Left,
+        indent: 0,
+        runs: vec![Run::plain(text)],
+    })
+}
+
+fn front(text: &str, bold: bool) -> Block {
+    Block::P(Para {
+        kind: PKind::Front,
+        align: Align::Center,
+        indent: 0,
+        runs: vec![Run {
+            text: text.into(),
+            bold,
+            ..Default::default()
+        }],
+    })
+}
+
+/// Report blocks to layout blocks; `list` numbers each bullet list apart.
+fn layout(blocks: &[ReportBlock], list: &mut u32, out: &mut Vec<Block>) {
+    for b in blocks {
+        match b {
+            ReportBlock::Heading { level, text } => out.push(Block::P(Para {
+                kind: PKind::Heading((*level).clamp(1, 3)),
+                align: if *level == 1 { Align::Center } else { Align::Left },
+                indent: 0,
+                runs: vec![Run {
+                    text: text.clone(),
+                    bold: true,
+                    ..Default::default()
+                }],
+            })),
+            ReportBlock::Paragraph { text } => out.push(plain(text)),
+            ReportBlock::Bullets { items } => {
+                *list += 1;
+                for it in items {
+                    out.push(Block::P(Para {
+                        kind: PKind::ListItem(ListMark {
+                            marker: "\u{2022}".into(),
+                            list: *list,
+                            ordered: false,
+                            level: 0,
+                            start: 1,
+                        }),
+                        align: Align::Left,
+                        indent: 1,
+                        runs: vec![Run::plain(it)],
+                    }));
+                }
+            }
+            ReportBlock::Table { header, rows } => {
+                let cell = |t: &String| vec![Run::plain(t)];
+                let mut all = vec![header.iter().map(cell).collect::<Vec<_>>()];
+                all.extend(rows.iter().map(|r| r.iter().map(cell).collect()));
+                let mut head = vec![false; all.len()];
+                head[0] = true;
+                out.push(Block::Table(Table {
+                    rows: all,
+                    header: head,
+                }));
+            }
+        }
+    }
+}
+
+/// Write the instructor report as one PDF: a cover page, the paper as exported, then each
+/// section (citation check, AI use, how the project was made) on its own pages, with the
+/// record's fingerprint at the foot of every page.
+pub fn instructor_pdf(
+    body: &Value,
+    settings: &Settings,
+    sources: &[Source],
+    assets: &Assets,
+    facts: &ReportFacts,
+    sections: &[Vec<ReportBlock>],
+) -> Result<Vec<u8>, ExportError> {
+    let mut doc = model::build(body, settings, sources)?;
+    let paper_blocks = std::mem::take(&mut doc.blocks);
+    let mut blocks = vec![
+        front("Instructor report", true),
+        front(&facts.paper, false),
+        front(&facts.project, false),
+        front(&format!("Made by Folio on {}", facts.made), false),
+        Block::P(Para {
+            kind: PKind::Front,
+            align: Align::Center,
+            indent: 0,
+            runs: vec![],
+        }),
+    ];
+    let contents = [
+        "1. The paper, as exported".to_string(),
+        "2. Citation check: every citation's six steps and the references".to_string(),
+        "3. Statement of AI use".to_string(),
+        "4. How this project was made: the process record".to_string(),
+    ];
+    let mut list = 10_000;
+    let cover = vec![
+        ReportBlock::Heading {
+            level: 2,
+            text: "Contents".into(),
+        },
+        ReportBlock::Bullets {
+            items: contents.to_vec(),
+        },
+        ReportBlock::Heading {
+            level: 2,
+            text: "About this report".into(),
+        },
+        ReportBlock::Paragraph {
+            text: "Every part was written by Folio from what it recorded while the student worked; no model wrote any of it. It shows what was recorded, and says so where something was not. It is not a verdict on who wrote the paper and does not try to detect AI by writing style.".into(),
+        },
+        ReportBlock::Paragraph {
+            text: format!(
+                "Record fingerprint: {}. This is the last entry of the project's hash-chained record when the report was made; it is printed at the foot of every page. {}",
+                facts.fingerprint,
+                if facts.record_intact {
+                    "The record's chain checked out when the report was made."
+                } else {
+                    "The record's chain did NOT check out when the report was made: an entry is missing or was changed."
+                }
+            ),
+        },
+    ];
+    layout(&cover, &mut list, &mut blocks);
+    let cover_end = blocks.len();
+    blocks.push(Block::PageBreak);
+    blocks.extend(paper_blocks);
+    let single_from = blocks.len();
+    for s in sections {
+        blocks.push(Block::PageBreak);
+        layout(s, &mut list, &mut blocks);
+    }
+    let blocks_len = blocks.len();
+    doc.blocks = blocks;
+    doc.title = format!("Instructor report: {}", facts.paper);
+    // One report, numbered throughout; the paper's own title page comes after the cover.
+    doc.title_page = false;
+    doc.header = None;
+    doc.footer = Some(format!("Folio record fingerprint: {}", facts.fingerprint));
+    let end = blocks_len;
+    doc.single_spaced = vec![0..cover_end, single_from..end];
+    Ok(pdf::write(&doc, assets))
+}

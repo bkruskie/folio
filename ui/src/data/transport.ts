@@ -191,7 +191,8 @@ export interface QueryArgs {
 }
 type ArgsFor<Q extends keyof Queries> = Q extends keyof QueryArgs ? [args: QueryArgs[Q]] : [];
 
-export type ExportFormat = "docx" | "pdf" | "html" | "md" | "txt";
+/** `instructor`: one PDF with the paper, the citation check, the AI use statement and the process summary, the record fingerprint on every page. */
+export type ExportFormat = "docx" | "pdf" | "html" | "md" | "txt" | "instructor";
 
 export interface ModelCopy { name: string; done?: number; total?: number; finished?: boolean }
 

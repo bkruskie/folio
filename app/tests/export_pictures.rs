@@ -291,4 +291,53 @@ fn a_hostile_picture_fails_alone_and_transparent_and_16_bit_pictures_print_right
     assert!(html.contains("[Picture not shown: Hostile picture."));
     // Still answering.
     assert!(h.query("assets.list", &Value::Null).is_ok());
+
+    // The instructor report: one PDF with the paper, the citation check, the AI use statement
+    // and the process summary, the record's fingerprint (its last hash) on every page.
+    let fingerprint = h
+        .query("provenance.ai_statement", &Value::Null)
+        .expect("statement")["fingerprint"]
+        .as_str()
+        .expect("fp")
+        .to_string();
+    assert_eq!(fingerprint.len(), 64);
+    let (_, report) = h.export_instructor_report(&doc).expect("instructor report");
+    let read = extractor::extract_full("application/pdf", &report, Some(&lib)).expect("read back");
+    let n = read.pages.expect("pages");
+    assert!(n >= 5, "{n} pages");
+    for page in 1..=n {
+        let on_page: String = read
+            .segments
+            .iter()
+            .filter(|s| s.locator.page == Some(page))
+            .map(|s| s.text.as_str())
+            .collect();
+        assert!(
+            on_page.contains(&format!("Folio record fingerprint: {fingerprint}")),
+            "page {page}: {on_page}"
+        );
+    }
+    let t = &read.text;
+    for part in [
+        "Instructor report",
+        "Three pictures follow.",
+        "[Picture not shown: Hostile picture.",
+        "Citation check: Paper",
+        "Statement of AI use — Pictures",
+        "How this project was made — Pictures",
+    ] {
+        assert!(t.contains(part), "{part}: {t}");
+    }
+    // Two pictures again, decoded in the child.
+    assert_eq!(
+        String::from_utf8_lossy(&report)
+            .matches("/Subtype /Image")
+            .count(),
+        3
+    );
+    let out = dir.path().join("report.pdf");
+    assert_eq!(
+        h.export_instructor_report_to(&doc, &out).expect("written"),
+        std::fs::metadata(&out).expect("file").len()
+    );
 }

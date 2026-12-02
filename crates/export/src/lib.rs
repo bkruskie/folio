@@ -29,14 +29,16 @@ mod docx;
 mod font;
 mod html;
 mod img;
+mod instructor;
 mod model;
 mod pdf;
 mod report;
 mod text;
 mod zip;
 
+pub use instructor::{instructor_pdf, ReportBlock, ReportFacts};
 pub use model::{find_links, Align, Block, Doc, ListMark, PKind, Para, Run, Table};
-pub use report::{citation_report, ReportFormat};
+pub use report::{citation_report, citation_report_blocks, ReportFormat};
 /// Read back a DOCX written by Folio (stored ZIP), checking every checksum: name → bytes.
 pub use zip::read_stored;
 

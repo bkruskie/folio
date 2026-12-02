@@ -32,6 +32,11 @@ const BOTTOM: f64 = MARGIN;
 /// The header's baseline: half an inch from the top edge, as Word places it.
 const HEADER_Y: f64 = PAGE_H - 36.0 - SIZE * 0.8;
 const NOTE_SIZE: f64 = 10.0;
+/// The footer line: below the text and its notes, half an inch from the bottom edge.
+const FOOTER_SIZE: f64 = 8.0;
+const FOOTER_Y: f64 = 34.0;
+/// Single spacing for report sections.
+const REPORT_LEAD: f64 = 17.0;
 const NOTE_LEAD: f64 = 12.0;
 /// Space between two notes.
 const NOTE_GAP: f64 = 4.0;
@@ -367,6 +372,12 @@ impl Writer<'_> {
             (None, _) => self.text_at(right(&num), HEADER_Y, &num, ROMAN, SIZE),
         };
         self.page().content.push_str(&c);
+        // The footer line (an instructor report's record fingerprint), centred half an inch up.
+        if let Some(f) = self.doc.footer.clone() {
+            let x = (PAGE_W - width(&f, ROMAN, FOOTER_SIZE)) / 2.0;
+            let t = self.text_at(x.max(MARGIN / 2.0), FOOTER_Y, &f, ROMAN, FOOTER_SIZE);
+            self.page().content.push_str(&t);
+        }
         // Notes carried over from the page before come first, in at most the lower half of
         // the page so the text goes on above them.
         let carry = std::mem::take(&mut self.carry);
@@ -661,14 +672,19 @@ pub fn write(doc: &Doc, assets: &Assets) -> Vec<u8> {
         placed: HashSet::new(),
     };
     w.new_page();
-    for b in &doc.blocks {
+    for (i, b) in doc.blocks.iter().enumerate() {
+        let lead = if doc.single_spaced.iter().any(|r| r.contains(&i)) {
+            REPORT_LEAD
+        } else {
+            LEAD
+        };
         match b {
             Block::PageBreak => {
                 if w.page().body {
                     w.new_page();
                 }
             }
-            Block::P(p) => w.para(p, LEAD),
+            Block::P(p) => w.para(p, lead),
             Block::Table(t) => w.table(t),
             Block::Image { asset_id, alt } => w.image(asset_id, alt),
         }
