@@ -50,10 +50,7 @@ impl Own {
             return true;
         }
         let lw = w.to_lowercase();
-        if crate::lists::CONTRACTIONS.iter().any(|(c, _)| *c == lw) {
-            return true;
-        }
-        false
+        crate::lists::CONTRACTIONS.iter().any(|(c, _)| *c == lw)
     }
 
     /// Word formation the list does not spell out: a known word with a common prefix
