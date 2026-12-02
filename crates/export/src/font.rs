@@ -344,7 +344,7 @@ fn parse_cmap(d: &[u8], cmap: usize) -> Option<HashMap<u32, u16>> {
     Some(m)
 }
 
-// ---- Math and code faces (ADR-0044) -------------------------------------------------------
+// ---- Math and code faces (ADR-0045) -------------------------------------------------------
 // The KaTeX fonts (SIL OFL 1.1, `fonts/katex/OFL-KaTeX.md`): Computer Modern shapes, the same
 // fonts the editor previews equations with. Typewriter also sets code listings.
 
@@ -501,8 +501,9 @@ mod tests {
             assert_eq!(hex::encode(Sha256::digest(bytes)), w);
         }
         let main = math_face(math::Face::Main);
-        for c in "0123456789+−=()[]{}<>∞∂∇≤≥≠∈→ΓΔΣΩ√∑∫".chars() {
-            assert!(main.lookup(c).is_some() || c == '∑' || c == '∫', "Main lacks {c}");
+        // ≠, ∉ and the like are built from = and / by the layout (the fonts have no glyph).
+        for c in "0123456789+−=/()[]{}<>∞∂∇≤≥∈→ΓΔΣΩ√".chars() {
+            assert!(main.lookup(c).is_some(), "Main lacks {c}");
         }
         for c in "xyzαβγθλπω".chars() {
             assert!(

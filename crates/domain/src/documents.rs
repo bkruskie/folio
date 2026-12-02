@@ -167,7 +167,7 @@ const BLOCKS: &[&str] = &[
     "image",
     "caption",
     "pageBreak",
-    // Equations, code and computed outputs (ADR-0044, `compute`).
+    // Equations, code and computed outputs (ADR-0045, `compute`).
     "mathBlock",
     "codeBlock",
     "computedOutput",

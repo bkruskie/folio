@@ -138,7 +138,7 @@ export interface Queries extends ComputeQueries {
   "reference.preview": import("../contracts/ReferencePreview").ReferencePreview;
 }
 
-/** Equations, code runs and Lean checks (ADR-0044). */
+/** Equations, code runs and Lean checks (ADR-0045). */
 export interface ComputeQueries {
   "compute.interpreters": import("./compute.ts").InterpreterList;
   "compute.settings": import("./compute.ts").ComputeSettings;

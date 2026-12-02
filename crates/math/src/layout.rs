@@ -275,10 +275,42 @@ impl Ctx<'_> {
                 ..Default::default()
             };
         }
-        // KaTeX's fonts draw the circumflex and tilde accents at these code points.
         for face in Self::faces_for(c, v) {
             if let Some(g) = self.m.glyph(face, c) {
                 return self.glyph_box(face, c, unicode, size, g);
+            }
+        }
+        // Relations the fonts have no glyph for are built as TeX builds them: the relation with
+        // a slash over it (≠ is = and /), or two glyphs side by side (≔ is : and =). The first
+        // glyph carries the meaning for copying; the others copy as nothing.
+        let parts: Option<(char, Option<char>, bool)> = match c {
+            '≠' => Some(('=', None, true)),
+            '∉' => Some(('∈', None, true)),
+            '≢' => Some(('≡', None, true)),
+            '≉' => Some(('≈', None, true)),
+            '⊄' => Some(('⊂', None, true)),
+            '⊅' => Some(('⊃', None, true)),
+            '≔' => Some((':', Some('='), false)),
+            _ => None,
+        };
+        if let Some((base, next, slash)) = parts {
+            if let Some(g) = self.m.glyph(Face::Main, base) {
+                let mut b = self.glyph_box(Face::Main, base, unicode, size, g);
+                if let Some(n) = next.and_then(|n| self.m.glyph(Face::Main, n).map(|g| (n, g))) {
+                    let nb = self.glyph_box(Face::Main, n.0, String::new(), size, n.1);
+                    hput(&mut b, nb, 0.0);
+                }
+                if slash {
+                    if let Some(sg) = self.m.glyph(Face::Main, '/') {
+                        let sb = self.glyph_box(Face::Main, '/', String::new(), size, sg);
+                        let dx = (b.width - sb.width) / 2.0;
+                        let (h, d) = (sb.height, sb.depth);
+                        b.place(sb, dx, 0.0);
+                        b.height = b.height.max(h);
+                        b.depth = b.depth.max(d);
+                    }
+                }
+                return b;
             }
         }
         MathBox {
@@ -516,8 +548,10 @@ impl Ctx<'_> {
             let ib = self.node(i, St::SS);
             let raise = 0.6 * (rad.height + rad.depth) - rad.depth;
             let iw = ib.width;
-            let mut holder = MathBox::default();
-            holder.height = raise + ib.height;
+            let mut holder = MathBox {
+                height: raise + ib.height,
+                ..Default::default()
+            };
             holder.place(ib, 0.0, raise);
             // The index overlaps the radical's left part.
             b.height = b.height.max(holder.height);
@@ -656,6 +690,18 @@ impl Ctx<'_> {
         b.height = h;
         b.depth = d;
         match a {
+            Accent::Bar => {
+                // A short bar over the letter (the fonts have no spacing macron).
+                let bw = (w * 0.8).max(0.3 * size);
+                let y = h.max(X_HEIGHT * size) + 2.0 * t;
+                b.items.push(Item::Rule {
+                    x: (w - bw) / 2.0,
+                    y,
+                    w: bw,
+                    h: t,
+                });
+                b.height = b.height.max(y + 2.0 * t);
+            }
             Accent::Overline => {
                 let y = h + 3.0 * t;
                 b.items.push(Item::Rule { x: 0.0, y, w, h: t });
@@ -671,6 +717,7 @@ impl Ctx<'_> {
                     Accent::Hat | Accent::WideHat => '\u{2C6}',
                     Accent::Tilde | Accent::WideTilde => '\u{2DC}',
                     Accent::Vec => '\u{2192}',
+                    Accent::Acute => '\u{2CA}',
                     other => other.spacing().chars().next().unwrap_or('^'),
                 };
                 let gsize = if a == Accent::Vec { size * 0.7 } else { size };

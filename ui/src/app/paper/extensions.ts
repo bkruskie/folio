@@ -116,7 +116,7 @@ export function touchedSegments(tr: Transaction, doc: PMNode): string[] {
       const from = Math.min(rest.map(ns, -1), doc.content.size);
       const to = Math.min(Math.max(rest.map(ne, 1), from + 1), doc.content.size);
       doc.nodesBetween(from, to, (n) => {
-        // Display equations and computed outputs are followed like text (ADR-0044).
+        // Display equations and computed outputs are followed like text (ADR-0045).
         if ((n.isTextblock || n.type.name === "mathBlock" || n.type.name === "computedOutput") && n.attrs.segmentId) {
           out.add(n.attrs.segmentId as string);
         }

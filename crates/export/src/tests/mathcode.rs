@@ -16,7 +16,7 @@ fn math_body() -> Value {
         ]},
         eq(r"\sum_{i=1}^{n} \alpha_i x_i = \frac{a+b}{2} \in \mathbb{R}", Some("eq:sum"), true),
         eq(r"\int_0^\infty e^{-x^2}\,dx = \frac{\sqrt{\pi}}{2}", None, true),
-        eq(r"a^2 + b^2 = c^2", None, false),
+        eq(r"a^2 + b^2 = c^2 \neq x \notin \bar{y}", None, false),
         { "type": "codeBlock", "attrs": { "segmentId": "c1", "language": "python", "caption": "Computing the mean", "lineNumbers": true },
           "content": [text("xs = [1, 2, 3]\nprint(sum(xs) / len(xs))\n")] },
         { "type": "codeOutput", "attrs": { "segmentId": "o1", "text": "2.0\n" } },
@@ -82,7 +82,10 @@ fn the_web_page_gets_mathml_and_markdown_gets_tex() {
         md.contains("$$\n\\sum_{i=1}^{n} \\alpha_i x_i = \\frac{a+b}{2} \\in \\mathbb{R} \\tag{1}\n$$"),
         "{md}"
     );
-    assert!(md.contains("$$\na^2 + b^2 = c^2\n$$"), "{md}");
+    assert!(
+        md.contains("$$\na^2 + b^2 = c^2 \\neq x \\notin \\bar{y}\n$$"),
+        "{md}"
+    );
     assert!(md.contains("**Listing 1**  \n*Computing the mean*\n\n```python\nxs = [1, 2, 3]\nprint(sum(xs) / len(xs))\n```"), "{md}");
     let txt = String::from_utf8(render_math(Format::Text)).expect("utf8");
     assert!(

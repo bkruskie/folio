@@ -48,7 +48,7 @@ export interface PaperProps {
 }
 
 /** Editor extensions: the core's contract and nothing else (no strike, links or rules; code blocks
- *  and equations are Folio's own, ADR-0044). */
+ *  and equations are Folio's own, ADR-0045). */
 export function paperExtensions() {
   return [
     StarterKit.configure({

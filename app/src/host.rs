@@ -887,7 +887,7 @@ impl CoreHost {
                 export::Settings::from_json(&settings).citation_style(),
             )
             .map_err(|why| ErrorEnvelope::new(ErrorCode::ValidationPayload, why, "export"))?;
-            // Computed outputs print as what they show: a picture, a table or text (ADR-0044).
+            // Computed outputs print as what they show: a picture, a table or text (ADR-0045).
             let (body, computed) = domain::compute::expand_outputs(conn, &body)
                 .map_err(|_| internal("Could not read the computed outputs."))?;
             let sources: Vec<cite::Source> = research::sources(conn)

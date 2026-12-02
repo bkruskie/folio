@@ -1,4 +1,4 @@
-//! Running code blocks and checking Lean in the host (ADR-0044).
+//! Running code blocks and checking Lean in the host (ADR-0045).
 //!
 //! * **Interpreters are found, never fetched.** Python, R (`Rscript`), Julia, Node and Lean
 //!   (`lean`, `lake`, also in `~/.elan/bin`) are looked for on this computer's `PATH`; each one's
@@ -113,12 +113,17 @@ pub fn version_of(program: &Path) -> Option<String> {
         String::from_utf8_lossy(&o.stdout),
         String::from_utf8_lossy(&o.stderr)
     );
-    text.lines().map(str::trim).find(|l| !l.is_empty()).map(|l| l.chars().take(200).collect())
+    text.lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+        .map(|l| l.chars().take(200).collect())
 }
 
 /// Look for interpreters on this computer (cached until `refresh`).
 pub fn detect(refresh: bool) -> Vec<Interpreter> {
-    let mut cache = interpreters_cache().lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut cache = interpreters_cache()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if !refresh {
         if let Some(c) = cache.as_ref() {
             return c.clone();
@@ -222,8 +227,14 @@ fn collect_outputs(dir: &Path) -> Vec<Value> {
         if bytes.len() > 8 * 1024 * 1024 {
             continue;
         }
-        let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        let ext = p.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+        let name = p
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let ext = p
+            .extension()
+            .map(|e| e.to_string_lossy().to_ascii_lowercase())
+            .unwrap_or_default();
         let (kind, media) = match (ext.as_str(), super::image_type(&bytes)) {
             (_, Some(t)) if t == "image/png" || t == "image/jpeg" => ("image", t.to_string()),
             ("csv", _) => ("table", "text/csv".to_string()),
@@ -240,7 +251,10 @@ fn collect_outputs(dir: &Path) -> Vec<Value> {
 
 impl CoreHost {
     /// Window commands handled here (`code.stop`); `None` for others.
-    pub(super) fn compute_command(&self, cmd: &CommandEnvelope) -> Option<Result<(Value, Vec<EventDelivery>), ErrorEnvelope>> {
+    pub(super) fn compute_command(
+        &self,
+        cmd: &CommandEnvelope,
+    ) -> Option<Result<(Value, Vec<EventDelivery>), ErrorEnvelope>> {
         match cmd.command_type.as_str() {
             CODE_STOP => {
                 let seg = cmd.payload["segment_id"].as_str().unwrap_or_default();
@@ -303,9 +317,16 @@ impl CoreHost {
             _ => {
                 let run = args["run_id"].as_str().unwrap_or("");
                 let idx = args["idx"].as_u64().unwrap_or(0) as u32;
-                let (media, bytes) = compute::output_bytes(conn, run, idx)
-                    .map_err(read)?
-                    .ok_or_else(|| ErrorEnvelope::new(ErrorCode::NotFoundRecord, "That output does not exist.", "compute"))?;
+                let (media, bytes) =
+                    compute::output_bytes(conn, run, idx)
+                        .map_err(read)?
+                        .ok_or_else(|| {
+                            ErrorEnvelope::new(
+                                ErrorCode::NotFoundRecord,
+                                "That output does not exist.",
+                                "compute",
+                            )
+                        })?;
                 Ok(json!({
                     "media_type": media,
                     "data_url": format!("data:{media};base64,{}", super::base64(&bytes)),
@@ -341,7 +362,15 @@ impl CoreHost {
             let s = compute::settings(db.conn()).map_err(|_| internal("Could not read the run settings."))?;
             let strict = settings::network(core.app_db().conn())?.0;
             let root = core.data_root().map(Path::to_path_buf).ok_or_else(no_project)?;
-            (pid, lang, compute::block_code(block), s.clone(), strict, s.lake_project, root)
+            (
+                pid,
+                lang,
+                compute::block_code(block),
+                s.clone(),
+                strict,
+                s.lake_project,
+                root,
+            )
         };
         if !compute::RUNNABLE.contains(&language.as_str()) {
             return Err(refuse(format!(
@@ -371,7 +400,9 @@ impl CoreHost {
         };
         // A fresh folder for this run inside the project's scratch area.
         let token = Id::<kinds::CodeRun>::new().to_string();
-        let scratch = project::project_dir(&root, project_id).join("scratch").join(&token);
+        let scratch = project::project_dir(&root, project_id)
+            .join("scratch")
+            .join(&token);
         std::fs::create_dir_all(scratch.join("outputs"))
             .and_then(|_| std::fs::create_dir_all(scratch.join("tmp")))
             .and_then(|_| std::fs::write(scratch.join(file_name(&language)), &code))
@@ -385,14 +416,26 @@ impl CoreHost {
             }
             "lean" => match (&lake, interp.language.as_str()) {
                 (Some(dir), "lake") => (
-                    vec!["env".into(), "lean".into(), "--json".into(), file.to_string_lossy().into_owned()],
+                    vec![
+                        "env".into(),
+                        "lean".into(),
+                        "--json".into(),
+                        file.to_string_lossy().into_owned(),
+                    ],
                     PathBuf::from(dir),
                 ),
-                _ => (vec!["--json".into(), file.to_string_lossy().into_owned()], scratch.clone()),
+                _ => (
+                    vec!["--json".into(), file.to_string_lossy().into_owned()],
+                    scratch.clone(),
+                ),
             },
             _ => (vec![file_name(&language).into()], scratch.clone()),
         };
-        let memory_mb = if proof { limits.memory_mb.max(4096) } else { limits.memory_mb };
+        let memory_mb = if proof {
+            limits.memory_mb.max(4096)
+        } else {
+            limits.memory_mb
+        };
         let spec = SandboxSpec {
             program: interp.program.clone(),
             args,
@@ -406,7 +449,11 @@ impl CoreHost {
                 max_output_bytes: 1024 * 1024,
                 max_file_bytes: 64 * 1024 * 1024,
             },
-            network: if strict { Network::Required } else { Network::BestEffort },
+            network: if strict {
+                Network::Required
+            } else {
+                Network::BestEffort
+            },
         };
         let cancel = Arc::new(AtomicBool::new(false));
         if let Ok(mut m) = running().lock() {
@@ -537,7 +584,14 @@ mod tests {
         let d = tempfile::tempdir().expect("tempdir");
         let h = CoreHost::open(&DataDirs::under(d.path())).expect("open");
         let (created, _) = h
-            .execute(serde_json::to_value(CommandEnvelope::new("project.create", None, json!({"name": "Stats"}))).expect("j"))
+            .execute(
+                serde_json::to_value(CommandEnvelope::new(
+                    "project.create",
+                    None,
+                    json!({"name": "Stats"}),
+                ))
+                .expect("j"),
+            )
             .expect("create");
         let id = created["id"].as_str().expect("id").to_string();
         let mut open = CommandEnvelope::new("project.open", None, json!({}));
@@ -557,7 +611,14 @@ mod tests {
     fn paper(h: &CoreHost, lang: &str, code: &str) -> (String, String) {
         let p = pid(h);
         let (doc, _) = h
-            .execute(serde_json::to_value(CommandEnvelope::new("document.create", Some(p), json!({"name": "Paper"}))).expect("j"))
+            .execute(
+                serde_json::to_value(CommandEnvelope::new(
+                    "document.create",
+                    Some(p),
+                    json!({"name": "Paper"}),
+                ))
+                .expect("j"),
+            )
             .expect("doc");
         let id = doc["summary"]["id"].as_str().expect("id").to_string();
         let seg = Id::<kinds::Segment>::new().to_string();
@@ -577,7 +638,11 @@ mod tests {
     }
 
     fn run_cmd(h: &CoreHost, doc: &str, seg: &str) -> CommandEnvelope {
-        CommandEnvelope::new(CODE_RUN, Some(pid(h)), json!({ "document_id": doc, "segment_id": seg }))
+        CommandEnvelope::new(
+            CODE_RUN,
+            Some(pid(h)),
+            json!({ "document_id": doc, "segment_id": seg }),
+        )
     }
 
     fn fake(dir: &Path, body: &str) -> Interpreter {
@@ -599,15 +664,25 @@ mod tests {
         // The fake reads the block file, prints it, writes a table and a picture-shaped file.
         let i = fake(
             d.path(),
-            "cat block.py; printf 'a,b\\n1,2\\n' > outputs/t.csv; printf '\\211PNG\\r\\n\\032\\nxx' > outputs/f.png; echo $HOME",
+            "cat block.py; printf 'a,b\\n1,2\\n' > outputs/t.csv; printf '\\211PNG\\r\\n\\032\\nxx' > outputs/f.png; echo $HOME >&2",
         );
-        let (r, events) = h.run_code(&run_cmd(&h, &doc, &seg), Some(i.clone())).expect("ran");
+        let (r, events) = h
+            .run_code(&run_cmd(&h, &doc, &seg), Some(i.clone()))
+            .expect("ran");
         assert_eq!(r["ended"], "exited:0");
         assert_eq!(r["interpreter_version"], "Fake 1.0");
         assert_eq!(r["isolation"], "network_namespace");
         assert!(r["stdout"].as_str().expect("out").starts_with("print('hi')\n"));
-        assert!(r["stdout"].as_str().expect("out").contains("/scratch/crn_"), "HOME is the run's folder");
-        let kinds: Vec<&str> = r["outputs"].as_array().expect("outs").iter().map(|o| o["kind"].as_str().unwrap_or("")).collect();
+        assert!(
+            r["stderr"].as_str().expect("err").contains("/scratch/crn_"),
+            "HOME is the run's folder"
+        );
+        let kinds: Vec<&str> = r["outputs"]
+            .as_array()
+            .expect("outs")
+            .iter()
+            .map(|o| o["kind"].as_str().unwrap_or(""))
+            .collect();
         assert_eq!(kinds, ["text", "image", "table"]);
         assert!(events.iter().any(|e| e.event.event_type == "code.run.recorded"));
         // The scratch folder is gone once recorded.
@@ -617,9 +692,13 @@ mod tests {
         let (r2, _) = h.run_code(&run_cmd(&h, &doc, &seg), Some(i)).expect("again");
         assert_eq!(r2["outputs_changed"], false);
         // Reads: the runs of the block and an output's bytes.
-        let runs = h.query("code.runs", &json!({ "document_id": doc, "segment_id": seg })).expect("runs");
+        let runs = h
+            .query("code.runs", &json!({ "document_id": doc, "segment_id": seg }))
+            .expect("runs");
         assert_eq!(runs.as_array().expect("list").len(), 2);
-        let out = h.query("code.output", &json!({ "run_id": r2["id"], "idx": 2 })).expect("out");
+        let out = h
+            .query("code.output", &json!({ "run_id": r2["id"], "idx": 2 }))
+            .expect("out");
         assert_eq!(out["text"], "a,b\n1,2\n");
     }
 
@@ -628,21 +707,29 @@ mod tests {
         let (d, h, _) = host();
         let (doc, seg) = paper(&h, "python", "while True: pass\n");
         // Time limit from the project's settings.
-        h.execute(serde_json::to_value(CommandEnvelope::new(
-            compute::LIMITS_SET,
-            Some(pid(&h)),
-            json!({ "time_limit_s": 1, "memory_mb": 256, "expected_revision": 0 }),
-        )).expect("j"))
+        h.execute(
+            serde_json::to_value(CommandEnvelope::new(
+                compute::LIMITS_SET,
+                Some(pid(&h)),
+                json!({ "time_limit_s": 1, "memory_mb": 256, "expected_revision": 0 }),
+            ))
+            .expect("j"),
+        )
         .expect("limits");
-        let (r, _) = h.run_code(&run_cmd(&h, &doc, &seg), Some(fake(d.path(), "sleep 30"))).expect("ran");
+        let (r, _) = h
+            .run_code(&run_cmd(&h, &doc, &seg), Some(fake(d.path(), "sleep 30")))
+            .expect("ran");
         assert_eq!(r["ended"], "timed_out");
         assert_eq!(r["limits"]["time_s"], 1);
         // Stop from another thread.
-        h.execute(serde_json::to_value(CommandEnvelope::new(
-            compute::LIMITS_SET,
-            Some(pid(&h)),
-            json!({ "time_limit_s": 30, "memory_mb": 256, "expected_revision": 1 }),
-        )).expect("j"))
+        h.execute(
+            serde_json::to_value(CommandEnvelope::new(
+                compute::LIMITS_SET,
+                Some(pid(&h)),
+                json!({ "time_limit_s": 30, "memory_mb": 256, "expected_revision": 1 }),
+            ))
+            .expect("j"),
+        )
         .expect("limits");
         let i = fake(d.path(), "sleep 30");
         let stopper = {
@@ -663,7 +750,10 @@ mod tests {
         assert_eq!(r["ended"], "cancelled");
         assert_eq!(r["ended_in_words"], "Stopped by you.");
         let e = h
-            .run_code(&run_cmd(&h, &doc, &Id::<kinds::Segment>::new().to_string()), Some(fake(d.path(), "true")))
+            .run_code(
+                &run_cmd(&h, &doc, &Id::<kinds::Segment>::new().to_string()),
+                Some(fake(d.path(), "true")),
+            )
             .expect_err("no block");
         assert!(e.summary.contains("Save the paper first"));
     }
@@ -705,16 +795,22 @@ mod tests {
         let (r, events) = h.run_code(&run_cmd(&h, &doc, &seg), Some(lean)).expect("checked");
         assert_eq!(r["kind"], "proof");
         assert_eq!(r["result"], "sorry");
-        assert!(events.iter().any(|e| e.event.event_type == "proof.check.recorded"));
+        assert!(events
+            .iter()
+            .any(|e| e.event.event_type == "proof.check.recorded"));
         // A Lake project must be a folder with a lakefile.
         let e = h.set_lake_project(Some(d.path())).expect_err("no lakefile");
         assert!(e.summary.contains("not a Lake project"));
         std::fs::write(d.path().join("lakefile.toml"), "name = \"x\"\n").expect("lakefile");
         let (v, _) = h.set_lake_project(Some(d.path())).expect("set");
         assert_eq!(v["lake_project"], d.path().to_string_lossy().as_ref());
-        let m = h.query("math.check", &json!({ "latex": r"\frac{a}{b}" })).expect("check");
+        let m = h
+            .query("math.check", &json!({ "latex": r"\frac{a}{b}" }))
+            .expect("check");
         assert_eq!(m["ok"], true);
-        let m = h.query("math.check", &json!({ "latex": r"\nosuch" })).expect("check");
+        let m = h
+            .query("math.check", &json!({ "latex": r"\nosuch" }))
+            .expect("check");
         assert!(m["problem"].as_str().expect("p").contains("\\nosuch"));
     }
 }

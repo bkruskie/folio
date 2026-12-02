@@ -1,4 +1,4 @@
-//! Equations and code in every export (ADR-0044).
+//! Equations and code in every export (ADR-0045).
 //!
 //! * Display equations are numbered in order — (1), (2)… — unless the student turned numbering
 //!   off for one or gave it a `\tag{…}`; a reference to a label prints its number, and a label
@@ -76,14 +76,13 @@ impl Numbers {
                         }
                     }
                 }
-                Some("codeBlock") => {
+                Some("codeBlock")
                     if attr(v, "caption")
                         .and_then(Value::as_str)
-                        .is_some_and(|c| !c.trim().is_empty())
-                    {
-                        *listing += 1;
-                        n.listings.insert(seg, *listing);
-                    }
+                        .is_some_and(|c| !c.trim().is_empty()) =>
+                {
+                    *listing += 1;
+                    n.listings.insert(seg, *listing);
                 }
                 _ => {}
             }

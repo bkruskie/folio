@@ -114,24 +114,38 @@ async fn assistant_ask(app: tauri::AppHandle, command: Value) -> Result<Value, E
     })?
 }
 
-/// Run a code block or check a Lean block (ADR-0044), off the window's thread so Stop
+/// Run a code block or check a Lean block (ADR-0045), off the window's thread so Stop
 /// (`code.stop` through `execute_command`) is heard while it runs.
 #[tauri::command]
 async fn code_run(app: tauri::AppHandle, command: Value) -> Result<Value, ErrorEnvelope> {
     tauri::async_runtime::spawn_blocking(move || {
         let host = app.state::<CoreHost>();
         let cmd: csm::CommandEnvelope = serde_json::from_value(command).map_err(|_| {
-            ErrorEnvelope::new(csm::ErrorCode::ValidationPayload, "The request was not a valid command.", "compute")
+            ErrorEnvelope::new(
+                csm::ErrorCode::ValidationPayload,
+                "The request was not a valid command.",
+                "compute",
+            )
         })?;
         if cmd.command_type != host::CODE_RUN {
-            return Err(ErrorEnvelope::new(csm::ErrorCode::AuthDenied, "Only code runs go here.", "compute"));
+            return Err(ErrorEnvelope::new(
+                csm::ErrorCode::AuthDenied,
+                "Only code runs go here.",
+                "compute",
+            ));
         }
         let (result, events) = host.run_code(&cmd, None)?;
         emit_all(&app, events);
         Ok(result)
     })
     .await
-    .map_err(|_| ErrorEnvelope::new(csm::ErrorCode::InternalInvariant, "The run could not be started.", "compute"))?
+    .map_err(|_| {
+        ErrorEnvelope::new(
+            csm::ErrorCode::InternalInvariant,
+            "The run could not be started.",
+            "compute",
+        )
+    })?
 }
 
 /// Choose the open project's Lake project in the native folder dialog (`clear`: forget it).
@@ -139,7 +153,8 @@ async fn code_run(app: tauri::AppHandle, command: Value) -> Result<Value, ErrorE
 #[tauri::command]
 fn choose_lake_project(app: tauri::AppHandle, clear: bool) {
     use tauri_plugin_dialog::DialogExt;
-    let done = |handle: &tauri::AppHandle, r: Result<(Value, Vec<csm::EventDelivery>), ErrorEnvelope>| match r {
+    let done = |handle: &tauri::AppHandle, r: Result<(Value, Vec<csm::EventDelivery>), ErrorEnvelope>| match r
+    {
         Ok((_, events)) => emit_all(handle, events),
         Err(e) => {
             let _ = handle.emit("compute://refused", &e);

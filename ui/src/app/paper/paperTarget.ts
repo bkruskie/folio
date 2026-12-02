@@ -49,7 +49,7 @@ export function insertSuggestion(editor: Editor, text: string, suggestionId: str
   const at = $to.depth >= 1 ? $to.after(1) : state.doc.content.size;
   const ids = parts.map(() => newId("seg"));
   // Code the assistant suggested (a fenced block) becomes a code block, still AI-inserted: a run
-  // of it records that its code came from this suggestion (ADR-0044).
+  // of it records that its code came from this suggestion (ADR-0045).
   const nodes = parts.map((p, i) => p.code != null && state.schema.nodes.codeBlock
     ? state.schema.nodes.codeBlock.create({ segmentId: ids[i], language: p.language, lineNumbers: true }, p.code ? state.schema.text(p.code) : null)
     : state.schema.nodes.paragraph!.create({ segmentId: ids[i] }, state.schema.text(p.text)));

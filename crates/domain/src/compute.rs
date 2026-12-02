@@ -72,7 +72,8 @@ const MAX_OUTPUTS: usize = 16;
 const MAX_OUTPUT_BYTES: usize = 8 * 1024 * 1024;
 const MAX_LABEL: usize = 64;
 
-/// Project-database migration: runs, their outputs, and compute settings.
+/// Project-database migration: runs, their outputs, and compute settings. (22 on this branch;
+/// the integrator renumbers it after the migrations merged before it, e.g. to 23.)
 pub const COMPUTE_V1: Migration = Migration {
     version: 22,
     name: "code_runs_and_proof_checks",
@@ -1070,24 +1071,20 @@ pub fn csv_rows(text: &str) -> Vec<Vec<String>> {
     rows
 }
 
+/// An output's bytes for an export: key (`run#idx`), media type, bytes.
+pub type OutputFile = (String, String, Vec<u8>);
+
 /// Replace each computed output in a body with what it shows: a picture (its bytes returned
 /// under the key `run#idx`), a table, or monospaced text. An output whose run or file is
 /// missing is shown as a labelled line, never dropped silently.
-pub fn expand_outputs(
-    conn: &Connection,
-    body: &Value,
-) -> rusqlite::Result<(Value, Vec<(String, String, Vec<u8>)>)> {
+pub fn expand_outputs(conn: &Connection, body: &Value) -> rusqlite::Result<(Value, Vec<OutputFile>)> {
     let mut files = Vec::new();
     let mut out = body.clone();
     expand(conn, &mut out, &mut files)?;
     Ok((out, files))
 }
 
-fn expand(
-    conn: &Connection,
-    n: &mut Value,
-    files: &mut Vec<(String, String, Vec<u8>)>,
-) -> rusqlite::Result<()> {
+fn expand(conn: &Connection, n: &mut Value, files: &mut Vec<OutputFile>) -> rusqlite::Result<()> {
     if n.get("type").and_then(Value::as_str) == Some("computedOutput") {
         let run_id = n
             .pointer("/attrs/runId")
