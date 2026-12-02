@@ -121,6 +121,20 @@ export const Highlight = Mark.create({
 /** List marker styles and continued numbering; table borders, title and cell layout. */
 export const ListTableLayout = Extension.create({
   name: "listTableLayout",
+  // A titled table shows its label and title above it, numbered as the export numbers it
+  // (every table counts; only titled ones print a label). Drawn, not part of the paper's text.
+  addProseMirrorPlugins() {
+    const editor = this.editor;
+    return [new Plugin({
+      key: new PluginKey("folioTableTitles"),
+      props: {
+        decorations: (state) => {
+          const style = (editor.storage as unknown as { crossRef?: LayoutStorage }).crossRef?.style ?? "apa7";
+          return DecorationSet.create(state.doc, tableTitleWidgets(state.doc, style));
+        },
+      },
+    })];
+  },
   addGlobalAttributes() {
     return [
       { types: ["bulletList", "orderedList"], attributes: { listStyle: { default: null, parseHTML: (el: HTMLElement) => el.getAttribute("data-list-style"), renderHTML: (a: Record<string, unknown>) => (a.listStyle ? { "data-list-style": a.listStyle } : {}) } } },
@@ -136,6 +150,32 @@ export const ListTableLayout = Extension.create({
     ];
   },
 });
+
+/** The label and title drawn above each titled table ("Table 2", "TABLE II" in IEEE). */
+export function tableTitleWidgets(doc: PMNode, style: string): Decoration[] {
+  const out: Decoration[] = [];
+  let tab = 0;
+  doc.descendants((n, pos) => {
+    if (n.type.name !== "table") return true;
+    tab += 1;
+    const title = ((n.attrs.tableTitle as string | null) ?? "").trim();
+    if (!title) return false;
+    const label = style === "ieee" ? `TABLE ${roman(tab).toUpperCase()}` : `Table ${tab}`;
+    out.push(Decoration.widget(pos, () => {
+      const d = document.createElement("div");
+      d.className = "fo-table-title";
+      d.contentEditable = "false";
+      const b = document.createElement("strong");
+      b.textContent = label;
+      const t = document.createElement("em");
+      t.textContent = title;
+      d.append(b, t);
+      return d;
+    }, { side: -1, key: `table-title:${label}:${title}`, ignoreSelection: true }));
+    return false;
+  });
+  return out;
+}
 
 /** Where a section starts and its page setup (only what changes from the section before). */
 export const SectionBreak = Node.create({

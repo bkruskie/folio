@@ -5,7 +5,7 @@ import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Editor, type JSONContent } from "@tiptap/core";
 import { paperExtensions } from "./Paper.tsx";
-import { mathStorage, numberDocument, renderTex, tokenRanges } from "./mathcode.ts";
+import { insertBlockAtCaret, mathStorage, numberDocument, renderTex, tokenRanges } from "./mathcode.ts";
 import { EquationEditor, RunPanel } from "./MathCodeViews.tsx";
 import { setComputeApi, type ComputeApi, type RunView } from "../../data/compute.ts";
 
@@ -166,5 +166,35 @@ describe("code the assistant suggested", () => {
     expect((block.content![0] as { text?: string }).text).toBe("import math\nprint(math.pi)");
     expect(pendingOrigins(e).filter((o) => o.segment_id === ids[1]).map((o) => o.origin))
       .toEqual([{ type: "ai_inserted", suggestion_id: "sug_01a232ba910774afa1d223b5757c9fff" }]);
+  });
+});
+
+describe("a display equation inserted at the caret", () => {
+  const para = (n: number, text: string): JSONContent => ({ type: "paragraph", attrs: { segmentId: seg(n) }, content: text ? [{ type: "text", text }] : [] });
+  const shape = (e: Editor) => (e.getJSON().content ?? []).map((n) => n.type === "mathBlock" ? `$$${n.attrs?.latex}$$` : (n.content ?? []).map((c) => (c as { text?: string }).text ?? "").join(""));
+  test("at the end of a paragraph: the next key typed goes into a new paragraph under it, never over the equation", () => {
+    const e = editor([para(1, "after t years they are"), { type: "image", attrs: { segmentId: seg(2), assetId: "ast_01a232ba910774afa1d223b5757c0001", alt: "chart" } }]);
+    e.commands.setTextSelection(1 + "after t years they are".length);
+    insertBlockAtCaret(e, "mathBlock", { latex: "d(t) = d_0 r^t", label: "eq:decay", numbered: true });
+    e.commands.insertContent("With");
+    expect(shape(e).slice(0, 3)).toEqual(["after t years they are", "$$d(t) = d_0 r^t$$", "With"]);
+    expect(e.getJSON().content?.[0]?.attrs?.segmentId).toBe(seg(1));
+  });
+  test("in the middle: the paragraph is split around it, the first half keeps its passage id", () => {
+    const e = editor([para(1, "before after")]);
+    e.commands.setTextSelection(1 + "before ".length);
+    insertBlockAtCaret(e, "mathBlock", { latex: "x", label: null, numbered: true });
+    e.commands.insertContent("X");
+    expect(shape(e)).toEqual(["before ", "$$x$$", "Xafter"]);
+    const ids = (e.getJSON().content ?? []).map((n) => n.attrs?.segmentId);
+    expect(ids[0]).toBe(seg(1));
+    expect(new Set(ids).size).toBe(3);
+  });
+  test("at the start of a paragraph: the equation goes above it and the caret stays in it", () => {
+    const e = editor([para(1, "text")]);
+    e.commands.setTextSelection(1);
+    insertBlockAtCaret(e, "mathBlock", { latex: "y", label: null, numbered: false });
+    e.commands.insertContent("Z");
+    expect(shape(e)).toEqual(["$$y$$", "Ztext"]);
   });
 });

@@ -129,7 +129,7 @@ const INFO_LABEL: Record<string, string> = {
   company: "Organisation in the file's properties",
 };
 const CONFIDENCE_WORD: Record<DetectConfidence, string> = {
-  high: "Declared for citing", medium: "General file property", low: "A guess by a stated rule",
+  high: "Declared for citing", medium: "Stated in the file", low: "A guess by a stated rule",
 };
 const isField = (f: string): f is FieldName => (ALL_FIELDS as string[]).includes(f);
 export const detectedLabel = (kind: SourceKind, f: string): string => (isField(f) ? fieldLabel(kind, f) : INFO_LABEL[f] ?? f);

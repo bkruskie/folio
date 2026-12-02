@@ -56,6 +56,11 @@ export interface AssistantApi {
   models(): Promise<ModelListing[]>;
   /** Is a registered model ready, and for what: its header, runtime and projector, in words. */
   doctor(modelId: string): Promise<import("./transport.ts").DoctorReport>;
+  /** Choose a GGUF model file in the native picker; the core copies and registers it (desktop only). */
+  addModel?(): Promise<void>;
+  /** A chosen model file the core refused (not a model, damaged…). */
+  onModelRefused?(cb: (e: import("../contracts/ErrorEnvelope").ErrorEnvelope) => void): Subscription;
+  /** Assistant, role and model-library changes (`ai.*`, `settings.model_roles`, `model.*`). */
   watch(onChanged: () => void): Subscription;
 }
 
@@ -94,10 +99,12 @@ export function assistantFrom(t: CoreTransport): AssistantApi {
     testRole: (role) => (t.testModelRole ? t.testModelRole(role) : t.query("models.test", { role })),
     models: () => t.query("models.list"),
     doctor: (model_id) => t.query("models.doctor", { model_id }),
+    ...(t.addModelDialog ? { addModel: () => t.addModelDialog!() } : {}),
+    ...(t.onModelRefused ? { onModelRefused: (cb: Parameters<NonNullable<CoreTransport["onModelRefused"]>>[0]) => t.onModelRefused!(cb) } : {}),
     watch: (onChanged) => {
       if (!t.subscribe) return subscription(() => {});
       const client = new EventClient({
-        onEvent: (d) => { if (/^(ai\.|settings\.model_roles)/.test(d.event.event_type)) onChanged(); },
+        onEvent: (d) => { if (/^(ai\.|settings\.model_roles|model\.)/.test(d.event.event_type)) onChanged(); },
         onGap: () => onChanged(),
       });
       return t.subscribe((d) => client.receive(d));

@@ -31,6 +31,10 @@ export function ModelsPanel({ api, onClose }: { api: AssistantApi; onClose: () =
   useEffect(() => {
     api.roles().then((v) => { setRoles(v.roles); setRevision(v.revision); }).catch((e) => setProblem(failureText(e)));
     api.models().then(setRegistered).catch(() => setRegistered([]));
+    // A model added here (or dropped on the window) appears without reopening the panel.
+    const watching = api.watch(() => { api.models().then(setRegistered).catch(() => {}); });
+    const refused = api.onModelRefused?.((e) => setProblem(e.summary));
+    return () => { watching(); refused?.(); };
   }, [api]);
 
   const test = async (b: Local) => {
@@ -68,6 +72,13 @@ export function ModelsPanel({ api, onClose }: { api: AssistantApi; onClose: () =
         );
       })}
 
+      {api.addModel ? (
+        <div className="fo-conn">
+          <span>Model files (GGUF) for Folio's own runtime</span>
+          <span className="fo-grow" />
+          <button className="fo-secondary" onClick={() => { setProblem(null); api.addModel!().catch((e) => setProblem(failureText(e))); }}>Add a model…</button>
+        </div>
+      ) : null}
       <ModelDoctor api={api} models={registered} />
 
       <div className="fo-label">Roles</div>

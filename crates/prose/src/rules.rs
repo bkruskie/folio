@@ -950,7 +950,9 @@ fn numeral_start(cx: &mut Ctx<'_>) {
         let Some(first) = (s.t0..s.t1).find(|&i| !matches!(cx.t.toks[i].kind, Tk::Space | Tk::Break)) else {
             continue;
         };
-        if cx.t.toks[first].kind == Tk::Number {
+        // A value on its own ("19" in a table cell) is not a sentence: only a sentence with
+        // words after its numeral is flagged.
+        if cx.t.toks[first].kind == Tk::Number && (first + 1..s.t1).any(|i| cx.t.toks[i].kind == Tk::Word) {
             let k = cx.t.toks[first];
             let num = cx.t.slice(k.start, k.end);
             // A year or a list number ("1.") is allowed by some styles; years are skipped.

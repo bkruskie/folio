@@ -224,9 +224,25 @@ fn invoke(cmd: &str, args: &Value, root: &Path) -> Result<Value, Value> {
         // the window as the app does (`document://exported`).
         "export_document_dialog" => {
             let id = args["documentId"].as_str().unwrap_or("").to_string();
-            let fmt = export::Format::parse(args["format"].as_str().unwrap_or(""))
-                .ok_or_else(|| json!("Folio cannot export to that format."))?;
-            let (name, _) = host.export_document(&id, fmt).map_err(|e| json!(e.summary))?;
+            // "instructor": the instructor report, one PDF (as the app's dialog).
+            let instructor = args["format"].as_str() == Some("instructor");
+            let fmt = if instructor {
+                export::Format::Pdf
+            } else {
+                export::Format::parse(args["format"].as_str().unwrap_or(""))
+                    .ok_or_else(|| json!("Folio cannot export to that format."))?
+            };
+            let (name, _) = if instructor {
+                host.export_instructor_report(&id)
+            } else {
+                host.export_document(&id, fmt)
+            }
+            .map_err(|e| json!(e.summary))?;
+            let name = if instructor {
+                format!("{name} - instructor report")
+            } else {
+                name
+            };
             let safe: String = name
                 .chars()
                 .map(|c| {
@@ -240,13 +256,60 @@ fn invoke(cmd: &str, args: &Value, root: &Path) -> Result<Value, Value> {
             let dir = root.join("exports");
             std::fs::create_dir_all(&dir).map_err(|e| json!(e.to_string()))?;
             let file_name = format!("{}.{}", safe.trim(), fmt.extension());
-            let said = match host.export_document_to(&id, fmt, &dir.join(&file_name)) {
+            let path = dir.join(&file_name);
+            let written = if instructor {
+                host.export_instructor_report_to(&id, &path)
+            } else {
+                host.export_document_to(&id, fmt, &path)
+            };
+            let said = match written {
                 Ok(bytes) => {
-                    json!({ "ok": true, "file_name": file_name, "bytes": bytes, "format": fmt.extension() })
+                    json!({ "ok": true, "file_name": file_name, "bytes": bytes, "format": if instructor { "instructor" } else { fmt.extension() } })
                 }
                 Err(e) => json!({ "ok": false, "summary": e.summary }),
             };
             emit(folio_app::DOCUMENT_EXPORTED, said);
+            Ok(Value::Null)
+        }
+        // As the app's `code_run`: only `code.run` commands, run and recorded by the host.
+        "code_run" => {
+            let cmd: csm::CommandEnvelope = serde_json::from_value(args["command"].clone())
+                .map_err(|_| json!("The request was not a valid command."))?;
+            if cmd.command_type != folio_app::host::CODE_RUN {
+                return Err(json!("Only code runs go here."));
+            }
+            let (result, evs) = host.run_code(&cmd, None).map_err(env)?;
+            emit_all(evs);
+            Ok(result)
+        }
+        // As the app's `writing_check`.
+        "writing_check" => {
+            let req: csm::WritingCheckRequest =
+                serde_json::from_value(args["request"].clone()).map_err(|e| json!(e.to_string()))?;
+            host.writing_check(req)
+                .map(|r| serde_json::to_value(r).unwrap_or(Value::Null))
+                .map_err(env)
+        }
+        // The model picker cannot be driven by a script: the bridge takes the one GGUF file in
+        // `<data folder>/fixtures` (where the student would have picked) and adopts and registers
+        // it through the same host calls as the app's `add_model_dialog`.
+        "add_model_dialog" => {
+            let dir = root.join("fixtures");
+            let picked = std::fs::read_dir(&dir)
+                .map_err(|e| json!(e.to_string()))?
+                .flatten()
+                .map(|e| e.path())
+                .find(|p| p.extension().is_some_and(|x| x == "gguf"));
+            let Some(path) = picked else {
+                return Ok(Value::Null);
+            };
+            match host
+                .adopt_model_file(&path, &mut |_, _| {})
+                .and_then(|dest| host.register_model_path(&dest))
+            {
+                Ok((_, evs)) => emit_all(evs),
+                Err(e) => emit("model://refused", env(e)),
+            }
             Ok(Value::Null)
         }
         // Folio Capture's loopback receiver is not started by the bridge.
@@ -254,8 +317,8 @@ fn invoke(cmd: &str, args: &Value, root: &Path) -> Result<Value, Value> {
         // Native dialogs and the file manager: nothing to drive in a script.
         "import_dialog"
         | "export_source_json_dialog"
-        | "add_model_dialog"
         | "open_models_folder"
+        | "choose_lake_project"
         | "pick_label_image" => Ok(Value::Null),
         other => Err(json!(format!("the screens bridge has no command {other}"))),
     }

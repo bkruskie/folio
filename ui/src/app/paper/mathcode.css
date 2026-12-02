@@ -67,3 +67,6 @@
 .fo-computed-table { border-collapse: collapse; margin: 4px 0; }
 .fo-computed-table th, .fo-computed-table td { border: 1px solid var(--fo-rule); padding: 2px 6px; font: 12px/1.4 var(--fo-font-ui); }
 .fo-computed-newer { font: var(--fo-type-body-sm-size)/1.4 var(--fo-font-ui); color: var(--fo-ink); margin: 4px 0 0; }
+/* The run panel, status lines and a computed output's notes are Folio's own text, not the
+   paper's: the paper's paragraph style (serif, first-line indent) must not reach them. */
+.fo-sheet-doc .fo-prose .fo-code p:not([data-style]), .fo-sheet-doc .fo-prose .fo-computed p:not([data-style]) { text-indent: 0; font: var(--fo-type-body-sm-size)/1.45 var(--fo-font-ui); margin: 4px 0; }

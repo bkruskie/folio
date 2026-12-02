@@ -240,3 +240,33 @@ describe("menus, toolbar and dialogs", () => {
     expect(countText(e).words).toBeGreaterThanOrEqual(4);
   });
 });
+
+describe("table titles in the editor", () => {
+  const table = (seg: string, title: string | null): JSONContent => ({
+    type: "table", attrs: { segmentId: seg, tableTitle: title },
+    content: [{ type: "tableRow", content: [{ type: "tableCell", content: [{ type: "paragraph", content: [{ type: "text", text: "x" }] }] }] }],
+  });
+  test("a titled table shows its label and title above it, numbered as the export numbers tables", () => {
+    const e = make([table("seg_01a232ba910774afa1d223b5757c0a01", null), table("seg_01a232ba910774afa1d223b5757c0a02", "Days, observed and fitted")]);
+    const shown = [...e.view.dom.querySelectorAll(".fo-table-title")].map((d) => d.textContent);
+    // The untitled table counts but prints no label (as in DOCX/PDF/HTML).
+    expect(shown).toEqual(["Table 2Days, observed and fitted"]);
+    // Drawn only: the title is not part of the paper's text.
+    expect(e.state.doc.textContent).not.toContain("Days, observed");
+  });
+});
+
+describe("breaks and contents inserted from the menus", () => {
+  test("typing after a section break, a page break or a contents list never replaces it", async () => {
+    const { insertBlockAtCaret } = await import("./mathcode.ts");
+    for (const [type, attrs] of [["sectionBreak", { kind: "continuous", setup: null }], ["pageBreak", {}], ["tableOfContents", { kind: "contents", levels: 3, title: null }]] as const) {
+      const e = make([para(1, "The end of a section.")]);
+      e.commands.setTextSelection(1 + "The end of a section.".length);
+      insertBlockAtCaret(e, type, attrs);
+      e.commands.insertContent("Next");
+      const kinds = (e.getJSON().content ?? []).map((n) => n.type);
+      expect(kinds, type).toEqual(["paragraph", type, "paragraph"]);
+      expect(e.state.doc.lastChild?.textContent).toBe("Next");
+    }
+  });
+});

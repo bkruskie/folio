@@ -11,6 +11,7 @@ import type { ParagraphStyle } from "../../contracts/ParagraphStyle";
 import type { ReferenceEntry } from "../../contracts/ReferenceEntry";
 import type { SectionSetup } from "../../contracts/SectionSetup";
 import { documentHighlight, documentText } from "../../tokens/tokens.ts";
+import { insertBlockAtCaret } from "./mathcode.ts";
 import {
   FONTS, FONT_SIZES, PRESETS, STYLE_IDS, STYLE_NAMES, pageSize, resolvePage, resolveStyles, styleFromParagraph, withStyle,
   type StyleId,
@@ -86,9 +87,11 @@ export function LayoutBar({ editor, settings, onSettings, view, onView, commands
     const cur = (selectionLook(editor).block.indentLeft as number | null) ?? 0;
     setBlockAttrs(editor, { indentLeft: Math.max(0, Math.min(720, cur + by)) || null });
   };
-  const pageBreak = () => c().insertContent({ type: "pageBreak" }).run();
-  const sectionBreak = (kind: string) => c().insertContent({ type: "sectionBreak", attrs: { kind, setup: null } }).run();
-  const contents = (kind: string) => c().insertContent({ type: "tableOfContents", attrs: { kind, levels: 3, title: null } }).run();
+  // Breaks and contents lists go in at the caret, and the caret stays in the text after them
+  // (typing must never replace what was just inserted).
+  const pageBreak = () => insertBlockAtCaret(editor, "pageBreak", {});
+  const sectionBreak = (kind: string) => insertBlockAtCaret(editor, "sectionBreak", { kind, setup: null });
+  const contents = (kind: string) => insertBlockAtCaret(editor, "tableOfContents", { kind, levels: 3, title: null });
   const zoom = (z: number) => onView({ ...view, zoom: Math.min(2, Math.max(0.5, Math.round(z * 100) / 100)) });
   const applyPainter = () => {
     if (painter) { pasteFormat(editor, painter); setPainter(null); }
