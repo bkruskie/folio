@@ -150,10 +150,44 @@ pub enum SandboxError {
     NoIsolation(String),
 }
 
-/// Whether this platform can isolate a run from the network at all (it may still fail at run
-/// time, e.g. where user namespaces are disabled).
+/// Whether this computer will actually isolate a run from the network. On Linux this is found
+/// out once by starting a tiny run under required isolation: some systems (e.g. Ubuntu 24.04's
+/// AppArmor policy, many CI runners) allow user namespaces to be created but not used to make a
+/// network namespace, so the kernel setting alone can't tell.
 pub fn isolation_supported() -> bool {
-    cfg!(target_os = "linux") || (cfg!(target_os = "macos") && std::path::Path::new(SANDBOX_EXEC).exists())
+    #[cfg(target_os = "linux")]
+    {
+        static PROBED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *PROBED.get_or_init(|| {
+            let Some(truth) = ["/bin/true", "/usr/bin/true"]
+                .into_iter()
+                .map(std::path::PathBuf::from)
+                .find(|p| p.exists())
+            else {
+                return false;
+            };
+            let spec = SandboxSpec {
+                program: truth,
+                args: Vec::new(),
+                cwd: std::env::temp_dir(),
+                env: Vec::new(),
+                stdin: Vec::new(),
+                limits: SandboxLimits {
+                    wall_time: Duration::from_secs(5),
+                    ..SandboxLimits::default()
+                },
+                network: Network::Required,
+            };
+            matches!(
+                run_sandboxed(&spec, &AtomicBool::new(false)),
+                Ok(o) if o.isolation == Isolation::NetworkNamespace
+            )
+        })
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        cfg!(target_os = "macos") && std::path::Path::new(SANDBOX_EXEC).exists()
+    }
 }
 
 #[cfg(target_os = "macos")]
