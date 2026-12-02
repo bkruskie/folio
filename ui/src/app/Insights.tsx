@@ -193,7 +193,7 @@ function ResearchTab({ uses, onTrace, onAside }: {
   return (
     <table className="fo-table">
       <caption className="fo-muted">How each source was used, counted from the record.</caption>
-      <thead><tr><th>File</th><th>Opened</th><th>Pages viewed</th><th>Highlights</th><th>Evidence</th><th>Claims resting on it</th><th>Status</th><th /></tr></thead>
+      <thead><tr><th>File</th><th>Opened</th><th>Pages viewed</th><th>Highlights</th><th>Evidence</th><th>Claims resting on it</th><th>Status</th><th><span className="fo-sr-only">Actions</span></th></tr></thead>
       <tbody>
         {uses.map((u) => (
           <tr key={u.asset_id}>

@@ -106,7 +106,7 @@ export function ShortcutSheet({ commands, open, onClose, onTour }: { commands: C
           <div className="bp-dialog-plate">
             <Heading slot="title">Keyboard shortcuts</Heading>
           </div>
-          <div className="bp-dialog-body fo-keys">
+          <div className="bp-dialog-body fo-keys" tabIndex={0} role="group" aria-label="Shortcuts">
             <p className="fo-muted">Ctrl on Windows and Linux is ⌘ on a Mac. Every action is also in the command palette ({keyLabel("Mod+K")}).</p>
             <KeyTable caption="Folio" rows={withKeys.map((c) => [c.label, keyLabel(c.shortcut!)])} />
             <KeyTable caption="Moving around" rows={GENERAL_KEYS} />

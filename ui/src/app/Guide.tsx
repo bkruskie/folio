@@ -170,16 +170,16 @@ export interface NextStepsProps {
   onOriginality?: (() => void) | undefined;
 }
 
-interface Checked { words: number | null; citeProblems: number | null; citeUnits: number | null; originality: "none" | "stale" | "current" | null; exported: boolean | null }
+interface Checked { words: number | null; citeProblems: number | null; citeUnits: number | null; citeWaiting: number | null; originality: "none" | "stale" | "current" | null; exported: boolean | null }
 
 
 /** The steps of a research paper, each ticked from the project's real state. */
 export function NextSteps(p: NextStepsProps) {
-  const [c, setC] = useState<Checked>({ words: null, citeProblems: null, citeUnits: null, originality: null, exported: null });
+  const [c, setC] = useState<Checked>({ words: null, citeProblems: null, citeUnits: null, citeWaiting: null, originality: null, exported: null });
   const { documents, citations, originality, provenance, projectId, pulse } = p;
   useEffect(() => {
     let live = true;
-    const next: Checked = { words: null, citeProblems: null, citeUnits: null, originality: null, exported: null };
+    const next: Checked = { words: null, citeProblems: null, citeUnits: null, citeWaiting: null, originality: null, exported: null };
     void (async () => {
       const papers = documents ? await documents.list().catch(() => null) : null;
       const active = papers?.filter((d) => d.status === "active") ?? null;
@@ -187,7 +187,7 @@ export function NextSteps(p: NextStepsProps) {
       if (citations) {
         const style = documents ? await documents.assignment().then((a) => citationStyleOf(a.details.citation_style), () => "apa7" as CitationStyle) : "apa7";
         const check = await citations.check(style).catch(() => null);
-        if (check) { next.citeProblems = check.findings.filter((f) => f.severity === "problem").length; next.citeUnits = check.units.length; }
+        if (check) { next.citeProblems = check.findings.filter((f) => f.severity === "problem").length; next.citeUnits = check.units.length; next.citeWaiting = check.waiting_for_you; }
       }
       if (originality && active?.length) {
         const reports = await Promise.all(active.map((d) => originality.report(d.id).catch(() => null)));
@@ -216,42 +216,63 @@ export function NextSteps(p: NextStepsProps) {
     { id: "draft", icon: PenLine, label: "Write the draft", done: c.words == null ? null : c.words > 0,
       detail: c.words == null ? "Not known" : c.words ? `${c.words.toLocaleString()} words` : "Nothing written yet",
       action: { label: "Open the paper", run: p.onPaper } },
-    { id: "cite", icon: BookOpenText, label: "Check citations", done: c.citeProblems == null ? null : c.citeUnits! > 0 && c.citeProblems === 0,
-      detail: c.citeProblems == null ? (citations ? "Checking…" : "Not available here") : c.citeUnits === 0 ? "Nothing cited yet" : c.citeProblems ? `${c.citeProblems} ${c.citeProblems === 1 ? "problem" : "problems"} to fix` : "No problems found",
+    // Done when the check finds no problem to fix and no citation waits for the student's own
+    // relevance decision (step 5 is theirs alone).
+    { id: "cite", icon: BookOpenText, label: "Check citations", done: c.citeProblems == null ? null : c.citeUnits! > 0 && c.citeProblems === 0 && !c.citeWaiting,
+      detail: c.citeProblems == null ? (citations ? "Checking…" : "Not available here") : c.citeUnits === 0 ? "Nothing cited yet"
+        : c.citeProblems ? `${c.citeProblems} ${c.citeProblems === 1 ? "problem" : "problems"} to fix`
+        : c.citeWaiting ? `${c.citeWaiting} waiting for your decision` : "No problems found",
       action: p.onCitations ? { label: "Open the check", run: p.onCitations } : undefined },
     { id: "originality", icon: ScanSearch, label: "Check originality", done: c.originality == null ? null : c.originality === "current",
       detail: c.originality == null ? (originality ? "Write something first" : "Not available here") : c.originality === "current" ? "Checked for the latest version" : c.originality === "stale" ? "The paper changed since: check again" : "Not checked yet",
       action: p.onOriginality ? { label: "Open the check", run: p.onOriginality } : undefined },
-    { id: "export", icon: FileOutput, label: "Export", done: c.exported,
-      detail: c.exported == null ? "Not known" : c.exported ? "Exported at least once" : "In the paper: File › Export",
+    // Exports are ticked only when the record shows one (the first-export milestone); until the
+    // core records exports, this step says so instead of guessing either way.
+    { id: "export", icon: FileOutput, label: "Export", done: c.exported ? true : null,
+      detail: c.exported ? "Exported at least once" : "Not tracked yet: use File › Export in the paper",
       action: { label: "Open the paper", run: p.onPaper } },
   ];
   const done = rows.filter((r) => r.done === true).length;
   const next = rows.find((r) => r.done !== true);
+  const mark = (r: Row) => (r.done ? CircleCheck : r.done === false ? Circle : r.icon);
+  const NextIcon = next ? mark(next) : CircleCheck;
   return (
-    <details className="fo-next" data-tour="next-steps" open={done < rows.length}>
-      <summary>
+    <section className="fo-next" data-tour="next-steps" aria-labelledby="fo-next-title">
+      <div className="fo-next-head">
         <ListChecks size={14} aria-hidden="true" focusable="false" />
-        <span className="fo-next-title">Next steps</span>
+        <h2 className="fo-next-title" id="fo-next-title">Next steps</h2>
         <span className="fo-muted">{done} of {rows.length} done</span>
-      </summary>
-      <div className="fo-next-why"><Why concept="nextSteps" label="How it works" /></div>
-      <ol className="fo-next-list">
-        {rows.map((r) => {
-          const Icon = r.done ? CircleCheck : r.done === false ? Circle : r.icon;
-          return (
-            <li key={r.id} data-done={r.done === true ? "" : undefined} data-next={r === next ? "" : undefined}>
-              <Icon size={15} aria-hidden="true" focusable="false" className="fo-next-mark" />
-              <span className="fo-next-text">
-                <span className="fo-next-label">{r.label}<span className="fo-sr-only">: {r.done === true ? "done" : r.done === false ? "not done" : "not known"}.</span></span>
-                <span className="fo-muted fo-next-detail">{r.detail}</span>
-              </span>
-              {r === next && r.action ? <button type="button" className="fo-link fo-next-go" onClick={r.action.run}>{r.action.label}</button> : null}
-            </li>
-          );
-        })}
-      </ol>
-    </details>
+        <Why concept="nextSteps" label="How?" />
+      </div>
+      {next ? (
+        <div className="fo-next-now" data-next="">
+          <NextIcon size={15} aria-hidden="true" focusable="false" className="fo-next-mark" />
+          <span className="fo-next-text">
+            <span className="fo-next-label">{next.label}</span>
+            <span className="fo-muted fo-next-detail">{next.detail}</span>
+          </span>
+          {next.action ? <button type="button" className="fo-link fo-next-go" onClick={next.action.run}>{next.action.label}</button> : null}
+        </div>
+      ) : <p className="fo-muted fo-next-now">Every step is done.</p>}
+      <details className="fo-next-all">
+        <summary>All steps</summary>
+        <ol className="fo-next-list">
+          {rows.map((r) => {
+            const Icon = mark(r);
+            return (
+              <li key={r.id} data-done={r.done === true ? "" : undefined} data-next={r === next ? "" : undefined}>
+                <Icon size={15} aria-hidden="true" focusable="false" className="fo-next-mark" />
+                <span className="fo-next-text">
+                  <span className="fo-next-label">{r.label}<span className="fo-sr-only">: {r.done === true ? "done" : r.done === false ? "not done" : "not known"}.</span></span>
+                  <span className="fo-muted fo-next-detail">{r.detail}</span>
+                </span>
+                {r !== next && r.done !== true && r.action ? <button type="button" className="fo-link fo-next-go" onClick={r.action.run}>{r.action.label}</button> : null}
+              </li>
+            );
+          })}
+        </ol>
+      </details>
+    </section>
   );
 }
 

@@ -32,6 +32,8 @@ import { TitlePageDialog } from "./TitlePageDialog.tsx";
 import { OldFiguresBanner } from "./OldFigures.tsx";
 import type { DocumentSettings } from "../../contracts/DocumentSettings";
 import { LayoutBar, type View } from "./LayoutBar.tsx";
+import { MoreMenu } from "../MoreMenu.tsx";
+import { Button, Dialog } from "../../components/index.tsx";
 import { layoutExtensions, refreshLayout, type LayoutStorage } from "./layoutExtensions.ts";
 import { pageSize, resolvePage, stylesCss } from "./layout.ts";
 import type { ReferenceEntry } from "../../contracts/ReferenceEntry";
@@ -85,11 +87,16 @@ export function Paper({ api, projectId, evidence, claims, onProblem, references,
   const [view, setView] = useState<DocumentView | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
+  const [archived, setArchived] = useState<DocumentSummary[]>([]);
+  const [confirmArchive, setConfirmArchive] = useState<DocumentSummary | null>(null);
+  const [undo, setUndo] = useState<DocumentSummary | null>(null);
   const flushRef = useRef<() => Promise<void>>(async () => {});
 
   const load = useCallback(async () => {
     try {
-      const all = (await api.list()).filter((d) => d.status === "active");
+      const listed = await api.list();
+      const all = listed.filter((d) => d.status === "active");
+      setArchived(listed.filter((d) => d.status === "archived"));
       setDocs(all);
       setActiveId((cur) => (cur && all.some((d) => d.id === cur) ? cur : all[0]?.id ?? null));
       setLoaded(true);
@@ -136,17 +143,30 @@ export function Paper({ api, projectId, evidence, claims, onProblem, references,
   const archive = async (d: DocumentSummary) => {
     try {
       await flushRef.current();
-      await api.archive(projectId, docs.find((x) => x.id === d.id) ?? d);
+      const v = await api.archive(projectId, docs.find((x) => x.id === d.id) ?? d);
       setView(null);
       setActiveId(null);
+      setUndo(v.summary);
       await load();
+    } catch (e) { onProblem(e); }
+  };
+  /** Archiving is never a deletion: an archived paper comes back with all its history. */
+  const bringBack = async (d: DocumentSummary) => {
+    if (!api.unarchive) return;
+    try {
+      const v = await api.unarchive(projectId, d);
+      setUndo(null);
+      await load();
+      setActiveId(v.summary.id);
     } catch (e) { onProblem(e); }
   };
 
   if (!loaded) return <div className="fo-empty"><p>Opening your papers…</p></div>;
   return (
     <div className="fo-paper-wrap">
-      <div className="fo-tabs" role="tablist" aria-label="Papers in this project">
+      <div className="fo-tabs">
+        {/* Only the paper tabs are in the tab list (a tab list may hold nothing but tabs). */}
+        <div className="fo-tabs-list" role="tablist" aria-label="Papers in this project">
         {docs.map((d) => renaming === d.id ? (
           <input key={d.id} className="fo-tab-rename" aria-label="Paper name" defaultValue={d.name} autoFocus maxLength={200}
             onBlur={(e) => void rename(d, e.currentTarget.value)}
@@ -157,13 +177,31 @@ export function Paper({ api, projectId, evidence, claims, onProblem, references,
             {d.name}
           </button>
         ))}
+        </div>
         <button className="fo-tab fo-tab-new" onClick={() => void create()}>+ New paper</button>
         <span className="fo-grow" />
+        {api.unarchive && archived.length ? <MoreMenu label={`Archived papers (${archived.length})`}
+          items={archived.map((d) => ({ label: `Bring back “${d.name}”`, onSelect: () => void bringBack(d) }))} /> : null}
         {view ? <>
           <button className="fo-link" onClick={() => setRenaming(view.summary.id)}>Rename</button>
-          <button className="fo-link" onClick={() => void archive(view.summary)}>Archive</button>
+          <button className="fo-link" onClick={() => setConfirmArchive(view.summary)}>Archive…</button>
         </> : null}
       </div>
+      <Dialog title={`Archive “${confirmArchive?.name ?? ""}”?`} isOpen={!!confirmArchive} onClose={() => setConfirmArchive(null)}
+        caution="Takes it out of the list"
+        actions={<>
+          <Button onPress={() => setConfirmArchive(null)}>Cancel</Button>
+          <Button variant="danger" onPress={() => { const d = confirmArchive; setConfirmArchive(null); if (d) void archive(d); }}>Archive</Button>
+        </>}>
+        <p>The paper leaves the list of papers. Nothing is deleted: its text, every version and its record are kept{api.unarchive ? ", and you can bring it back from “Archived papers” at any time" : ""}.</p>
+      </Dialog>
+      {undo && api.unarchive ? (
+        <div className="fo-findbar" role="status">
+          <span>“{undo.name}” archived. Nothing was deleted.</span>
+          <button className="fo-link" onClick={() => void bringBack(undo)}>Undo</button>
+          <button className="fo-link" onClick={() => setUndo(null)}>Close</button>
+        </div>
+      ) : null}
       {!docs.length ? (
         <div className="fo-empty"><p>No paper yet. <button className="fo-primary" onClick={() => void create()}>Start a paper</button></p></div>
       ) : !view ? <div className="fo-empty"><p>Opening…</p></div> : (

@@ -275,7 +275,7 @@ describe("next steps follow the project's real state", () => {
     } as unknown as DocumentsApi;
     let style = "";
     const citations = {
-      check: async (s: string) => { style = s; return { style: s, units: [{}], findings: [{ kind: "missing_page", severity: "problem", message: "", fix: "", record_id: null }], fully_checked: 0, waiting_for_you: 0 }; },
+      check: async (s: string) => { style = s; return { style: s, units: [{}], findings: [{ kind: "missing_page", severity: "problem", message: "", fix: "", record_id: null }], fully_checked: 0, waiting_for_you: 2 }; },
     } as unknown as CitationsApi;
     const originality = { report: async () => ({ stale: true }) } as unknown as OriginalityApi;
     const provenance = { milestones: async () => [] } as unknown as ProvenanceApi;
@@ -284,13 +284,51 @@ describe("next steps follow the project's real state", () => {
       originality={originality} provenance={provenance} onImport={noop} onReadSource={noop} onClaim={noop} onPaper={noop} onCitations={noop} onOriginality={noop} />);
     expect(await screen.findByText("1,200 words")).toBeInTheDocument();
     expect(style).toBe("mla9");
-    expect(screen.getByText("1 problem to fix")).toBeInTheDocument();
+    expect(screen.getByText("1 problem to fix")).toBeInTheDocument(); // in "All steps"
     expect(screen.getByText("The paper changed since: check again")).toBeInTheDocument();
-    expect(screen.getByText("In the paper: File › Export")).toBeInTheDocument();
+    expect(screen.getByText(/Not tracked yet: use File › Export/)).toBeInTheDocument();
     expect(screen.getByText(/of 7 done/)).toHaveTextContent("3 of 7 done");
     // The first step not done is the next one, with its button.
-    expect(screen.getByText("State your claims").closest("li")).toHaveAttribute("data-next");
+    expect(screen.getAllByText("State your claims")[1]!.closest("li")).toHaveAttribute("data-next");
+    // The next step is shown on top with its button, the rest in "All steps".
+    expect(screen.getAllByText("State your claims")[0]!.closest(".fo-next-now")).not.toBeNull();
     expect(screen.getByRole("button", { name: "Add a claim" })).toBeInTheDocument();
+    fresh();
+  });
+});
+
+describe("destructive actions are confirmed and can be undone", () => {
+  test("archiving a paper asks first, says nothing is deleted, and Undo brings it back", async () => {
+    fresh();
+    const { Paper } = await import("./paper/Paper.tsx");
+    const sum = (id: string, name: string, status: "active" | "archived") => ({ id, name, status, revision: 1, words: 0, created_at: 0, updated_at: 0 });
+    const docs = [sum("doc_1", "Paper", "active"), sum("doc_2", "Old draft", "archived")];
+    const calls: string[] = [];
+    const settings = { style: "apa7", title: null, author: null, course: null, instructor: null, date: null };
+    const known: Record<string, unknown> = {
+      list: async () => docs.map((d) => ({ ...d })),
+      get: async (id: string) => ({ summary: docs.find((d) => d.id === id), settings, body: { type: "doc", content: [{ type: "paragraph", attrs: { segmentId: "seg_01a232ba910774afa1d223b5757c9fff" } }] } }),
+      archive: async (_p: string, d: { id: string }) => { calls.push(`archive ${d.id}`); const x = docs.find((y) => y.id === d.id)!; x.status = "archived"; return { summary: { ...x }, settings, body: null }; },
+      unarchive: async (_p: string, d: { id: string }) => { calls.push(`unarchive ${d.id}`); const x = docs.find((y) => y.id === d.id)!; x.status = "active"; return { summary: { ...x }, settings, body: null }; },
+      watch: () => () => {},
+      oldFigures: async () => ({ revision: 1, figures: [] }),
+      assignment: async () => ({ details: {}, revision: 0 }),
+    };
+    const api = new Proxy(known, { get: (o, k: string) => (k in o ? o[k] : k === "then" ? undefined : async () => []) }) as unknown as DocumentsApi;
+    const user = userEvent.setup();
+    render(<Paper api={api} projectId={PID} evidence={[]} claims={[]} onProblem={(e) => { throw e; }} />);
+    await user.click(await screen.findByRole("button", { name: "Archive…" }));
+    const ask = await screen.findByRole("dialog", { name: "Archive “Paper”?" });
+    expect(ask).toHaveTextContent("Nothing is deleted");
+    expect(calls).toEqual([]);
+    await user.click(within(ask).getByRole("button", { name: "Archive" }));
+    expect(await screen.findByText("“Paper” archived. Nothing was deleted.")).toBeInTheDocument();
+    expect(calls).toEqual(["archive doc_1"]);
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(calls).toEqual(["archive doc_1", "unarchive doc_1"]));
+    // An older archived paper can be brought back from the list of archived papers.
+    await user.click(await screen.findByRole("button", { name: "Archived papers (1)" }));
+    expect(screen.getByRole("button", { name: "Bring back “Old draft”" })).toBeInTheDocument();
     fresh();
   });
 });

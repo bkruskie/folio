@@ -201,7 +201,7 @@ export function FigurePanel({ api, projectId, figure, status, onChanged }: {
       <div className="fo-figure-layer" data-layer="visible">
         <div className="fo-figure-title">Visible <Badge kind="observed">Observed</Badge> <Badge kind="ocr">OCR</Badge> <Why concept="basis" /></div>
         <p className="fo-muted">Read by Folio from the pixels (OCR){figure.area.page ? `, page ${figure.area.page}` : ""}. Check it against the picture.</p>
-        {figure.visible_text ? <pre className="fo-figure-text">{figure.visible_text}</pre>
+        {figure.visible_text ? <pre className="fo-figure-text" tabIndex={0} role="group" aria-label="Text read by OCR">{figure.visible_text}</pre>
           : <p className="fo-figure-none">{figure.visible_note ?? "No text was read."}</p>}
       </div>
 

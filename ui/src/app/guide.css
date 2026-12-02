@@ -76,12 +76,14 @@
 
 /* ------------------------------------------------------------- Next steps */
 .fo-next { margin: 4px 0 8px; padding: 6px 8px; border: 1px solid var(--fo-line); border-radius: var(--fo-radius-lg); background: var(--fo-panel); }
-.fo-next > summary { display: flex; align-items: center; gap: 6px; cursor: pointer; padding: 2px 0; }
-.fo-next-title { font-weight: 600; flex: 1; }
-.fo-next-why { padding: 2px 0 4px; }
-.fo-next-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.fo-next-head { display: flex; align-items: center; gap: 6px; }
+.fo-next-title { margin: 0; font-size: var(--fo-type-body-size); font-weight: 600; flex: 1; }
+.fo-next-now { display: flex; align-items: flex-start; gap: 6px; margin: 6px 0 2px; padding: 4px; border-radius: var(--fo-radius-sm); background: var(--fo-info-bg); }
+p.fo-next-now { background: none; }
+.fo-next-all > summary { cursor: pointer; font-size: var(--fo-type-body-sm-size); color: var(--fo-ink-soft); padding: 2px 0; }
+.fo-next-list { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .fo-next-list li { display: flex; align-items: flex-start; gap: 6px; padding: 3px 2px; border-radius: var(--fo-radius-sm); }
-.fo-next-list li[data-next] { background: var(--fo-info-bg); }
+.fo-next-list li[data-next] { outline: 1px solid var(--fo-accent); }
 .fo-next-mark { flex: none; margin-top: 2px; color: var(--fo-muted); }
 .fo-next-list li[data-done] .fo-next-mark { color: var(--fo-ok); }
 .fo-next-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
@@ -138,10 +140,36 @@
 
 @media (forced-colors: active) {
   .fo-palette-item[aria-selected="true"] { outline: 2px solid Highlight; }
-  .fo-next-list li[data-next] { outline: 1px solid CanvasText; }
+  .fo-next-now { outline: 1px solid CanvasText; }
   [data-tour-active] { outline-color: Highlight !important; }
 }
 
 /* Headings and tabs with icons. */
 h1.fo-wordmark { margin: 0; }
 :is(.fo-center-tabs, .fo-right-tabs) [role="tab"] { display: inline-flex; align-items: center; gap: var(--fo-space-2); }
+
+/* Target size (WCAG 2.2, 2.5.8): controls that are not words inside a sentence are at least
+   24 px tall; checkboxes and radios are 18 px with room around them. */
+.fo-app :is(.fo-nav-details, .fo-figure-tools .fo-link, .fo-code-head select, .fo-code-head button, .fo-run-output-head button, .fo-tool, .fo-help-btn) {
+  min-height: 24px;
+}
+.fo-app .fo-nav-details { display: inline-flex; align-items: center; }
+:is(.fo-app, .bp-modal, .fo-dialog-backdrop) :is(input[type="checkbox"], input[type="radio"]) { width: 18px; height: 18px; margin: 4px; flex: none; }
+/* Inside the paper the editor surrounds every control, so a control there must be 24 px itself. */
+.fo-app .ProseMirror :is(input[type="checkbox"], input[type="radio"]) { width: 24px; height: 24px; margin: 0 4px 0 0; }
+
+/* Dialogs drawn above the window (outside .fo-app) take the interface typeface, colours and
+   text size too. */
+.bp-modal-overlay { font: var(--fo-type-body-weight) var(--fo-type-body-size)/var(--fo-type-body-line) var(--fo-font-ui); color: var(--fo-ink); }
+.bp-modal, .fo-palette-modal { zoom: var(--fo-ui-scale, 1); }
+/* Zoomed, a dialog's own lengths grow too; divide so it still fits the window. */
+.bp-modal { max-width: calc((100vw - 32px) / var(--fo-ui-scale, 1)); }
+.fo-a11y, .fo-sheetdialog { max-height: calc(88vh / var(--fo-ui-scale, 1)); }
+.fo-palette { max-height: calc(70vh / var(--fo-ui-scale, 1)); }
+.fo-palette-modal { width: min(620px, calc((100vw - 32px) / var(--fo-ui-scale, 1))); }
+.fo-palette-overlay { padding-top: calc(12vh / var(--fo-ui-scale, 1)); }
+
+/* Headers that carry badges and a "Why?" wrap instead of spilling into the next column. */
+.fo-figure-title { flex-wrap: wrap; row-gap: 2px; }
+.fo-next-head { flex-wrap: wrap; }
+.fo-next-title { white-space: nowrap; }

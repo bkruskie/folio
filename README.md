@@ -107,6 +107,17 @@ native dialog would ask. Lean is not installed here, so no proof is checked.
 | ![The AI statement.](docs/screenshots/90-dark-ai-usage-statement.png)<br>The AI statement. | ![The paper stays a light page.](docs/screenshots/91-dark-paper.png)<br>The paper stays a light page. |
 | ![The evidence map and its key stay a light card.](docs/screenshots/92-dark-evidence-map.png)<br>The evidence map and its key stay a light card. | ![Glass Screen.](docs/screenshots/93-dark-glass-screen.png)<br>Glass Screen. |
 
+### Guidance and accessibility
+
+| | |
+|---|---|
+| ![The first run: a welcome card in the empty page (not a dialog) and an optional one-minute tour.](docs/screenshots/124-welcome-first-run.png)<br>The first run: a welcome card in the empty page (not a dialog) and an optional one-minute tour. | ![A new project: every empty panel says what it is for and the next step; Next steps starts at “Add sources”.](docs/screenshots/125-new-project-empty-states-and-next-steps.png)<br>A new project: every empty panel says what it is for and the next step; Next steps starts at “Add sources”. |
+| ![Next steps later in the journey, each ticked from what the core reports (exports are not in the record yet, so that step says “not tracked”).](docs/screenshots/126-next-steps-from-the-project.png)<br>Next steps later in the journey, each ticked from what the core reports (export is not in the record yet, so it says so). | ![“Why?” beside a panel header: evidence and sources explained in plain words.](docs/screenshots/127-why-evidence-explained.png)<br>“Why?” beside a panel header: evidence and sources explained in plain words. |
+| ![The command palette (Ctrl+K): every action, searchable, with its shortcut.](docs/screenshots/128-command-palette.png)<br>The command palette (Ctrl+K): every action, searchable, with its shortcut. | ![The keyboard shortcut sheet (Ctrl+/): Folio's, the window's and the paper's keys.](docs/screenshots/129-keyboard-shortcuts.png)<br>The keyboard shortcut sheet (Ctrl+/): Folio's, the window's and the paper's keys. |
+| ![Settings › Accessibility: high contrast, Atkinson Hyperlegible and the interface at 125%.](docs/screenshots/130-accessibility-settings-high-contrast.png)<br>Settings › Accessibility: high contrast, Atkinson Hyperlegible and the interface at 125%. | ![The paper in high contrast with larger text and the easier typeface.](docs/screenshots/131-high-contrast-paper-larger-text.png)<br>The paper in high contrast with larger text and the easier typeface. |
+| ![The citation check in high contrast.](docs/screenshots/132-high-contrast-citation-check.png)<br>The citation check in high contrast. | ![High contrast on the dark theme: Glass Screen.](docs/screenshots/133-high-contrast-dark-glass-screen.png)<br>High contrast on the dark theme: Glass Screen. |
+| ![The tour pointing at one part of the window at a time; the rest keeps working.](docs/screenshots/134-tour-step.png)<br>The tour pointing at one part of the window at a time; the rest keeps working. |  |
+
 Earlier pictures (first slices) are kept in `docs/screenshots/00`–`66`; those of the paper's
 old toolbar were removed.
 
@@ -115,8 +126,9 @@ Retake them: build the UI (`npm run build` in `ui/`) and the bridge
 `python3 ui/e2e/make_fixtures.py <data>/fixtures` (and `python3 tools/make_test_model.py` for the
 model doctor), start `screens_bridge <data> ui/dist <port file>`, then in `ui/`:
 `node e2e/journey.mjs http://127.0.0.1:<port> <out folder> <data>`. The journey also runs axe
-colour-contrast on every screen and fails if the window itself would scroll or the paper draws
-outside its page. The Python step uses `python3` (and matplotlib, if installed) on the machine.
+on every screen (colour contrast and every WCAG 2.2 A/AA and best-practice rule, in light, dark
+and high contrast) and fails on any finding, if the window itself would scroll, or if the paper
+draws outside its page. The Python step uses `python3` (and matplotlib, if installed) on the machine.
 
 ## Where the code came from
 

@@ -50,7 +50,7 @@ import { Announcer, Badge, EmptyState, IconButton, PanelHeader, announce, useRov
 import { CommandPalette, ShortcutSheet, useGlobalShortcuts } from "./CommandPalette.tsx";
 import { AccessibilitySettings } from "./AccessibilitySettings.tsx";
 import { keyLabel, type Command } from "./commands.ts";
-import { NextSteps, SkipLinks, Tour, Welcome, Why, cycleRegion, showWelcomeAgain, startTour } from "./Guide.tsx";
+import { NextSteps, SkipLinks, Tour, Welcome, Why, cycleRegion, showWelcomeAgain, startTour, useGuide } from "./Guide.tsx";
 import { highContrastActive, setA11y, useA11y } from "./a11y.ts";
 import { appearanceSnapshot, chooseTheme } from "./appearance.ts";
 import { layoutSnapshot, setCollapsed, setWriting } from "./layout.ts";
@@ -126,6 +126,7 @@ export function App({ projects, sources, research, provenance, capture, packages
   const [keysOpen, setKeysOpen] = useState(false);
   const [a11yOpen, setA11yOpen] = useState(false);
   const a11y = useA11y();
+  const guide = useGuide();
   const sourceList = useRef<HTMLUListElement>(null);
   const projectList = useRef<HTMLUListElement>(null);
   const sourceKeys = useRovingFocus(sourceList, ".fo-nav");
@@ -250,7 +251,7 @@ export function App({ projects, sources, research, provenance, capture, packages
     { id: "assistant", group: "Go to", label: "Assistant", icon: Bot, keywords: "ai model ask",
       unavailable: needProject ?? (assistant ? undefined : "Not available here."), run: () => { setRightTab("assistant"); setCollapsed("right", false); } },
     { id: "next-steps", group: "Go to", label: "Next steps", icon: ListChecks, keywords: "checklist progress", unavailable: needProject,
-      run: () => { setCollapsed("left", false); setTimeout(() => document.querySelector<HTMLElement>("[data-tour='next-steps'] > summary")?.focus(), 0); } },
+      run: () => { setCollapsed("left", false); setTimeout(() => document.querySelector<HTMLElement>("[data-tour='next-steps'] .fo-next-all > summary")?.focus(), 0); } },
     { id: "insights", group: "Go to", label: "Project insights", icon: ChartColumn, keywords: "ai statement record timeline",
       unavailable: needProject ?? (provenance ? undefined : "Not available here."), run: () => showView("insights") },
     { id: "maps", group: "Go to", label: "Maps", icon: Network, keywords: "evidence argument source timeline",
@@ -389,9 +390,9 @@ export function App({ projects, sources, research, provenance, capture, packages
             : open && insights && provenance ? <Insights api={provenance} projectId={open.id} onClose={() => setInsights(false)} writing={writing} />
             : !open ? <div className="fo-empty">
                 <Welcome hasProjects={list.some((p) => p.status === "active")} onStart={() => { const first = projectList.current?.querySelector<HTMLElement>(".fo-nav"); if (first) first.focus(); else focusNewProject(); }} />
-                <EmptyState icon={FolderOpen} title="Open a project or start a new one" action={{ label: "New project", onClick: focusNewProject, icon: FolderPlus }}>
+                {guide.welcomeDismissed ? <EmptyState icon={FolderOpen} title="Open a project or start a new one" action={{ label: "New project", onClick: focusNewProject, icon: FolderPlus }}>
                   <p>Each project keeps its own sources, evidence and record.</p>
-                </EmptyState>
+                </EmptyState> : null}
               </div>
             : documents && centerTab === "paper" ? <Paper api={documents} projectId={open.id} evidence={evidence} claims={claims} onProblem={fail} writing={writing}
                 references={citations ? (s) => citations.references(s === "chicago17" ? "chicago17_author_date" : s, true) : undefined} />

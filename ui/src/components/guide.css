@@ -2,7 +2,7 @@
    (motion goes through src/motion). Forced-colors mode keeps borders so nothing relies on tint. */
 
 /* Badges: icon + word. */
-.fo-badge { display: inline-flex; align-items: center; gap: 3px; vertical-align: baseline; }
+.fo-badge { display: inline-flex; align-items: center; gap: 4px; vertical-align: baseline; }
 .fo-badge > svg { flex: none; }
 
 /* Icon buttons, with a tooltip on hover and on keyboard focus. */
