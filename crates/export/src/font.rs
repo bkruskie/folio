@@ -1,5 +1,7 @@
-//! The serif typeface Folio embeds in PDFs: Source Serif 4 (SIL Open Font License 1.1, see
-//! `fonts/OFL-SourceSerif4.md`), regular, italic, bold and bold italic, bundled in the binary.
+//! The typefaces Folio embeds in PDFs, regular, italic, bold and bold italic, bundled in the
+//! binary: Source Serif 4 (SIL Open Font License 1.1, `fonts/OFL-SourceSerif4.md`) and
+//! Liberation Serif, Sans and Mono (SIL OFL 1.1, `fonts/OFL-Liberation.md`), which have the
+//! metrics of Times New Roman, Arial and Courier New and stand in for them.
 //!
 //! Just enough TrueType reading to typeset with it — the character map, advance widths and the
 //! metrics a PDF font descriptor needs — and a subsetter: the embedded font keeps every glyph
@@ -14,10 +16,27 @@
 use std::collections::{BTreeSet, HashMap};
 use std::sync::OnceLock;
 
+use csm::layout::FontFamily;
+
 const REGULAR: &[u8] = include_bytes!("../fonts/SourceSerif4-Regular.ttf");
 const ITALIC: &[u8] = include_bytes!("../fonts/SourceSerif4-It.ttf");
 const BOLD: &[u8] = include_bytes!("../fonts/SourceSerif4-Bold.ttf");
 const BOLD_ITALIC: &[u8] = include_bytes!("../fonts/SourceSerif4-BoldIt.ttf");
+
+/// Liberation faces: (name, bytes) in the order regular, bold, italic, bold italic.
+macro_rules! liberation {
+    ($fam:literal) => {
+        [
+            (concat!("Liberation", $fam, "-Regular"), include_bytes!(concat!("../fonts/Liberation", $fam, "-Regular.ttf")).as_slice()),
+            (concat!("Liberation", $fam, "-Bold"), include_bytes!(concat!("../fonts/Liberation", $fam, "-Bold.ttf")).as_slice()),
+            (concat!("Liberation", $fam, "-Italic"), include_bytes!(concat!("../fonts/Liberation", $fam, "-Italic.ttf")).as_slice()),
+            (concat!("Liberation", $fam, "-BoldItalic"), include_bytes!(concat!("../fonts/Liberation", $fam, "-BoldItalic.ttf")).as_slice()),
+        ]
+    };
+}
+const SERIF: [(&str, &[u8]); 4] = liberation!("Serif");
+const SANS: [(&str, &[u8]); 4] = liberation!("Sans");
+const MONO: [(&str, &[u8]); 4] = liberation!("Mono");
 
 /// One face, parsed.
 pub struct Face {
@@ -344,23 +363,50 @@ fn parse_cmap(d: &[u8], cmap: usize) -> Option<HashMap<u32, u16>> {
     Some(m)
 }
 
-/// The four faces: regular, bold, italic, bold italic.
-pub fn faces() -> &'static [Face; 4] {
-    static F: OnceLock<[Face; 4]> = OnceLock::new();
+/// Number of faces: four families, four styles each.
+pub const FACES: usize = 16;
+
+/// Index of a face: family × 4 + (bold | italic << 1).
+pub fn index(family: FontFamily, bold: bool, italic: bool) -> usize {
+    let f = match family {
+        FontFamily::Times => 0,
+        FontFamily::SourceSerif => 1,
+        FontFamily::Arial => 2,
+        FontFamily::Courier => 3,
+    };
+    f * 4 + ((bold as usize) | ((italic as usize) << 1))
+}
+
+/// Every face, by [`index`].
+pub fn faces() -> &'static [Face; FACES] {
+    static F: OnceLock<[Face; FACES]> = OnceLock::new();
     F.get_or_init(|| {
         // The fonts are compiled in; failing to read them is a build defect, caught by tests.
         let p = |n, d, b, i| Face::parse(n, d, b, i).expect("bundled font parses");
+        let lib = |set: [(&'static str, &'static [u8]); 4], k: usize| p(set[k].0, set[k].1, k & 1 == 1, k & 2 == 2);
         [
+            lib(SERIF, 0),
+            lib(SERIF, 1),
+            lib(SERIF, 2),
+            lib(SERIF, 3),
             p("SourceSerif4-Regular", REGULAR, false, false),
             p("SourceSerif4-Bold", BOLD, true, false),
             p("SourceSerif4-It", ITALIC, false, true),
             p("SourceSerif4-BoldIt", BOLD_ITALIC, true, true),
+            lib(SANS, 0),
+            lib(SANS, 1),
+            lib(SANS, 2),
+            lib(SANS, 3),
+            lib(MONO, 0),
+            lib(MONO, 1),
+            lib(MONO, 2),
+            lib(MONO, 3),
         ]
     })
 }
 
-pub fn face(bold: bool, italic: bool) -> &'static Face {
-    &faces()[(bold as usize) | ((italic as usize) << 1)]
+pub fn face(family: FontFamily, bold: bool, italic: bool) -> &'static Face {
+    &faces()[index(family, bold, italic)]
 }
 
 #[cfg(test)]
@@ -373,7 +419,9 @@ mod tests {
                 assert!(f.has(c), "{} lacks {c:?}", f.name);
             }
             assert!(!f.has('中'), "no CJK in {}", f.name);
-            assert!(f.advance(f.glyph('M')) > f.advance(f.glyph('i')));
+            if !f.name.contains("Mono") {
+                assert!(f.advance(f.glyph('M')) > f.advance(f.glyph('i')), "{}", f.name);
+            }
         }
     }
     #[test]
@@ -400,10 +448,19 @@ mod tests {
         ] {
             assert_eq!(hex::encode(Sha256::digest(bytes)), want);
         }
+        let lib: Vec<String> = [SERIF, SANS, MONO]
+            .iter()
+            .flatten()
+            .map(|(n, b)| format!("{}  {n}.ttf", hex::encode(Sha256::digest(b))))
+            .collect();
+        let notices = include_str!("../THIRD_PARTY_NOTICES.md");
+        for l in lib {
+            assert!(notices.contains(&l), "recorded: {l}");
+        }
     }
     #[test]
     fn subset_keeps_used_outlines_and_drops_the_rest() {
-        let f = face(false, false);
+        let f = face(FontFamily::SourceSerif, false, false);
         let used: BTreeSet<u16> = "Łódź".chars().map(|c| f.glyph(c)).collect();
         let sub = f.subset(&used);
         assert!(sub.len() < f.data.len() / 4, "{} vs {}", sub.len(), f.data.len());

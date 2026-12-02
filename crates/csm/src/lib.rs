@@ -17,6 +17,7 @@ pub mod envelope;
 pub mod error;
 pub mod fileintel;
 pub mod id;
+pub mod layout;
 pub mod maps;
 pub mod model;
 pub mod package;

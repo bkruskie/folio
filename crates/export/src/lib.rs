@@ -9,11 +9,16 @@
 //! reference list on its own page with hanging indents, and notes. Each format then writes that
 //! model, so every format carries the same words.
 //!
-//! Everything is written by hand. DOCX is a stored ZIP of WordprocessingML with Word numbering
-//! for lists, real footnotes and hyperlinks. PDF embeds Source Serif 4 (SIL OFL 1.1, bundled
-//! in `fonts/`) as subsetted TrueType fonts with a Unicode map, places footnotes at the foot of
-//! their page, makes web addresses and DOIs live links, and embeds JPEG as it is and every kind
-//! of PNG (alpha as a soft mask). The only outside crates are `miniz_oxide` (Flate) and `png`
+//! Every paragraph carries its named style (Normal, Title, Heading 1–6, Quote, Caption,
+//! Abstract, References) and its own formatting; the paper has sections with their page setup,
+//! headers and footers (ADR-0044).
+//!
+//! Everything is written by hand. DOCX is a stored ZIP of WordprocessingML with real styles,
+//! sections, Word numbering for lists, fields for page numbers and contents, real footnotes and
+//! hyperlinks. PDF embeds Liberation Serif/Sans/Mono and Source Serif 4 (SIL OFL 1.1, bundled
+//! in `fonts/`) as subsetted TrueType fonts with a Unicode map, lays out columns and sections,
+//! places footnotes at the foot of their page, makes web addresses and DOIs live links, and
+//! embeds JPEG as it is and every kind of PNG (alpha as a soft mask). The only outside crates are `miniz_oxide` (Flate) and `png`
 //! (decoding), both pure safe Rust. Nothing is invented: a citation of a source that is missing
 //! is printed visibly as "[missing source]".
 
@@ -34,7 +39,10 @@ mod report;
 mod text;
 mod zip;
 
-pub use model::{find_links, Align, Block, Doc, ListMark, PKind, Para, Run, Table};
+pub use model::{
+    find_links, Block, Borders, Cell, Doc, ListMark, PKind, Para, ParaFmt, Run, Section, Start, Style, Table, Toc, TocEntry,
+    Vert,
+};
 pub use report::{citation_report, ReportFormat};
 /// Read back a DOCX written by Folio (stored ZIP), checking every checksum: name → bytes.
 pub use zip::read_stored;
@@ -81,8 +89,8 @@ impl Format {
 }
 
 /// Document settings (the shared contract): `{style, title, author, course, instructor, date,
-/// running_head?}`. Missing values are left out of the title page, never made up.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+/// running_head?, layout?}`. Missing values are left out of the title page, never made up.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     pub style: Option<String>,
@@ -92,6 +100,8 @@ pub struct Settings {
     pub instructor: Option<String>,
     pub date: Option<String>,
     pub running_head: Option<String>,
+    /// Page setup and named styles (ADR-0044); absent: the style guide's.
+    pub layout: Option<csm::layout::PaperLayout>,
 }
 
 impl Settings {
@@ -139,7 +149,17 @@ pub fn render(
     assets: &Assets,
     format: Format,
 ) -> Result<Vec<u8>, ExportError> {
-    let doc = model::build(body, settings, sources)?;
+    let mut doc = model::build(body, settings, sources)?;
+    // Contents lists and page cross-references need the pages: lay the paper out, write the
+    // pages in, and again until they settle (a longer number can move a line).
+    if doc.needs_pages() {
+        for _ in 0..3 {
+            let pages = pdf::page_map(&doc, assets);
+            if !doc.fill_pages(&pages) {
+                break;
+            }
+        }
+    }
     Ok(match format {
         Format::Docx => docx::write(&doc, assets),
         Format::Pdf => pdf::write(&doc, assets),
@@ -154,5 +174,13 @@ pub fn layout(body: &Value, settings: &Settings, sources: &[Source]) -> Result<D
     model::build(body, settings, sources)
 }
 
+/// The page (as printed) of every heading, figure, table and bookmarked passage, as the PDF
+/// lays the paper out.
+pub fn pages_of(doc: &Doc, assets: &Assets) -> HashMap<String, String> {
+    pdf::page_map(doc, assets)
+}
+
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_layout;

@@ -1,8 +1,15 @@
-//! A standalone HTML page: the paper's layout in CSS (Times 12 pt, double spacing, half-inch
-//! indents, hanging references), images inline as data URIs.
+//! A standalone HTML page: the paper's named styles as CSS classes and each paragraph's own
+//! formatting inline; sections as pages of their size with their columns, headers and footers;
+//! character formatting, tables with spans, shading and borders, rules, contents lists with
+//! links, internal links; images inline as data URIs.
+
+use std::collections::BTreeMap;
 
 use crate::img;
-use crate::model::{Align, Block, Doc, PKind, Run};
+use crate::model::{
+    fill_fields, format_number, Block, Borders, Doc, FontFamily, PKind, Para, Run, Section, Start, Style, Table,
+    TextAlign, VAlign, Vert,
+};
 use crate::Assets;
 
 pub fn esc(s: &str) -> String {
@@ -19,6 +26,23 @@ pub fn esc(s: &str) -> String {
     o
 }
 
+fn family_css(f: FontFamily) -> &'static str {
+    match f {
+        FontFamily::Times => "'Times New Roman','Liberation Serif',Tinos,Times,serif",
+        FontFamily::SourceSerif => "'Source Serif 4','Source Serif Pro',Georgia,serif",
+        FontFamily::Arial => "Arial,'Liberation Sans',Arimo,Helvetica,sans-serif",
+        FontFamily::Courier => "'Courier New','Liberation Mono',Cousine,monospace",
+    }
+}
+
+fn hex(c: [u8; 3]) -> String {
+    format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2])
+}
+
+fn pt(tw: i32) -> f64 {
+    tw as f64 / 20.0
+}
+
 pub fn runs(rs: &[Run]) -> String {
     let mut s = String::new();
     for r in rs {
@@ -32,7 +56,7 @@ pub fn runs(rs: &[Run]) -> String {
             ));
             continue;
         }
-        let mut t = esc(&r.text);
+        let mut t = esc(&r.text).replace('\t', "<span class=\"tab\"></span>");
         if r.italic {
             t = format!("<em>{t}</em>");
         }
@@ -42,92 +66,325 @@ pub fn runs(rs: &[Run]) -> String {
         if r.underline {
             t = format!("<u>{t}</u>");
         }
+        if r.strike {
+            t = format!("<s>{t}</s>");
+        }
+        match r.vert {
+            Vert::Super => t = format!("<sup>{t}</sup>"),
+            Vert::Sub => t = format!("<sub>{t}</sub>"),
+            Vert::Base => {}
+        }
+        let mut css = Vec::new();
+        if let Some(f) = r.font {
+            css.push(format!("font-family:{}", family_css(f)));
+        }
+        if let Some(z) = r.size {
+            css.push(format!("font-size:{}pt", z as f64 / 2.0));
+        }
+        if let Some(c) = r.color {
+            css.push(format!("color:{}", hex(c)));
+        }
+        if let Some(h) = r.highlight {
+            css.push(format!("background:{}", hex(h)));
+        }
+        if r.small_caps {
+            css.push("font-variant:small-caps".into());
+        }
+        if !css.is_empty() {
+            t = format!("<span style=\"{}\">{t}</span>", css.join(";"));
+        }
         if let Some(href) = &r.link {
             t = format!("<a href=\"{}\">{t}</a>", esc(href));
+        } else if let Some(a) = &r.anchor {
+            t = format!("<a href=\"#{}\">{t}</a>", esc(a));
         }
         s.push_str(&t);
     }
     s
 }
 
+fn align_css(a: TextAlign) -> &'static str {
+    match a {
+        TextAlign::Left => "left",
+        TextAlign::Center => "center",
+        TextAlign::Right => "right",
+        TextAlign::Justify => "justify",
+    }
+}
+
+fn style_css(s: &Style) -> String {
+    format!(
+        "font-family:{};font-size:{}pt;font-weight:{};font-style:{};{}{}color:{};text-align:{};line-height:{};margin:{}pt {}pt {}pt {}pt;text-indent:{}pt;{}",
+        family_css(s.font),
+        s.size as f64 / 2.0,
+        if s.bold { "bold" } else { "normal" },
+        if s.italic { "italic" } else { "normal" },
+        if s.underline { "text-decoration:underline;" } else { "" },
+        if s.small_caps { "font-variant:small-caps;" } else { "" },
+        hex(s.color),
+        align_css(s.align),
+        // Word's single line for these faces is 1.15 times the size.
+        (s.line as f64 / 240.0 * 1.15 * 1000.0).round() / 1000.0,
+        pt(s.before),
+        pt(s.right),
+        pt(s.after),
+        pt(s.left),
+        pt(s.first),
+        if s.keep_next { "break-after:avoid;" } else { "" },
+    )
+}
+
+/// The paragraph's own formatting as inline CSS.
+fn own_css(p: &Para) -> String {
+    let f = &p.fmt;
+    let mut c = Vec::new();
+    if let Some(a) = f.align {
+        c.push(format!("text-align:{}", align_css(a)));
+    }
+    if let Some(l) = f.line {
+        c.push(format!("line-height:{}", (l as f64 / 240.0 * 1.15 * 1000.0).round() / 1000.0));
+    }
+    if let Some(b) = f.before {
+        c.push(format!("margin-top:{}pt", pt(b)));
+    }
+    if let Some(a) = f.after {
+        c.push(format!("margin-bottom:{}pt", pt(a)));
+    }
+    if let Some(l) = f.left {
+        c.push(format!("margin-left:{}pt", pt(l)));
+    }
+    if let Some(r) = f.right {
+        c.push(format!("margin-right:{}pt", pt(r)));
+    }
+    if let Some(x) = f.first {
+        c.push(format!("text-indent:{}pt", pt(x)));
+    }
+    if f.page_break_before == Some(true) {
+        c.push("break-before:page".into());
+    }
+    if f.keep_next == Some(true) {
+        c.push("break-after:avoid".into());
+    }
+    if c.is_empty() {
+        String::new()
+    } else {
+        format!(" style=\"{}\"", c.join(";"))
+    }
+}
+
 const CSS: &str = "body{background:#f6f1e7;margin:0;padding:2rem 0;color:#1f1d1a}
-.page{background:#fffdf8;max-width:6.5in;margin:0 auto 2rem;padding:1in;box-shadow:0 1px 3px rgba(0,0,0,.12);
-font-family:'Times New Roman',Times,serif;font-size:12pt;line-height:2}
-p{margin:0}
-.body{text-indent:.5in}
-.center{text-align:center}
-.ref{padding-left:.5in;text-indent:-.5in}
-.quote{padding-left:.5in}
-.caption{margin:.25em 0}
-h1,h2,h3{font-size:12pt;margin:0;font-weight:bold}
-h1{text-align:center}
-h3{font-style:italic}
-table{border-collapse:collapse;margin:1em 0;line-height:1.4}
-td,th{border-top:1px solid #6b655c;border-bottom:1px solid #6b655c;padding:.25em .5em;text-align:left;vertical-align:top}
+.page{background:#fffdf8;margin:0 auto 2rem;box-shadow:0 1px 3px rgba(0,0,0,.12);box-sizing:border-box;display:flex;flex-direction:column}
+.page .body{flex:1}
+p,h1,h2,h3,h4,h5,h6{margin:0}
+.tab{display:inline-block;width:.5in}
+table{border-collapse:collapse;margin:1em 0;line-height:1.4;width:100%}
+td,th{padding:.25em .5em;text-align:left;vertical-align:top}
+table.academic{border-top:1px solid #000;border-bottom:1px solid #000}
+table.academic th{border-bottom:1px solid #000}
+table.academic td{border-top:.5px solid #6b655c}
+table.all td,table.all th{border:.5px solid #000}
+table.outer{border:1px solid #000}
+table.horizontal{border-top:.5px solid #000;border-bottom:.5px solid #000}
+table.horizontal td,table.horizontal th{border-bottom:.5px solid #000}
+hr{border:0;border-top:1px solid #555;margin:.5em 0}
+nav.toc ul{list-style:none;padding-left:0;margin:0}
+nav.toc li{line-height:2}
+nav.toc a{color:inherit;text-decoration:none}
 img{max-width:100%;height:auto;display:block;margin:1em auto}
 .notes{border-top:1px solid #c9bfae;margin-top:2em;padding-top:1em}
-.header{display:flex;justify-content:flex-end;gap:.5em;font-size:12pt;margin:-.5in 0 .5in}
-@media print{body{background:none;padding:0}.page{box-shadow:none;margin:0;padding:0;max-width:none}.page+.page{break-before:page}}";
+.hf{display:grid;grid-template-columns:1fr auto 1fr;gap:.5em;font-size:12pt}
+.hf .c{text-align:center}.hf .r{text-align:right}
+@media print{body{background:none;padding:0}.page{box-shadow:none;margin:0}.page+.page{break-before:page}}";
+
+fn table_html(t: &Table) -> String {
+    let class = match t.borders {
+        Borders::Academic => "academic",
+        Borders::All => "all",
+        Borders::Outer => "outer",
+        Borders::Horizontal => "horizontal",
+        Borders::None => "none",
+    };
+    let id = t.seg.as_ref().map(|s| format!(" id=\"{}\"", esc(s))).unwrap_or_default();
+    let mut x = format!("<table class=\"{class}\"{id}>\n");
+    let total: u32 = t.widths.iter().sum();
+    if total > 0 && t.widths.len() == t.columns() {
+        x.push_str("<colgroup>");
+        for w in &t.widths {
+            x.push_str(&format!("<col style=\"width:{:.1}%\">", *w as f64 * 100.0 / total as f64));
+        }
+        x.push_str("</colgroup>\n");
+    }
+    for (i, row) in t.rows.iter().enumerate() {
+        let head = t.header.get(i).copied().unwrap_or(false);
+        x.push_str("<tr>");
+        for c in row {
+            let tag = if head || c.header { "th" } else { "td" };
+            let mut attrs = String::new();
+            if c.colspan > 1 {
+                attrs.push_str(&format!(" colspan=\"{}\"", c.colspan));
+            }
+            if c.rowspan > 1 {
+                attrs.push_str(&format!(" rowspan=\"{}\"", c.rowspan));
+            }
+            let mut css = Vec::new();
+            if c.align != TextAlign::Left {
+                css.push(format!("text-align:{}", align_css(c.align)));
+            }
+            match c.valign {
+                VAlign::Top => {}
+                VAlign::Middle => css.push("vertical-align:middle".into()),
+                VAlign::Bottom => css.push("vertical-align:bottom".into()),
+            }
+            if let Some(s) = c.shade {
+                css.push(format!("background:{}", hex(s)));
+            }
+            if t.borders != Borders::Academic && t.borders != Borders::None && t.border_color != [0, 0, 0] {
+                css.push(format!("border-color:{}", hex(t.border_color)));
+            }
+            if !css.is_empty() {
+                attrs.push_str(&format!(" style=\"{}\"", css.join(";")));
+            }
+            x.push_str(&format!("<{tag}{attrs}>{}</{tag}>", runs(&c.runs)));
+        }
+        x.push_str("</tr>\n");
+    }
+    x.push_str("</table>\n");
+    x
+}
+
+fn list_type(style: &str) -> &'static str {
+    match style {
+        "circle" => "circle",
+        "square" => "square",
+        "dash" => "'\u{2013}  '",
+        "lowerAlpha" | "lowerAlphaParen" => "lower-alpha",
+        "upperAlpha" => "upper-alpha",
+        "lowerRoman" | "lowerRomanParen" => "lower-roman",
+        "upperRoman" => "upper-roman",
+        "decimal" | "decimalParen" | "outline" => "decimal",
+        _ => "disc",
+    }
+}
+
+/// A page being written: its section, its body and its page number.
+struct PageHtml {
+    sec: usize,
+    first_of_section: bool,
+    number: u64,
+    /// Bands of content, each in its section's columns.
+    bands: Vec<(usize, String)>,
+}
 
 pub fn write(doc: &Doc, assets: &Assets) -> String {
-    let mut pages: Vec<String> = vec![String::new()];
-    let mut list_open: Option<bool> = None;
-    let close_list = |cur: &mut String, open: &mut Option<bool>| {
-        if let Some(o) = open.take() {
+    let mut pages: Vec<PageHtml> = vec![PageHtml {
+        sec: 0,
+        first_of_section: true,
+        number: doc.sections.first().and_then(|s| s.number_start).unwrap_or(1) as u64,
+        bands: vec![(0, String::new())],
+    }];
+    let mut list_open: Option<(bool, String)> = None;
+    let close_list = |cur: &mut String, open: &mut Option<(bool, String)>| {
+        if let Some((o, _)) = open.take() {
             cur.push_str(if o { "</ol>\n" } else { "</ul>\n" });
         }
     };
+    let mut sec = 0usize;
     for b in &doc.blocks {
-        let cur = pages.last_mut().expect("a page");
-        if !matches!(b, Block::P(p) if matches!(p.kind, PKind::ListItem(_))) {
-            close_list(cur, &mut list_open);
+        let is_item = matches!(b, Block::P(p) if matches!(p.kind, PKind::ListItem(_)));
+        {
+            let cur = &mut pages.last_mut().expect("page").bands.last_mut().expect("band").1;
+            if !is_item {
+                close_list(cur, &mut list_open);
+            }
         }
+        match b {
+            Block::PageBreak => {
+                let n = pages.last().map(|p| p.number + 1).unwrap_or(1);
+                pages.push(PageHtml {
+                    sec,
+                    first_of_section: false,
+                    number: n,
+                    bands: vec![(sec, String::new())],
+                });
+            }
+            Block::SectionBreak(k) => {
+                sec = *k;
+                let s = &doc.sections[sec];
+                if s.start == Start::Continuous {
+                    pages.last_mut().expect("page").bands.push((sec, String::new()));
+                } else {
+                    let n = s
+                        .number_start
+                        .map(u64::from)
+                        .unwrap_or_else(|| pages.last().map(|p| p.number + 1).unwrap_or(1));
+                    pages.push(PageHtml {
+                        sec,
+                        first_of_section: true,
+                        number: n,
+                        bands: vec![(sec, String::new())],
+                    });
+                }
+            }
+            _ => {}
+        }
+        let cur = &mut pages.last_mut().expect("page").bands.last_mut().expect("band").1;
         match b {
             Block::P(p) => {
                 let inner = runs(&p.runs);
-                let center = if p.align == Align::Center { " center" } else { "" };
-                let indent = if p.indent > 1 {
-                    format!(" style=\"margin-left:{}in\"", (p.indent - 1) as f32 * 0.5)
-                } else {
-                    String::new()
+                let class = format!("s-{}", p.style);
+                let own = own_css(p);
+                let id = p
+                    .bookmark
+                    .iter()
+                    .chain(p.seg.iter())
+                    .next()
+                    .map(|s| format!(" id=\"{}\"", esc(s)))
+                    .unwrap_or_default();
+                // A second name (the segment id when a bookmark is named) is an empty anchor.
+                let extra_anchor = match (&p.bookmark, &p.seg) {
+                    (Some(_), Some(s)) => format!("<a id=\"{}\"></a>", esc(s)),
+                    _ => String::new(),
                 };
                 match &p.kind {
-                    PKind::Heading(l) => {
-                        cur.push_str(&format!("<h{l}{indent}>{}</h{l}>\n", runs(&unbold(&p.runs))))
-                    }
-                    PKind::RefHeading => cur.push_str(&format!("<h1>{}</h1>\n", runs(&unbold(&p.runs)))),
+                    PKind::Heading(l) => cur.push_str(&format!("<h{l} class=\"{class}\"{id}{own}>{extra_anchor}{inner}</h{l}>\n")),
                     PKind::ListItem(m) => {
                         let ordered = m.ordered;
-                        if list_open != Some(ordered) {
+                        if list_open.as_ref() != Some(&(ordered, m.style.clone())) {
                             close_list(cur, &mut list_open);
-                            cur.push_str(if ordered { "<ol>\n" } else { "<ul>\n" });
-                            list_open = Some(ordered);
+                            let start = if ordered && m.start != 1 { format!(" start=\"{}\"", m.start) } else { String::new() };
+                            cur.push_str(&format!(
+                                "<{}{start} style=\"list-style-type:{}\">\n",
+                                if ordered { "ol" } else { "ul" },
+                                list_type(&m.style)
+                            ));
+                            list_open = Some((ordered, m.style.clone()));
                         }
-                        cur.push_str(&format!("<li>{inner}</li>\n"));
+                        cur.push_str(&format!("<li class=\"{class}\"{id}>{extra_anchor}{inner}</li>\n"));
                     }
-                    PKind::Front if p.runs.is_empty() => cur.push_str("<p>&nbsp;</p>\n"),
-                    PKind::Front => cur.push_str(&format!("<p class=\"front{center}\">{inner}</p>\n")),
-                    PKind::Reference => cur.push_str(&format!("<p class=\"ref\">{inner}</p>\n")),
-                    PKind::Quote => cur.push_str(&format!("<p class=\"quote\"{indent}>{inner}</p>\n")),
-                    PKind::Caption => cur.push_str(&format!("<p class=\"caption\">{inner}</p>\n")),
-                    PKind::Body => cur.push_str(&format!("<p class=\"body{center}\"{indent}>{inner}</p>\n")),
+                    PKind::Front if p.runs.is_empty() => cur.push_str(&format!("<p class=\"{class}\"{own}>&nbsp;</p>\n")),
+                    _ => cur.push_str(&format!("<p class=\"{class}\"{id}{own}>{extra_anchor}{inner}</p>\n")),
                 }
             }
-            Block::Table(t) => {
-                cur.push_str("<table>\n");
-                for (i, row) in t.rows.iter().enumerate() {
-                    let tag = if t.header.get(i).copied().unwrap_or(false) {
-                        "th"
-                    } else {
-                        "td"
-                    };
-                    cur.push_str("<tr>");
-                    for c in row {
-                        cur.push_str(&format!("<{tag}>{}</{tag}>", runs(c)));
-                    }
-                    cur.push_str("</tr>\n");
+            Block::Table(t) => cur.push_str(&table_html(t)),
+            Block::Rule => cur.push_str("<hr>\n"),
+            Block::Toc(t) => {
+                cur.push_str("<nav class=\"toc\">\n");
+                if let Some(title) = &t.title {
+                    cur.push_str(&format!("<p class=\"s-title\">{}</p>\n", esc(title)));
                 }
-                cur.push_str("</table>\n");
+                cur.push_str("<ul>\n");
+                for e in &t.entries {
+                    cur.push_str(&format!(
+                        "<li style=\"padding-left:{}em\"><a href=\"#{}\">{}</a></li>\n",
+                        (e.level.saturating_sub(1)) as f64 * 1.5,
+                        esc(&e.target),
+                        esc(&e.text)
+                    ));
+                }
+                if t.entries.is_empty() {
+                    cur.push_str("<li>None yet.</li>\n");
+                }
+                cur.push_str("</ul></nav>\n");
             }
             Block::Image { asset_id, alt } => match assets.get(asset_id) {
                 Some(a) => cur.push_str(&format!(
@@ -137,18 +394,18 @@ pub fn write(doc: &Doc, assets: &Assets) -> String {
                     esc(alt)
                 )),
                 None => cur.push_str(&format!(
-                    "<p class=\"center\">[Image not available: {}]</p>\n",
+                    "<p class=\"s-normal\" style=\"text-align:center;text-indent:0\">[Image not available: {}]</p>\n",
                     esc(alt)
                 )),
             },
-            Block::PageBreak => pages.push(String::new()),
+            Block::PageBreak | Block::SectionBreak(_) => {}
         }
     }
-    if let Some(cur) = pages.last_mut() {
-        close_list(cur, &mut list_open);
+    if let Some(cur) = pages.last_mut().and_then(|p| p.bands.last_mut()) {
+        close_list(&mut cur.1, &mut list_open);
     }
     if !doc.notes.is_empty() {
-        let cur = pages.last_mut().expect("a page");
+        let cur = &mut pages.last_mut().expect("page").bands.last_mut().expect("band").1;
         cur.push_str("<section class=\"notes\"><h2>Notes</h2>\n<ol>\n");
         for (i, n) in doc.notes.iter().enumerate() {
             let k = i + 1;
@@ -159,30 +416,63 @@ pub fn write(doc: &Doc, assets: &Assets) -> String {
         }
         cur.push_str("</ol></section>\n");
     }
+    let mut styles = String::new();
+    let mut by_id: BTreeMap<&String, &Style> = BTreeMap::new();
+    for (k, s) in &doc.styles {
+        by_id.insert(k, s);
+    }
+    for (k, s) in by_id {
+        styles.push_str(&format!(".s-{k}{{{}}}\n", style_css(s)));
+    }
     let mut out = format!(
-        "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"generator\" content=\"Folio\">\n<title>{}</title>\n<style>\n{CSS}\n</style>\n</head>\n<body>\n",
+        "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"generator\" content=\"Folio\">\n<title>{}</title>\n<style>\n{CSS}\n{styles}</style>\n</head>\n<body>\n",
         esc(&doc.title)
     );
-    for (i, p) in pages.iter().enumerate() {
-        let head = doc
-            .header
-            .as_deref()
-            .map(|h| format!("{} ", esc(h)))
-            .unwrap_or_default();
+    let total = pages.len().to_string();
+    let normal_size = doc.styles.get("normal").map(|s| s.size as f64 / 2.0).unwrap_or(12.0);
+    for p in &pages {
+        let s: &Section = &doc.sections[p.sec];
+        let (ml, mr) = s.margins(p.number as usize);
+        let (hdr, ftr) = s.header_footer(p.first_of_section, p.number.is_multiple_of(2));
+        let num = format_number(p.number, s.number_format);
+        let hf = |h: &crate::model::HeaderFooterText| {
+            if h.is_empty() {
+                return String::new();
+            }
+            format!(
+                "<div class=\"hf\" style=\"font-size:{normal_size}pt\"><span>{}</span><span class=\"c\">{}</span><span class=\"r\">{}</span></div>\n",
+                esc(&fill_fields(&h.left, doc, &num, &total)),
+                esc(&fill_fields(&h.center, doc, &num, &total)),
+                esc(&fill_fields(&h.right, doc, &num, &total)),
+            )
+        };
         out.push_str(&format!(
-            "<div class=\"page\">\n<div class=\"header\">{head}{}</div>\n{p}</div>\n",
-            i + 1
+            "<div class=\"page\" style=\"width:{}pt;min-height:{}pt;padding:0 {}pt 0 {}pt\">\n<div style=\"min-height:{}pt;display:flex;flex-direction:column;justify-content:center\">{}</div>\n<div class=\"body\">\n",
+            s.width as f64 / 20.0,
+            s.height as f64 / 20.0,
+            mr as f64 / 20.0,
+            ml as f64 / 20.0,
+            s.top as f64 / 20.0,
+            hf(hdr)
+        ));
+        for (bs, html) in &p.bands {
+            let bsec = &doc.sections[*bs];
+            if bsec.columns > 1 {
+                out.push_str(&format!(
+                    "<div style=\"column-count:{};column-gap:{}pt\">\n{html}</div>\n",
+                    bsec.columns,
+                    bsec.gap as f64 / 20.0
+                ));
+            } else {
+                out.push_str(html);
+            }
+        }
+        out.push_str(&format!(
+            "</div>\n<div style=\"min-height:{}pt;display:flex;flex-direction:column;justify-content:center\">{}</div>\n</div>\n",
+            s.bottom as f64 / 20.0,
+            hf(ftr)
         ));
     }
     out.push_str("</body>\n</html>\n");
     out
-}
-
-fn unbold(rs: &[Run]) -> Vec<Run> {
-    rs.iter()
-        .map(|r| Run {
-            bold: false,
-            ..r.clone()
-        })
-        .collect()
 }

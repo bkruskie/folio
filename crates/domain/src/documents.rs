@@ -167,8 +167,12 @@ const BLOCKS: &[&str] = &[
     "image",
     "caption",
     "pageBreak",
+    // Layout (ADR-0044).
+    "horizontalRule",
+    "sectionBreak",
+    "tableOfContents",
 ];
-const INLINES: &[&str] = &["text", "hardBreak", "citation", "footnote"];
+const INLINES: &[&str] = &["text", "hardBreak", "citation", "footnote", "crossRef"];
 /// Blocks whose content is text: the segments writing provenance follows.
 const TEXTBLOCKS: &[&str] = &["paragraph", "heading", "caption"];
 const MARKS: &[&str] = &["bold", "italic", "underline"];
@@ -188,6 +192,8 @@ struct Walk {
     citations: HashSet<String>,
     footnotes: HashSet<String>,
     refs: References,
+    /// Passages cross-references point at (each must be in the paper).
+    xrefs: Vec<String>,
 }
 
 fn id_ok<K: csm::RecordKind>(s: &str) -> bool {
@@ -222,6 +228,10 @@ fn str_list(v: Option<&Value>, what: &str) -> Result<Vec<String>, String> {
     }
 }
 
+fn ty_of(o: &Map<String, Value>) -> Option<&str> {
+    o.get("type").and_then(Value::as_str)
+}
+
 fn walk(node: &Value, depth: usize, top: bool, w: &mut Walk) -> Result<(), String> {
     w.nodes += 1;
     if w.nodes > MAX_NODES {
@@ -242,10 +252,16 @@ fn walk(node: &Value, depth: usize, top: bool, w: &mut Walk) -> Result<(), Strin
         .get("type")
         .and_then(Value::as_str)
         .ok_or("A part of the document has no type.")?;
-    let attrs = match o.get("attrs") {
+    let mut attrs = match o.get("attrs") {
         None | Some(Value::Null) => Map::new(),
         Some(Value::Object(a)) => a.clone(),
         Some(_) => return Err("Attributes must be an object.".into()),
+    };
+    // A section break's page setup is the one object an attribute may hold (checked whole).
+    let setup = if ty_of(o) == Some("sectionBreak") {
+        attrs.remove("setup")
+    } else {
+        None
     };
     if !attrs.values().all(attr_value_ok) {
         return Err(format!("A {ty} has an attribute Folio cannot keep."));
@@ -256,6 +272,12 @@ fn walk(node: &Value, depth: usize, top: bool, w: &mut Walk) -> Result<(), Strin
         }
     } else if !BLOCKS.contains(&ty) && !INLINES.contains(&ty) {
         return Err(format!("\"{ty}\" is not part of Folio's document format."));
+    }
+    crate::layout::check_attrs(ty, &attrs, setup.as_ref())?;
+    if ty == "crossRef" {
+        if let Some(t) = attrs.get("targetId").and_then(Value::as_str) {
+            w.xrefs.push(t.to_string());
+        }
     }
     if BLOCKS.contains(&ty) {
         let seg = attrs
@@ -285,11 +307,12 @@ fn walk(node: &Value, depth: usize, top: bool, w: &mut Walk) -> Result<(), Strin
                         .get("type")
                         .and_then(Value::as_str)
                         .ok_or("A mark has no type.")?;
-                    if !MARKS.contains(&mt) {
+                    if !MARKS.contains(&mt) && !crate::layout::LAYOUT_MARKS.contains(&mt) {
                         return Err(format!(
                             "The \"{mt}\" format is not part of Folio's document format."
                         ));
                     }
+                    crate::layout::check_mark(mk)?;
                 }
             }
             if o.contains_key("content") {
@@ -299,8 +322,8 @@ fn walk(node: &Value, depth: usize, top: bool, w: &mut Walk) -> Result<(), Strin
         }
         "heading" => {
             let level = attrs.get("level").and_then(Value::as_u64).unwrap_or(0);
-            if !(1..=3).contains(&level) {
-                return Err("Headings go from level 1 to 3.".into());
+            if !(1..=6).contains(&level) {
+                return Err("Headings go from level 1 to 6.".into());
             }
         }
         "citation" => {
@@ -417,8 +440,12 @@ pub fn validate(body: &Value) -> Result<References, String> {
         citations: HashSet::new(),
         footnotes: HashSet::new(),
         refs: References::default(),
+        xrefs: Vec::new(),
     };
     walk(body, 0, true, &mut w)?;
+    if w.xrefs.iter().any(|t| !w.segments.contains(t)) {
+        return Err("A cross-reference points at a passage that is not in the paper.".into());
+    }
     Ok(w.refs)
 }
 
@@ -864,6 +891,9 @@ fn settings_ok(ctx: &HandlerCtx<'_>, s: &DocumentSettings) -> Result<(), ErrorEn
     {
         return Err(invalid(ctx, "A title-page field is too long."));
     }
+    if let Some(l) = &s.layout {
+        l.check().map_err(|w| invalid(ctx, &w))?;
+    }
     Ok(())
 }
 
@@ -1048,6 +1078,14 @@ fn write_version(
             }),
         );
     }
+    // How the paper looks, apart from its words: recorded as formatting, never as authorship.
+    if let Some(f) = v.previous.and_then(|p| crate::layout::formatting_changes(p, v.body)) {
+        let mut payload = json!({ "document_id": id, "revision": revision });
+        if let (Some(o), Some(f)) = (payload.as_object_mut(), f.as_object()) {
+            o.extend(f.clone());
+        }
+        ctx.emit("document.formatted", Some(id.to_string()), Some(Revision(revision)), payload);
+    }
     let view = get(ctx.tx(), id)
         .map_err(|e| storage(ctx, e))?
         .ok_or_else(|| ctx.error(ErrorCode::InternalInvariant, "document vanished"))?;
@@ -1193,7 +1231,20 @@ fn rename(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvel
 fn set_settings(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvelope> {
     let p: SetDocumentSettings = decode(ctx, payload)?;
     settings_ok(ctx, &p.settings)?;
-    meta_change(ctx, "settings_changed", None, Some(&p.settings), None)
+    let before = current(ctx)?.settings.layout;
+    let out = meta_change(ctx, "settings_changed", None, Some(&p.settings), None)?;
+    // A change of page setup or styles is formatting, recorded as such.
+    if let Some(parts) = crate::layout::layout_changes(before.as_ref(), p.settings.layout.as_ref()) {
+        let id = ctx.target().map(|t| t.record_id.clone()).unwrap_or_default();
+        let rev = out.pointer("/summary/revision").and_then(Value::as_u64).unwrap_or(0);
+        ctx.emit(
+            "document.layout_changed",
+            Some(id.clone()),
+            Some(Revision(rev)),
+            json!({ "document_id": id, "revision": rev, "changed": parts, "layout": p.settings.layout }),
+        );
+    }
+    Ok(out)
 }
 
 fn archive(ctx: &mut HandlerCtx<'_>, _p: &Value) -> Result<Value, ErrorEnvelope> {
