@@ -1093,6 +1093,9 @@ fn origins_of(
             {
                 return Err(invalid(ctx, "An AI suggestion reference is malformed."))
             }
+            ChangeOrigin::WritingCheck { rule } if !csm::writing::valid_rule_id(rule) => {
+                return Err(invalid(ctx, "A writing-check rule name is malformed."))
+            }
             _ => {}
         }
         // A report for a segment no longer in the body changed nothing that remains.

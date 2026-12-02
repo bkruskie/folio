@@ -28,6 +28,7 @@ pub mod search;
 pub mod settings;
 pub mod task;
 pub mod vision;
+pub mod writing;
 
 pub use annotations::{
     AddHighlight, AddSourceNote, HighlightColour, HighlightToEvidence, HighlightView, RecolourHighlight,
@@ -91,6 +92,12 @@ pub use task::{ResourceClass, TaskState, TaskSummary};
 pub use vision::{
     AssetVisual, CaptureFigure, ConfirmNumber, DescribeFigure, FigureArea, FigureView, ImageFacts,
     ModelReading, ReadFigure, TextOrigin, VisibleText,
+};
+pub use writing::{
+    IgnoreWritingIssue, ParagraphStats, RecordWritingCheck, SetWritingDialect, SetWritingRule, WritingBlockKind,
+    WritingCategory, WritingCategoryCount, WritingCheckPoint, WritingCheckRequest, WritingDialect, WritingIssue,
+    WritingReport, WritingRuleCount, WritingRuleInfo, WritingRuleOff, WritingSegment, WritingSettingsView,
+    WritingSeverity, WritingSummary, WritingWord,
 };
 
 /// Milliseconds since the Unix epoch. Used for every timestamp crossing the boundary.
