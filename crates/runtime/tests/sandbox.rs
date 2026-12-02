@@ -69,6 +69,18 @@ fn output_working_directory_and_a_clean_environment() {
 
 #[test]
 fn the_network_is_not_there() {
+    if !runtime::sandbox::isolation_supported() {
+        // Some systems (Ubuntu 24.04's AppArmor policy, GitHub's runners) refuse network
+        // namespaces; then a required-isolation run must be refused, never run unisolated.
+        let d = tempfile::tempdir().expect("tmp");
+        let mut s = spec(script(d.path(), "fake", "echo ran"), &[], d.path());
+        s.network = Network::Required;
+        assert!(matches!(
+            run_sandboxed(&s, &AtomicBool::new(false)),
+            Err(runtime::sandbox::SandboxError::NoIsolation(_))
+        ));
+        return;
+    }
     let d = tempfile::tempdir().expect("tmp");
     // Only a loopback device exists in the run's namespace, and it is down.
     let p = script(
