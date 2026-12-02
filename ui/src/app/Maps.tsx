@@ -68,6 +68,7 @@ const FLAG_WORD: Record<MapFlag, string> = {
   kind_suggested: "Kind only suggested", counterargument: "Counterargument", proposed: "Proposed, not accepted",
   quote_found: "Found word for word", quote_not_found: "Not found in the source", own_observation: "Your observation",
   unused: "No claim uses it", not_cited: "Not cited in the paper", set_aside: "Set aside", withdrawn: "Withdrawn",
+  user_generated: "User-generated source", source_contested: "Contested source",
 };
 const BASIS_WORD: Record<Basis, string> = {
   observed: "checked by Folio", declared: "you said so", suggested: "suggested by the assistant — not accepted",

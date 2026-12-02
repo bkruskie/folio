@@ -1237,6 +1237,7 @@ pub fn check(
                 words: 0,
                 matches: 0,
                 to_review: 0,
+                marks: Vec::new(),
             });
             t.words += m.words();
             t.matches += 1;
@@ -1382,7 +1383,19 @@ pub fn check(
             }
         })
         .collect();
+    flags.extend(ocr_quotation_flags(conn, &body)?);
     let mut sources_list: Vec<SourceTally> = tallies.into_values().collect();
+    // A user-generated or contested source says so wherever it is listed.
+    let marks = crate::research::marks_by_source(conn)?;
+    for t in &mut sources_list {
+        for id in &t.source_ids {
+            for m in marks.get(id).into_iter().flatten() {
+                if !t.marks.contains(m) {
+                    t.marks.push(*m);
+                }
+            }
+        }
+    }
     sources_list.sort_by(|a, b| b.words.cmp(&a.words).then(a.name.cmp(&b.name)));
     let mut caveats = vec![
         "Folio compared the paper only with the files in this project and your other papers here. Words from anything else are not found.".to_string(),
@@ -1426,6 +1439,71 @@ pub fn check(
     };
     store(conn, &report, &used_keys)?;
     Ok(report)
+}
+
+/// Quotations cited from evidence that OCR read: found in the OCR text is not the same as word for
+/// word in the original, until the student has compared them with the picture (ADR-0052).
+fn ocr_quotation_flags(conn: &Connection, body: &Value) -> rusqlite::Result<Vec<OriginalityFlag>> {
+    fn walk(v: &Value, seg: Option<&str>, out: &mut Vec<(String, String)>) {
+        let seg = v.pointer("/attrs/segmentId").and_then(Value::as_str).or(seg);
+        if v["type"] == "citation" {
+            for e in v
+                .pointer("/attrs/evidenceIds")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+            {
+                if let (Some(e), Some(s)) = (e.as_str(), seg) {
+                    out.push((s.to_string(), e.to_string()));
+                }
+            }
+        }
+        for c in v["content"].as_array().into_iter().flatten() {
+            walk(c, seg, out);
+        }
+    }
+    let mut cited = Vec::new();
+    walk(body, None, &mut cited);
+    let mut flags = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for (seg, eid) in cited {
+        if !seen.insert(eid.clone()) {
+            continue;
+        }
+        let Ok(id) = eid.parse() else { continue };
+        let Some(e) = crate::research::evidence_item(conn, id)? else {
+            continue;
+        };
+        if e.kind != csm::EvidenceKind::Quote {
+            continue;
+        }
+        let (kind, message, fix) = match e.ocr {
+            Some(csm::OcrCheck::Unconfirmed) => (
+                "quotation_ocr_unconfirmed",
+                "This quotation was found in text that OCR read off a picture, and nobody has compared it with the picture yet.",
+                "Open the evidence and compare the words with the picture. OCR can misread letters, so it is not yet known to be word for word.",
+            ),
+            Some(csm::OcrCheck::Differs) => (
+                "quotation_ocr_differs",
+                "You compared this quotation with the picture and found that OCR misread it.",
+                "Correct the quotation from the picture.",
+            ),
+            _ => continue,
+        };
+        flags.push(OriginalityFlag {
+            kind: kind.into(),
+            message: message.into(),
+            fix: fix.into(),
+            segment_id: Some(seg),
+            record_id: Some(eid),
+            paper: vec![MarkedPiece {
+                text: e.text.clone(),
+                mark: WordMark::Different,
+            }],
+            source: Vec::new(),
+        });
+    }
+    Ok(flags)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1845,7 +1923,11 @@ pub fn report_blocks(r: &OriginalityReport) -> Vec<Block> {
                 .iter()
                 .map(|s| {
                     vec![
-                        s.name.clone(),
+                        if s.marks.is_empty() {
+                            s.name.clone()
+                        } else {
+                            format!("{} ({})", s.name, crate::research::marks_words(&s.marks))
+                        },
                         s.words.to_string(),
                         s.matches.to_string(),
                         s.to_review.to_string(),

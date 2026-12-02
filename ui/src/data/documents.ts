@@ -17,6 +17,8 @@ import type { ModelReading } from "../contracts/ModelReading";
 import type { CommentView, Comparison, FigureCaption, OldFigures, Placement, PlacementRequest } from "./review.ts";
 import type { AssignmentDetails } from "../contracts/AssignmentDetails";
 import type { AssignmentView } from "../contracts/AssignmentView";
+import type { DraftJournalWrite } from "../contracts/DraftJournalWrite";
+import type { DraftOffer } from "../contracts/DraftOffer";
 
 export interface DocumentsApi {
   list(): Promise<DocumentSummary[]>;
@@ -68,6 +70,19 @@ export interface DocumentsApi {
   convertFigures(projectId: string, d: DocumentSummary, segmentIds: string[]): Promise<DocumentView>;
   /** A figure's region or a picture file, as a data URL, for showing in the paper. */
   imageUrl(a: { evidenceId: string | null; assetId: string }): Promise<string>;
+  /** The draft journal (ADR-0052): the editor's unsaved blocks, kept on disk within a fraction of a second. */
+  journal?: ((projectId: string, w: DraftJournalWrite) => Promise<unknown>) | undefined;
+  /** Everything up to `throughSeq` is saved: the journal can go. */
+  clearDraft?: ((projectId: string, documentId: string, throughSeq: number) => Promise<unknown>) | undefined;
+  /** Words typed before Folio closed that the saved paper lacks. */
+  draftPending?: ((documentId: string) => Promise<DraftOffer | null>) | undefined;
+  /** Bring them back as a new version (origin "restored"), or set them aside; both recorded. */
+  recoverDraft?: ((projectId: string, d: DocumentSummary) => Promise<DocumentView>) | undefined;
+  discardDraft?: ((projectId: string, d: DocumentSummary) => Promise<unknown>) | undefined;
+  /** Imported files, what Folio found in one, and a source made from it (cite before Source details, R2). */
+  files?: (() => Promise<AssetSummary[]>) | undefined;
+  detect?: ((assetId: string) => Promise<import("../contracts/FileDetection").FileDetection>) | undefined;
+  createSource?: ((projectId: string, kind: import("../contracts/SourceKind").SourceKind, fields: import("../contracts/SourceFields").SourceFields, assetId: string, fromFile: string[]) => Promise<import("../contracts/SourceView").SourceView>) | undefined;
   /** The project's sources, to cite a work as a whole (with a page) before saving evidence. */
   sources?: (() => Promise<import("../contracts/SourceView").SourceView[]>) | undefined;
 }
@@ -109,6 +124,15 @@ export function documentsFrom(t: CoreTransport): DocumentsApi {
     oldFigures: (document_id) => t.query("document.old_figures", { document_id }),
     convertFigures: (p, d, segment_ids) => run("document.convert_figures", p, { segment_ids }, on(d)),
     sources: () => t.query("sources.list"),
+    files: () => t.query("assets.list"),
+    detect: (asset_id) => t.query("source.detect", { asset_id }),
+    createSource: (p, kind, fields, asset_id, from_file) =>
+      t.execute(makeCommand("source.create", p, { kind, fields, asset_id, ...(from_file.length ? { from_file } : {}) })) as Promise<import("../contracts/SourceView").SourceView>,
+    journal: (p, w) => t.execute(makeCommand("draft.journal", p, w)),
+    clearDraft: (p, document_id, through_seq) => t.execute(makeCommand("draft.clear", p, { document_id, through_seq })),
+    draftPending: (document_id) => t.query("draft.pending", { document_id }),
+    recoverDraft: (p, d) => run("document.recover_draft", p, {}, on(d)),
+    discardDraft: (p, d) => t.execute(makeCommand("document.discard_draft", p, {}, on(d))),
     imageUrl: async ({ evidenceId, assetId }) =>
       (evidenceId ? await t.query("figure.image", { evidence_id: evidenceId }) : await t.query("asset.image", { asset_id: assetId })).data_url,
     watch: (onChanged) => {

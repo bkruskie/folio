@@ -286,13 +286,23 @@ describe("next steps follow the project's real state", () => {
     expect(style).toBe("mla9");
     expect(screen.getByText("1 problem to fix")).toBeInTheDocument(); // in "All steps"
     expect(screen.getByText("The paper changed since: check again")).toBeInTheDocument();
-    expect(screen.getByText(/Not tracked yet: use File › Export/)).toBeInTheDocument();
+    expect(screen.getByText(/Not exported yet: use File › Export/)).toBeInTheDocument();
     expect(screen.getByText(/of 7 done/)).toHaveTextContent("3 of 7 done");
     // The first step not done is the next one, with its button.
     expect(screen.getAllByText("State your claims")[1]!.closest("li")).toHaveAttribute("data-next");
     // The next step is shown on top with its button, the rest in "All steps".
     expect(screen.getAllByText("State your claims")[0]!.closest(".fo-next-now")).not.toBeNull();
     expect(screen.getByRole("button", { name: "Add a claim" })).toBeInTheDocument();
+    fresh();
+  });
+
+  test("the export step is ticked from the record's first export", async () => {
+    fresh();
+    const provenance = { milestones: async () => [{ kind: "first_export", basis: "observed", at: 1, note: null }] } as unknown as ProvenanceApi;
+    const noop = () => {};
+    render(<NextSteps projectId={PID} sources={0} evidence={0} claims={0} pulse={1} provenance={provenance}
+      onReadSource={noop} onClaim={noop} onPaper={noop} />);
+    expect(await screen.findByText("Exported at least once (in the record)")).toBeInTheDocument();
     fresh();
   });
 });

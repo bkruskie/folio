@@ -27,7 +27,7 @@ use inference::backends::{self, ChatBackend};
 use inference::http::{Cancel, HttpError};
 use serde_json::{json, Value};
 
-use super::{internal, no_project, stopped, CoreHost, ASSIST_ASK, DEFAULT_PASSAGE_BUDGET};
+use super::{internal, no_project, review_refusal, stopped, CoreHost, ASSIST_ASK, DEFAULT_PASSAGE_BUDGET};
 
 /// Stop the answer being written in a session (window → host). Payload: `StopAssist`.
 pub const ASSIST_STOP: &str = "assistant.stop";
@@ -295,6 +295,9 @@ impl CoreHost {
         raw: Value,
         on_text: &mut dyn FnMut(&str),
     ) -> Result<(Value, Vec<EventDelivery>), ErrorEnvelope> {
+        if self.in_review() {
+            return Err(review_refusal());
+        }
         let cmd: CommandEnvelope = serde_json::from_value(raw)
             .map_err(|_| refuse("The request was not a valid command. Nothing was changed."))?;
         if cmd.command_type != ASSIST_ASK {

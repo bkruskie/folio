@@ -293,6 +293,47 @@ pub fn open(
     Ok(outcome)
 }
 
+/// Open a project to review it (an instructor reading a student's project): as [`open`], but
+/// nothing is written to the project's database, not even the visit. The host then refuses every
+/// change while it stays open this way (ADR-0052).
+pub fn open_for_review(
+    core: &mut Core,
+    session: &Session,
+    cmd: &CommandEnvelope,
+) -> Result<CommandOutcome, ErrorEnvelope> {
+    let mut open_cmd = cmd.clone();
+    open_cmd.command_type = OPEN.to_string();
+    let root = core
+        .data_root()
+        .ok_or_else(|| {
+            ErrorEnvelope::new(
+                ErrorCode::InternalInvariant,
+                "No data folder.",
+                &cmd.correlation_id,
+            )
+        })?
+        .to_path_buf();
+    let outcome = core.execute(session, &open_cmd)?;
+    let id: Id<kinds::Project> = outcome.result["id"]
+        .as_str()
+        .and_then(|s| s.parse().ok())
+        .ok_or_else(|| {
+            ErrorEnvelope::new(ErrorCode::InternalInvariant, "open result", &cmd.correlation_id)
+        })?;
+    core.detach_project();
+    let dir = project_dir(&root, id);
+    core.attach_project(id, &dir.join(DB_FILE), PROJECT, &dir.join("backups"))
+        .map_err(|e| {
+            tracing::error!(error = %e, "could not open a project database");
+            ErrorEnvelope::new(
+                ErrorCode::StorageCorrupt,
+                "This project's database could not be opened. Nothing in it was changed.",
+                &cmd.correlation_id,
+            )
+        })?;
+    Ok(outcome)
+}
+
 /// A separate connection to a project's database, for background jobs and projections. The
 /// project must be fully migrated.
 pub fn connect(root: &Path, id: Id<kinds::Project>) -> Result<Connection, String> {

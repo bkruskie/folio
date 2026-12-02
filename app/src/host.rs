@@ -54,8 +54,28 @@ pub const RUNTIME_LOAD: &str = "runtime.load";
 /// Stop the local server.
 pub const RUNTIME_UNLOAD: &str = "runtime.unload";
 
+/// The editor's unsaved state, written to the project's draft journal (a session action, not a
+/// record; ADR-0052). Payload: `DraftJournalWrite`.
+pub const DRAFT_JOURNAL: &str = "draft.journal";
+/// Everything up to `through_seq` is saved: the journal can go. Payload: `{ document_id, through_seq }`.
+pub const DRAFT_CLEAR: &str = "draft.clear";
+
+/// Open a project read-only, to review it (ADR-0052): every change is refused until it is closed
+/// or opened normally; nothing is recorded in it, not even the visit or reading activity.
+/// Target: the project.
+pub const REVIEW_PROJECT: &str = "session.review_project";
+/// What the window may still do while a project is open for review.
+const REVIEW_ALLOWED: &[&str] = &[
+    CLOSE_PROJECT,
+    REVIEW_PROJECT,
+    project::OPEN,
+    RUNTIME_LOAD,
+    RUNTIME_UNLOAD,
+];
+
 /// Commands only trusted code may run. Refused when they come from the window.
 const HOST_ONLY: &[&str] = &[
+    domain::documents::EXPORT_WRITTEN,
     assets::IMPORT,
     domain::vision::PROJECTOR_SET,
     models::REGISTER,
@@ -134,6 +154,10 @@ pub struct CoreHost {
     asking: Mutex<std::collections::HashMap<Id<kinds::AiSession>, inference::http::Cancel>>,
     /// True once a detector runs in the background (files are then looked at on project open).
     detecting: std::sync::atomic::AtomicBool,
+    /// Draft journals: appended at once, synced to disk in batches by a timer thread.
+    drafts: Arc<Mutex<domain::drafts::DraftWriter>>,
+    /// True while the open project is open for review (read-only).
+    review: std::sync::atomic::AtomicBool,
 }
 
 /// The open project's projections: the search index follows its events.
@@ -155,6 +179,33 @@ impl Subscriber for Collect {
         self.0.push(d.clone());
         Ok(())
     }
+}
+
+/// The draft-journal writer and its timer thread, which syncs batched writes to disk every
+/// quarter second and stops when the writer is dropped.
+fn draft_writer() -> Arc<Mutex<domain::drafts::DraftWriter>> {
+    let w = Arc::new(Mutex::new(domain::drafts::DraftWriter::new()));
+    let weak = Arc::downgrade(&w);
+    let _ = std::thread::Builder::new()
+        .name("draft-journal-sync".into())
+        .spawn(move || loop {
+            std::thread::sleep(std::time::Duration::from_millis(domain::drafts::SYNC_EVERY_MS));
+            let Some(writer) = weak.upgrade() else { return };
+            if let Ok(mut g) = writer.lock() {
+                g.sync();
+            }
+            drop(writer);
+        });
+    w
+}
+
+/// Every change refused while a project is open for review.
+pub(crate) fn review_refusal() -> ErrorEnvelope {
+    ErrorEnvelope::new(
+        ErrorCode::AuthDenied,
+        "This project is open for review: nothing in it can be changed. Close it, or open it normally, to work in it.",
+        "review",
+    )
 }
 
 fn internal(summary: &str) -> ErrorEnvelope {
@@ -244,6 +295,8 @@ impl CoreHost {
             assist_backend: Mutex::new(None),
             asking: Mutex::new(std::collections::HashMap::new()),
             detecting: std::sync::atomic::AtomicBool::new(false),
+            drafts: draft_writer(),
+            review: std::sync::atomic::AtomicBool::new(false),
         })
     }
 
@@ -552,6 +605,12 @@ impl CoreHost {
                 &cmd.correlation_id,
             ));
         }
+        if self.in_review() && !REVIEW_ALLOWED.contains(&cmd.command_type.as_str()) {
+            return Err(review_refusal());
+        }
+        if cmd.command_type == DRAFT_JOURNAL || cmd.command_type == DRAFT_CLEAR {
+            return self.draft_command(&cmd).map(|v| (v, Vec::new()));
+        }
         if let Some(r) = self.vision_command(&cmd) {
             return r;
         }
@@ -566,6 +625,9 @@ impl CoreHost {
 
     /// Import files chosen in the native dialog or dropped on the window (trusted callers only).
     pub fn import_paths(&self, paths: Vec<PathBuf>) -> Result<(Value, Vec<EventDelivery>), ErrorEnvelope> {
+        if self.in_review() {
+            return Err(review_refusal());
+        }
         let list: Vec<String> = paths.iter().map(|p| p.to_string_lossy().into_owned()).collect();
         self.run(&CommandEnvelope::new(
             assets::IMPORT,
@@ -579,10 +641,26 @@ impl CoreHost {
         let result = match cmd.command_type.as_str() {
             project::OPEN => {
                 let r = project::open(&mut core, &self.session, cmd)?.result;
+                self.review.store(false, std::sync::atomic::Ordering::SeqCst);
                 self.attach_project(&core);
                 r
             }
+            REVIEW_PROJECT => {
+                let mut r = project::open_for_review(&mut core, &self.session, cmd)?.result;
+                self.review.store(true, std::sync::atomic::Ordering::SeqCst);
+                // Search only: no interrupted reading is resumed, nothing is tidied.
+                if let Some(id) = core.open_project_id() {
+                    if let (Ok(search), Ok(mut p)) = (self.project_conn(id), self.projection.lock()) {
+                        *p = Some(Projections {
+                            search: SearchProjection::new(search, id),
+                        });
+                    }
+                }
+                r["review"] = json!(true);
+                r
+            }
             CLOSE_PROJECT => {
+                self.review.store(false, std::sync::atomic::Ordering::SeqCst);
                 project::close(&mut core);
                 if let Ok(mut p) = self.projection.lock() {
                     *p = None;
@@ -979,6 +1057,7 @@ impl CoreHost {
             let _ = std::fs::remove_file(&part);
             return Err(fail(e));
         }
+        self.record_export(document_id, "instructor", path, &bytes);
         Ok(bytes.len() as u64)
     }
 
@@ -1085,7 +1164,77 @@ impl CoreHost {
             let _ = std::fs::remove_file(&part);
             return Err(fail(e));
         }
+        self.record_export(document_id, format.extension(), path, &bytes);
         Ok(bytes.len() as u64)
+    }
+
+    /// True while the open project is open for review (read-only).
+    pub fn in_review(&self) -> bool {
+        self.review.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// Write the editor's unsaved state to the open project's draft journal, or clear it once
+    /// saved. Never a record; refused for any project but the open one.
+    fn draft_command(&self, cmd: &CommandEnvelope) -> Result<Value, ErrorEnvelope> {
+        let refuse = |why: &str| ErrorEnvelope::new(ErrorCode::ValidationPayload, why, &cmd.correlation_id);
+        let dir = {
+            let core = self.core.lock().map_err(|_| stopped())?;
+            let id = core.open_project_id().ok_or_else(no_project)?;
+            if cmd.project_id.is_some_and(|p| p != id) {
+                return Err(refuse("That paper is not in the open project."));
+            }
+            project::project_dir(&self.dirs.data, id)
+        };
+        let mut w = self.drafts.lock().map_err(|_| stopped())?;
+        if cmd.command_type == DRAFT_CLEAR {
+            let doc: Id<kinds::Document> = cmd.payload["document_id"]
+                .as_str()
+                .and_then(|s| s.parse().ok())
+                .ok_or_else(|| refuse("Say which paper."))?;
+            let through = cmd.payload["through_seq"].as_u64().unwrap_or(0);
+            return Ok(json!({ "cleared": w.clear(&dir, doc, through) }));
+        }
+        if cmd.payload.to_string().len() > domain::drafts::MAX_WRITE_BYTES {
+            return Err(refuse("This draft is too large to keep."));
+        }
+        let write: csm::DraftJournalWrite = serde_json::from_value(cmd.payload.clone())
+            .map_err(|_| refuse("The draft was not understood."))?;
+        domain::drafts::check(&write).map_err(|why| refuse(&why))?;
+        w.append(&dir, &write, csm::now_ms()).map_err(|e| {
+            tracing::warn!(error = %e, "could not write the draft journal");
+            internal("Folio could not keep a safety copy of your typing.")
+        })?;
+        Ok(json!({ "seq": write.seq }))
+    }
+
+    /// Record an export Folio wrote (`document.exported`): format, the paper's version, the
+    /// file's name (never its folder), size and SHA-256. A failure to record is logged; the file
+    /// is written either way. The events go out with the next drain.
+    fn record_export(&self, document_id: &str, format: &str, path: &Path, bytes: &[u8]) {
+        use sha2::Digest;
+        // A reviewer's export is theirs, not the student's: nothing is written to the project.
+        if self.in_review() {
+            return;
+        }
+        let sha = sha2::Sha256::digest(bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>();
+        let file_name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let Ok(mut core) = self.core.lock() else {
+            return;
+        };
+        let cmd = CommandEnvelope::new(
+            domain::documents::EXPORT_WRITTEN,
+            core.open_project_id(),
+            json!({ "document_id": document_id, "format": format, "file_name": file_name, "bytes": bytes.len(), "sha256": sha }),
+        );
+        if let Err(e) = core.execute(&self.session, &cmd) {
+            tracing::warn!(error = %e.summary, "could not record an export");
+        }
     }
 
     fn project_conn(&self, id: Id<kinds::Project>) -> Result<rusqlite::Connection, ErrorEnvelope> {
@@ -1534,6 +1683,24 @@ impl CoreHost {
                 )
             }
             // Recompute the project's record (hash chain) and say where it breaks, if anywhere.
+            // Read before a project is open too: what the import dialog and the empty states list.
+            "import.types" => encode(assets::IMPORTABLE),
+            "session.review" => {
+                encode(json!({ "review": self.in_review(), "project_id": core.open_project_id() }))
+            }
+            "draft.pending" => {
+                let db = core.project_db().ok_or_else(no_project)?;
+                let pid = core.open_project_id().ok_or_else(no_project)?;
+                let id: Id<kinds::Document> = args["document_id"]
+                    .as_str()
+                    .and_then(|s| s.parse().ok())
+                    .ok_or_else(|| {
+                        ErrorEnvelope::new(ErrorCode::ValidationPayload, "Say which paper.", "query")
+                    })?;
+                let offer = domain::drafts::offer(db.conn(), &project::project_dir(&self.dirs.data, pid), id)
+                    .map_err(|_| internal("Could not read the draft journal."))?;
+                encode(offer.map(|(o, _, _)| o))
+            }
             "record.verify" => {
                 let db = core.project_db().ok_or_else(no_project)?;
                 let c = domain::audit::verify_chain(db.conn())
@@ -2022,6 +2189,135 @@ mod tests {
     fn in_project(mut c: Value, project: &str) -> Value {
         c["project_id"] = json!(project);
         c
+    }
+
+    #[test]
+    fn typing_is_journaled_offered_back_exports_are_recorded_and_review_changes_nothing() {
+        let (d, h) = host();
+        let (created, _) = h
+            .execute(command("project.create", json!({"name": "Essay"}), None, 0x40))
+            .expect("create");
+        let pid = created["id"].as_str().expect("id").to_string();
+        h.execute(command("project.open", json!({}), Some((&pid, None)), 0x41))
+            .expect("open");
+        let (doc, _) = h
+            .execute(in_project(
+                command("document.create", json!({"name": "Essay"}), None, 0x42),
+                &pid,
+            ))
+            .expect("doc");
+        let did = doc["summary"]["id"].as_str().expect("id").to_string();
+        let seg = "seg_01a1cdcbf7cb7a478afc86e0dc7f7ca1";
+        let para = |t: &str| json!({ "type": "paragraph", "attrs": { "segmentId": seg }, "content": [{ "type": "text", "text": t }] });
+        let (saved, _) = h
+            .execute(in_project(
+                command(
+                    "document.save",
+                    json!({ "body": { "type": "doc", "content": [para("Saved.")] }, "origins": [] }),
+                    Some((&did, Some(1))),
+                    0x43,
+                ),
+                &pid,
+            ))
+            .expect("save");
+        assert_eq!(saved["summary"]["revision"], 2);
+        // The editor journals words typed after the save; nothing is recorded for that.
+        let (_, ev) = h
+            .execute(in_project(
+                command(DRAFT_JOURNAL, json!({ "document_id": did, "base_revision": 2, "seq": 5, "blocks": [para("Saved. And typed after.")] }), None, 0x44),
+                &pid,
+            ))
+            .expect("journaled");
+        assert!(ev.is_empty());
+        let offer = h
+            .query("draft.pending", &json!({ "document_id": did }))
+            .expect("pending");
+        assert_eq!(offer["words_added"], 3);
+        // A malformed write is refused.
+        assert!(h
+            .execute(in_project(command(DRAFT_JOURNAL, json!({ "document_id": did, "base_revision": 2, "seq": 6, "blocks": [{ "type": "paragraph" }] }), None, 0x45), &pid))
+            .is_err());
+        let (rec, ev) = h
+            .execute(in_project(
+                command("document.recover_draft", json!({}), Some((&did, Some(2))), 0x46),
+                &pid,
+            ))
+            .expect("recovered");
+        assert_eq!(rec["summary"]["revision"], 3);
+        assert!(ev
+            .iter()
+            .any(|e| e.event.event_type == "document.draft_recovered"));
+        assert_eq!(
+            h.query("draft.pending", &json!({ "document_id": did }))
+                .expect("none"),
+            Value::Null
+        );
+
+        // An export is written and recorded with the file's name only.
+        let out = d.path().join("Essay.txt");
+        h.export_document_to(&did, export::Format::Text, &out)
+            .expect("export");
+        let exported = h
+            .drain()
+            .into_iter()
+            .find(|e| e.event.event_type == "document.exported")
+            .expect("recorded");
+        assert_eq!(exported.event.payload["file_name"], "Essay.txt");
+        assert_eq!(exported.event.payload["revision"], 3);
+        assert_eq!(exported.event.payload["sha256"].as_str().map(str::len), Some(64));
+        assert!(!exported
+            .event
+            .payload
+            .to_string()
+            .contains(&d.path().to_string_lossy().into_owned()));
+
+        // Opened for review: nothing can be changed, and nothing is recorded.
+        let before = h.query("record.verify", &Value::Null).expect("verify")["events"].clone();
+        h.execute(command(CLOSE_PROJECT, json!({}), None, 0x47))
+            .expect("close");
+        h.execute(command(REVIEW_PROJECT, json!({}), Some((&pid, None)), 0x48))
+            .expect("review");
+        assert_eq!(
+            h.query("session.review", &Value::Null).expect("r")["review"],
+            true
+        );
+        let refused = h
+            .execute(in_project(
+                command(
+                    "document.save",
+                    json!({ "body": { "type": "doc", "content": [] }, "origins": [] }),
+                    Some((&did, Some(3))),
+                    0x49,
+                ),
+                &pid,
+            ))
+            .expect_err("read-only");
+        assert!(refused.summary.contains("open for review"));
+        assert!(h
+            .execute(in_project(
+                command(
+                    DRAFT_JOURNAL,
+                    json!({ "document_id": did, "base_revision": 3, "seq": 7, "blocks": [] }),
+                    None,
+                    0x4a
+                ),
+                &pid
+            ))
+            .is_err());
+        assert!(h.import_paths(vec![out.clone()]).is_err());
+        h.export_document_to(&did, export::Format::Text, &d.path().join("Review.txt"))
+            .expect("reviewer export");
+        assert_eq!(
+            h.query("record.verify", &Value::Null).expect("verify")["events"],
+            before
+        );
+        // Opening normally ends review.
+        h.execute(command("project.open", json!({}), Some((&pid, None)), 0x4b))
+            .expect("open");
+        assert_eq!(
+            h.query("session.review", &Value::Null).expect("r")["review"],
+            false
+        );
     }
 
     #[test]

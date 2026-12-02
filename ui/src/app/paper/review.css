@@ -62,3 +62,5 @@
 .fo-oldfig-v { white-space: pre-wrap; }
 .fo-oldfig-note { color: var(--fo-ink-soft); }
 .fo-oldfig-error { color: var(--fo-danger); }
+.fo-draft p { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.fo-draft-preview { margin: 4px 0 8px; padding: 4px 10px; border-left: 3px solid var(--fo-line); font-family: var(--fo-font-serif); color: var(--fo-ink); }

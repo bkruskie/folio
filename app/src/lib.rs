@@ -301,12 +301,10 @@ fn import_dialog(app: tauri::AppHandle) {
     app.dialog()
         .file()
         .set_title("Import files into this project")
+        // Made from the one list of importable types (`assets::IMPORTABLE`).
         .add_filter(
             "Papers, pages, pictures and reference files",
-            &[
-                "pdf", "docx", "pptx", "xlsx", "epub", "html", "htm", "xhtml", "txt", "md", "markdown",
-                "csv", "tsv", "tex", "json", "png", "jpg", "jpeg", "webp", "bib", "bibtex", "ris",
-            ],
+            &domain::assets::importable_extensions(),
         )
         .pick_files(move |picked| {
             let paths: Vec<std::path::PathBuf> = picked
@@ -677,6 +675,8 @@ fn export_document_dialog(
                 }
                 Err(e) => json!({ "ok": false, "summary": e.summary }),
             };
+            // The export is in the record (`document.exported`): its event goes to the window.
+            emit_all(&handle, host.drain());
             let _ = handle.emit(DOCUMENT_EXPORTED, said);
         });
     Ok(())

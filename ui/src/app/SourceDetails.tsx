@@ -43,6 +43,7 @@ export const KINDS: { kind: SourceKind; label: string }[] = [
   { kind: "web_page", label: "Web page" },
   { kind: "image", label: "Image, chart or figure" },
   { kind: "personal", label: "Your own notes or interview" },
+  { kind: "social_post", label: "Social-media post" },
   { kind: "other", label: "Something else" },
 ];
 export const kindLabel = (k: SourceKind): string => KINDS.find((x) => x.kind === k)?.label ?? k;
@@ -57,18 +58,19 @@ export const FIELDS_BY_KIND: Record<SourceKind, FieldName[]> = {
   web_page: ["authors", "issued", "title", "container_title", "url", "retrieved"],
   image: ["authors", "issued", "title", "publisher", "container_title", "url", "retrieved"],
   personal: ["authors", "issued", "title"],
+  social_post: ["handle", "authors", "issued", "title", "container_title", "url", "retrieved"],
   other: ["authors", "issued", "title", "container_title", "publisher", "volume", "issue", "pages", "doi", "isbn", "url", "retrieved"],
 };
-const ALL_FIELDS: FieldName[] = ["authors", "issued", "title", "container_title", "publisher", "volume", "issue", "pages", "doi", "isbn", "url", "retrieved"];
+const ALL_FIELDS: FieldName[] = ["authors", "issued", "title", "container_title", "publisher", "volume", "issue", "pages", "doi", "isbn", "url", "retrieved", "handle"];
 
 /** A field's name for this kind of source, as a student would call it. */
 export function fieldLabel(kind: SourceKind, f: FieldName): string {
   switch (f) {
-    case "authors": return kind === "image" ? "Creators" : kind === "personal" ? "Who (you or the person you spoke to)" : "Authors";
-    case "issued": return kind === "personal" ? "Date" : "Publication date";
-    case "title": return kind === "book_chapter" ? "Chapter title" : kind === "personal" ? "What it is" : "Title";
+    case "authors": return kind === "image" ? "Creators" : kind === "personal" ? "Who (you or the person you spoke to)" : kind === "social_post" ? "Name of the person or group (if known)" : "Authors";
+    case "issued": return kind === "personal" ? "Date" : kind === "social_post" ? "Date posted" : "Publication date";
+    case "title": return kind === "book_chapter" ? "Chapter title" : kind === "personal" ? "What it is" : kind === "social_post" ? "The post's words (the first 20 are used)" : "Title";
     case "container_title":
-      return kind === "journal_article" ? "Journal" : kind === "book_chapter" ? "Book title" : kind === "web_page" ? "Website name" : kind === "image" ? "Where it appeared" : "Journal, book or site name";
+      return kind === "social_post" ? "Platform (X, Instagram, TikTok…)" : kind === "journal_article" ? "Journal" : kind === "book_chapter" ? "Book title" : kind === "web_page" ? "Website name" : kind === "image" ? "Where it appeared" : "Journal, book or site name";
     case "publisher": return kind === "report" ? "Publisher or organisation" : kind === "image" ? "Published by" : "Publisher";
     case "volume": return "Volume";
     case "issue": return "Issue";
@@ -76,13 +78,14 @@ export function fieldLabel(kind: SourceKind, f: FieldName): string {
     case "doi": return "DOI";
     case "isbn": return "ISBN";
     case "url": return "Web address";
-    case "retrieved": return "Date retrieved";
+    case "retrieved": return kind === "social_post" ? "Date captured" : "Date retrieved";
+    case "handle": return "Account handle (@name)";
   }
 }
 
 const HINT: Partial<Record<FieldName, string>> = {
   issued: "YYYY, YYYY-MM or YYYY-MM-DD", pages: "e.g. 112-138", doi: "10.xxxx/…", isbn: "10 or 13 digits",
-  url: "https://…", retrieved: "YYYY-MM-DD",
+  url: "https://…", retrieved: "YYYY-MM-DD", handle: "@name",
 };
 
 const ORIGIN_BADGE: Record<FieldOrigin, BadgeKind> = { file: "fromFile", fetched: "fromFile", typed: "typed", assistant: "ai" };
@@ -97,8 +100,10 @@ export function citationStyleOf(d: DocumentStyle | null | undefined): CitationSt
 
 /** The details as they would be saved: trimmed, empty as unknown, blank author rows left out. */
 export function cleanFields(f: SourceFields): SourceFields {
-  const t = (v: string | null) => (v == null || !v.trim() ? null : v.trim());
+  const t = (v: string | null | undefined) => (v == null || !v.trim() ? null : v.trim());
+  const handle = t(f.handle);
   return {
+    ...(handle ? { handle } : {}),
     title: t(f.title), issued: t(f.issued), container_title: t(f.container_title), publisher: t(f.publisher),
     volume: t(f.volume), issue: t(f.issue), pages: t(f.pages), doi: t(f.doi), isbn: t(f.isbn), url: t(f.url),
     retrieved: t(f.retrieved),

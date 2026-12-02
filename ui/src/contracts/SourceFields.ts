@@ -20,4 +20,8 @@ pages: string | null, doi: string | null, isbn: string | null, url: string | nul
 /**
  * When a web source was retrieved or captured (`YYYY-MM-DD`).
  */
-retrieved: string | null, };
+retrieved: string | null, 
+/**
+ * A social-media account's handle (`@name`), for posts.
+ */
+handle?: string, };

@@ -3,6 +3,7 @@ import type { FieldState } from "./FieldState";
 import type { Revision } from "./Revision";
 import type { SourceFields } from "./SourceFields";
 import type { SourceKind } from "./SourceKind";
+import type { SourceMark } from "./SourceMark";
 
 /**
  * A source in the project's registry.
@@ -23,4 +24,12 @@ missing: Array<string>,
 /**
  * Fields that have a value the student has not verified yet.
  */
-unverified: Array<string>, revision: Revision, created_at: number, updated_at: number, };
+unverified: Array<string>, 
+/**
+ * Cautions on this source (a social post is always user-generated).
+ */
+marks?: Array<SourceMark>, 
+/**
+ * Why the student marked it, in their words.
+ */
+mark_note?: string, revision: Revision, created_at: number, updated_at: number, };

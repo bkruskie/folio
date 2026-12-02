@@ -226,10 +226,10 @@ export function NextSteps(p: NextStepsProps) {
     { id: "originality", icon: ScanSearch, label: "Check originality", done: c.originality == null ? null : c.originality === "current",
       detail: c.originality == null ? (originality ? "Write something first" : "Not available here") : c.originality === "current" ? "Checked for the latest version" : c.originality === "stale" ? "The paper changed since: check again" : "Not checked yet",
       action: p.onOriginality ? { label: "Open the check", run: p.onOriginality } : undefined },
-    // Exports are ticked only when the record shows one (the first-export milestone); until the
-    // core records exports, this step says so instead of guessing either way.
-    { id: "export", icon: FileOutput, label: "Export", done: c.exported ? true : null,
-      detail: c.exported ? "Exported at least once" : "Not tracked yet: use File › Export in the paper",
+    // Every export Folio writes is in the record (`document.exported`); the step is ticked from
+    // the record's first-export milestone, never guessed.
+    { id: "export", icon: FileOutput, label: "Export", done: c.exported == null ? null : c.exported,
+      detail: c.exported == null ? (provenance ? "Checking…" : "Not available here") : c.exported ? "Exported at least once (in the record)" : "Not exported yet: use File › Export in the paper",
       action: { label: "Open the paper", run: p.onPaper } },
   ];
   const done = rows.filter((r) => r.done === true).length;

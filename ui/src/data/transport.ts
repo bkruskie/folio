@@ -148,6 +148,13 @@ export interface Queries extends ComputeQueries {
   "writing.settings": import("../contracts/WritingSettingsView").WritingSettingsView;
   "writing.rules": import("../contracts/WritingRuleInfo").WritingRuleInfo[];
   "writing.summary": import("../contracts/WritingSummary").WritingSummary;
+  // ADR-0052: the draft journal, importable types, review mode.
+  /** Words typed before Folio closed that the saved paper lacks, offered back; null when none. */
+  "draft.pending": import("../contracts/DraftOffer").DraftOffer | null;
+  /** Every file type Folio imports (one list in the core). */
+  "import.types": { label: string; extensions: string[]; media_type: string }[];
+  /** Whether the open project is open for review (read-only). */
+  "session.review": { review: boolean; project_id: string | null };
 }
 
 /** `models.doctor`: each check (ok / warn / fail / unknown) and what will and will not work. */
@@ -215,6 +222,7 @@ export interface QueryArgs {
   "originality.export": { document_id: string };
   "writing.settings": { document_id: string };
   "writing.rules": { document_id: string };
+  "draft.pending": { document_id: string };
   "reference.preview": { style: CitationStyle; kind: import("../contracts/SourceKind").SourceKind; fields: import("../contracts/SourceFields").SourceFields };
 }
 type ArgsFor<Q extends keyof Queries> = Q extends keyof QueryArgs ? [args: QueryArgs[Q]] : [];

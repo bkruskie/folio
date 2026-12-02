@@ -143,6 +143,12 @@ pub enum ChangeOrigin {
     Restored {
         #[ts(type = "number")]
         from_revision: u64,
+        /// Set when the text came back from the draft journal (words typed after the last save
+        /// and before Folio closed): when that journal entry was written. `from_revision` is then
+        /// the version the typing started from.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(type = "number", optional)]
+        draft_at: Option<TimestampMs>,
     },
 }
 
@@ -342,4 +348,54 @@ pub struct DocumentVersionView {
     pub at: TimestampMs,
     #[ts(type = "unknown")]
     pub body: serde_json::Value,
+}
+
+/// `draft.journal` (window, a session action, not a record): the paper as it is in the editor
+/// now, as the blocks that differ from the version it started from. Written to the project's
+/// draft journal within a fraction of a second of typing, so a crash loses almost nothing.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct DraftJournalWrite {
+    #[ts(type = "string")]
+    pub document_id: crate::Id<crate::kinds::Document>,
+    /// The saved version the editor's text is based on.
+    #[ts(type = "number")]
+    pub base_revision: u64,
+    /// Increases with every write from one editor; `draft.clear` names the last one saved.
+    #[ts(type = "number")]
+    pub seq: u64,
+    /// The order of the top-level blocks (segment ids) when it differs from the base version.
+    #[serde(default)]
+    pub order: Option<Vec<String>>,
+    /// Top-level blocks that differ from the base version (new or changed), whole.
+    #[serde(default)]
+    #[ts(type = "unknown[]")]
+    pub blocks: Vec<serde_json::Value>,
+    /// Where the unsaved changes came from, as the editor declared them (as in a save).
+    #[serde(default)]
+    pub origins: Vec<SegmentOriginReport>,
+}
+
+/// Words typed before Folio closed that the last save does not have (`draft.pending`). Offered
+/// to the student; never applied without them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct DraftOffer {
+    #[ts(type = "string")]
+    pub document_id: crate::Id<crate::kinds::Document>,
+    /// The saved version the journaled text started from.
+    #[ts(type = "number")]
+    pub base_revision: u64,
+    /// When the last journal entry was written.
+    #[ts(type = "number")]
+    pub journaled_at: TimestampMs,
+    /// Words the journal has that the saved paper does not (counted per passage).
+    pub words_added: u32,
+    /// Words the saved paper has that the journal no longer has.
+    pub words_removed: u32,
+    /// Passages that differ.
+    pub passages: u32,
+    /// The first changed passage as the journal has it (shortened), to show what comes back.
+    pub preview: String,
 }

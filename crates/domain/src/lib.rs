@@ -30,6 +30,7 @@ pub mod comments;
 pub mod compare;
 pub mod compute;
 pub mod documents;
+pub mod drafts;
 pub mod fileintel;
 pub mod layout;
 pub mod learning;
