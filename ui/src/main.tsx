@@ -11,6 +11,7 @@ import { provenanceFrom, type ProvenanceApi } from "./data/provenance.ts";
 import { captureFrom, type CaptureApi } from "./data/capture.ts";
 import { packagesFrom, type PackagesApi } from "./data/packages.ts";
 import { documentsFrom, type DocumentsApi } from "./data/documents.ts";
+import { computeFrom, setComputeApi } from "./data/compute.ts";
 import { citationsFrom, type CitationsApi } from "./data/citations.ts";
 import { assistantFrom, type AssistantApi } from "./data/assistant.ts";
 import { visionFrom, type VisionApi } from "./data/vision.ts";
@@ -48,6 +49,7 @@ if (core.kind === "connected") {
   capture = captureFrom(tauriTransport);
   packages = packagesFrom(tauriTransport);
   documents = documentsFrom(tauriTransport);
+  setComputeApi(computeFrom(tauriTransport));
   citations = citationsFrom(tauriTransport);
   assistant = assistantFrom(tauriTransport);
   vision = visionFrom(tauriTransport);

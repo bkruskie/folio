@@ -29,9 +29,11 @@ use crate::models::ModelRuntime;
 
 mod assist;
 mod capture_ingest;
+mod compute;
 mod glass;
 pub use assist::{ASSIST_STOP, MODELS_TEST};
 pub use capture_ingest::PAIRING_TTL;
+pub use compute::{Interpreter, CODE_RUN, CODE_STOP};
 pub use glass::{set_child, set_pdfium, READ_FIGURE};
 
 /// Event stream name for the app database. A project's stream is named by its project ID.
@@ -61,6 +63,7 @@ const HOST_ONLY: &[&str] = &[
     domain::capture::ENABLE,
     project::IMPORT_UNPACKED,
     project::PACKAGE_WRITTEN,
+    domain::compute::LAKE_SET,
 ];
 
 mod packages;
@@ -188,6 +191,7 @@ impl CoreHost {
         assistant::grant(&mut policy);
         domain::vision::grant(&mut policy);
         domain::annotations::grant(&mut policy);
+        domain::compute::grant(&mut policy);
         let mut core = Core::new(db, policy).with_data_root(&dirs.data);
         settings::register(&mut core);
         project::register(&mut core);
@@ -206,6 +210,7 @@ impl CoreHost {
         assistant::register(&mut core);
         domain::vision::register(&mut core);
         domain::annotations::register(&mut core);
+        domain::compute::register(&mut core);
         // Tidy anything a crash left half-made (never touches registered projects).
         match project::reconcile(core.app_db().conn(), &dirs.data) {
             Ok(r) if r != project::Reconciled::default() => tracing::warn!(
@@ -518,6 +523,9 @@ impl CoreHost {
             ));
         }
         if let Some(r) = self.vision_command(&cmd) {
+            return r;
+        }
+        if let Some(r) = self.compute_command(&cmd) {
             return r;
         }
         self.run(&cmd)
@@ -879,6 +887,9 @@ impl CoreHost {
                 export::Settings::from_json(&settings).citation_style(),
             )
             .map_err(|why| ErrorEnvelope::new(ErrorCode::ValidationPayload, why, "export"))?;
+            // Computed outputs print as what they show: a picture, a table or text (ADR-0044).
+            let (body, computed) = domain::compute::expand_outputs(conn, &body)
+                .map_err(|_| internal("Could not read the computed outputs."))?;
             let sources: Vec<cite::Source> = research::sources(conn)
                 .map_err(|_| internal("Could not read the sources."))?
                 .into_iter()
@@ -889,6 +900,9 @@ impl CoreHost {
                 })
                 .collect();
             let mut files = export::Assets::new();
+            for (key, media_type, bytes) in computed {
+                files.insert(key, export::Asset { media_type, bytes });
+            }
             let mut ids = Vec::new();
             let mut figures = Vec::new();
             image_ids(&body, &mut ids, &mut figures);
@@ -1009,6 +1023,9 @@ impl CoreHost {
             return r;
         }
         if let Some(r) = self.vision_query(name, args) {
+            return r;
+        }
+        if let Some(r) = self.compute_query(name, args) {
             return r;
         }
         let core = self.core.lock().map_err(|_| stopped())?;
