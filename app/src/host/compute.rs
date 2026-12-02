@@ -600,6 +600,19 @@ mod tests {
             expected_revision: None,
         });
         h.execute(serde_json::to_value(open).expect("j")).expect("open");
+        // Where this machine will not give a run its own network namespace (e.g. CI runners
+        // that restrict unprivileged user namespaces), strict isolation would refuse every run;
+        // turn it off so the rest of the behaviour is still tested (the record says "not isolated").
+        if !runtime::sandbox::isolation_supported() {
+            let mut off =
+                CommandEnvelope::new(settings::SET_NETWORK, None, json!({ "strict_isolation": false }));
+            off.target = Some(csm::Target {
+                record_id: "network".into(),
+                expected_revision: Some(csm::Revision(0)),
+            });
+            h.execute(serde_json::to_value(off).expect("j"))
+                .expect("isolation off");
+        }
         (d, h, id)
     }
 
@@ -671,7 +684,15 @@ mod tests {
             .expect("ran");
         assert_eq!(r["ended"], "exited:0");
         assert_eq!(r["interpreter_version"], "Fake 1.0");
-        assert_eq!(r["isolation"], "network_namespace");
+        let expected = if runtime::sandbox::isolation_supported() {
+            "network_namespace"
+        } else {
+            "none"
+        };
+        assert_eq!(
+            r["isolation"], expected,
+            "the record says whether the run was isolated"
+        );
         assert!(r["stdout"].as_str().expect("out").starts_with("print('hi')\n"));
         assert!(
             r["stderr"].as_str().expect("err").contains("/scratch/crn_"),
@@ -763,6 +784,10 @@ mod tests {
         let py = Path::new("/usr/local/bin/python3");
         if !py.exists() {
             eprintln!("python3 not installed: skipped");
+            return;
+        }
+        if !runtime::sandbox::isolation_supported() {
+            eprintln!("no network namespaces on this machine: the blocking can't be shown here");
             return;
         }
         let (_d, h, _) = host();
