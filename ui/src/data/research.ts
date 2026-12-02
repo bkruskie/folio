@@ -28,6 +28,10 @@ export interface ResearchApi {
   updateSource(projectId: string, s: SourceView, kind: SourceKind, fields: SourceFields, fromFile?: string[]): Promise<SourceView>;
   /** Mark fields checked against the original (or not checked again). Only the student does. */
   verifySource(projectId: string, s: SourceView, fields: string[], verified: boolean): Promise<SourceView>;
+  /** Set a source's cautions (user-generated, contested) with the student's reason (ADR-0052). */
+  markSource?(projectId: string, s: SourceView, marks: import("../contracts/SourceMark").SourceMark[], note: string | null): Promise<SourceView>;
+  /** After comparing OCR'd words with the picture: do they match? (ADR-0052) */
+  confirmOcr?(projectId: string, e: EvidenceView, matches: boolean): Promise<EvidenceView>;
   /** What the file itself says about its source, as suggestions; nothing is written. */
   detect(assetId: string): Promise<FileDetection>;
   /** Add one entry of an imported reference file as a source; fields kept exactly as the entry
@@ -83,6 +87,8 @@ export function researchFrom(t: CoreTransport): ResearchApi {
       run("source.update", p, { kind, fields, ...(fromFile?.length ? { from_file: fromFile } : {}) }, { record_id: s.id, expected_revision: s.revision }),
     verifySource: (p, s, fields, verified) =>
       run("source.verify", p, { fields, verified }, { record_id: s.id, expected_revision: s.revision }),
+    markSource: (p, s, marks, note) => run("source.mark", p, { marks, note }, { record_id: s.id, expected_revision: s.revision }),
+    confirmOcr: (p, e, matches) => run("evidence.confirm_ocr", p, { matches }, { record_id: e.id, expected_revision: e.revision }),
     detect: (assetId) => t.query("source.detect", { asset_id: assetId }),
     addReference: (p, kind, fields, assetId, index) =>
       run("source.create", p, { kind, fields, from_reference: { asset_id: assetId, index } }),

@@ -24,6 +24,11 @@ import type { WritingApi } from "../data/writing.ts";
 import { Paper } from "./paper/Paper.tsx";
 import { ProjectDetailsDialog } from "./ProjectDetails.tsx";
 import type { CitationsApi } from "../data/citations.ts";
+import { ReviewBanner } from "./ReviewBanner.tsx";
+import { ImportTypes } from "./ImportTypes.tsx";
+import { OcrBadge, OcrCompare } from "./OcrCompare.tsx";
+import { MoreMenu } from "./MoreMenu.tsx";
+import { FILTER_FROM, NO_QUERY, SourceFilter, filterSources, useSourceFacts, type SourceQuery } from "./SourceFilter.tsx";
 import { CitationCheck } from "./CitationCheck.tsx";
 import { ImportProblems } from "./ImportProblems.tsx";
 import { Originality } from "./Originality.tsx";
@@ -128,6 +133,9 @@ export function App({ projects, sources, research, provenance, capture, packages
   const [a11yOpen, setA11yOpen] = useState(false);
   const a11y = useA11y();
   const guide = useGuide();
+  const [sq, setSq] = useState<SourceQuery>(NO_QUERY);
+  const [review, setReview] = useState(false);
+  const [comparing, setComparing] = useState<EvidenceView | null>(null);
   const sourceList = useRef<HTMLUListElement>(null);
   const projectList = useRef<HTMLUListElement>(null);
   const sourceKeys = useRovingFocus(sourceList, ".fo-nav");
@@ -142,6 +150,7 @@ export function App({ projects, sources, research, provenance, capture, packages
     try {
       setList(await projects.list());
       setOpenId(await projects.current());
+      if (projects.reviewState) setReview((await projects.reviewState()).review);
     } catch (e) { fail(e); }
   }, [projects, fail]);
 
@@ -195,6 +204,10 @@ export function App({ projects, sources, research, provenance, capture, packages
   const openProject = async (id: string) => {
     if (!projects) return;
     try { await projects.open(id); setReading(null); await loadProjects(); } catch (e) { fail(e); }
+  };
+  const reviewProject = async (id: string) => {
+    if (!projects?.review) return;
+    try { await projects.review(id); setReading(null); await loadProjects(); } catch (e) { fail(e); }
   };
   const close = async () => {
     if (!projects) return;
@@ -286,6 +299,8 @@ export function App({ projects, sources, research, provenance, capture, packages
   );
   const topTools = { onPalette: () => setPaletteOpen(true), onKeys: () => setKeysOpen(true), onA11y: () => setA11yOpen(true) };
 
+  const sourceFacts = useSourceFacts(research, provenance, citations, openId, record?.events ?? 0, assets.length >= FILTER_FROM, evidence);
+  const shownAssets = sourceFacts ? filterSources(assets, sourceFacts, sq) : assets;
   if (unavailable || !projects) {
     return (
       <div className="shell fo-app">
@@ -303,6 +318,10 @@ export function App({ projects, sources, research, provenance, capture, packages
       <TopBar project={open} capture={capture} packages={packages} onImport={importFiles} {...topTools} />
       {problem ? <div className="fo-banner" role="alert"><OctagonAlert size={16} aria-hidden="true" /><span>{problem}</span> <button className="fo-link" onClick={() => setProblem(null)}>Dismiss</button></div> : null}
       {notice ? <div className="fo-banner fo-banner--ok" role="status"><CircleCheck size={16} aria-hidden="true" /><span>{notice}</span> <button className="fo-link" onClick={() => setNotice(null)}>Dismiss</button></div> : null}
+      {comparing && vision && research?.confirmOcr && openId ? <OcrCompare e={comparing} onClose={() => setComparing(null)}
+        picture={() => { const a = assets.find((x) => x.id === comparing.asset_id); return a?.media_type.startsWith("image/") ? vision.image(a.id) : vision.pageImage(comparing.asset_id ?? "", comparing.locator?.page ?? 1); }}
+        onAnswer={async (m) => { await research.confirmOcr!(openId, comparing, m); await loadProject(); }} /> : null}
+      {review && open ? <ReviewBanner research={research} onOpenNormally={() => void openProject(open.id)} onClose={() => void close()} /> : null}
       <div className="fo-body">
         <nav className="fo-left" id="fo-left" aria-label="Project">
           {open ? (
@@ -330,11 +349,13 @@ export function App({ projects, sources, research, provenance, capture, packages
               {sources ? <ImportProblems api={sources} projectId={open.id} /> : null}
               {assets.length === 0 ? (
                 <EmptyState icon={FileUp} title="No sources yet" action={importFiles ? { label: "Import files", onClick: importFiles, icon: FileUp } : undefined}>
-                  <p>Bring in the files you will read and cite: PDF, Word, web pages, pictures, text, Markdown, BibTeX. Folio keeps each one exactly as it is.</p>
+                  <p>Bring in the files you will read and cite. Folio keeps each one exactly as it is.</p>
+                  <ImportTypes api={sources} />
                 </EmptyState>
               ) : null}
+              {sourceFacts ? <SourceFilter q={sq} onChange={setSq} shown={shownAssets.length} total={assets.length} citedKnown={!!sourceFacts.cited} /> : null}
               <ul className="fo-list" ref={sourceList} onKeyDown={sourceKeys} aria-label="Sources">
-                {assets.map((a) => (
+                {shownAssets.map((a) => (
                   <li key={a.id}>
                     <button className="fo-nav" aria-current={reading?.asset.id === a.id ? "true" : undefined} onClick={() => void read(a)} title={a.name}>
                       <span id={`fo-asset-${a.id}`} className="fo-nav-name">{a.name}</span>
@@ -357,7 +378,8 @@ export function App({ projects, sources, research, provenance, capture, packages
               ) : null}
               <ul className="fo-list" ref={projectList} onKeyDown={projectKeys} aria-label="Projects">
                 {list.filter((p) => p.status === "active").map((p) => (
-                  <li key={p.id}><button className="fo-nav" onClick={() => void openProject(p.id)} title={p.name}><span className="fo-nav-name">{p.name}</span></button></li>
+                  <li key={p.id} className="fo-project-item"><button className="fo-nav" onClick={() => void openProject(p.id)} title={p.name}><span className="fo-nav-name">{p.name}</span></button>
+                    {projects.review ? <MoreMenu label={`More for ${p.name}`} items={[{ label: "Open for review (read-only)", onSelect: () => void reviewProject(p.id) }]} /> : null}</li>
                 ))}
               </ul>
               <form className="fo-new" onSubmit={(e) => { e.preventDefault(); void create(); }}>
@@ -397,7 +419,7 @@ export function App({ projects, sources, research, provenance, capture, packages
                   <p>Each project keeps its own sources, evidence and record.</p>
                 </EmptyState> : null}
               </div>
-            : documents && centerTab === "paper" ? <Paper api={documents} projectId={open.id} evidence={evidence} claims={claims} onProblem={fail} writing={writing}
+            : documents && centerTab === "paper" ? <Paper readOnly={review} api={documents} projectId={open.id} evidence={evidence} claims={claims} onProblem={fail} writing={writing}
                 references={citations ? (s) => citations.references(s === "chicago17" ? "chicago17_author_date" : s, true) : undefined} />
             : !reading ? <div className="fo-empty">
                 <EmptyState icon={BookOpenText} title={assets.length ? "Choose a source to read it" : "No sources to read yet"}
@@ -439,11 +461,13 @@ export function App({ projects, sources, research, provenance, capture, packages
                   <div className="fo-ev-words" data-folio-source={`evidence:${e.id}`}>{e.kind === "observation" ? e.text : `“${e.text}”`}</div>
                   <div className="fo-ev-meta">
                     <Badge kind="info" icon={KIND_ICON[e.kind]}>{KIND_WORD[e.kind]}</Badge>
-                    {e.quote_check === "found" ? <Badge kind="found">Found word for word</Badge> : null}
+                    {e.quote_check === "found" && !e.ocr ? <Badge kind="found">Found word for word</Badge> : null}
+                    <OcrBadge e={e} />
                     {e.quote_check === "not_found" ? <Badge kind="notFound">Not in the source</Badge> : null}
                     {e.state !== "accepted" ? <Badge kind={e.state === "proposed" ? "waiting" : "rejected"}>{e.state === "proposed" ? "Waiting for you" : "Rejected"}</Badge> : null}
                     {e.author.type === "assistant" ? <Badge kind="ai">Assistant</Badge> : null}
                   </div>
+                  {e.ocr === "unconfirmed" && vision && research?.confirmOcr && !review ? <button className="fo-link" onClick={() => setComparing(e)}>Compare with the picture</button> : null}
                   {e.kind !== "observation" ? <div className="fo-muted">{placeOf(e)}{e.author.type === "assistant" ? " · proposed by the assistant" : e.author.type === "capture" ? " · selected in your browser" : ""}</div> : null}
                 </li>
               ))}

@@ -26,6 +26,7 @@ import type { ResearchApi } from "../data/research.ts";
 import { failureText } from "../data/transport.ts";
 import { MoreMenu } from "./MoreMenu.tsx";
 import "./sourcedetails.css";
+import { SourceMarks } from "./SourceMarks.tsx";
 
 export type FieldName = keyof SourceFields;
 type TextField = Exclude<FieldName, "authors">;
@@ -146,7 +147,7 @@ const authorsWord = (a: Author[]) => a.map((x) => (x.given ? `${x.family}, ${x.g
 
 export function SourceDetails({ api, projectId, asset, style: initialStyle, onClose, onProblem }: {
   api: Pick<ResearchApi, "sources" | "createSource" | "updateSource" | "verifySource" | "detect" | "previewReference" | "watch">
-    & Partial<Pick<ResearchApi, "lookAgain" | "sourceHistory" | "addReference">>;
+    & Partial<Pick<ResearchApi, "lookAgain" | "sourceHistory" | "addReference" | "markSource">>;
   projectId: string;
   asset: AssetSummary;
   /** The project's citation style (from the assignment), if stated. */
@@ -304,6 +305,9 @@ export function SourceDetails({ api, projectId, asset, style: initialStyle, onCl
         <button type="button" className="fo-link" onClick={onClose}>Close</button>
       </div>
       {!loaded ? <p className="fo-muted">Loading…</p> : <>
+        {saved && api.markSource ? <SourceMarks source={saved} onSave={async (m, n) => {
+          try { adopt(await api.markSource!(projectId, saved, m, n)); } catch (e) { setError(failureText(e)); }
+        }} /> : null}
         <p className="fo-muted">
           {saved ? "What a reference to this file needs. Check each detail against the original and mark it verified." : "No source details yet. Folio does not guess them: type what the original says, or use what Folio found in the file."}
         </p>

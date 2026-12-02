@@ -66,9 +66,23 @@ export interface PaperProps {
   references?: ((style: DocumentSettings["style"]) => Promise<ReferenceEntry[]>) | undefined;
   /** Folio's writing check (desktop); absent in the browser preview. */
   writing?: WritingApi | null | undefined;
+  /** Review mode (ADR-0052): the paper is shown, never changed. */
+  readOnly?: boolean | undefined;
 }
 
 let lastView: View = { print: true, zoom: 1, ruler: true };
+
+/** Arrow keys, Home and End move between the paper tabs and open them (the tab pattern). */
+export function paperTabKeys(e: React.KeyboardEvent<HTMLElement>) {
+  if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+  const tabs = [...e.currentTarget.querySelectorAll<HTMLButtonElement>("[role=tab]")];
+  if (!tabs.length) return;
+  const at = tabs.findIndex((t) => t === document.activeElement);
+  e.preventDefault();
+  const next = e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1 : (Math.max(at, 0) + (e.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
+  tabs[next]!.focus();
+  tabs[next]!.click();
+}
 
 /** Editor extensions: the core's contract and nothing else (code blocks and equations are Folio's own, ADR-0049). */
 export function paperExtensions() {
@@ -87,7 +101,7 @@ export function paperExtensions() {
   ];
 }
 
-export function Paper({ api, projectId, evidence, claims, onProblem, references, writing }: PaperProps) {
+export function Paper({ api, projectId, evidence, claims, onProblem, references, writing, readOnly }: PaperProps) {
   const [docs, setDocs] = useState<DocumentSummary[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [view, setView] = useState<DocumentView | null>(null);
@@ -175,23 +189,23 @@ export function Paper({ api, projectId, evidence, claims, onProblem, references,
     <div className="fo-paper-wrap">
       <div className="fo-tabs">
         {/* Only the paper tabs are in the tab list (a tab list may hold nothing but tabs). */}
-        <div className="fo-tabs-list" role="tablist" aria-label="Papers in this project">
+        <div className="fo-tabs-list" role="tablist" aria-label="Papers in this project" onKeyDown={paperTabKeys}>
         {docs.map((d) => renaming === d.id ? (
           <input key={d.id} className="fo-tab-rename" aria-label="Paper name" defaultValue={d.name} autoFocus maxLength={200}
             onBlur={(e) => void rename(d, e.currentTarget.value)}
             onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") setRenaming(null); }} />
         ) : (
-          <button key={d.id} role="tab" className="fo-tab" aria-selected={d.id === activeId}
-            onClick={() => void switchTo(d.id)} onDoubleClick={() => setRenaming(d.id)} title="Double-click to rename">
+          <button key={d.id} role="tab" className="fo-tab" aria-selected={d.id === activeId} tabIndex={d.id === activeId || (!activeId && d === docs[0]) ? 0 : -1}
+            onClick={() => void switchTo(d.id)} onDoubleClick={() => { if (!readOnly) setRenaming(d.id); }} title={readOnly ? d.name : "Double-click to rename"}>
             {d.name}
           </button>
         ))}
         </div>
-        <button className="fo-tab fo-tab-new" onClick={() => void create()}>+ New paper</button>
+        {readOnly ? null : <button className="fo-tab fo-tab-new" onClick={() => void create()}>+ New paper</button>}
         <span className="fo-grow" />
         {api.unarchive && archived.length ? <MoreMenu label={`Archived papers (${archived.length})`}
           items={archived.map((d) => ({ label: `Bring back “${d.name}”`, onSelect: () => void bringBack(d) }))} /> : null}
-        {view ? <>
+        {view && !readOnly ? <>
           <button className="fo-link" onClick={() => setRenaming(view.summary.id)}>Rename</button>
           <button className="fo-link" onClick={() => setConfirmArchive(view.summary)}>Archive…</button>
         </> : null}
@@ -216,15 +230,15 @@ export function Paper({ api, projectId, evidence, claims, onProblem, references,
       ) : !view ? <div className="fo-empty"><p>Opening…</p></div> : (
         <PaperEditor key={`${view.summary.id}:${view.summary.revision}`}
           api={api} projectId={projectId} view={view} evidence={evidence} claims={claims} writing={writing} focus={fresh === view.summary.id}
-          onSaved={saved} onProblem={onProblem} flushRef={flushRef} references={references}
+          onSaved={saved} onProblem={onProblem} flushRef={flushRef} references={references} readOnly={readOnly}
           onReplaced={(v) => { saved(v.summary); setView(v); }} />
       )}
     </div>
   );
 }
 
-function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProblem, flushRef, onReplaced, references, writing, focus }: {
-  focus?: boolean;
+function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProblem, flushRef, onReplaced, references, writing, focus, readOnly }: {
+  focus?: boolean; readOnly?: boolean | undefined;
   api: DocumentsApi; projectId: string; view: DocumentView; evidence: EvidenceView[]; claims: ClaimView[]; writing?: WritingApi | null | undefined;
   references?: PaperProps["references"];
   onSaved: (s: DocumentSummary) => void; onProblem: (e: unknown) => void;
@@ -271,7 +285,8 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
 
   const editor = useEditor({
     extensions: paperExtensions(),
-    autofocus: focus ? "end" : false,
+    editable: !readOnly,
+    autofocus: focus && !readOnly ? "end" : false,
     content: (view.body as { content?: unknown[] }).content?.length ? (view.body as JSONContent) : null,
     editorProps: { attributes: { class: "fo-prose", "aria-label": `${view.summary.name}, paper text`, spellcheck: "true" } },
     onUpdate: ({ transaction }) => { if (!transaction.getMeta("folioIds")) { saver.changed(); journalRef.current?.changed(); } },
@@ -288,7 +303,7 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
   // The draft journal (ADR-0052): typing is kept on disk within a quarter second. Words a crash
   // left in the journal are offered back first; the journal starts once the student has answered.
   useEffect(() => {
-    if (!api.journal || !api.clearDraft) return;
+    if (!api.journal || !api.clearDraft || readOnly) return;
     const savedIds = new Set(((view.body as { content?: { attrs?: { segmentId?: string } }[] }).content ?? []).map((b) => b.attrs?.segmentId ?? ""));
     const j = new DraftJournal(view.summary.id, view.summary.revision, editor.state.doc, savedIds,
       (w) => api.journal!(projectId, w), (n) => api.clearDraft!(projectId, view.summary.id, n),
@@ -299,7 +314,7 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
     if (api.draftPending) api.draftPending(view.summary.id).then((o) => { if (!live) return; if (o) setOffer(o); else start(); }, start);
     else start();
     return () => { live = false; j.dispose(); journalRef.current = null; };
-  }, [api, editor, projectId, view.summary.id, view.summary.revision, view.body]);
+  }, [api, editor, projectId, view.summary.id, view.summary.revision, view.body, readOnly]);
   const recoverDraft = async () => {
     if (!api.recoverDraft) return;
     try { await saver.flush(); onReplaced(await api.recoverDraft(projectId, summary.current)); setOffer(null); } catch (e) { onProblem(e); }

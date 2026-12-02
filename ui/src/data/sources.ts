@@ -10,6 +10,8 @@ import { subscription, type CoreTransport, type Subscription } from "./transport
 
 export interface SourcesApi {
   list(): Promise<AssetSummary[]>;
+  /** Every type Folio imports, from the core's one list (`assets::IMPORTABLE`). */
+  importTypes?(): Promise<{ label: string; extensions: string[]; media_type: string }[]>;
   text(assetId: string): Promise<AssetText>;
   tasks(): Promise<TaskSummary[]>;
   search(text: string): Promise<SearchResults>;
@@ -32,6 +34,7 @@ export function sourcesFrom(t: CoreTransport): SourcesApi {
     t.execute(makeCommand(type, null, payload, target));
   return {
     list: () => t.query("assets.list"),
+    importTypes: () => t.query("import.types"),
     text: (asset_id) => t.query("asset.text", { asset_id }),
     tasks: () => t.query("tasks.list"),
     search: (text) => t.query("search.query", { text }),
