@@ -148,11 +148,16 @@ fn a_killed_child_is_restarted_and_stop_ends_it() {
     s.kill_current();
     // A loaded machine (Windows CI) can take seconds to reap the killed child and start the
     // next one: wait for the replacement itself, and say what the supervisor saw if it never came.
+    // Read the pid once per look: reading it twice can see the old one, then none (killed), and
+    // stop waiting too early.
     let t = Instant::now();
-    while (s.pid().is_none() || s.pid() == Some(first)) && t.elapsed() < Duration::from_secs(30) {
+    let now = loop {
+        let p = s.pid();
+        if (p.is_some() && p != Some(first)) || t.elapsed() >= Duration::from_secs(30) {
+            break p;
+        }
         std::thread::sleep(Duration::from_millis(5));
-    }
-    let now = s.pid();
+    };
     assert!(
         now.is_some() && now != Some(first),
         "a new process replaced the killed one: pid {now:?} (was {first}), state {:?}, starts {}, after {:?}",
