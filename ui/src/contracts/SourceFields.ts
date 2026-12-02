@@ -20,4 +20,8 @@ pages: string | null, doi: string | null, isbn: string | null, url: string | nul
 /**
  * When a web source was retrieved or captured (`YYYY-MM-DD`).
  */
-retrieved: string | null, };
+retrieved: string | null, 
+/**
+ * Edition, version or revision of the work ("11th ed.", "3.1", "revision of 2026-11-01").
+ */
+edition?: string, };

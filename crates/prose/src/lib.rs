@@ -17,6 +17,7 @@
 //! student applies them.
 
 mod catalog;
+pub mod context;
 #[cfg(feature = "harper")]
 mod deep;
 mod document;

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-reference-cite"
+description = "Enables the reference_cite command without any pre-configured scope."
+commands.allow = ["reference_cite"]
+
+[[permission]]
+identifier = "deny-reference-cite"
+description = "Denies the reference_cite command without any pre-configured scope."
+commands.deny = ["reference_cite"]

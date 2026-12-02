@@ -1236,7 +1236,9 @@ fn csl_kind(t: &str) -> SourceKind {
             SourceKind::JournalArticle
         }
         "book" | "thesis" => SourceKind::Book,
-        "chapter" | "entry-encyclopedia" | "entry-dictionary" => SourceKind::BookChapter,
+        "chapter" => SourceKind::BookChapter,
+        "entry-dictionary" => SourceKind::DictionaryEntry,
+        "entry-encyclopedia" => SourceKind::EncyclopediaEntry,
         "report" => SourceKind::Report,
         "webpage" | "post-weblog" | "post" => SourceKind::WebPage,
         "graphic" | "figure" | "map" => SourceKind::Image,
@@ -1285,6 +1287,7 @@ fn csl_entry(o: &serde_json::Value, n: usize) -> Option<RefEntry> {
         url: s("URL"),
         issued: o.get("issued").and_then(csl_date),
         retrieved: o.get("accessed").and_then(csl_date).filter(|d| d.len() == 10),
+        edition: s("edition"),
         ..Default::default()
     };
     if let Some(a) = o.get("author").and_then(|a| a.as_array()) {
@@ -1632,6 +1635,7 @@ fn bibtex(out: &mut FileDetails, src: &str) {
             issue: plain("number").or_else(|| plain("issue")),
             pages: plain("pages").map(|p| p.replace(['–', '—'], "-")),
             url: plain("url"),
+            edition: plain("edition"),
             ..Default::default()
         };
         if let Some(d) = get("doi") {
@@ -1681,6 +1685,8 @@ fn ris_kind(t: &str) -> SourceKind {
         "JOUR" | "JFULL" | "MGZN" | "NEWS" | "EJOUR" | "CPAPER" => SourceKind::JournalArticle,
         "BOOK" | "EBOOK" | "THES" | "EDBOOK" => SourceKind::Book,
         "CHAP" | "ECHAP" => SourceKind::BookChapter,
+        "DICT" => SourceKind::DictionaryEntry,
+        "ENCYC" => SourceKind::EncyclopediaEntry,
         "RPRT" | "GOVDOC" => SourceKind::Report,
         "ELEC" | "WEB" | "BLOG" => SourceKind::WebPage,
         "ART" | "FIGURE" | "MAP" => SourceKind::Image,
@@ -1768,6 +1774,7 @@ fn ris(out: &mut FileDetails, src: &str) {
             retrieved: one(&["Y2"])
                 .and_then(|d| iso_date(&d.replace('/', "-")))
                 .filter(|d| d.len() == 10),
+            edition: one(&["ET"]),
         };
         out.references.push(RefEntry {
             kind: ris_kind(&ty),

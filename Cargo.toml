@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/csm", "crates/storage", "crates/obs", "crates/runtime", "crates/extractor", "crates/inference", "crates/domain", "crates/cite", "crates/export", "crates/prose", "crates/math", "app"]
+members = ["crates/csm", "crates/storage", "crates/obs", "crates/runtime", "crates/extractor", "crates/inference", "crates/domain", "crates/cite", "crates/export", "crates/prose", "crates/math", "crates/reference", "app"]
 exclude = ["spikes"]
 
 [workspace.package]
@@ -93,5 +93,19 @@ debug = false
 opt-level = 3
 debug = false
 [profile.dev.package.rayon-core]
+opt-level = 3
+debug = false
+# The Reference panel's data (WordNet, xz) and ZIM clusters (xz, zstd) decompress at realistic
+# speed in debug builds and tests too.
+[profile.dev.package.lzma-rs]
+opt-level = 3
+debug = false
+[profile.dev.package.ruzstd]
+opt-level = 3
+debug = false
+[profile.dev.package.md-5]
+opt-level = 3
+debug = false
+[profile.dev.package.reference]
 opt-level = 3
 debug = false

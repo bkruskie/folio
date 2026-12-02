@@ -47,8 +47,10 @@ import { mathCodeExtensions, mathStorage } from "./mathcode.ts";
 import { MathCodeTools } from "./MathCodeViews.tsx";
 import "./mathcode.css";
 import "./review.css";
+import { referenceApi, setCurrentPaper } from "../../data/reference.ts";
+import { SynonymsPanel } from "../reference/Synonyms.tsx";
 
-type Panel = "history" | "versions" | "comments" | "compare" | "writing";
+type Panel = "history" | "versions" | "comments" | "compare" | "writing" | "synonyms";
 let lastPanel: Panel | null = "history";
 
 export interface PaperProps {
@@ -275,6 +277,14 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
   });
   editorRef.current = editor;
   const check = useWritingCheck(editor, writing, projectId, view.summary.id, useCallback(() => setPanel("writing"), []));
+  useEffect(() => { setCurrentPaper(view.summary.id); return () => setCurrentPaper(null); }, [view.summary.id]);
+  // Shift+F7 opens the thesaurus for the selected word (as in other word processors).
+  useEffect(() => {
+    const dom = editor.view.dom as HTMLElement;
+    const key = (e: KeyboardEvent) => { if (e.key === "F7" && e.shiftKey && referenceApi()) { e.preventDefault(); setPanel("synonyms"); } };
+    dom.addEventListener("keydown", key);
+    return () => dom.removeEventListener("keydown", key);
+  }, [editor]);
 
   // While this paper is open, the Assistant panel may put an accepted suggestion into it — only
   // when the student clicks "Insert into paper" there.
@@ -422,6 +432,7 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
         {panel === "versions" ? <Versions api={api} documentId={view.summary.id} revision={revision} onRestore={restore} /> : null}
         {panel === "comments" ? <CommentsPanel api={api} projectId={projectId} documentId={view.summary.id} editor={editor} refresh={revision * 1000 + commentsKey} onProblem={onProblem} /> : null}
         {panel === "writing" && writing ? <WritingPanel editor={editor} api={writing} check={check} projectId={projectId} documentId={view.summary.id} segment={segment} onProblem={onProblem} /> : null}
+        {panel === "synonyms" && referenceApi() ? <SynonymsPanel editor={editor} api={referenceApi()!} /> : null}
         {panel === "compare" ? <ComparePanel api={api} documentId={view.summary.id} revision={revision} onRestorePassage={restorePassage} /> : null}
       </div>
       <div className="fo-paper-status">
@@ -487,6 +498,7 @@ function Toolbar({ editor, onFind, onCite, onNote, onComment, onFigure, onTitleP
       {btn("Redo", undefined, () => editor.chain().focus().redo().run(), "Redo", !s.redo)}
       {btn("Find", undefined, onFind, "Find")}
       <span className="fo-grow" />
+      {referenceApi() ? btn("Synonyms for the selected word (Shift+F7)", panel === "synonyms", () => setPanel(panel === "synonyms" ? null : "synonyms"), "Synonyms") : null}
       {writing ? btn("Writing check: spelling, grammar, style and evidence", panel === "writing", () => setPanel(panel === "writing" ? null : "writing"), "Writing") : null}
       {btn("Passage history", panel === "history", () => setPanel(panel === "history" ? null : "history"), "History")}
       {btn("Versions", panel === "versions", () => setPanel(panel === "versions" ? null : "versions"), "Versions")}
@@ -640,6 +652,7 @@ export function originWords(o: ChangeOrigin): string {
     }
     case "ai_inserted": return "Inserted from an assistant suggestion you accepted";
     case "writing_check": return "A writing-check suggestion you applied (Folio's checker, not AI)";
+    case "thesaurus": return `A synonym you chose in the thesaurus: “${o.word}” → “${o.replacement}” (not AI)`;
     case "restored": return `Restored from version ${o.from_revision}`;
   }
 }

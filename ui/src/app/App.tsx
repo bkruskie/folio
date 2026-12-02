@@ -42,7 +42,7 @@ import { ClaimsPanel } from "./ClaimsPanel.tsx";
 import { SourceDetails, citationStyleOf } from "./SourceDetails.tsx";
 import type { CitationStyle } from "../contracts/CitationStyle";
 import {
-  Accessibility, ArrowLeft, Bot, BookOpenCheck, BookOpenText, ChartColumn, ClipboardList, Command as CommandIcon, Contrast, FileText,
+  Accessibility, ArrowLeft, Bot, BookA, BookOpenCheck, BookOpenText, ChartColumn, ClipboardList, Command as CommandIcon, Contrast, FileText,
   FileUp, FolderOpen, FolderPlus, HardDrive, Highlighter, Image as ImageIcon, Keyboard, ListChecks, Maximize2, Network, NotebookPen,
   OctagonAlert, PanelLeft, PanelRight, PenLine, Quote, ScanSearch, ShieldAlert, ShieldCheck, Sparkles, SunMoon, TextQuote, CircleCheck,
   type LucideIcon,
@@ -55,6 +55,8 @@ import { NextSteps, SkipLinks, Tour, Welcome, Why, cycleRegion, showWelcomeAgain
 import { highContrastActive, setA11y, useA11y } from "./a11y.ts";
 import { appearanceSnapshot, chooseTheme } from "./appearance.ts";
 import { layoutSnapshot, setCollapsed, setWriting } from "./layout.ts";
+import { ReferencePanel } from "./reference/ReferencePanel.tsx";
+import { onLookup, referenceApi } from "../data/reference.ts";
 import "./app.css";
 
 export interface AppProps {
@@ -105,7 +107,8 @@ function tabKeys(e: ReactKeyboardEvent<HTMLElement>) {
 
 export function App({ projects, sources, research, provenance, capture, packages, documents, citations, originality, assistant, vision, maps, annotations, writing, unavailable }: AppProps) {
   const [centerTab, setCenterTab] = useState<"paper" | "source">("paper");
-  const [rightTab, setRightTab] = useState<"evidence" | "assistant">("evidence");
+  const [rightTab, setRightTab] = useState<"evidence" | "assistant" | "reference">("evidence");
+  useEffect(() => onLookup(() => setRightTab("reference")), []);
   const [list, setList] = useState<ProjectSummary[]>([]);
   const [openId, setOpenId] = useState<string | null>(null);
   const [assets, setAssets] = useState<AssetSummary[]>([]);
@@ -251,6 +254,8 @@ export function App({ projects, sources, research, provenance, capture, packages
     { id: "add-claim", group: "Go to", label: "Add a claim", icon: Quote, keywords: "statement argument", unavailable: needProject, run: focusClaim },
     { id: "assistant", group: "Go to", label: "Assistant", icon: Bot, keywords: "ai model ask",
       unavailable: needProject ?? (assistant ? undefined : "Not available here."), run: () => { setRightTab("assistant"); setCollapsed("right", false); } },
+    { id: "reference", group: "Go to", label: "Reference: dictionary, thesaurus, encyclopedia", icon: BookA, keywords: "define synonym look up wiktionary wikipedia slang",
+      unavailable: needProject ?? (referenceApi() ? undefined : "Not available here."), run: () => { setRightTab("reference"); setCollapsed("right", false); } },
     { id: "next-steps", group: "Go to", label: "Next steps", icon: ListChecks, keywords: "checklist progress", unavailable: needProject,
       run: () => { setCollapsed("left", false); setTimeout(() => document.querySelector<HTMLElement>("[data-tour='next-steps'] .fo-next-all > summary")?.focus(), 0); } },
     { id: "insights", group: "Go to", label: "Project insights", icon: ChartColumn, keywords: "ai statement record timeline",
@@ -416,14 +421,16 @@ export function App({ projects, sources, research, provenance, capture, packages
 
         {open ? <PanelHandle side="right" /> : null}
         {open ? (
-          <aside className="fo-right" id="fo-right" aria-label={rightTab === "assistant" ? "Assistant panel" : "Evidence"}>
-            {assistant ? (
+          <aside className="fo-right" id="fo-right" aria-label={rightTab === "assistant" ? "Assistant panel" : rightTab === "reference" ? "Reference" : "Evidence"}>
+            {assistant || referenceApi() ? (
               <div role="tablist" aria-label="Right panel" className="fo-right-tabs" onKeyDown={tabKeys}>
                 <button role="tab" aria-selected={rightTab === "evidence"} tabIndex={rightTab === "evidence" ? 0 : -1} onClick={() => setRightTab("evidence")}><Highlighter size={14} aria-hidden="true" />Evidence</button>
-                <button role="tab" aria-selected={rightTab === "assistant"} tabIndex={rightTab === "assistant" ? 0 : -1} onClick={() => setRightTab("assistant")}><Bot size={14} aria-hidden="true" />Assistant</button>
+                {assistant ? <button role="tab" aria-selected={rightTab === "assistant"} tabIndex={rightTab === "assistant" ? 0 : -1} onClick={() => setRightTab("assistant")}><Bot size={14} aria-hidden="true" />Assistant</button> : null}
+                {referenceApi() ? <button role="tab" aria-selected={rightTab === "reference"} tabIndex={rightTab === "reference" ? 0 : -1} onClick={() => setRightTab("reference")}><BookA size={14} aria-hidden="true" />Reference</button> : null}
               </div>
             ) : null}
-            {assistant && rightTab === "assistant" && openId ? (
+            {rightTab === "reference" && referenceApi() ? <ReferencePanel api={referenceApi()!} projectId={openId} />
+            : assistant && rightTab === "assistant" && openId ? (
               <AssistantPanel api={assistant} projectId={openId} assets={assets} onOpenSource={(id) => { const a = assets.find((x) => x.id === id); if (a) void read(a); }} />
             ) : <>
             <PanelHeader icon={Highlighter} title="Evidence" help={<Why concept="evidence" />} />

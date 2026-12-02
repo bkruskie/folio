@@ -429,6 +429,7 @@ const SOURCE_FIELDS: &[&str] = &[
     "isbn",
     "url",
     "retrieved",
+    "edition",
 ];
 
 /// One detected value as source fields (only that field set).
@@ -448,6 +449,7 @@ fn fields_of(field: &str, value: &str, authors: &[Author]) -> SourceFields {
         "isbn" => f.isbn = v,
         "url" => f.url = v,
         "retrieved" => f.retrieved = v,
+        "edition" => f.edition = v,
         _ => {}
     }
     f
@@ -469,6 +471,7 @@ fn key_of(f: &SourceFields, field: &str) -> String {
         "isbn" => s(&f.isbn),
         "url" => s(&f.url),
         "retrieved" => s(&f.retrieved),
+        "edition" => s(&f.edition),
         _ => String::new(),
     }
 }
@@ -570,6 +573,7 @@ fn merge_field(into: &mut SourceFields, from: &SourceFields, field: &str) {
         "isbn" => into.isbn.clone_from(&from.isbn),
         "url" => into.url.clone_from(&from.url),
         "retrieved" => into.retrieved.clone_from(&from.retrieved),
+        "edition" => into.edition.clone_from(&from.edition),
         _ => {}
     }
 }
