@@ -17,6 +17,7 @@
 //! student applies them.
 
 mod catalog;
+pub mod context;
 #[cfg(feature = "harper")]
 mod deep;
 mod document;
@@ -36,8 +37,8 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 
 use csm::{
-    DocumentStyle, ParagraphStats, WritingBlockKind, WritingCategory, WritingDialect, WritingIssue,
-    WritingReport, WritingRuleInfo, WritingSegment, WritingSeverity,
+    DocumentStyle, ParagraphStats, WritingBlockKind, WritingCategory, WritingConfidence, WritingDialect,
+    WritingIssue, WritingReport, WritingRuleInfo, WritingSegment, WritingSeverity,
 };
 use sha2::{Digest, Sha256};
 
@@ -65,6 +66,9 @@ pub struct Found {
     pub suggestions: Vec<String>,
     /// Category and severity given by another engine (Harper's rules), not Folio's catalogue.
     pub external: Option<(WritingCategory, WritingSeverity)>,
+    /// Low confidence: the words could be read more than one way, so the finding is shown as
+    /// "worth a look" rather than as a problem (ADR-0050).
+    pub maybe: bool,
 }
 
 /// Whether Harper's crates are compiled in (cargo feature `harper`).
@@ -389,6 +393,11 @@ impl Checker {
                     rule: f.rule,
                     category,
                     severity,
+                    confidence: if f.maybe {
+                        WritingConfidence::Low
+                    } else {
+                        WritingConfidence::High
+                    },
                     message: f.message,
                     suggestions: f.suggestions,
                 });
@@ -485,6 +494,11 @@ impl Checker {
                     rule: f.rule,
                     category,
                     severity,
+                    confidence: if f.maybe {
+                        WritingConfidence::Low
+                    } else {
+                        WritingConfidence::High
+                    },
                     message: f.message,
                     flagged,
                     suggestions: f.suggestions.iter().map(|x| lists::localise(x, uk)).collect(),
@@ -531,7 +545,7 @@ fn finish(t: &text::Text, s: &WritingSegment, mut all: Vec<Found>) -> Vec<Found>
         if s.kind == WritingBlockKind::Blockquote {
             return false;
         }
-        !t.in_quote(f.start, f.end)
+        !t.in_quote(f.start, f.end) && !t.in_code(f.start, f.end)
     });
     let priority = |f: &Found| -> u8 {
         if f.external.is_some() {

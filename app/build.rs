@@ -43,6 +43,8 @@ fn main() {
             "code_run",
             "choose_lake_project",
             "writing_check",
+            "pick_reference_pack",
+            "reference_cite",
         ]),
     ))
     .expect("tauri build script");

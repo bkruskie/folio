@@ -44,6 +44,7 @@ mod pipeline;
 pub mod project;
 pub mod provenance;
 pub mod provreport;
+pub mod reference;
 pub mod research;
 pub mod retrieval;
 pub mod scheduler;

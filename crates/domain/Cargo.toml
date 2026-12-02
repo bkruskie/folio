@@ -11,6 +11,7 @@ description = "Trusted core: the single command pipeline, authorization, idempot
 csm = { path = "../csm" }
 cite = { path = "../cite" }
 prose = { path = "../prose" }
+reference = { path = "../reference" }
 storage = { path = "../storage" }
 rusqlite.workspace = true
 serde.workspace = true

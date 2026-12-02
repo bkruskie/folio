@@ -29,7 +29,7 @@ pub const EVIDENCE_PROPOSE: &str = "evidence.propose";
 pub const EVIDENCE_DECIDE: &str = "evidence.decide";
 /// Set a source's cautions (user-generated, contested) with the student's reason.
 pub const SOURCE_MARK: &str = "source.mark";
-/// The student compared OCR'd evidence with the picture (ADR-0052).
+/// The student compared OCR'd evidence with the picture (ADR-0053).
 pub const EVIDENCE_CONFIRM_OCR: &str = "evidence.confirm_ocr";
 
 const MAX_FIELD: usize = 1_000;
@@ -158,6 +158,7 @@ pub const FIELD_NAMES: &[&str] = &[
     "isbn",
     "url",
     "retrieved",
+    "edition",
     "handle",
 ];
 
@@ -176,6 +177,7 @@ fn field_value(f: &SourceFields, name: &str) -> Option<String> {
         "isbn" => s(&f.isbn),
         "url" => s(&f.url),
         "retrieved" => s(&f.retrieved),
+        "edition" => s(&f.edition),
         "handle" => s(&f.handle),
         _ => None,
     }
@@ -195,6 +197,7 @@ fn label(name: &str) -> &'static str {
         "isbn" => "ISBN",
         "url" => "web address",
         "retrieved" => "date retrieved",
+        "edition" => "edition or version",
         "handle" => "account handle",
         _ => "field",
     }
@@ -218,6 +221,9 @@ fn required(kind: SourceKind) -> &'static [&'static str] {
         SourceKind::WebPage => &["authors", "issued", "title", "container_title", "url"],
         SourceKind::Image => &["authors", "issued", "title"],
         SourceKind::Personal => &[],
+        // A reference work's entry is cited by its headword and the work (APA 10.3); no author
+        // or date is required ("n.d." is the style's own form).
+        SourceKind::DictionaryEntry | SourceKind::EncyclopediaEntry => &["title", "container_title"],
         SourceKind::SocialPost => &["handle", "issued", "title", "container_title", "url"],
         SourceKind::Other => &["authors", "issued", "title"],
     }
@@ -259,6 +265,7 @@ pub fn clean(f: &SourceFields) -> Result<SourceFields, String> {
         isbn: t(&f.isbn, "ISBN")?,
         url: t(&f.url, "web address")?,
         retrieved: t(&f.retrieved, "date retrieved")?,
+        edition: t(&f.edition, "edition or version")?,
         handle: t(&f.handle, "account handle")?,
     };
     if let Some(h) = &out.handle {
@@ -478,9 +485,9 @@ const SOURCE_COLS: &str =
     m.marks, m.note";
 const SOURCE_FROM: &str = "sources s LEFT JOIN source_marks m ON m.source_id = s.id";
 
-/// Project migration: source cautions, and OCR quotations checked against the picture (ADR-0052).
+/// Project migration: source cautions, and OCR quotations checked against the picture (ADR-0053).
 pub const FOLLOWUPS_V1: Migration = Migration {
-    version: 28,
+    version: 29,
     name: "source_marks_and_ocr_checks",
     sql: "
         CREATE TABLE source_marks (
@@ -1024,6 +1031,7 @@ fn source_detected(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, E
     fill(&mut merged.isbn, &found.isbn);
     fill(&mut merged.url, &found.url);
     fill(&mut merged.retrieved, &found.retrieved);
+    fill(&mut merged.edition, &found.edition);
     fill(&mut merged.handle, &found.handle);
     let states = next_states(&cur.fields, &cur.field_states, &merged, p.origin);
     let v = view_of(

@@ -46,7 +46,7 @@ export const RELATION_COLOUR: Record<MapRelation, string> = {
 };
 export const ORIGIN_COLOUR: Record<WritingOrigin, string> = {
   typed: "#2e5a88", pasted_internal: "#24501f", pasted_external: "#7a4510",
-  ai_suggestion: "#6a2f7a", writing_check: "#3d4f1c", restored: "#0f5a5a", not_reported: "#5f5850",
+  ai_suggestion: "#6a2f7a", writing_check: "#3d4f1c", thesaurus: "#4a3d1c", restored: "#0f5a5a", not_reported: "#5f5850",
 };
 export const LANE_COLOUR: Record<Exclude<MapLane, "writing">, string> = {
   sources: "#24496f", evidence: "#24501f", ai: "#6a2f7a", milestones: "#7a4510", work: "#5f5850",
@@ -54,7 +54,7 @@ export const LANE_COLOUR: Record<Exclude<MapLane, "writing">, string> = {
 
 const ORIGIN_WORD: Record<WritingOrigin, string> = {
   typed: "Typed", pasted_internal: "Pasted from inside Folio", pasted_external: "Pasted from outside Folio",
-  ai_suggestion: "From an accepted AI suggestion", writing_check: "A writing-check suggestion you applied (not AI)", restored: "Restored from an earlier version", not_reported: "Origin not reported",
+  ai_suggestion: "From an accepted AI suggestion", writing_check: "A writing-check suggestion you applied (not AI)", thesaurus: "A synonym you chose in the thesaurus (not AI)", restored: "Restored from an earlier version", not_reported: "Origin not reported",
 };
 const LANE_WORD: Record<MapLane, string> = {
   writing: "Writing", sources: "Sources imported", evidence: "Evidence", ai: "AI sessions", milestones: "Milestones", work: "Work sessions",

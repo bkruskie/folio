@@ -1,5 +1,5 @@
 // Words typed before Folio closed (a crash, a power cut) that the last save does not have, read
-// from the draft journal (ADR-0052). Offered, never applied without the student: "Recover"
+// from the draft journal (ADR-0053). Offered, never applied without the student: "Recover"
 // saves them as a new version with the origin "restored"; "Discard" sets them aside. Both are
 // recorded.
 import { History } from "lucide-react";

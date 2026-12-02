@@ -1,4 +1,4 @@
-//! The draft journal (ADR-0052): words typed since the last save, kept on disk so a crash or a
+//! The draft journal (ADR-0053): words typed since the last save, kept on disk so a crash or a
 //! power cut loses at most a fraction of a second of typing.
 //!
 //! * **What is written.** The editor sends, a fraction of a second after typing (`draft.journal`,

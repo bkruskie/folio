@@ -35,7 +35,7 @@ export default async function run(s) {
   const cite = page.getByRole("dialog", { name: "Cite" });
   await cite.waitFor();
   // R2: a file with no source details yet is citable from what Folio found in it, unverified.
-  const offersFile = await cite.getByText("Files without source details").isVisible().catch(() => false);
+  const offersFile = await cite.getByText("Files without source details").waitFor({ timeout: 8000 }).then(() => true, () => false);
   s.expect(offersFile, "the Cite dialog offers the PDF itself, from the details found in it");
   if (offersFile) {
     await cite.getByLabel("Page for the file citation").fill("2");

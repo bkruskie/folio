@@ -1173,6 +1173,22 @@ fn write_version(
     serde_json::to_value(&view).map_err(|_| ctx.error(ErrorCode::InternalInvariant, "encode"))
 }
 
+/// A thesaurus change names the word, its replacement (letters, spaces, ' and -) and the
+/// dictionary meaning it was offered for (`wn31:<n>`).
+fn thesaurus_ok(word: &str, replacement: &str, sense: &str) -> bool {
+    let words = |w: &str| {
+        let n = w.chars().count();
+        (1..=100).contains(&n)
+            && w.chars()
+                .all(|c| c.is_alphanumeric() || matches!(c, ' ' | '\'' | '\u{2019}' | '-' | '.'))
+    };
+    words(word)
+        && words(replacement)
+        && sense
+            .strip_prefix("wn31:")
+            .is_some_and(|n| !n.is_empty() && n.len() <= 7 && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
 /// Origins the window reported, checked: only for segments in the new body; `restored` is the
 /// core's alone; values bounded.
 fn origins_of(
@@ -1206,6 +1222,13 @@ fn origins_of(
             }
             ChangeOrigin::WritingCheck { rule } if !csm::writing::valid_rule_id(rule) => {
                 return Err(invalid(ctx, "A writing-check rule name is malformed."))
+            }
+            ChangeOrigin::Thesaurus {
+                word,
+                replacement,
+                sense,
+            } if !thesaurus_ok(word, replacement, sense) => {
+                return Err(invalid(ctx, "A thesaurus change is malformed."))
             }
             _ => {}
         }
@@ -1828,7 +1851,7 @@ fn convert_figures(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, E
 }
 
 // ---------------------------------------------------------------------------------------------
-// Draft journal (ADR-0052) and exports
+// Draft journal (ADR-0053) and exports
 
 fn draft_dir(ctx: &HandlerCtx<'_>) -> Result<std::path::PathBuf, ErrorEnvelope> {
     match (ctx.data_root(), ctx.open_project()) {

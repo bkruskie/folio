@@ -1,4 +1,4 @@
-# ADR-0052: Use-case follow-ups — draft journal, recorded exports, review mode, social posts, OCR quotations
+# ADR-0053: Use-case follow-ups — draft journal, recorded exports, review mode, social posts, OCR quotations
 
 Status: accepted (built).
 
@@ -58,7 +58,7 @@ tabs). The most serious (P1): when the whole app dies, words typed since the las
    URL), MLA 9, Chicago 17 (author-date, bibliography and the full note, text up to 160
    characters) and IEEE; a post with no name is cited in the text by its handle. Any source can
    be marked `user_generated` and/or `contested` with a reason (`source.mark`, the student only;
-   project migration 28, table `source_marks`); a social post is always user-generated. The marks
+   project migration 29, table `source_marks`); a social post is always user-generated. The marks
    show in the reference list (with what to do), the citation check (`marked_source` finding),
    the maps (flags) and the originality report's sources.
 7. **OCR quotations (R7).** Evidence cut from text that OCR read (a picture, a scan, or an OCR page

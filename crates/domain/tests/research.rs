@@ -1101,7 +1101,7 @@ Published version: https://doi.org/10.1080/01402390.2024.1234567.\n";
 }
 
 // ---------------------------------------------------------------------------------------------
-// ADR-0052: social posts, source marks, OCR quotations checked against the picture
+// ADR-0053: social posts, source marks, OCR quotations checked against the picture
 
 #[test]
 fn a_social_post_is_user_generated_and_any_source_can_be_marked_contested() {

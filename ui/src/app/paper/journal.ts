@@ -1,4 +1,4 @@
-// The draft journal (ADR-0052): what the editor has that the last save does not, sent to the core
+// The draft journal (ADR-0053): what the editor has that the last save does not, sent to the core
 // a quarter of a second after typing (and every quarter second while typing goes on), so a crash
 // or a power cut loses almost nothing. Only the top-level blocks that differ from the saved
 // version are sent (ProseMirror keeps unchanged blocks as the same objects), so a long paper

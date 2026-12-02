@@ -19,6 +19,7 @@ import { visionFrom, type VisionApi } from "./data/vision.ts";
 import { mapsFrom, type MapsApi } from "./data/maps.ts";
 import { annotationsFrom, type AnnotationsApi } from "./data/annotations.ts";
 import { writingFrom, type WritingApi } from "./data/writing.ts";
+import { referenceFrom, setReference } from "./data/reference.ts";
 import { watchStateMotion } from "./motion/watch.ts";
 import { startAppearance } from "./app/appearance.ts";
 import { installCloseGuard } from "./app/closeGuard.ts";
@@ -62,6 +63,7 @@ if (core.kind === "connected") {
   maps = mapsFrom(tauriTransport);
   annotations = annotationsFrom(tauriTransport);
   writing = writingFrom(tauriTransport);
+  setReference(referenceFrom(tauriTransport));
 }
 
 watchStateMotion(document.body);

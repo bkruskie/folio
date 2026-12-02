@@ -139,6 +139,13 @@ pub enum ChangeOrigin {
     /// A writing-check suggestion (Folio's deterministic checker, not AI) that the student
     /// applied with a click; `rule` names the rule that suggested it.
     WritingCheck { rule: String },
+    /// A thesaurus synonym (Folio's built-in dictionary, not AI) that the student chose with a
+    /// click: the word replaced, what replaced it and the meaning it was offered for.
+    Thesaurus {
+        word: String,
+        replacement: String,
+        sense: String,
+    },
     /// Brought back by restoring an earlier version (recorded by the core, never the window).
     Restored {
         #[ts(type = "number")]

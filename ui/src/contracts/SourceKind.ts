@@ -3,4 +3,4 @@
 /**
  * What kind of work a source is. Decides which fields a citation style needs.
  */
-export type SourceKind = "journal_article" | "book" | "book_chapter" | "report" | "web_page" | "image" | "personal" | "social_post" | "other";
+export type SourceKind = "journal_article" | "book" | "book_chapter" | "report" | "web_page" | "image" | "personal" | "dictionary_entry" | "encyclopedia_entry" | "social_post" | "other";

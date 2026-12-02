@@ -28,9 +28,9 @@ export interface ResearchApi {
   updateSource(projectId: string, s: SourceView, kind: SourceKind, fields: SourceFields, fromFile?: string[]): Promise<SourceView>;
   /** Mark fields checked against the original (or not checked again). Only the student does. */
   verifySource(projectId: string, s: SourceView, fields: string[], verified: boolean): Promise<SourceView>;
-  /** Set a source's cautions (user-generated, contested) with the student's reason (ADR-0052). */
+  /** Set a source's cautions (user-generated, contested) with the student's reason (ADR-0053). */
   markSource?(projectId: string, s: SourceView, marks: import("../contracts/SourceMark").SourceMark[], note: string | null): Promise<SourceView>;
-  /** After comparing OCR'd words with the picture: do they match? (ADR-0052) */
+  /** After comparing OCR'd words with the picture: do they match? (ADR-0053) */
   confirmOcr?(projectId: string, e: EvidenceView, matches: boolean): Promise<EvidenceView>;
   /** What the file itself says about its source, as suggestions; nothing is written. */
   detect(assetId: string): Promise<FileDetection>;

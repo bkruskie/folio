@@ -138,6 +138,30 @@ impl Text {
         })
     }
 
+    /// Whether a range touches inline code (`…`) or inline mathematics ($…$, \(…\)) typed in
+    /// the prose: neither is checked as English.
+    pub fn in_code(&self, a: usize, b: usize) -> bool {
+        let c = &self.chars;
+        for open in ['`', '$'] {
+            let mut start: Option<usize> = None;
+            for (i, ch) in c.iter().enumerate() {
+                if *ch != open || (open == '$' && i > 0 && c[i - 1] == '\\') {
+                    continue;
+                }
+                match start {
+                    None => start = Some(i),
+                    Some(s) => {
+                        if a < i + 1 && b > s {
+                            return true;
+                        }
+                        start = None;
+                    }
+                }
+            }
+        }
+        false
+    }
+
     /// Find a lowercase phrase on word boundaries; returns char ranges.
     pub fn find_phrase(&self, phrase: &str) -> Vec<(usize, usize)> {
         let needle: Vec<char> = phrase.chars().collect();
@@ -262,7 +286,7 @@ fn link_at(c: &[char], i: usize) -> Option<usize> {
         .iter()
         .collect::<String>()
         .to_lowercase();
-    let starts = ["http://", "https://", "www.", "doi:", "10."];
+    let starts = ["http://", "https://", "ftp://", "www.", "doi:", "10."];
     let mut end = i;
     while end < c.len() && !c[end].is_whitespace() && !matches!(c[end], '<' | '>' | '"' | CITE | NOTE) {
         end += 1;

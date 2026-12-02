@@ -28,6 +28,10 @@ pub enum SourceKind {
     Image,
     /// The student's own notes, interviews or observations.
     Personal,
+    /// An entry in a dictionary or thesaurus (print, online or a data pack), slang dictionaries included.
+    DictionaryEntry,
+    /// An article in an encyclopedia (Wikipedia and others, online or as a snapshot).
+    EncyclopediaEntry,
     /// A post on a social-media platform (platform, account handle, post date, address,
     /// capture). Always user-generated.
     SocialPost,
@@ -44,6 +48,8 @@ impl SourceKind {
             Self::WebPage => "web_page",
             Self::Image => "image",
             Self::Personal => "personal",
+            Self::DictionaryEntry => "dictionary_entry",
+            Self::EncyclopediaEntry => "encyclopedia_entry",
             Self::SocialPost => "social_post",
             Self::Other => "other",
         }
@@ -57,6 +63,8 @@ impl SourceKind {
             "web_page" => Self::WebPage,
             "image" => Self::Image,
             "personal" => Self::Personal,
+            "dictionary_entry" => Self::DictionaryEntry,
+            "encyclopedia_entry" => Self::EncyclopediaEntry,
             "social_post" => Self::SocialPost,
             "other" => Self::Other,
             _ => return None,
@@ -121,6 +129,10 @@ pub struct SourceFields {
     /// When a web source was retrieved or captured (`YYYY-MM-DD`).
     #[serde(default)]
     pub retrieved: Option<String>,
+    /// Edition, version or revision of the work ("11th ed.", "3.1", "revision of 2026-11-01").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub edition: Option<String>,
     /// A social-media account's handle (`@name`), for posts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]

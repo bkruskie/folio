@@ -295,7 +295,7 @@ pub fn open(
 
 /// Open a project to review it (an instructor reading a student's project): as [`open`], but
 /// nothing is written to the project's database, not even the visit. The host then refuses every
-/// change while it stays open this way (ADR-0052).
+/// change while it stays open this way (ADR-0053).
 pub fn open_for_review(
     core: &mut Core,
     session: &Session,

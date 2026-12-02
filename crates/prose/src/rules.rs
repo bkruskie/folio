@@ -36,6 +36,21 @@ impl Ctx<'_> {
             ..Default::default()
         });
     }
+    /// Like `push`, with low confidence: shown as "worth a look", not as a problem.
+    pub fn push_maybe(
+        &mut self,
+        rule: &str,
+        a: usize,
+        b: usize,
+        message: impl Into<String>,
+        suggestions: Vec<String>,
+    ) {
+        let n = self.out.len();
+        self.push(rule, a, b, message, suggestions);
+        if let Some(f) = self.out.get_mut(n) {
+            f.maybe = true;
+        }
+    }
     fn body(&self) -> bool {
         matches!(self.kind, K::Paragraph | K::ListItem)
     }
@@ -148,7 +163,10 @@ fn repeated_word(cx: &mut Ctx<'_>) {
                             | "their"
                     )
                 });
-            if a == b && (!ALLOWED.contains(&a.as_str()) || that_slip) {
+            // "the The KKK…": a title that starts with the same word.
+            let title = cx.t.tok_str(j).chars().next().is_some_and(char::is_uppercase)
+                && cx.t.tok_str(i).chars().next().is_some_and(char::is_lowercase);
+            if a == b && !title && (!ALLOWED.contains(&a.as_str()) || that_slip) {
                 let (s, e) = (cx.t.toks[i].end, cx.t.toks[j].end);
                 let word = cx.t.tok_str(j);
                 cx.push(
@@ -213,7 +231,8 @@ fn punctuation(cx: &mut Ctx<'_>) {
             Tk::Punct(p @ (',' | ';' | ':')) => {
                 if let Some(nx) = t.toks.get(i + 1) {
                     let c = t.chars[nx.start];
-                    let after_word = i > 0 && matches!(t.toks[i - 1].kind, Tk::Word | Tk::Number);
+                    // ("1:Edit" on a calculator key, "3:2" are not prose)
+                    let after_word = i > 0 && t.toks[i - 1].kind == Tk::Word;
                     if nx.kind == Tk::Word && after_word && c.is_alphabetic() {
                         cx.push(
                             "missing_space",
@@ -369,6 +388,15 @@ fn a_an(cx: &mut Ctx<'_>) {
         if surface == "A" && !cx.t.starts_sentence(i) {
             continue;
         }
+        // "a and b", "A or B": letters, not articles.
+        if cx.next_word(i).is_some_and(|j| {
+            matches!(
+                cx.w(j).as_str(),
+                "and" | "or" | "is" | "are" | "was" | "were" | "and/or"
+            )
+        }) {
+            continue;
+        }
         let Some(j) = cx.next_word(i).or_else(|| {
             let j = cx.t.next_solid(i)?;
             (cx.t.toks[j].kind == Tk::Number).then_some(j)
@@ -391,6 +419,20 @@ fn a_an(cx: &mut Ctx<'_>) {
         if w != want {
             let k = cx.t.toks[i];
             let nw: String = next.iter().collect();
+            // An abbreviation may be said letter by letter or as a word ("a FAQ", "an FAQ"):
+            // worth a look only.
+            let letters: Vec<char> = nw.chars().take_while(|c| c.is_alphabetic()).collect();
+            let abbreviation = letters.len() >= 2 && letters.iter().all(|c| c.is_uppercase());
+            if abbreviation {
+                cx.push_maybe(
+                    "a_an",
+                    k.start,
+                    k.end,
+                    format!("If \"{nw}\" is read letter by letter, use \"{want}\"."),
+                    vec![match_case(&surface, want)],
+                );
+                continue;
+            }
             cx.push(
                 "a_an",
                 k.start,
@@ -527,21 +569,64 @@ fn agreement(cx: &mut Ctx<'_>) {
         let k = cx.t.toks[j];
         let vs = cx.t.tok_str(j);
         let mut fix: Option<&str> = None;
-        if matches!(w.as_str(), "he" | "she" | "it") && clause_start(cx, i) {
-            // "it were" can be subjunctive ("as if it were"); "do" may be emphatic in questions.
+        // "he", "she", "they", "we" and "I" are always subjects; "it" and "you" can be objects
+        // ("to it", "for you"), so they need a clause start or a word other than a preposition
+        // before them.
+        let prev_w = cx.t.prev_solid(i).map(|p| cx.w(p)).unwrap_or_default();
+        let object_slot = crate::tagger::PREPS.contains(&prev_w.as_str())
+            || matches!(
+                prev_w.as_str(),
+                "to" | "make"
+                    | "makes"
+                    | "made"
+                    | "find"
+                    | "found"
+                    | "consider"
+                    | "considered"
+                    | "keep"
+                    | "kept"
+                    | "let"
+                    | "help"
+            );
+        let subject_slot = |pronoun: &str| {
+            clause_start(cx, i) || matches!(pronoun, "he" | "she" | "they" | "we" | "i") || !object_slot
+        };
+        // "were" after he/she/it is a subjunctive after "if", "as if", "as though", "wish".
+        let subjunctive = {
+            let before: String = cx.t.chars[..cx.t.toks[i].start]
+                .iter()
+                .collect::<String>()
+                .to_lowercase();
+            before.split_whitespace().rev().take(4).any(|x| {
+                matches!(
+                    x.trim_matches(|c: char| !c.is_alphabetic()),
+                    "if" | "as" | "though" | "wish" | "wished" | "suppose" | "imagine" | "even"
+                )
+            })
+        };
+        if matches!(w.as_str(), "he" | "she" | "it") && subject_slot(&w) {
+            // "do" may be emphatic in questions.
             fix = fixes_3sg
                 .iter()
-                .find(|(a, _)| *a == v && *a != "were" && *a != "do")
+                .find(|(a, _)| *a == v && (*a != "were" || !subjunctive) && *a != "do")
                 .map(|(_, b)| *b);
             if v == "have" && cx.t.prev_solid(i).is_some_and(|p| cx.w(p) == "that") {
                 fix = None;
             }
-        } else if matches!(w.as_str(), "they" | "we" | "you") && clause_start(cx, i) {
+        } else if matches!(w.as_str(), "this") && clause_start(cx, i) && matches!(v.as_str(), "are" | "were")
+        {
+            fix = Some(if v == "are" { "is" } else { "was" });
+        } else if matches!(w.as_str(), "these" | "those")
+            && clause_start(cx, i)
+            && matches!(v.as_str(), "is" | "was")
+        {
+            fix = Some(if v == "is" { "are" } else { "were" });
+        } else if matches!(w.as_str(), "they" | "we" | "you") && subject_slot(&w) {
             fix = fixes_pl
                 .iter()
                 .find(|(a, _)| *a == v && *a != "does")
                 .map(|(_, b)| *b);
-        } else if w == "i" && clause_start(cx, i) {
+        } else if w == "i" {
             fix = match v.as_str() {
                 "doesn't" => Some("don't"),
                 "has" => Some("have"),
@@ -587,8 +672,12 @@ fn agreement(cx: &mut Ctx<'_>) {
                 }
             }
         }
-        // "each of the results are", "one of the reasons are"
-        if matches!(w.as_str(), "each" | "one" | "neither" | "either") && v == "of" {
+        // "each of the results are", "one of the reasons are" (not "for each of the levels are":
+        // there the subject comes before the preposition)
+        let after_prep =
+            cx.t.prev_solid(i)
+                .is_some_and(|p| crate::tagger::PREPS.contains(&cx.w(p).as_str()));
+        if matches!(w.as_str(), "each" | "one" | "neither" | "either") && v == "of" && !after_prep {
             if let Some(d) = cx.next_word(j) {
                 if matches!(
                     cx.w(d).as_str(),
@@ -630,6 +719,16 @@ fn agreement(cx: &mut Ctx<'_>) {
 fn phrase_fixes(cx: &mut Ctx<'_>) {
     for modal in ["could", "should", "would", "must", "might", "may"] {
         for (a, b) in cx.t.find_phrase(&format!("{modal} of")) {
+            // "the might of the army", "in May of 2020": a noun, not a verb.
+            let before: String = cx.t.chars[..a].iter().collect::<String>().to_lowercase();
+            let prev = before.split_whitespace().last().unwrap_or("");
+            if matches!(
+                prev,
+                "the" | "a" | "its" | "their" | "his" | "her" | "our" | "full" | "in" | "of"
+            ) || cx.t.chars.get(a).is_some_and(|c| c.is_uppercase()) && !cx.t.starts_sentence_at(a)
+            {
+                continue;
+            }
             let s = cx.t.slice(a, a + modal.len());
             cx.push(
                 "could_of",
@@ -1338,46 +1437,9 @@ fn looks_like_citation(inner: &str, style: DocumentStyle, open: char) -> bool {
     false
 }
 
-/// Comma splices, run-ons and fragments.
+/// Long run-ons and dependent-clause fragments by words alone (comma splices and fused
+/// sentences use the tagger, in `grammar`).
 fn sentence_shape(cx: &mut Ctx<'_>) {
-    const SUBJECTS: &[&str] = &[
-        "it", "this", "that", "they", "he", "she", "we", "i", "there", "these", "those",
-    ];
-    const VERBS: &[&str] = &[
-        "is",
-        "was",
-        "are",
-        "were",
-        "has",
-        "have",
-        "had",
-        "will",
-        "can",
-        "shows",
-        "showed",
-        "suggests",
-        "suggested",
-        "means",
-        "meant",
-        "makes",
-        "made",
-        "remains",
-        "seems",
-        "became",
-        "found",
-        "argue",
-        "argued",
-        "argues",
-        "did",
-        "does",
-        "do",
-        "led",
-        "leads",
-    ];
-    const OPENERS: &[&str] = &[
-        "although", "though", "because", "since", "while", "whereas", "if", "when", "unless", "as", "after",
-        "before", "once", "even", "despite", "given", "whether", "whenever", "where", "until",
-    ];
     let sentences = cx.t.sentences.clone();
     for s in &sentences {
         let words = cx.t.words_of(s);
@@ -1385,47 +1447,6 @@ fn sentence_shape(cx: &mut Ctx<'_>) {
             continue;
         }
         let first = cx.w(words[0]);
-        let subordinate_start = OPENERS.contains(&first.as_str());
-        // Comma splice: ", it is" where the part before is a clause of its own.
-        for i in s.t0..s.t1 {
-            if cx.t.toks[i].kind != Tk::Punct(',') || subordinate_start {
-                continue;
-            }
-            let Some(a) = cx
-                .next_word(i)
-                .or_else(|| cx.t.next_solid(i).filter(|&j| cx.is_word(j)))
-            else {
-                continue;
-            };
-            let Some(b) = cx.next_word(a) else { continue };
-            let before_words = words
-                .iter()
-                .filter(|&&w| cx.t.toks[w].end <= cx.t.toks[i].start)
-                .count();
-            if before_words >= 4 && SUBJECTS.contains(&cx.w(a).as_str()) && VERBS.contains(&cx.w(b).as_str())
-            {
-                // "that is," / "this is why" after "so"? Skip relative "that" after a noun ("the idea, that is").
-                if cx.w(a) == "that" && cx.w(b) == "is" {
-                    continue;
-                }
-                let k = cx.t.toks[i];
-                let next = cx.t.tok_str(a);
-                cx.push(
-                    "comma_splice",
-                    k.start,
-                    k.end,
-                    "A comma joins two complete sentences here.",
-                    vec![
-                        format!("; {}", next.to_lowercase()),
-                        format!(". {}", match_case("A", &next)),
-                    ],
-                );
-                // The suggestion replaces ", " + the next word: widen the range to cover them.
-                if let Some(last) = cx.out.last_mut() {
-                    last.end = cx.t.toks[a].end;
-                }
-            }
-        }
         // Run-on: very long with little punctuation.
         let n_words = s.words;
         let inner_punct = (s.t0..s.t1)
@@ -1441,7 +1462,7 @@ fn sentence_shape(cx: &mut Ctx<'_>) {
             .filter(|&&i| matches!(cx.w(i).as_str(), "and" | "but" | "so"))
             .count();
         if (n_words >= 35 && inner_punct == 0) || (n_words >= 50 && ands >= 4) {
-            cx.push(
+            cx.push_maybe(
                 "run_on",
                 s.start,
                 s.end,

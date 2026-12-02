@@ -492,7 +492,7 @@ fn several_documents_with_settings_names_and_tabs() {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Draft journal (ADR-0052) and recorded exports
+// Draft journal (ADR-0053) and recorded exports
 
 fn events_of(conn: &rusqlite::Connection, ty: &str) -> Vec<Value> {
     let mut st = conn

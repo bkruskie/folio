@@ -70,7 +70,7 @@ export interface DocumentsApi {
   convertFigures(projectId: string, d: DocumentSummary, segmentIds: string[]): Promise<DocumentView>;
   /** A figure's region or a picture file, as a data URL, for showing in the paper. */
   imageUrl(a: { evidenceId: string | null; assetId: string }): Promise<string>;
-  /** The draft journal (ADR-0052): the editor's unsaved blocks, kept on disk within a fraction of a second. */
+  /** The draft journal (ADR-0053): the editor's unsaved blocks, kept on disk within a fraction of a second. */
   journal?: ((projectId: string, w: DraftJournalWrite) => Promise<unknown>) | undefined;
   /** Everything up to `throughSeq` is saved: the journal can go. */
   clearDraft?: ((projectId: string, documentId: string, throughSeq: number) => Promise<unknown>) | undefined;

@@ -1,0 +1,19 @@
+Folio's grammar evaluation sets (clean_*.tsv, errors_*.tsv) are adapted from the sources below:
+sentences were extracted, filtered and, in errors_*.tsv, changed on purpose by
+crates/prose/eval/build_eval.py (seed 20261202) to contain one known error each. The changes are
+Folio's; the original authors do not endorse them.
+
+- OpenStax, "Life, Liberty, and the Pursuit of Happiness" (Rice University), CC BY 4.0,
+  https://creativecommons.org/licenses/by/4.0/ — https://github.com/openstax/osbooks-life-liberty-and-pursuit-happiness
+- OpenStax, "Statistics" (Rice University), CC BY 4.0 — https://github.com/openstax/osbooks-statistics
+- NIST Special Publication 800-63-3, 800-63A, 800-63B, 800-63C, "Digital Identity Guidelines":
+  a work of the US Government, not subject to copyright in the US; NIST grants worldwide reuse
+  including derivative works. "Republished courtesy of the National Institute of Standards and
+  Technology." — https://github.com/usnistgov/800-63-3
+- GSA, plainlanguage.gov: US Government work, public domain in the US, CC0 1.0 worldwide —
+  https://github.com/GSA/plainlanguage.gov
+
+Not included and never to be committed: the OpenStax books under CC BY-NC-SA 4.0 (Psychology 2e,
+Introduction to Sociology 3e, American Government 3e, Introduction to Philosophy, Introduction to
+Anthropology, Writing Guide with Handbook), used only on a developer's computer to measure
+(`build_eval.py --local-out`, `FOLIO_EVAL_LOCAL`).

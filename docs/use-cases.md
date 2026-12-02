@@ -211,7 +211,7 @@ requests), `app/src/host/assist.rs` (failure words), and the scenarios themselve
 
 ## Recommendations
 
-**Status (ADR-0052):** R1, R2, R3, R4, R6, R7, R8 and R9 are built and their scenarios now prove
+**Status (ADR-0053):** R1, R2, R3, R4, R6, R7, R8 and R9 are built and their scenarios now prove
 them (10, 01, 14, 11, 06/07, 05, CI job, the empty state); R5 belongs to the grammar workstream.
 
 Priority: **P1** a student can lose work or be misrepresented; **P2** a common dead end or a lot

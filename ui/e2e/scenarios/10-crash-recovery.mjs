@@ -18,7 +18,7 @@ export default async function run(s) {
   await page.locator("[data-save='saved']").waitFor({ timeout: 15000 });
   await page.keyboard.type(" These words were typed in the second before it.");
   // The core dies (kill -9) while the window still has unsaved words: well before autosave's
-  // 1.2 s pause, after the draft journal's quarter second (ADR-0052).
+  // 1.2 s pause, after the draft journal's quarter second (ADR-0053).
   await page.waitForTimeout(500);
   const unsaved = await page.locator("[data-save]").innerText();
   s.expect(!/^Saved$/.test(unsaved.trim()), `the last words were not saved yet when Folio died (“${unsaved}”)`);

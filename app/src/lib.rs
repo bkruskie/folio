@@ -763,6 +763,73 @@ fn open_models_folder(host: tauri::State<'_, CoreHost>) -> Result<(), String> {
         .map_err(|e| format!("Could not open the folder: {e}"))
 }
 
+/// Event the window listens on while a reference pack is checked and installed:
+/// `{ name, state: "checking" | "installed" | "refused", summary? }` (the file name only).
+pub const REFERENCE_PACK: &str = "reference://pack";
+
+/// Choose a dictionary pack (`.folio-dict`) or an encyclopedia (`.zim`) in the native file
+/// picker; Folio verifies it off the window's thread and records it. The path never comes from
+/// the window.
+#[tauri::command]
+fn pick_reference_pack(app: tauri::AppHandle) {
+    use tauri_plugin_dialog::DialogExt;
+    let handle = app.clone();
+    app.dialog()
+        .file()
+        .set_title("Install a reference pack")
+        .add_filter("Folio dictionary pack or Kiwix ZIM file", &["folio-dict", "zim"])
+        .pick_file(move |picked| {
+            let Some(path) = picked.and_then(|p| p.into_path().ok()) else {
+                return;
+            };
+            let name = path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let _ = handle.emit(REFERENCE_PACK, json!({ "name": name, "state": "checking" }));
+            let h = handle.clone();
+            std::thread::spawn(move || {
+                let Some(host) = h.try_state::<CoreHost>() else {
+                    return;
+                };
+                match host.install_pack(&path) {
+                    Ok((_, events)) => {
+                        emit_all(&h, events);
+                        let _ = h.emit(REFERENCE_PACK, json!({ "name": name, "state": "installed" }));
+                    }
+                    Err(e) => {
+                        let _ = h.emit(
+                            REFERENCE_PACK,
+                            json!({ "name": name, "state": "refused", "summary": e.summary }),
+                        );
+                    }
+                }
+            });
+        });
+}
+
+/// Keep a dictionary or encyclopedia entry as a source in the open project (a text copy of
+/// what Folio showed, imported like any file). Runs off the window's thread.
+#[tauri::command]
+async fn reference_cite(app: tauri::AppHandle, entry: Value) -> Result<Value, ErrorEnvelope> {
+    let handle = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let host = handle.state::<CoreHost>();
+        let cmd = csm::CommandEnvelope::new(host::REFERENCE_CITE, None, json!({ "entry": entry }));
+        let (result, events) = host.execute(serde_json::to_value(&cmd).unwrap_or_default())?;
+        emit_all(&handle, events);
+        Ok(result)
+    })
+    .await
+    .map_err(|_| {
+        ErrorEnvelope::new(
+            csm::ErrorCode::InternalInvariant,
+            "Keeping the entry stopped.",
+            "reference",
+        )
+    })?
+}
+
 /// Choose a label picture for a model in the native file picker.
 #[tauri::command]
 fn pick_label_image(app: tauri::AppHandle, model_id: String) {
@@ -1052,7 +1119,9 @@ pub fn run() {
             test_model_role,
             code_run,
             choose_lake_project,
-            writing_check
+            writing_check,
+            pick_reference_pack,
+            reference_cite
         ])
         .on_window_event(|window, event| {
             // Files dropped on the window go to the core from here; the window only learns that
@@ -1087,6 +1156,10 @@ pub fn run() {
             let _ = std::thread::Builder::new()
                 .name("writing-warm".into())
                 .spawn(prose::Checker::warm);
+            // And the built-in dictionary and thesaurus (WordNet), read once.
+            let _ = std::thread::Builder::new()
+                .name("reference-warm".into())
+                .spawn(reference::wordnet::warm);
             // The self-test never touches the user's real data.
             let root = match &smoke_report_path {
                 Some(report) => {

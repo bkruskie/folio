@@ -178,6 +178,8 @@ pub enum WritingOrigin {
     AiSuggestion,
     /// A writing-check suggestion the student applied (Folio's checker, not AI).
     WritingCheck,
+    /// A thesaurus synonym the student chose (Folio's dictionary, not AI).
+    Thesaurus,
     Restored,
     /// The window did not report where it came from (undo, drop…); never guessed.
     NotReported,

@@ -24,6 +24,7 @@ pub mod originality;
 pub mod package;
 pub mod project;
 pub mod provenance;
+pub mod reference;
 pub mod research;
 pub mod schema;
 pub mod search;
@@ -85,6 +86,13 @@ pub use provenance::{
     SetIdleThreshold, SetQuestionStatus, SourceUse, Strand, Timeline, TimelineEntry, Trace, TraceEdge,
     TraceNode, WorkSessionView, WorkSummary,
 };
+pub use reference::{
+    ArticleHit, ArticleSearch, ArticleSection, ArticleView, CiteEntry, DictionaryLookup, Inflection,
+    LabelKind, OnlineService, OpenOnline, PackEntry, PackKind, PackLookup, PackSense, PackSource, PackView,
+    PacksOverview, ReferenceKind, ReferenceWork, RegisterLabel, RemovePack, SetPackSpelling,
+    SpellingVariants, ThesaurusGroup, ThesaurusOption, ThesaurusRequest, ThesaurusResult, WordClass,
+    WordEntry, WordSense,
+};
 pub use research::{
     AddObservation, Author, Basis, CaptureEvidence, ClaimKind, ClaimLinkView, ClaimRelation, ClaimStanding,
     ClaimView, ConfirmOcr, CreateClaim, CreateSource, DecideEvidence, DecideLink, DetectConfidence,
@@ -104,8 +112,8 @@ pub use vision::{
 pub use writing::{
     IgnoreWritingIssue, ParagraphStats, RecordWritingCheck, SetWritingDialect, SetWritingRule,
     WritingBlockKind, WritingCategory, WritingCategoryCount, WritingCheckPoint, WritingCheckRequest,
-    WritingDialect, WritingIssue, WritingReport, WritingRuleCount, WritingRuleInfo, WritingRuleOff,
-    WritingSegment, WritingSettingsView, WritingSeverity, WritingSummary, WritingWord,
+    WritingConfidence, WritingDialect, WritingIssue, WritingReport, WritingRuleCount, WritingRuleInfo,
+    WritingRuleOff, WritingSegment, WritingSettingsView, WritingSeverity, WritingSummary, WritingWord,
 };
 
 /// Milliseconds since the Unix epoch. Used for every timestamp crossing the boundary.

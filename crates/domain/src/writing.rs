@@ -493,7 +493,8 @@ pub fn check_saved(
     };
     let opts = options(conn, doc, view.settings.style)?;
     let segs = segments_of(&view.body);
-    let report = prose::Checker::shared().check(&segs, &opts, true);
+    let mut report = prose::Checker::shared().check(&segs, &opts, true);
+    crate::reference::accept_pack_words(conn, &doc.to_string(), &mut report);
     Ok(Some((report, view.summary.revision.0, view.summary.words)))
 }
 

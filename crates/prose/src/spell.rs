@@ -27,6 +27,14 @@ pub trait Dict: Sync {
     /// Whether `w` is a word of the given variety (true = British).
     fn is_variety(&self, w: &str, uk: bool) -> bool;
     fn suggest(&self, w: &str, max: usize) -> Vec<String>;
+    /// Two known words written as one ("lifecycle"): reported as worth a look, not as a slip.
+    fn joined(&self, _w: &str) -> bool {
+        false
+    }
+    /// How common a word is (0–99); a dictionary that does not know says 50.
+    fn freq(&self, _w: &str) -> u8 {
+        50
+    }
 }
 
 /// Folio's own dictionary.
@@ -54,19 +62,36 @@ impl Own {
     }
 
     /// Word formation the list does not spell out: a known word with a common prefix
-    /// ("reanalyse", "nonlinear"), or with "-ly", "-ness", "-less", "-like" on a known word.
+    /// ("reanalyse", "nonlinear"), or with "-ly", "-ness", "-less", "-like" on a known word;
+    /// regular inflections of a listed noun or verb that the list leaves out ("mitigations",
+    /// "decrypts"); agent nouns ("verifier", "authenticator"); "-ize" words ("componentize");
+    /// and closed compounds of two common content words ("lifecycle", "timeframe").
     fn formed(&self, w: &str) -> bool {
         let lw = w.to_lowercase();
         for p in PREFIXES {
             if let Some(rest) = lw.strip_prefix(p) {
                 // "un" makes adjectives and participles ("unweighted"), "re" and "mis" verbs
-                // ("reanalysed"); others attach to any content word ("nonlinear").
+                // ("reanalysed") and their nouns ("reauthentication"); others attach to any
+                // content word ("nonlinear").
                 let need = match *p {
                     "un" => tag::ADJ | tag::PART | tag::ING | tag::ADV,
                     "re" | "mis" | "de" | "dis" => tag::VERBAL,
                     _ => tag::VERBAL | tag::NOMINAL | tag::ADJ,
                 };
-                if rest.chars().count() >= 4 && self.0.exact(rest).is_some_and(|e| e.has(need)) {
+                let action_noun = matches!(*p, "re" | "mis" | "de" | "dis")
+                    && ["tion", "tions", "ment", "ments", "sion", "sions"]
+                        .iter()
+                        .any(|e| rest.ends_with(e));
+                // A regular form of a listed verb after a verb prefix ("reauthenticates").
+                let verb_form = need & tag::VERB != 0
+                    && Self::stems(rest, &["ies", "es", "s", "ied", "ed", "ing"])
+                        .into_iter()
+                        .any(|st| self.has(&st, tag::VERB) && lexicon::irregular(&st).is_none());
+                if rest.chars().count() >= 4
+                    && (self.0.exact(rest).is_some_and(|e| e.has(need))
+                        || (action_noun && self.0.exact(rest).is_some_and(|e| e.has(tag::NOMINAL)))
+                        || verb_form)
+                {
                     return true;
                 }
             }
@@ -83,13 +108,176 @@ impl Own {
                 }
             }
         }
+        self.inflected(&lw) || self.agent(&lw) || self.ize(&lw) || self.variant(&lw)
+    }
+
+    /// "protestor(s)" beside a listed "protester(s)"; "nativism", "utopian", "isolationist":
+    /// -ism, -ist, -ian on a listed noun or adjective.
+    fn variant(&self, lw: &str) -> bool {
+        for (or, er) in [("ors", "ers"), ("or", "er")] {
+            if let Some(stem) = lw.strip_suffix(or) {
+                if stem.chars().count() >= 4 && self.0.exact(&format!("{stem}{er}")).is_some() {
+                    return true;
+                }
+            }
+        }
+        for suf in ["isms", "ism", "ists", "ist", "ians", "ian", "n"] {
+            if let Some(stem) = lw.strip_suffix(suf) {
+                let n = stem.chars().count();
+                if n < 4 || (suf == "n" && (n < 5 || !stem.ends_with('a'))) {
+                    continue;
+                }
+                if [
+                    stem.to_string(),
+                    format!("{stem}e"),
+                    format!("{stem}y"),
+                    format!("{stem}a"),
+                ]
+                .iter()
+                .any(|c| self.has(c, tag::NOMINAL | tag::ADJ))
+                {
+                    return true;
+                }
+            }
+        }
         false
+    }
+
+    fn has(&self, w: &str, need: u16) -> bool {
+        w.chars().count() >= 3 && self.0.exact(w).is_some_and(|e| e.has(need))
+    }
+
+    /// Stems a regular ending could have come from ("decrypts" → decrypt, "proxied" → proxy,
+    /// "zeroized" → zeroize, "stopped" → stop).
+    fn stems(lw: &str, endings: &[&str]) -> Vec<String> {
+        let vowel = |c: char| "aeiou".contains(c);
+        // consonant, vowel, consonant at the end ("stop", "plan"): such a stem doubles its last
+        // letter before -ed, -ing, -er ("stopped"), so "riped" or "enroled" is not formed.
+        let cvc = |c: &[char]| {
+            let n = c.len();
+            n >= 3 && !vowel(c[n - 1]) && !"wxy".contains(c[n - 1]) && vowel(c[n - 2]) && !vowel(c[n - 3])
+        };
+        let mut out = Vec::new();
+        for suf in endings {
+            if let Some(stem) = lw.strip_suffix(suf) {
+                if stem.chars().count() < 3 {
+                    continue;
+                }
+                let c: Vec<char> = stem.chars().collect();
+                match *suf {
+                    "ies" | "ied" | "ier" | "iers" => out.push(format!("{stem}y")),
+                    // "es" only after s, x, z, ch, sh, o ("boxes", "echoes"), never "workes".
+                    "es" => {
+                        if ["s", "x", "z", "ch", "sh", "o"].iter().any(|e| stem.ends_with(e)) {
+                            out.push(stem.to_string());
+                        }
+                    }
+                    "ed" | "ing" | "er" | "ers" | "or" | "ors" => {
+                        // "persuadeed" is not a form of "persuade"
+                        if !(stem.ends_with('e') && matches!(*suf, "ed" | "er" | "ers")) && !cvc(&c) {
+                            out.push(stem.to_string());
+                        }
+                        if !stem.ends_with('e') {
+                            out.push(format!("{stem}e"));
+                        }
+                        let n = c.len();
+                        if n >= 4 && c[n - 1] == c[n - 2] && cvc(&c[..n - 1]) {
+                            out.push(c[..n - 1].iter().collect());
+                        }
+                    }
+                    _ => out.push(stem.to_string()),
+                }
+            }
+        }
+        out
+    }
+
+    /// A regular plural of a listed noun, or a regular form of a listed verb. Uncountable nouns
+    /// ("informations") and irregular verbs ("teached") are not formed this way.
+    fn inflected(&self, lw: &str) -> bool {
+        let plural = Self::stems(lw, &["ies", "es", "s"]).into_iter().any(|st| {
+            self.has(&st, tag::NOUN) && !crate::grammar::MASS.contains(&st.as_str()) && !st.ends_with('s')
+                || (st.ends_with("ss") || st.ends_with('x') || st.ends_with("ch") || st.ends_with("sh"))
+                    && lw.ends_with("es")
+                    && self.has(&st, tag::NOUN)
+        });
+        if plural {
+            return true;
+        }
+        Self::stems(lw, &["ies", "es", "s", "ied", "ed", "ing"])
+            .into_iter()
+            .any(|st| self.has(&st, tag::VERB) && lexicon::irregular(&st).is_none())
+    }
+
+    /// Agent nouns: "verifier" (verify), "implementers", "authenticator" (authenticate).
+    fn agent(&self, lw: &str) -> bool {
+        Self::stems(lw, &["iers", "ier", "ers", "er", "ors", "or"])
+            .into_iter()
+            .any(|st| {
+                st.chars().count() >= 5
+                    && self.has(&st, tag::VERB)
+                    && (st.ends_with("ate") || !lw.ends_with("or") && !lw.ends_with("ors"))
+            })
+    }
+
+    /// "-ize"/"-ise" verbs and their nouns on a listed noun or adjective: "componentize",
+    /// "nominalization", "zeroized".
+    fn ize(&self, lw: &str) -> bool {
+        for suf in [
+            "izations", "ization", "isations", "isation", "izing", "ising", "izes", "ises", "ized", "ised",
+            "ize", "ise",
+        ] {
+            if let Some(stem) = lw.strip_suffix(suf) {
+                if stem.chars().count() >= 4
+                    && (self.has(stem, tag::NOMINAL | tag::ADJ)
+                        || self.has(&format!("{stem}e"), tag::NOMINAL | tag::ADJ))
+                {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    /// A closed compound of two common content words: "lifecycle", "timeframe", "roadmap",
+    /// "boxplot". Not accepted outright (a slip can split into two words, "deedline"), but
+    /// reported with low confidence. Joined words that are usually slips ("eachother", "alot",
+    /// "highschool") are not compounds: parts that are function words never count.
+    pub fn compound(&self, lw: &str) -> bool {
+        const SLIPS: &[&str] = &[
+            "highschool",
+            "bestfriend",
+            "bestfriends",
+            "goodnight",
+            "nevermind",
+        ];
+        if SLIPS.contains(&lw) || lw.chars().count() < 7 {
+            return false;
+        }
+        let content = |p: &str| {
+            p.chars().count() >= 3
+                && crate::tagger::closed(p).is_none()
+                && self.0.exact(p).is_some_and(|e| {
+                    e.freq >= 30 && !e.has(tag::RARE) && e.has(tag::NOMINAL | tag::ADJ | tag::VERB)
+                })
+        };
+        let cs: Vec<(usize, char)> = lw.char_indices().collect();
+        (3..cs.len().saturating_sub(2)).any(|k| {
+            let (a, b) = lw.split_at(cs[k].0);
+            content(a) && (content(b) || self.inflected(b) && b.chars().count() >= 4)
+        })
     }
 }
 
 impl Dict for Own {
     fn contains(&self, w: &str) -> bool {
         self.base_known(w) || self.formed(w)
+    }
+    fn joined(&self, w: &str) -> bool {
+        self.compound(&w.to_lowercase())
+    }
+    fn freq(&self, w: &str) -> u8 {
+        self.0.lookup(w).map_or(0, |e| e.freq)
     }
     fn variety(&self, w: &str) -> Option<bool> {
         let e = self.0.lookup(w)?;
@@ -200,8 +388,40 @@ pub fn check(
         if letters.iter().skip(1).any(|c| c.is_uppercase()) && !letters.iter().all(|c| c.is_uppercase()) {
             continue;
         }
-        // A word right after a dot without a space (a file name, "e.g") is not a word to check.
-        if k.start > 0 && t.chars[k.start - 1] == '.' {
+        // A word right after a dot without a space (a file name, "e.g") is not a word to check,
+        // nor one joined to a number ("8th-grade").
+        if k.start > 0 && (t.chars[k.start - 1] == '.' || t.chars[k.start - 1].is_ascii_digit()) {
+            continue;
+        }
+        // A short abbreviation in brackets on its own ("(pdf)", "(clt)") was just defined.
+        if k.start > 0
+            && t.chars[k.start - 1] == '('
+            && t.chars.get(k.end) == Some(&')')
+            && k.end - k.start <= 5
+        {
+            continue;
+        }
+        // Particles of names ("van der Waarde", "de la Cruz") before a capitalised word.
+        if matches!(
+            raw.as_str(),
+            "van"
+                | "der"
+                | "den"
+                | "von"
+                | "de"
+                | "del"
+                | "della"
+                | "da"
+                | "di"
+                | "du"
+                | "la"
+                | "le"
+                | "dos"
+                | "das"
+                | "ter"
+                | "ten"
+        ) && t.chars.get(k.end + 1).is_some_and(|c| c.is_uppercase())
+        {
             continue;
         }
         // A word joined to code-like text ("income_log", "lm(") is not prose.
@@ -230,12 +450,22 @@ pub fn check(
             dialect_of(t, dict, k.start, k.end, w, dialect_words);
             continue;
         }
-        // Hyphenated words: each part on its own.
+        // Hyphenated words: each part on its own. A name ("Kai-shek") is left alone, and a prefix
+        // part ("pre-established", "co-") is a word here.
         if w.contains('-') {
+            if w.chars().next().is_some_and(char::is_uppercase) {
+                continue;
+            }
             let mut offset = k.start;
             for part in w.split('-') {
                 let len = part.chars().count();
-                if !part.is_empty() && !known(dict, words, part) && !part.chars().all(|c| c.is_uppercase()) {
+                let prefix = PREFIXES.contains(&part.to_lowercase().as_str())
+                    || matches!(part, "e" | "x" | "t" | "u" | "self");
+                if !part.is_empty()
+                    && !prefix
+                    && !known(dict, words, part)
+                    && !part.chars().all(|c| c.is_uppercase())
+                {
                     report(t, dict, offset, offset + len, part, out);
                 }
                 offset += len + 1;
@@ -243,6 +473,14 @@ pub fn check(
             continue;
         }
         report(t, dict, k.start, k.start + w.chars().count(), w, out);
+        if dict.joined(w) {
+            if let Some(f) = out.last_mut() {
+                f.maybe = true;
+                f.message = format!(
+                    "Folio knows the words in \"{w}\" but not \"{w}\" as one word. If it is a term in your field, add it to the project's dictionary."
+                );
+            }
+        }
     }
 }
 
@@ -261,7 +499,29 @@ fn report(t: &Text, dict: &dyn Dict, a: usize, b: usize, w: &str, out: &mut Vec<
             break;
         }
     }
-    let capital = w.chars().next().is_some_and(char::is_uppercase) && !t.starts_sentence_at(a);
+    let first_upper = w.chars().next().is_some_and(char::is_uppercase);
+    let capital = first_upper && !t.starts_sentence_at(a);
+    // How sure: a capitalised word mid-sentence is most likely a name; a word with no close
+    // dictionary word is most likely a term, a name or a foreign word; a capitalised word at the
+    // start of a sentence counts only if a common word is one slip away.
+    let lw: Vec<char> = w.to_lowercase().chars().collect();
+    let near = |d: u32| {
+        sugs.iter()
+            .any(|s| lexicon::distance(&lw, &s.to_lowercase().chars().collect::<Vec<_>>(), d).is_some())
+    };
+    // A capitalised word with no dictionary word one slip away is almost always a name Folio
+    // does not know ("Tanaghrisson", "Kerberos"): nothing to suggest, so nothing is said. Names
+    // in the project's sources are accepted anyway.
+    if first_upper && !near(1) {
+        return;
+    }
+    // Sure only when a common word is one slip away ("recieved", "studnets"); a rare real word
+    // ("dosimetry", "dewar") is usually two or more slips from anything common.
+    let common_near = sugs.iter().any(|s| {
+        dict.freq(s) >= 35
+            && lexicon::distance(&lw, &s.to_lowercase().chars().collect::<Vec<_>>(), 1).is_some()
+    });
+    let maybe = first_upper || !common_near;
     let message = if capital {
         format!("Folio does not know \"{w}\". If it is a name, add it to the project's dictionary.")
     } else {
@@ -273,6 +533,7 @@ fn report(t: &Text, dict: &dyn Dict, a: usize, b: usize, w: &str, out: &mut Vec<
         rule: "spelling".into(),
         message,
         suggestions: sugs,
+        maybe,
         ..Default::default()
     });
 }

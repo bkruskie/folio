@@ -62,17 +62,18 @@ impl StyleDef {
     pub fn format(&self, s: &Source, suffix: Option<&str>) -> Formatted {
         let ctx = Ctx { suffix };
         let mut runs: Vec<TextRun> = Vec::new();
-        if s.kind == SourceKind::SocialPost {
-            for x in social_reference(self.style, s, suffix) {
-                push(&mut runs, &x.text, x.italic);
-            }
-        }
-        let parts: &[Part] = if s.kind == SourceKind::SocialPost {
+        let entry = reference_entry(self.style, s, suffix);
+        let template: &[Part] = if entry.is_some() {
             &[]
         } else {
             (self.template)(s.kind)
         };
-        for part in parts {
+        if let Some(r) = entry {
+            for x in r {
+                push(&mut runs, &x.text, x.italic);
+            }
+        }
+        for part in template {
             if let Some(r) = (self.rules.part)(*part, s, &ctx) {
                 if r.is_empty() {
                     continue;
@@ -404,6 +405,7 @@ fn apa() -> StyleDef {
             SourceKind::WebPage => &["authors", "issued", "title", "url"],
             SourceKind::Image => &["authors", "issued", "title"],
             SourceKind::Personal => &["authors", "issued"],
+            SourceKind::DictionaryEntry | SourceKind::EncyclopediaEntry => &["title", "container_title"],
             SourceKind::SocialPost => SOCIAL_REQUIRED,
             SourceKind::Other => &["authors", "issued", "title"],
         },
@@ -628,6 +630,7 @@ fn mla() -> StyleDef {
             SourceKind::WebPage => &["title", "container_title", "url"],
             SourceKind::Image => &["authors", "title"],
             SourceKind::Personal => &["authors", "issued"],
+            SourceKind::DictionaryEntry | SourceKind::EncyclopediaEntry => &["title", "container_title"],
             SourceKind::SocialPost => SOCIAL_REQUIRED,
             SourceKind::Other => &["authors", "title"],
         },
@@ -811,6 +814,7 @@ fn chicago(notes: bool) -> StyleDef {
             SourceKind::WebPage => &["title", "container_title", "url"],
             SourceKind::Image => &["authors", "title"],
             SourceKind::Personal => &["authors", "issued"],
+            SourceKind::DictionaryEntry | SourceKind::EncyclopediaEntry => &["title", "container_title"],
             SourceKind::SocialPost => SOCIAL_REQUIRED,
             SourceKind::Other => &["authors", "title"],
         },
@@ -1120,8 +1124,8 @@ fn chicago_short_note(
 
 /// Chicago's full first note (plain text; titles are not italicised in plain text).
 pub fn chicago_full_note(s: &Source, loc: Option<&Locator>) -> String {
-    if s.kind == SourceKind::SocialPost {
-        return social_full_note(s);
+    if let Some(n) = chicago_entry_note(s, loc) {
+        return n;
     }
     let f = &s.fields;
     let names: Vec<String> = f.authors.iter().map(natural).collect();
@@ -1208,6 +1212,7 @@ fn ieee() -> StyleDef {
             SourceKind::WebPage => &["title", "url", "retrieved"],
             SourceKind::Image => &["title"],
             SourceKind::Personal => &["authors", "issued"],
+            SourceKind::DictionaryEntry | SourceKind::EncyclopediaEntry => &["title", "container_title"],
             SourceKind::SocialPost => SOCIAL_REQUIRED,
             SourceKind::Other => &["authors", "title", "issued"],
         },
@@ -1508,6 +1513,332 @@ fn apa_figure_note(s: &Source, page: Option<&str>) -> Vec<TextRun> {
     }
     r = r.t(".");
     r.0
+}
+
+// ---------------------------------------------------------------------------------------------
+// Reference works: dictionary and encyclopedia entries (print, online or an offline copy)
+//
+// APA 7 (10.3): `Title. (Date). In *Work* (edition). Publisher. URL` — with the author first when
+// there is one, and "Retrieved Month D, YYYY, from URL" for undated entries that may change.
+// MLA 9: `“Title.” *Work*, edition, Publisher, Date, URL. Accessed D Mon. YYYY.`
+// Chicago 17 (14.233): `*Work*, edition (Publisher, year), s.v. “title,” URL.` in notes; in the
+// bibliography or reference list `*Work*. Edition. S.v. “title.” Publisher. Accessed …. URL.`
+// IEEE: `“Title,” in *Work*, edition. Publisher, date. Accessed: date. [Online]. Available: URL`
+
+fn reference_kind(k: SourceKind) -> bool {
+    matches!(k, SourceKind::DictionaryEntry | SourceKind::EncyclopediaEntry)
+}
+
+/// An edition as written ("11th ed."), or "Version 3.1" for a bare version number.
+fn edition_words(e: &str, version_word: &str) -> String {
+    let e = e.trim();
+    if !e.is_empty() && e.chars().all(|c| c.is_ascii_digit() || c == '.') && e.contains('.') {
+        format!("{version_word} {e}")
+    } else {
+        e.to_string()
+    }
+}
+
+fn same(a: &str, b: &str) -> bool {
+    a.trim().eq_ignore_ascii_case(b.trim())
+}
+
+/// The publisher, unless it repeats the work's name or the (organisation) author.
+fn entry_publisher(f: &SourceFields) -> Option<&str> {
+    let p = f.publisher.as_deref()?;
+    if f.container_title.as_deref().is_some_and(|c| same(c, p)) {
+        return None;
+    }
+    if f.authors.len() == 1 && org(&f.authors[0]) && same(&f.authors[0].family, p) {
+        return None;
+    }
+    Some(p)
+}
+
+fn page_words(p: &str) -> String {
+    if is_range(p) {
+        format!("pp. {}", pages(p))
+    } else {
+        format!("p. {p}")
+    }
+}
+
+fn reference_entry(style: CitationStyle, s: &Source, suffix: Option<&str>) -> Option<Vec<TextRun>> {
+    if s.kind == SourceKind::SocialPost {
+        return Some(social_reference(style, s, suffix));
+    }
+    if !reference_kind(s.kind) {
+        return None;
+    }
+    let f = &s.fields;
+    let title = title_or_placeholder(f);
+    let mut r = R::default();
+    match style {
+        CitationStyle::Apa7 => {
+            let suffix = suffix.unwrap_or("");
+            let date = match f.issued.as_deref().and_then(date_parts) {
+                Some((y, Some(m), Some(day))) => format!("({y}{suffix}, {} {day}).", MONTHS[m - 1]),
+                Some((y, Some(m), None)) => format!("({y}{suffix}, {}).", MONTHS[m - 1]),
+                Some((y, _, _)) => format!("({y}{suffix})."),
+                None if suffix.is_empty() => "(n.d.).".into(),
+                None => format!("(n.d.-{suffix})."),
+            };
+            if f.authors.is_empty() {
+                r = r.t(&period(&title)).t(" ").t(&date);
+            } else {
+                r = r
+                    .t(&apa_authors(&f.authors))
+                    .t(" ")
+                    .t(&date)
+                    .t(" ")
+                    .t(&period(&title));
+            }
+            if let Some(c) = &f.container_title {
+                r = r.t(" In ").i(c.trim_end_matches('.'));
+                let mut paren: Vec<String> = Vec::new();
+                if let Some(e) = &f.edition {
+                    paren.push(edition_words(e, "Version"));
+                }
+                if let Some(p) = &f.pages {
+                    paren.push(page_words(p));
+                }
+                if !paren.is_empty() {
+                    r = r.t(&format!(" ({})", paren.join(", ")));
+                }
+                r = r.t(".");
+            }
+            if let Some(p) = entry_publisher(f) {
+                r = r.t(" ").t(&period(p));
+            }
+            if let Some(u) = &f.url {
+                if f.issued.is_none() {
+                    if let Some(when) = &f.retrieved {
+                        return r.t(&format!(" Retrieved {}, from {u}", us_date(when))).done();
+                    }
+                }
+                r = r.t(" ").t(u);
+            }
+            r.done()
+        }
+        CitationStyle::Mla9 => {
+            let a = &f.authors;
+            let who = match a.len() {
+                0 => None,
+                1 => Some(inverted_full(&a[0])),
+                2 => Some(format!("{}, and {}", inverted_full(&a[0]), natural(&a[1]))),
+                _ => Some(format!("{}, et al", inverted_full(&a[0]))),
+            };
+            if let Some(w) = who {
+                r = r.t(&period(&w)).t(" ");
+            }
+            r = r.t(&quoted(&title, "."));
+            let mut items: Vec<(String, bool)> = Vec::new();
+            if let Some(c) = &f.container_title {
+                items.push((c.trim_end_matches('.').to_string(), true));
+            }
+            if let Some(e) = &f.edition {
+                items.push((edition_words(e, "version"), false));
+            }
+            if let Some(p) = entry_publisher(f) {
+                items.push((p.to_string(), false));
+            }
+            if let Some(d) = &f.issued {
+                items.push((mla_date(d), false));
+            }
+            if let Some(u) = &f.url {
+                items.push((mla_url(u), false));
+            } else if let Some(p) = &f.pages {
+                items.push((page_words(p), false));
+            }
+            for (k, (text, it)) in items.iter().enumerate() {
+                r = r.t(if k == 0 { " " } else { ", " });
+                r = if *it { r.i(text) } else { r.t(text) };
+            }
+            if !items.is_empty() {
+                r = r.t(".");
+            }
+            if f.issued.is_none() && f.url.is_some() {
+                if let Some(when) = &f.retrieved {
+                    r = r.t(&format!(" Accessed {}.", mla_date(when)));
+                }
+            }
+            r.done()
+        }
+        CitationStyle::Chicago17AuthorDate | CitationStyle::Chicago17Notes => {
+            let author_date = style == CitationStyle::Chicago17AuthorDate;
+            let year = year_of(f);
+            if let Some(a) = chicago_authors(&f.authors) {
+                r = r.t(&a).t(" ");
+                if author_date {
+                    let sfx = suffix.unwrap_or("");
+                    r = r.t(&match &year {
+                        Some(y) => format!("{y}{sfx}. "),
+                        None => format!("n.d.{sfx} "),
+                    });
+                }
+                r = r.t(&quoted(&title, "."));
+                if let Some(c) = &f.container_title {
+                    r = r.t(" In ").i(c.trim_end_matches('.'));
+                    if let Some(e) = &f.edition {
+                        r = r.t(&format!(", {}", edition_words(e, "version")));
+                    }
+                    r = r.t(".");
+                }
+            } else {
+                let c = f
+                    .container_title
+                    .clone()
+                    .unwrap_or_else(|| "[no work named]".into());
+                r = r.i(c.trim_end_matches('.')).t(".");
+                if author_date {
+                    let sfx = suffix.unwrap_or("");
+                    r = r.t(&match &year {
+                        Some(y) => format!(" {y}{sfx}."),
+                        None => format!(" n.d.{sfx}"),
+                    });
+                }
+                if let Some(e) = &f.edition {
+                    r = r.t(" ").t(&period(&edition_words(e, "Version")));
+                }
+                r = r.t(" S.v. ").t(&quoted(&title, "."));
+            }
+            if let Some(p) = entry_publisher(f) {
+                r = r.t(" ").t(&period(p));
+            }
+            match f.issued.as_deref().and_then(date_parts) {
+                Some((_, Some(_), _)) => {
+                    if let Some(d) = &f.issued {
+                        r = r.t(&format!(" Last modified {}.", us_date(d)));
+                    }
+                }
+                Some((y, None, _)) if !author_date => r = r.t(&format!(" {y}.")),
+                _ => {
+                    if f.url.is_some() {
+                        if let Some(when) = &f.retrieved {
+                            r = r.t(&format!(" Accessed {}.", us_date(when)));
+                        }
+                    }
+                }
+            }
+            if let Some(u) = &f.url {
+                r = r.t(" ").t(&period(u));
+            }
+            r.done()
+        }
+        CitationStyle::Ieee => {
+            if let Some(a) = ieee_authors(&f.authors) {
+                r = r.t(&format!("{a}, "));
+            }
+            r = r.t(&quoted(&title, ","));
+            let mut items: Vec<(String, bool)> = Vec::new();
+            if let Some(c) = &f.container_title {
+                items.push((c.trim_end_matches('.').to_string(), true));
+            }
+            if let Some(e) = &f.edition {
+                items.push((edition_words(e, "ver."), false));
+            }
+            if let Some(p) = entry_publisher(f) {
+                items.push((p.to_string(), false));
+            }
+            items.push((
+                f.issued
+                    .as_deref()
+                    .map(ieee_date)
+                    .unwrap_or_else(|| "n.d.".into()),
+                false,
+            ));
+            if let Some(p) = &f.pages {
+                items.push((page_words(p), false));
+            }
+            for (k, (text, it)) in items.iter().enumerate() {
+                r = r.t(if k == 0 { " in " } else { ", " });
+                r = if *it { r.i(text) } else { r.t(text) };
+            }
+            if !items.last().is_some_and(|(t, _)| t.ends_with('.')) {
+                r = r.t(".");
+            }
+            if let Some(u) = &f.url {
+                if let Some(when) = &f.retrieved {
+                    r = r.t(&format!(" Accessed: {}.", ieee_date(when)));
+                }
+                r = r.t(&format!(" [Online]. Available: {u}"));
+            }
+            r.done()
+        }
+    }
+}
+
+/// Chicago's full note for a reference work: `*Work*, edition (Publisher, year), s.v. “title,” …`.
+fn chicago_entry_note(s: &Source, loc: Option<&Locator>) -> Option<String> {
+    if s.kind == SourceKind::SocialPost {
+        return Some(social_full_note(s));
+    }
+    if !reference_kind(s.kind) {
+        return None;
+    }
+    let f = &s.fields;
+    let title = title_or_placeholder(f);
+    let mut out = String::new();
+    let names: Vec<String> = f.authors.iter().map(natural).collect();
+    let work = f
+        .container_title
+        .clone()
+        .unwrap_or_else(|| "[no work named]".into());
+    if !names.is_empty() {
+        out.push_str(&format!(
+            "{}, \u{201C}{title},\u{201D} in {work}",
+            series(&names, "and", true)
+        ));
+    } else {
+        out.push_str(&work);
+    }
+    if let Some(e) = &f.edition {
+        out.push_str(&format!(", {}", edition_words(e, "version")));
+    }
+    let year = f
+        .issued
+        .as_deref()
+        .and_then(date_parts)
+        .filter(|(_, m, _)| m.is_none())
+        .map(|(y, _, _)| y);
+    match (entry_publisher(f), &year) {
+        (Some(p), Some(y)) => out.push_str(&format!(" ({p}, {y})")),
+        (Some(p), None) => out.push_str(&format!(" ({p})")),
+        (None, Some(y)) => out.push_str(&format!(" ({y})")),
+        _ => {}
+    }
+    if names.is_empty() {
+        out.push_str(&format!(", s.v. \u{201C}{title},\u{201D}"));
+    } else {
+        out.push(',');
+    }
+    if let Some(l) = loc {
+        out.push_str(&format!(" {},", chicago_loc(l)));
+    }
+    match f.issued.as_deref().and_then(date_parts) {
+        Some((_, Some(_), _)) => {
+            if let Some(d) = &f.issued {
+                out.push_str(&format!(" last modified {},", us_date(d)));
+            }
+        }
+        _ if f.url.is_some() => {
+            if let Some(w) = &f.retrieved {
+                out.push_str(&format!(" accessed {},", us_date(w)));
+            }
+        }
+        _ => {}
+    }
+    if let Some(u) = &f.url {
+        out.push_str(&format!(" {u},"));
+    }
+    // End the note with a full stop in place of the last comma.
+    let t = out.trim_end().trim_end_matches(',').to_string();
+    let t = if let Some(x) = t.strip_suffix(",\u{201D}") {
+        format!("{x}.\u{201D}")
+    } else {
+        format!("{t}.")
+    };
+    Some(t)
 }
 
 // ---------------------------------------------------------------------------------------------

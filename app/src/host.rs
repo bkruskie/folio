@@ -33,11 +33,13 @@ mod compute;
 mod doctor;
 mod glass;
 mod originality;
+mod reference;
 pub use assist::{ASSIST_STOP, MODELS_TEST};
 pub use capture_ingest::PAIRING_TTL;
 pub use compute::{Interpreter, CODE_RUN, CODE_STOP};
 pub use glass::{set_child, set_pdfium, READ_FIGURE};
 pub use originality::{CHECK as ORIGINALITY_CHECK, MEANING as ORIGINALITY_MEANING};
+pub use reference::CITE as REFERENCE_CITE;
 
 /// Event stream name for the app database. A project's stream is named by its project ID.
 pub const APP_STREAM: &str = "app";
@@ -55,12 +57,12 @@ pub const RUNTIME_LOAD: &str = "runtime.load";
 pub const RUNTIME_UNLOAD: &str = "runtime.unload";
 
 /// The editor's unsaved state, written to the project's draft journal (a session action, not a
-/// record; ADR-0052). Payload: `DraftJournalWrite`.
+/// record; ADR-0053). Payload: `DraftJournalWrite`.
 pub const DRAFT_JOURNAL: &str = "draft.journal";
 /// Everything up to `through_seq` is saved: the journal can go. Payload: `{ document_id, through_seq }`.
 pub const DRAFT_CLEAR: &str = "draft.clear";
 
-/// Open a project read-only, to review it (ADR-0052): every change is refused until it is closed
+/// Open a project read-only, to review it (ADR-0053): every change is refused until it is closed
 /// or opened normally; nothing is recorded in it, not even the visit or reading activity.
 /// Target: the project.
 pub const REVIEW_PROJECT: &str = "session.review_project";
@@ -87,6 +89,7 @@ const HOST_ONLY: &[&str] = &[
     project::IMPORT_UNPACKED,
     project::PACKAGE_WRITTEN,
     domain::compute::LAKE_SET,
+    domain::reference::PACK_INSTALL,
 ];
 
 mod packages;
@@ -250,6 +253,7 @@ impl CoreHost {
         domain::sourcedetails::grant(&mut policy);
         domain::writing::grant(&mut policy);
         domain::compute::grant(&mut policy);
+        domain::reference::grant(&mut policy);
         let mut core = Core::new(db, policy).with_data_root(&dirs.data);
         settings::register(&mut core);
         project::register(&mut core);
@@ -271,6 +275,7 @@ impl CoreHost {
         domain::sourcedetails::register(&mut core);
         domain::writing::register(&mut core);
         domain::compute::register(&mut core);
+        domain::reference::register(&mut core);
         // Tidy anything a crash left half-made (never touches registered projects).
         match project::reconcile(core.app_db().conn(), &dirs.data) {
             Ok(r) if r != project::Reconciled::default() => tracing::warn!(
@@ -282,7 +287,7 @@ impl CoreHost {
             Ok(_) => {}
             Err(e) => tracing::error!(error = %e.summary, "could not check project folders"),
         }
-        Ok(Self {
+        let host = Self {
             core: Mutex::new(core),
             projection: Mutex::new(None),
             scheduler: Mutex::new(None),
@@ -297,7 +302,9 @@ impl CoreHost {
             detecting: std::sync::atomic::AtomicBool::new(false),
             drafts: draft_writer(),
             review: std::sync::atomic::AtomicBool::new(false),
-        })
+        };
+        host.reference_load();
+        Ok(host)
     }
 
     /// Use this model runtime (the shell passes the located server and the built-in manifest).
@@ -618,6 +625,9 @@ impl CoreHost {
             return r;
         }
         if let Some(r) = self.compute_command(&cmd) {
+            return r;
+        }
+        if let Some(r) = self.reference_command(&cmd) {
             return r;
         }
         self.run(&cmd)
@@ -1310,7 +1320,11 @@ impl CoreHost {
             domain::writing::options(db.conn(), id, style)
                 .map_err(|_| internal("Could not read the checker settings."))?
         };
-        Ok(prose::Checker::shared().check(&req.segments, &opts, req.deep))
+        let mut report = prose::Checker::shared().check(&req.segments, &opts, req.deep);
+        if let Some(db) = self.core.lock().map_err(|_| stopped())?.project_db() {
+            domain::reference::accept_pack_words(db.conn(), &req.document_id, &mut report);
+        }
+        Ok(report)
     }
 
     /// Read-only queries the window may make. Unknown names are refused.
@@ -1325,6 +1339,9 @@ impl CoreHost {
             return r;
         }
         if let Some(r) = self.compute_query(name, args) {
+            return r;
+        }
+        if let Some(r) = self.reference_query(name, args) {
             return r;
         }
         let core = self.core.lock().map_err(|_| stopped())?;

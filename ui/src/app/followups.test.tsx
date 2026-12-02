@@ -1,4 +1,4 @@
-// The use-case follow-ups (ADR-0052) against fake cores: the draft journal sends only what
+// The use-case follow-ups (ADR-0053) against fake cores: the draft journal sends only what
 // changed and offers words back, files are cited from what Folio found in them, the sources list
 // filters and sorts, review mode says what it is, OCR words are compared with the picture,
 // cautions on sources show in the references, the "set aside" reason is asked in a dialog, and

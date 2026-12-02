@@ -766,6 +766,7 @@ fn origin_of(o: &ChangeOrigin) -> WritingOrigin {
         ChangeOrigin::PastedExternal { .. } => WritingOrigin::PastedExternal,
         ChangeOrigin::AiInserted { .. } => WritingOrigin::AiSuggestion,
         ChangeOrigin::WritingCheck { .. } => WritingOrigin::WritingCheck,
+        ChangeOrigin::Thesaurus { .. } => WritingOrigin::Thesaurus,
         ChangeOrigin::Restored { .. } => WritingOrigin::Restored,
     }
 }

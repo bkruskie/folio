@@ -45,7 +45,7 @@ const body = (): JSONContent[] => [
 ];
 
 const issue = (over: Partial<WritingIssue> = {}): WritingIssue => ({
-  key: "k1", segment_id: S2, start: 4, end: 11, rule: "spelling", category: "spelling", severity: "error",
+  key: "k1", segment_id: S2, start: 4, end: 11, rule: "spelling", category: "spelling", severity: "error", confidence: "high",
   message: "\"resluts\" is not in Folio's dictionary.", flagged: "resluts", suggestions: ["results"], ...over,
 });
 
@@ -113,6 +113,15 @@ describe("underlines and fixes", () => {
     expect(applySuggestion(e.state, { texts }, i, "results")).toBeNull();
   });
 
+  test("a low-confidence finding is drawn thinner and marked as worth a look", () => {
+    const e = makeEditor(body());
+    const texts = new Map(paperSegments(e.state.doc).map((s) => [s.segment_id, s.text]));
+    e.view.dispatch(e.state.tr.setMeta(writingKey, { issues: [issue({ confidence: "low" })], texts, active: null, hidden: false }));
+    const mark = e.view.dom.querySelector(".fo-wc-spelling");
+    expect(mark?.classList.contains("fo-wc-maybe")).toBe(true);
+    expect(mark?.getAttribute("data-wc-confidence")).toBe("low");
+  });
+
   test("hidden underlines draw nothing", () => {
     const e = makeEditor(body());
     const texts = new Map(paperSegments(e.state.doc).map((s) => [s.segment_id, s.text]));
@@ -148,6 +157,21 @@ describe("the writing panel", () => {
     fireEvent.click(screen.getByRole("button", { name: /not in Folio's dictionary/ }));
     fireEvent.click(screen.getByRole("button", { name: "Ignore once" }));
     await waitFor(() => expect(api.ignore).toHaveBeenCalledWith(expect.any(String), DOC, expect.objectContaining({ rule: "spelling", flagged: "resluts" })));
+  });
+
+  test("findings Folio is sure of come first; the others say they are only worth a look", async () => {
+    const e = makeEditor(body());
+    const api = fakeApi([
+      issue({ key: "k2", start: 0, end: 3, flagged: "The", confidence: "low", message: "Maybe a name." }),
+      issue(),
+    ]);
+    render(<Harness editor={e} api={api} />);
+    await screen.findByText(/1 only worth a look/);
+    const items = screen.getAllByRole("listitem").filter((li) => li.classList.contains("fo-wc-item"));
+    expect(items[0]!.textContent).toContain("resluts");
+    expect(items[1]!.textContent).toMatch(/worth a look/);
+    fireEvent.click(screen.getByRole("button", { name: /Maybe a name/ }));
+    expect(screen.getByText(/Folio is not sure here/)).toBeTruthy();
   });
 
   test("settings list the rules and the project's dictionary", async () => {

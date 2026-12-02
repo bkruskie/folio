@@ -1442,7 +1442,7 @@ pub fn check(
 }
 
 /// Quotations cited from evidence that OCR read: found in the OCR text is not the same as word for
-/// word in the original, until the student has compared them with the picture (ADR-0052).
+/// word in the original, until the student has compared them with the picture (ADR-0053).
 fn ocr_quotation_flags(conn: &Connection, body: &Value) -> rusqlite::Result<Vec<OriginalityFlag>> {
     fn walk(v: &Value, seg: Option<&str>, out: &mut Vec<(String, String)>) {
         let seg = v.pointer("/attrs/segmentId").and_then(Value::as_str).or(seg);

@@ -230,9 +230,10 @@ fn choices_checks_and_summary() {
             .map(|c| c.count)
             .unwrap_or(0)
     };
-    assert!(spelling(&sum.points[0].open) >= 2);
+    // "resluts" (the unknown name "Ngata" is not flagged since ADR-0050 §7: no near match).
+    assert!(spelling(&sum.points[0].open) >= 1);
     assert_eq!(spelling(&sum.points[1].open), 0);
-    assert!(spelling(&sum.points[1].no_longer_flagged) >= 2);
+    assert!(spelling(&sum.points[1].no_longer_flagged) >= 1);
     assert_eq!(spelling(&sum.applied), 1);
     assert_eq!(sum.applied_rules[0].rule, "spelling");
     assert_eq!(sum.ignored, 1);

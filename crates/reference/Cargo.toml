@@ -1,0 +1,29 @@
+[package]
+publish = false
+name = "reference"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Folio's Reference panel: a built-in dictionary and thesaurus (WordNet 3.1), optional verified data packs (Wiktionary extracts, Kiwix ZIM encyclopedias) and citable reference entries. Offline; no network code."
+
+[dependencies]
+csm = { path = "../csm" }
+prose = { path = "../prose", default-features = false }
+extractor = { path = "../extractor" }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+hex.workspace = true
+rusqlite.workspace = true
+# Pure-Rust decompressors (MIT): the built-in WordNet data (xz) and ZIM clusters (xz, zstd).
+lzma-rs = "0.3"
+ruzstd = "0.9"
+# A ZIM file's own checksum is MD5 (RustCrypto, MIT/Apache-2.0).
+md-5 = "0.10"
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

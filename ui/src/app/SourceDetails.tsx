@@ -44,6 +44,8 @@ export const KINDS: { kind: SourceKind; label: string }[] = [
   { kind: "web_page", label: "Web page" },
   { kind: "image", label: "Image, chart or figure" },
   { kind: "personal", label: "Your own notes or interview" },
+  { kind: "dictionary_entry", label: "Dictionary or thesaurus entry (slang dictionaries too)" },
+  { kind: "encyclopedia_entry", label: "Encyclopedia article (Wikipedia and others)" },
   { kind: "social_post", label: "Social-media post" },
   { kind: "other", label: "Something else" },
 ];
@@ -59,19 +61,24 @@ export const FIELDS_BY_KIND: Record<SourceKind, FieldName[]> = {
   web_page: ["authors", "issued", "title", "container_title", "url", "retrieved"],
   image: ["authors", "issued", "title", "publisher", "container_title", "url", "retrieved"],
   personal: ["authors", "issued", "title"],
+  dictionary_entry: ["title", "container_title", "edition", "authors", "issued", "publisher", "pages", "url", "retrieved"],
+  encyclopedia_entry: ["title", "container_title", "edition", "authors", "issued", "publisher", "pages", "url", "retrieved"],
   social_post: ["handle", "authors", "issued", "title", "container_title", "url", "retrieved"],
   other: ["authors", "issued", "title", "container_title", "publisher", "volume", "issue", "pages", "doi", "isbn", "url", "retrieved"],
 };
-const ALL_FIELDS: FieldName[] = ["authors", "issued", "title", "container_title", "publisher", "volume", "issue", "pages", "doi", "isbn", "url", "retrieved", "handle"];
+const ALL_FIELDS: FieldName[] = ["authors", "issued", "title", "container_title", "edition", "publisher", "volume", "issue", "pages", "doi", "isbn", "url", "retrieved", "handle"];
+const ENTRY_KINDS: SourceKind[] = ["dictionary_entry", "encyclopedia_entry"];
 
 /** A field's name for this kind of source, as a student would call it. */
 export function fieldLabel(kind: SourceKind, f: FieldName): string {
   switch (f) {
-    case "authors": return kind === "image" ? "Creators" : kind === "personal" ? "Who (you or the person you spoke to)" : kind === "social_post" ? "Name of the person or group (if known)" : "Authors";
-    case "issued": return kind === "personal" ? "Date" : kind === "social_post" ? "Date posted" : "Publication date";
-    case "title": return kind === "book_chapter" ? "Chapter title" : kind === "personal" ? "What it is" : kind === "social_post" ? "The post's words (the first 20 are used)" : "Title";
+    case "authors": return kind === "image" ? "Creators" : kind === "personal" ? "Who (you or the person you spoke to)" : kind === "social_post" ? "Name of the person or group (if known)" : ENTRY_KINDS.includes(kind) ? "Authors (only if the entry names them)" : "Authors";
+    case "issued": return kind === "personal" ? "Date" : kind === "social_post" ? "Date posted" : ENTRY_KINDS.includes(kind) ? "Date of the entry or revision" : "Publication date";
+    case "title": return kind === "book_chapter" ? "Chapter title" : kind === "personal" ? "What it is" : kind === "social_post" ? "The post's words (the first 20 are used)" : kind === "dictionary_entry" ? "Word or phrase (headword)" : kind === "encyclopedia_entry" ? "Article title" : "Title";
     case "container_title":
-      return kind === "social_post" ? "Platform (X, Instagram, TikTok…)" : kind === "journal_article" ? "Journal" : kind === "book_chapter" ? "Book title" : kind === "web_page" ? "Website name" : kind === "image" ? "Where it appeared" : "Journal, book or site name";
+      return kind === "social_post" ? "Platform (X, Instagram, TikTok…)" : kind === "journal_article" ? "Journal" : kind === "book_chapter" ? "Book title" : kind === "web_page" ? "Website name" : kind === "image" ? "Where it appeared"
+        : kind === "dictionary_entry" ? "Dictionary (e.g. Wiktionary, Urban Dictionary)" : kind === "encyclopedia_entry" ? "Encyclopedia (e.g. Wikipedia)" : "Journal, book or site name";
+    case "edition": return "Edition, version or revision";
     case "publisher": return kind === "report" ? "Publisher or organisation" : kind === "image" ? "Published by" : "Publisher";
     case "volume": return "Volume";
     case "issue": return "Issue";
@@ -86,7 +93,7 @@ export function fieldLabel(kind: SourceKind, f: FieldName): string {
 
 const HINT: Partial<Record<FieldName, string>> = {
   issued: "YYYY, YYYY-MM or YYYY-MM-DD", pages: "e.g. 112-138", doi: "10.xxxx/…", isbn: "10 or 13 digits",
-  url: "https://…", retrieved: "YYYY-MM-DD", handle: "@name",
+  url: "https://…", retrieved: "YYYY-MM-DD", edition: "e.g. 11th ed. or 3.1", handle: "@name",
 };
 
 const ORIGIN_BADGE: Record<FieldOrigin, BadgeKind> = { file: "fromFile", fetched: "fromFile", typed: "typed", assistant: "ai" };
@@ -108,6 +115,7 @@ export function cleanFields(f: SourceFields): SourceFields {
     title: t(f.title), issued: t(f.issued), container_title: t(f.container_title), publisher: t(f.publisher),
     volume: t(f.volume), issue: t(f.issue), pages: t(f.pages), doi: t(f.doi), isbn: t(f.isbn), url: t(f.url),
     retrieved: t(f.retrieved),
+    ...(t(f.edition ?? null) ? { edition: t(f.edition ?? null) as string } : {}),
     authors: f.authors
       .map((a) => ({ family: a.family.trim(), given: t(a.given) }))
       .filter((a) => a.family || a.given),

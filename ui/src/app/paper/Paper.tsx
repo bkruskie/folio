@@ -52,8 +52,10 @@ import { mathCodeExtensions, mathStorage } from "./mathcode.ts";
 import { MathCodeTools } from "./MathCodeViews.tsx";
 import "./mathcode.css";
 import "./review.css";
+import { referenceApi, setCurrentPaper } from "../../data/reference.ts";
+import { SynonymsPanel } from "../reference/Synonyms.tsx";
 
-type Panel = "history" | "versions" | "comments" | "compare" | "writing";
+type Panel = "history" | "versions" | "comments" | "compare" | "writing" | "synonyms";
 let lastPanel: Panel | null = "history";
 
 export interface PaperProps {
@@ -66,7 +68,7 @@ export interface PaperProps {
   references?: ((style: DocumentSettings["style"]) => Promise<ReferenceEntry[]>) | undefined;
   /** Folio's writing check (desktop); absent in the browser preview. */
   writing?: WritingApi | null | undefined;
-  /** Review mode (ADR-0052): the paper is shown, never changed. */
+  /** Review mode (ADR-0053): the paper is shown, never changed. */
   readOnly?: boolean | undefined;
 }
 
@@ -300,7 +302,7 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
   });
   editorRef.current = editor;
 
-  // The draft journal (ADR-0052): typing is kept on disk within a quarter second. Words a crash
+  // The draft journal (ADR-0053): typing is kept on disk within a quarter second. Words a crash
   // left in the journal are offered back first; the journal starts once the student has answered.
   // Set up once per paper and version: the editor and the api are read through refs.
   const apiRef = useRef(api);
@@ -331,6 +333,14 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
     try { await api.discardDraft(projectId, summary.current); setOffer(null); if (journalRef.current) journalRef.current.enabled = true; } catch (e) { onProblem(e); }
   };
   const check = useWritingCheck(editor, writing, projectId, view.summary.id, useCallback(() => setPanel("writing"), []));
+  useEffect(() => { setCurrentPaper(view.summary.id); return () => setCurrentPaper(null); }, [view.summary.id]);
+  // Shift+F7 opens the thesaurus for the selected word (as in other word processors).
+  useEffect(() => {
+    const dom = editor.view.dom as HTMLElement;
+    const key = (e: KeyboardEvent) => { if (e.key === "F7" && e.shiftKey && referenceApi()) { e.preventDefault(); setPanel("synonyms"); } };
+    dom.addEventListener("keydown", key);
+    return () => dom.removeEventListener("keydown", key);
+  }, [editor]);
 
   // While this paper is open, the Assistant panel may put an accepted suggestion into it — only
   // when the student clicks "Insert into paper" there.
@@ -484,6 +494,7 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
         {panel === "versions" ? <Versions api={api} documentId={view.summary.id} revision={revision} onRestore={restore} /> : null}
         {panel === "comments" ? <CommentsPanel api={api} projectId={projectId} documentId={view.summary.id} editor={editor} refresh={revision * 1000 + commentsKey} onProblem={onProblem} /> : null}
         {panel === "writing" && writing ? <WritingPanel editor={editor} api={writing} check={check} projectId={projectId} documentId={view.summary.id} segment={segment} onProblem={onProblem} /> : null}
+        {panel === "synonyms" && referenceApi() ? <SynonymsPanel editor={editor} api={referenceApi()!} /> : null}
         {panel === "compare" ? <ComparePanel api={api} documentId={view.summary.id} revision={revision} onRestorePassage={restorePassage} /> : null}
       </div>
       <div className="fo-paper-status">
@@ -549,6 +560,7 @@ function Toolbar({ editor, onFind, onCite, onNote, onComment, onFigure, onTitleP
       {btn("Redo", undefined, () => editor.chain().focus().redo().run(), "Redo", !s.redo)}
       {btn("Find", undefined, onFind, "Find")}
       <span className="fo-grow" />
+      {referenceApi() ? btn("Synonyms for the selected word (Shift+F7)", panel === "synonyms", () => setPanel(panel === "synonyms" ? null : "synonyms"), "Synonyms") : null}
       {writing ? btn("Writing check: spelling, grammar, style and evidence", panel === "writing", () => setPanel(panel === "writing" ? null : "writing"), "Writing") : null}
       {btn("Passage history", panel === "history", () => setPanel(panel === "history" ? null : "history"), "History")}
       {btn("Versions", panel === "versions", () => setPanel(panel === "versions" ? null : "versions"), "Versions")}
@@ -733,6 +745,8 @@ export function originWords(o: ChangeOrigin): string {
     }
     case "ai_inserted": return "Inserted from an assistant suggestion you accepted";
     case "writing_check": return "A writing-check suggestion you applied (Folio's checker, not AI)";
+    case "thesaurus": return `A synonym you chose in the thesaurus: “${o.word}” → “${o.replacement}” (not AI)`;
+    case "restored": return `Restored from version ${o.from_revision}`;
     case "restored": return o.draft_at != null
       ? `Recovered: typed before Folio closed (kept at ${new Date(o.draft_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}), on top of version ${o.from_revision}`
       : `Restored from version ${o.from_revision}`;
