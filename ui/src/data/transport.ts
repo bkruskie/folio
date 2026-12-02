@@ -136,6 +136,9 @@ export interface Queries {
   // Source details: what a file says about its source, and a reference previewed as typed.
   "source.detect": import("../contracts/FileDetection").FileDetection;
   "reference.preview": import("../contracts/ReferencePreview").ReferencePreview;
+  // Originality check: the stored report of a paper, and its section for the instructor.
+  "originality.report": import("../contracts/OriginalityReport").OriginalityReport | null;
+  "originality.export": import("../contracts/RenderedReport").RenderedReport;
 }
 
 /** Queries that take arguments. */
@@ -173,6 +176,8 @@ export interface QueryArgs {
   "maps.timeline": { writing_limit?: number };
   "annotations.list": { asset_id: string };
   "source.detect": { asset_id: string };
+  "originality.report": { document_id: string };
+  "originality.export": { document_id: string };
   "reference.preview": { style: CitationStyle; kind: import("../contracts/SourceKind").SourceKind; fields: import("../contracts/SourceFields").SourceFields };
 }
 type ArgsFor<Q extends keyof Queries> = Q extends keyof QueryArgs ? [args: QueryArgs[Q]] : [];

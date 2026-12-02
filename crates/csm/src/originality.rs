@@ -231,6 +231,7 @@ pub struct OriginalityReport {
     pub revision: u64,
     /// True when the paper has been saved since (filled when read).
     pub stale: bool,
+    #[ts(type = "number")]
     pub computed_at: TimestampMs,
     #[ts(type = "number")]
     pub duration_ms: u64,

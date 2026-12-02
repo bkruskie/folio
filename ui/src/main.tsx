@@ -12,6 +12,7 @@ import { captureFrom, type CaptureApi } from "./data/capture.ts";
 import { packagesFrom, type PackagesApi } from "./data/packages.ts";
 import { documentsFrom, type DocumentsApi } from "./data/documents.ts";
 import { citationsFrom, type CitationsApi } from "./data/citations.ts";
+import { originalityFrom, type OriginalityApi } from "./data/originality.ts";
 import { assistantFrom, type AssistantApi } from "./data/assistant.ts";
 import { visionFrom, type VisionApi } from "./data/vision.ts";
 import { mapsFrom, type MapsApi } from "./data/maps.ts";
@@ -34,6 +35,7 @@ let capture: CaptureApi | null = null;
 let packages: PackagesApi | null = null;
 let documents: DocumentsApi | null = null;
 let citations: CitationsApi | null = null;
+let originality: OriginalityApi | null = null;
 let assistant: AssistantApi | null = null;
 let vision: VisionApi | null = null;
 let maps: MapsApi | null = null;
@@ -49,6 +51,7 @@ if (core.kind === "connected") {
   packages = packagesFrom(tauriTransport);
   documents = documentsFrom(tauriTransport);
   citations = citationsFrom(tauriTransport);
+  originality = originalityFrom(tauriTransport);
   assistant = assistantFrom(tauriTransport);
   vision = visionFrom(tauriTransport);
   maps = mapsFrom(tauriTransport);
@@ -61,7 +64,7 @@ void startAppearance(settings);
 createRoot(root).render(
   <StrictMode>
     {projects?.kind === "core"
-      ? <App projects={projects} sources={sources} research={research} provenance={provenance} capture={capture} packages={packages} documents={documents} citations={citations} assistant={assistant} vision={vision} maps={maps} annotations={annotations} />
+      ? <App projects={projects} sources={sources} research={research} provenance={provenance} capture={capture} packages={packages} documents={documents} citations={citations} originality={originality} assistant={assistant} vision={vision} maps={maps} annotations={annotations} />
       : <App unavailable={core.kind === "unavailable" ? core.reason : "The Folio core is not connected."} />}
   </StrictMode>,
 );

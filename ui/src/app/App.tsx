@@ -24,6 +24,8 @@ import { Paper } from "./paper/Paper.tsx";
 import { ProjectDetailsDialog } from "./ProjectDetails.tsx";
 import type { CitationsApi } from "../data/citations.ts";
 import { CitationCheck } from "./CitationCheck.tsx";
+import { Originality } from "./Originality.tsx";
+import type { OriginalityApi } from "../data/originality.ts";
 import type { AssistantApi } from "../data/assistant.ts";
 import { AssistantPanel } from "./AssistantPanel.tsx";
 import type { VisionApi } from "../data/vision.ts";
@@ -51,6 +53,7 @@ export interface AppProps {
   documents?: DocumentsApi | null;
   /** The six-step citation check and reference lists. */
   citations?: CitationsApi | null;
+  originality?: OriginalityApi | null;
   assistant?: AssistantApi | null;
   /** Glass Screen: pictures, PDF pages and figures. */
   vision?: VisionApi | null;
@@ -66,7 +69,7 @@ const KIND_WORD: Record<EvidenceKind, string> = {
   quote: "Quote", paraphrase: "Paraphrase", statistic: "Statistic", figure: "Figure", observation: "Your observation",
 };
 
-export function App({ projects, sources, research, provenance, capture, packages, documents, citations, assistant, vision, maps, annotations, unavailable }: AppProps) {
+export function App({ projects, sources, research, provenance, capture, packages, documents, citations, originality, assistant, vision, maps, annotations, unavailable }: AppProps) {
   const [centerTab, setCenterTab] = useState<"paper" | "source">("paper");
   const [rightTab, setRightTab] = useState<"evidence" | "assistant">("evidence");
   const [list, setList] = useState<ProjectSummary[]>([]);
@@ -82,6 +85,7 @@ export function App({ projects, sources, research, provenance, capture, packages
   const [insights, setInsights] = useState(false);
   const [citeView, setCiteView] = useState(false);
   const [mapsView, setMapsView] = useState(false);
+  const [origView, setOrigView] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [sourceDetails, setSourceDetails] = useState<string | null>(null);
   const [projectStyle, setProjectStyle] = useState<CitationStyle | undefined>(undefined);
@@ -186,6 +190,7 @@ export function App({ projects, sources, research, provenance, capture, packages
                 {provenance ? <> · <button className="fo-link" aria-pressed={insights} onClick={() => { setInsights((v) => !v); setMapsView(false); }}>Project insights</button></> : null}
                 {maps ? <> · <button className="fo-link" aria-pressed={mapsView} onClick={() => { setMapsView((v) => !v); setInsights(false); setCiteView(false); }}>Maps</button></> : null}
                 {citations ? <> · <button className="fo-link" aria-pressed={citeView} onClick={() => { setCiteView((v) => !v); setInsights(false); setMapsView(false); }}>Citation check</button></> : null}
+                {originality ? <> · <button className="fo-link" aria-pressed={origView} onClick={() => { setOrigView((v) => !v); setCiteView(false); setInsights(false); setMapsView(false); }}>Originality</button></> : null}
                 {documents ? <> · <button className="fo-link" onClick={() => setDetailsOpen(true)}>Project details</button></> : null}
                 {documents && detailsOpen ? <ProjectDetailsDialog api={documents} projectId={open.id} onClose={() => setDetailsOpen(false)} /> : null}
               </div>
@@ -225,7 +230,7 @@ export function App({ projects, sources, research, provenance, capture, packages
         <PanelHandle side="left" />
 
         <main className="fo-center">
-          {open && documents && !(insights && provenance) && !(citeView && citations) && !(mapsView && maps) ? (
+          {open && documents && !(insights && provenance) && !(citeView && citations) && !(mapsView && maps) && !(origView && originality) ? (
             <div className="fo-center-tabs" role="tablist" aria-label="Workspace">
               <button role="tab" aria-selected={centerTab === "paper"} onClick={() => setCenterTab("paper")}>Paper</button>
               <button role="tab" aria-selected={centerTab === "source"} onClick={() => setCenterTab("source")}>Source</button>
@@ -236,6 +241,10 @@ export function App({ projects, sources, research, provenance, capture, packages
               onOpenPassage={(assetId, at) => { const a = assets.find((x) => x.id === assetId); if (a) { setMapsView(false); void read(a).then(() => scrollToPassage(at)); } }}
               onOpenSection={(_doc, segment) => { setMapsView(false); setCenterTab("paper"); scrollToSegment(segment); }}
               onOpenAssistant={assistant ? () => setRightTab("assistant") : undefined} />
+            : open && origView && originality ? <Originality api={originality} projectId={open.id} onClose={() => setOrigView(false)}
+              paperBody={documents ? async (id) => (await documents.get(id)).body : undefined}
+              onOpenSection={(segment) => { setOrigView(false); setCenterTab("paper"); scrollToSegment(segment); }}
+              onOpenPassage={(assetId, at) => { const a = assets.find((x) => x.id === assetId); if (a) { setOrigView(false); void read(a).then(() => scrollToPassage(at)); } }} />
             : open && citeView && citations ? <CitationCheck api={citations} projectId={open.id} projectName={open.name} onClose={() => setCiteView(false)} />
             : open && insights && provenance ? <Insights api={provenance} projectId={open.id} onClose={() => setInsights(false)} />
             : !open ? <div className="fo-empty"><p>Open a project or start a new one. Each project keeps its own sources, evidence and record.</p></div>

@@ -16,7 +16,7 @@ revision: number,
 /**
  * True when the paper has been saved since (filled when read).
  */
-stale: boolean, computed_at: bigint, duration_ms: number, paper_words: number, 
+stale: boolean, computed_at: number, duration_ms: number, paper_words: number, 
 /**
  * Words of the paper in any match (each once).
  */
