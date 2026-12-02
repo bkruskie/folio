@@ -30,7 +30,12 @@ import { ComparePanel } from "./ComparePanel.tsx";
 import { FigurePicker } from "./FigurePicker.tsx";
 import { TitlePageDialog } from "./TitlePageDialog.tsx";
 import type { DocumentSettings } from "../../contracts/DocumentSettings";
+import { LayoutBar, type View } from "./LayoutBar.tsx";
+import { layoutExtensions, refreshLayout, type LayoutStorage } from "./layoutExtensions.ts";
+import { pageSize, resolvePage, stylesCss } from "./layout.ts";
+import type { ReferenceEntry } from "../../contracts/ReferenceEntry";
 import "./paper.css";
+import "./layout.css";
 import "./review.css";
 
 type Panel = "history" | "versions" | "comments" | "compare";
@@ -42,23 +47,29 @@ export interface PaperProps {
   evidence: EvidenceView[];
   claims: ClaimView[];
   onProblem: (e: unknown) => void;
+  /** The paper's reference list as the citation engine formats it (for the word count). */
+  references?: ((style: DocumentSettings["style"]) => Promise<ReferenceEntry[]>) | undefined;
 }
 
-/** Editor extensions: the core's contract and nothing else (no code, strike, links or rules). */
+let lastView: View = { print: true, zoom: 1, ruler: true };
+
+/** Editor extensions: the core's contract and nothing else (no code blocks here). */
 export function paperExtensions() {
   return [
     StarterKit.configure({
-      code: false, codeBlock: false, strike: false, horizontalRule: false, link: false, trailingNode: false,
-      heading: { levels: [1, 2, 3] },
+      code: false, codeBlock: false, trailingNode: false,
+      heading: { levels: [1, 2, 3, 4, 5, 6] },
+      link: { openOnClick: false, autolink: false, linkOnPaste: false, HTMLAttributes: { target: null, rel: null, class: null } },
     }),
     TableKit.configure({ table: { resizable: false } }),
     Placeholder.configure({ placeholder: "Start writing…" }),
     SegmentIds, OriginTracker, Citation, Footnote, PageBreak, FindHighlight,
     FigureImage, Caption, CommentMarks,
+    ...layoutExtensions(),
   ];
 }
 
-export function Paper({ api, projectId, evidence, claims, onProblem }: PaperProps) {
+export function Paper({ api, projectId, evidence, claims, onProblem, references }: PaperProps) {
   const [docs, setDocs] = useState<DocumentSummary[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [view, setView] = useState<DocumentView | null>(null);
@@ -148,15 +159,16 @@ export function Paper({ api, projectId, evidence, claims, onProblem }: PaperProp
       ) : !view ? <div className="fo-empty"><p>Opening…</p></div> : (
         <PaperEditor key={`${view.summary.id}:${view.summary.revision}`}
           api={api} projectId={projectId} view={view} evidence={evidence} claims={claims}
-          onSaved={saved} onProblem={onProblem} flushRef={flushRef}
+          onSaved={saved} onProblem={onProblem} flushRef={flushRef} references={references}
           onReplaced={(v) => { saved(v.summary); setView(v); }} />
       )}
     </div>
   );
 }
 
-function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProblem, flushRef, onReplaced }: {
+function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProblem, flushRef, onReplaced, references }: {
   api: DocumentsApi; projectId: string; view: DocumentView; evidence: EvidenceView[]; claims: ClaimView[];
+  references?: PaperProps["references"];
   onSaved: (s: DocumentSummary) => void; onProblem: (e: unknown) => void;
   flushRef: React.MutableRefObject<() => Promise<void>>; onReplaced: (v: DocumentView) => void;
 }) {
@@ -178,6 +190,8 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
   const [finding, setFinding] = useState(false);
   const [citing, setCiting] = useState(false);
   const [noting, setNoting] = useState(false);
+  const [look, setLookState] = useState<View>(() => lastView);
+  const setLook = (v: View) => { lastView = v; setLookState(v); };
 
   const saver = useMemo(() => new Autosaver(async () => {
     const ed = editorRef.current;
@@ -226,6 +240,12 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
     s.citation.label = (a: CitationAttrs) => citationLabel(a, evidence, claims);
     refreshCitations(s.citation);
   }, [editor, evidence, claims]);
+
+  // Cross-references and contents lists number figures and tables in the paper's style.
+  useEffect(() => {
+    (editor.storage as unknown as { crossRef: LayoutStorage }).crossRef.style = settings.style;
+    refreshLayout(editor);
+  }, [editor, settings.style]);
 
   // Pictures in the paper are drawn by the core (a figure's region, or the picture file).
   useEffect(() => {
@@ -294,8 +314,23 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
     try { onReplaced(await api.get(view.summary.id)); } catch (e) { onProblem(e); }
   };
 
+  const page = resolvePage(settings);
+  const [pw] = pageSize(page);
+  const sheetVars = (el: HTMLDivElement | null) => {
+    if (!el) return;
+    el.style.setProperty("--fo-page-w", `${pw}pt`);
+    el.style.setProperty("--fo-page-ml", `${page.margin_left ?? 72}pt`);
+    el.style.setProperty("--fo-page-mr", `${page.margin_right ?? 72}pt`);
+    el.style.setProperty("--fo-page-mt", `${page.margin_top ?? 72}pt`);
+    el.style.setProperty("--fo-page-cols", String(page.columns ?? 1));
+    el.style.setProperty("--fo-zoom", String(look.zoom));
+  };
   return (
     <div className="fo-paper-main">
+      <style>{stylesCss(settings, ".fo-sheet-doc .fo-prose")}</style>
+      <LayoutBar editor={editor} settings={settings} onSettings={saveSettings} view={look} onView={setLook} references={references}
+        commands={{ find: () => setFinding((f) => !f), cite: () => setCiting((c) => !c), note: () => setNoting((n) => !n),
+          figure: () => setPlacing((p) => !p), comment: startComment, titlePage: () => setTitlePage(true), save: () => void saver.flush() }} />
       <Toolbar editor={editor} onFind={() => setFinding((f) => !f)} onCite={() => setCiting((c) => !c)} onNote={() => setNoting((n) => !n)}
         onComment={startComment} onFigure={() => setPlacing((p) => !p)} onTitlePage={() => setTitlePage(true)}
         panel={panel} setPanel={setPanel} />
@@ -308,7 +343,9 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
       {noting ? <FootnoteBar editor={editor} onDone={() => setNoting(false)} /> : null}
       <div className="fo-paper-row">
         <div className="fo-paper-scroll">
-          <div className="fo-sheet"><EditorContent editor={editor} /></div>
+          <div className={`fo-sheet fo-sheet-doc${look.print ? " fo-print-layout" : " fo-web-layout"}`} ref={sheetVars} data-zoom={look.zoom}>
+            <EditorContent editor={editor} />
+          </div>
         </div>
         {panel === "history" ? <PassageHistory api={api} documentId={view.summary.id} segment={segment} revision={revision} /> : null}
         {panel === "versions" ? <Versions api={api} documentId={view.summary.id} revision={revision} onRestore={restore} /> : null}
@@ -341,44 +378,20 @@ function Toolbar({ editor, onFind, onCite, onNote, onComment, onFigure, onTitleP
   const s = useEditorState({
     editor,
     selector: ({ editor: e }) => ({
-      style: e.isActive("heading", { level: 1 }) ? "h1" : e.isActive("heading", { level: 2 }) ? "h2" : e.isActive("heading", { level: 3 }) ? "h3" : e.isActive("blockquote") ? "quote" : "p",
-      bold: e.isActive("bold"), italic: e.isActive("italic"), underline: e.isActive("underline"),
-      bullet: e.isActive("bulletList"), ordered: e.isActive("orderedList"),
       undo: e.can().undo(), redo: e.can().redo(), inTable: e.isActive("table"),
     }),
   });
-  const setStyle = (v: string) => {
-    const c = editor.chain().focus();
-    if (v === "p") c.setParagraph().run();
-    else if (v === "quote") c.setParagraph().setBlockquote().run();
-    else c.setHeading({ level: Number(v.slice(1)) as 1 | 2 | 3 }).run();
-  };
   const btn = (label: string, on: boolean | undefined, run: () => void, text: React.ReactNode, disabled = false) => (
     <button type="button" aria-label={label} title={label} aria-pressed={on} disabled={disabled}
       onMouseDown={(e) => e.preventDefault()} onClick={run}>{text}</button>
   );
   return (
-    <div className="fo-toolbar" role="toolbar" aria-label="Formatting">
-      <select aria-label="Paragraph style" value={s.style} onChange={(e) => setStyle(e.target.value)}>
-        <option value="p">Body text</option>
-        <option value="h1">Heading 1</option>
-        <option value="h2">Heading 2</option>
-        <option value="h3">Heading 3</option>
-        <option value="quote">Block quotation</option>
-      </select>
-      {btn("Bold", s.bold, () => editor.chain().focus().toggleBold().run(), <b>B</b>)}
-      {btn("Italic", s.italic, () => editor.chain().focus().toggleItalic().run(), <i>I</i>)}
-      {btn("Underline", s.underline, () => editor.chain().focus().toggleUnderline().run(), <u>U</u>)}
-      <span className="fo-sep" />
-      {btn("Bulleted list", s.bullet, () => editor.chain().focus().toggleBulletList().run(), "• List")}
-      {btn("Numbered list", s.ordered, () => editor.chain().focus().toggleOrderedList().run(), "1. List")}
-      {btn("Insert table", undefined, () => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(), "Table", s.inTable)}
+    <div className="fo-toolbar" role="toolbar" aria-label="Paper tools">
       {s.inTable ? <>
         {btn("Add row", undefined, () => editor.chain().focus().addRowAfter().run(), "+ Row")}
         {btn("Add column", undefined, () => editor.chain().focus().addColumnAfter().run(), "+ Col")}
         {btn("Delete table", undefined, () => editor.chain().focus().deleteTable().run(), "Delete table")}
       </> : null}
-      {btn("Page break", undefined, () => editor.chain().focus().insertContent({ type: "pageBreak" }).run(), "Page break")}
       <span className="fo-sep" />
       {btn("Cite a claim or evidence", undefined, onCite, "Cite…")}
       {btn("Add a footnote", undefined, onNote, "Footnote…")}
