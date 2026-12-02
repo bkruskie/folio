@@ -2,16 +2,22 @@
 //!
 //! It connects to 127.0.0.1 and nowhere else (the address is not a parameter), so no request can
 //! leave the machine and no proxy setting applies. A request can be cancelled from another thread
-//! by shutting its socket ([`Cancel`]), which unblocks a waiting read at once and tells
-//! llama-server the client has gone, so it stops generating. Responses are bounded: header lines,
-//! header count and body size are capped.
+//! ([`Cancel`]): the socket is shut, which tells llama-server the client has gone (so it stops
+//! generating) and on most systems wakes a waiting read at once. Because a shut-down socket does
+//! not always wake a pending read (Windows), every read also waits at most [`POLL`] at a time and
+//! checks for a Stop between waits, so a Stop ends even a hung answer within a few hundred
+//! milliseconds on every OS. A wait that times out never loses bytes: a partial line (or chunk
+//! header) is kept and completed by the next read. The request's `timeout` is the longest gap
+//! between bytes. Responses are bounded: header lines, header count and body size are capped.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpStream};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const MAX_LINE: usize = 16 * 1024;
+/// The longest single wait on the socket before checking for a Stop.
+pub const POLL: Duration = Duration::from_millis(100);
 const MAX_HEADERS: usize = 64;
 
 #[derive(Debug, Clone, thiserror::Error, PartialEq, Eq)]
@@ -53,6 +59,14 @@ impl Cancel {
             }
         }
     }
+    /// Mark cancelled without closing the connection: what a Stop looks like where shutting a
+    /// socket does not wake a pending read (Windows). Tests use it to prove the reads poll.
+    #[doc(hidden)]
+    pub fn mark_cancelled_only(&self) {
+        if let Ok(mut s) = self.inner.lock() {
+            s.cancelled = true;
+        }
+    }
     pub fn is_cancelled(&self) -> bool {
         self.inner.lock().map(|s| s.cancelled).unwrap_or(true)
     }
@@ -87,6 +101,8 @@ pub struct Response {
     pub status: u16,
     body: Body,
     cancel: Option<Cancel>,
+    /// The longest gap between bytes before the read gives up.
+    gap: Duration,
 }
 
 impl Drop for Response {
@@ -99,8 +115,18 @@ impl Drop for Response {
 
 enum Framing {
     Length(u64),
-    Chunked { left: u64, done: bool },
+    Chunked(Chunk),
     UntilClose,
+}
+
+/// Where a chunked body is. Each line state keeps the bytes of a line read so far, so a read
+/// that times out in the middle of a chunk header resumes where it stopped.
+enum Chunk {
+    Size(Vec<u8>),
+    Data(u64),
+    DataEnd(Vec<u8>),
+    Trailer(Vec<u8>),
+    Done,
 }
 
 struct Body {
@@ -118,8 +144,55 @@ fn map_io(e: std::io::Error, cancel: Option<&Cancel>) -> HttpError {
     }
 }
 
-fn read_line(r: &mut BufReader<TcpStream>) -> std::io::Result<String> {
-    let mut buf = Vec::new();
+fn is_wait(e: &std::io::Error) -> bool {
+    matches!(
+        e.kind(),
+        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut | std::io::ErrorKind::Interrupted
+    )
+}
+
+/// Waits on the socket in [`POLL`] steps: a Stop ends the wait, as does a gap longer than
+/// `gap` with no new bytes.
+struct Waiter<'a> {
+    cancel: Option<&'a Cancel>,
+    gap: Duration,
+    last: Instant,
+}
+
+impl<'a> Waiter<'a> {
+    fn new(cancel: Option<&'a Cancel>, gap: Duration) -> Self {
+        Self {
+            cancel,
+            gap,
+            last: Instant::now(),
+        }
+    }
+    fn stopped(&self) -> Result<(), HttpError> {
+        if self.cancel.is_some_and(Cancel::is_cancelled) {
+            return Err(HttpError::Cancelled);
+        }
+        Ok(())
+    }
+    fn progress(&mut self) {
+        self.last = Instant::now();
+    }
+    /// After a read error: `Ok` to wait again (a poll step with time left), `Err` to give up.
+    fn retry(&self, e: std::io::Error) -> Result<(), HttpError> {
+        self.stopped()?;
+        if is_wait(&e) {
+            if self.last.elapsed() >= self.gap {
+                return Err(HttpError::TimedOut);
+            }
+            return Ok(());
+        }
+        Err(map_io(e, self.cancel))
+    }
+}
+
+/// Read up to the end of a line into `acc` (kept across calls: a wait that times out leaves the
+/// partial line there). `Ok` once the line is complete; the newline and a final `\r` are not
+/// kept.
+fn read_line_into(r: &mut BufReader<TcpStream>, acc: &mut Vec<u8>) -> std::io::Result<()> {
     loop {
         let avail = r.fill_buf()?;
         if avail.is_empty() {
@@ -129,24 +202,44 @@ fn read_line(r: &mut BufReader<TcpStream>) -> std::io::Result<String> {
             ));
         }
         if let Some(i) = avail.iter().position(|&b| b == b'\n') {
-            buf.extend_from_slice(&avail[..i]);
+            acc.extend_from_slice(&avail[..i]);
             r.consume(i + 1);
-            break;
+            if acc.last() == Some(&b'\r') {
+                acc.pop();
+            }
+            return Ok(());
         }
         let n = avail.len();
-        buf.extend_from_slice(avail);
+        acc.extend_from_slice(avail);
         r.consume(n);
-        if buf.len() > MAX_LINE {
+        if acc.len() > MAX_LINE {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::InvalidData,
                 "line too long",
             ));
         }
     }
-    if buf.last() == Some(&b'\r') {
-        buf.pop();
+}
+
+/// One header line, waiting in poll steps.
+fn poll_line(r: &mut BufReader<TcpStream>, w: &mut Waiter<'_>) -> Result<String, HttpError> {
+    let mut acc = Vec::new();
+    loop {
+        w.stopped()?;
+        let before = acc.len();
+        match read_line_into(r, &mut acc) {
+            Ok(()) => {
+                w.progress();
+                return String::from_utf8(acc).map_err(|_| HttpError::Protocol("not text".into()));
+            }
+            Err(e) => {
+                if acc.len() > before {
+                    w.progress();
+                }
+                w.retry(e)?;
+            }
+        }
     }
-    String::from_utf8(buf).map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidData, "not text"))
 }
 
 impl Read for Body {
@@ -168,41 +261,58 @@ impl Read for Body {
                 Ok(n)
             }
             Framing::UntilClose => self.r.read(out),
-            Framing::Chunked { left, done } => {
-                if *done {
-                    return Ok(0);
-                }
-                if *left == 0 {
-                    let line = read_line(&mut self.r)?;
-                    let size = line.split(';').next().unwrap_or("").trim();
-                    let size = u64::from_str_radix(size, 16).map_err(|_| {
-                        std::io::Error::new(std::io::ErrorKind::InvalidData, "bad chunk size")
-                    })?;
-                    if size == 0 {
-                        // trailers until the blank line
-                        while !read_line(&mut self.r)?.is_empty() {}
-                        *done = true;
-                        return Ok(0);
+            Framing::Chunked(state) => loop {
+                match state {
+                    Chunk::Done => return Ok(0),
+                    Chunk::Size(acc) => {
+                        read_line_into(&mut self.r, acc)?;
+                        let line = String::from_utf8_lossy(acc);
+                        let size = line.split(';').next().unwrap_or("").trim();
+                        let size = u64::from_str_radix(size, 16).map_err(|_| {
+                            std::io::Error::new(std::io::ErrorKind::InvalidData, "bad chunk size")
+                        })?;
+                        *state = if size == 0 {
+                            Chunk::Trailer(Vec::new())
+                        } else {
+                            Chunk::Data(size)
+                        };
                     }
-                    *left = size;
+                    Chunk::Data(left) => {
+                        let max = usize::try_from((*left).min(out.len() as u64)).unwrap_or(out.len());
+                        let n = self.r.read(&mut out[..max])?;
+                        if n == 0 {
+                            return Err(std::io::Error::new(
+                                std::io::ErrorKind::UnexpectedEof,
+                                "chunk cut off",
+                            ));
+                        }
+                        *left -= n as u64;
+                        if *left == 0 {
+                            *state = Chunk::DataEnd(Vec::new());
+                        }
+                        return Ok(n);
+                    }
+                    Chunk::DataEnd(acc) => {
+                        read_line_into(&mut self.r, acc)?;
+                        if !acc.is_empty() {
+                            return Err(std::io::Error::new(
+                                std::io::ErrorKind::InvalidData,
+                                "bad chunk end",
+                            ));
+                        }
+                        *state = Chunk::Size(Vec::new());
+                    }
+                    // Trailers until the blank line.
+                    Chunk::Trailer(acc) => {
+                        read_line_into(&mut self.r, acc)?;
+                        if acc.is_empty() {
+                            *state = Chunk::Done;
+                        } else {
+                            acc.clear();
+                        }
+                    }
                 }
-                let max = usize::try_from((*left).min(out.len() as u64)).unwrap_or(out.len());
-                let n = self.r.read(&mut out[..max])?;
-                if n == 0 {
-                    return Err(std::io::Error::new(
-                        std::io::ErrorKind::UnexpectedEof,
-                        "chunk cut off",
-                    ));
-                }
-                *left -= n as u64;
-                if *left == 0 && !read_line(&mut self.r)?.is_empty() {
-                    return Err(std::io::Error::new(
-                        std::io::ErrorKind::InvalidData,
-                        "bad chunk end",
-                    ));
-                }
-                Ok(n)
-            }
+            },
         }
     }
 }
@@ -210,45 +320,87 @@ impl Read for Body {
 impl Response {
     /// Read the whole body (at most `max` bytes) as text.
     pub fn text(mut self, max: usize) -> Result<String, HttpError> {
-        let mut out = Vec::new();
         let cancel = self.cancel.clone();
-        (&mut self.body)
-            .take(max as u64 + 1)
-            .read_to_end(&mut out)
-            .map_err(|e| map_io(e, cancel.as_ref()))?;
-        if out.len() > max {
-            return Err(HttpError::TooLarge(max));
+        let mut w = Waiter::new(cancel.as_ref(), self.gap);
+        let mut out = Vec::new();
+        let mut buf = [0u8; 16 * 1024];
+        loop {
+            w.stopped()?;
+            match self.body.read(&mut buf) {
+                Ok(0) => {
+                    // A Stop that closed the socket looks like the end: it is still a Stop.
+                    w.stopped()?;
+                    break;
+                }
+                Ok(n) => {
+                    w.progress();
+                    out.extend_from_slice(&buf[..n]);
+                    if out.len() > max {
+                        return Err(HttpError::TooLarge(max));
+                    }
+                }
+                Err(e) => w.retry(e)?,
+            }
         }
         String::from_utf8(out).map_err(|_| HttpError::Protocol("the answer is not text".into()))
     }
 
-    /// Read the body line by line (server-sent events). `f` returns false to stop early.
+    /// Read the body line by line (server-sent events). `f` returns false to stop early. A Stop
+    /// from any thread ends the read within about [`POLL`], keeping every line handed to `f`.
     pub fn lines(mut self, max_total: usize, mut f: impl FnMut(&str) -> bool) -> Result<(), HttpError> {
         let cancel = self.cancel.clone();
+        let mut w = Waiter::new(cancel.as_ref(), self.gap);
         let mut r = BufReader::new(&mut self.body);
         let mut total = 0usize;
-        let mut line = String::new();
+        // The line so far: kept whole across poll steps (even a character split between two
+        // packets), handed on only once complete.
+        let mut acc: Vec<u8> = Vec::new();
         loop {
-            // A Stop pressed while the last piece was handled (or from another thread just
-            // now) ends the read here, before waiting on a socket that may never answer: on
-            // Windows a shut-down socket does not always wake a pending read.
-            if cancel.as_ref().is_some_and(Cancel::is_cancelled) {
-                return Err(HttpError::Cancelled);
-            }
-            line.clear();
-            let n = (&mut r)
-                .take(MAX_LINE as u64 * 64)
-                .read_line(&mut line)
-                .map_err(|e| map_io(e, cancel.as_ref()))?;
-            if n == 0 {
-                return Ok(());
-            }
-            total += n;
-            if total > max_total {
-                return Err(HttpError::TooLarge(max_total));
-            }
-            if !f(line.trim_end_matches(['\r', '\n'])) {
-                return Ok(());
+            // A Stop pressed while the last piece was handled, or from another thread, ends the
+            // read here; otherwise the next wait lasts at most POLL.
+            w.stopped()?;
+            let before = acc.len();
+            match r.read_until(b'\n', &mut acc) {
+                Ok(0) => {
+                    // A Stop that closed the socket looks like the end: it is still a Stop.
+                    w.stopped()?;
+                    // The end. A last line without a newline is still a line.
+                    if !acc.is_empty() {
+                        let line = String::from_utf8(std::mem::take(&mut acc))
+                            .map_err(|_| HttpError::Protocol("not text".into()))?;
+                        f(line.trim_end_matches(['\r', '\n']));
+                    }
+                    return Ok(());
+                }
+                Ok(n) => {
+                    w.progress();
+                    total += n;
+                    if total > max_total {
+                        return Err(HttpError::TooLarge(max_total));
+                    }
+                    if acc.last() != Some(&b'\n') {
+                        // The body ended inside this line; the next read returns 0.
+                        continue;
+                    }
+                    let line = String::from_utf8(std::mem::take(&mut acc))
+                        .map_err(|_| HttpError::Protocol("not text".into()))?;
+                    if !f(line.trim_end_matches(['\r', '\n'])) {
+                        return Ok(());
+                    }
+                }
+                Err(e) => {
+                    if acc.len() > before {
+                        w.progress();
+                        total += acc.len() - before;
+                        if total > max_total {
+                            return Err(HttpError::TooLarge(max_total));
+                        }
+                    }
+                    if acc.len() > MAX_LINE * 64 {
+                        return Err(HttpError::Protocol("line too long".into()));
+                    }
+                    w.retry(e)?;
+                }
             }
         }
     }
@@ -262,7 +414,9 @@ pub fn send(port: u16, req: &Request<'_>, cancel: Option<&Cancel>) -> Result<Res
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
     let sock =
         TcpStream::connect_timeout(&addr, req.timeout).map_err(|e| HttpError::Connect(e.to_string()))?;
-    sock.set_read_timeout(Some(req.timeout))
+    // Reads wait at most POLL at a time (then check for a Stop); `req.timeout` is the longest
+    // gap between bytes, counted by the reader.
+    sock.set_read_timeout(Some(req.timeout.min(POLL).max(Duration::from_millis(1))))
         .map_err(|e| HttpError::Connect(e.to_string()))?;
     sock.set_write_timeout(Some(req.timeout))
         .map_err(|e| HttpError::Connect(e.to_string()))?;
@@ -307,7 +461,8 @@ fn exchange(
     sock.flush().map_err(|e| map_io(e, cancel))?;
 
     let mut r = BufReader::with_capacity(64 * 1024, sock);
-    let status_line = read_line(&mut r).map_err(|e| map_io(e, cancel))?;
+    let mut w = Waiter::new(cancel, req.timeout);
+    let status_line = poll_line(&mut r, &mut w)?;
     let mut parts = status_line.splitn(3, ' ');
     let (Some(v), Some(code)) = (parts.next(), parts.next()) else {
         return Err(HttpError::Protocol("no status line".into()));
@@ -323,7 +478,7 @@ fn exchange(
         if i > MAX_HEADERS {
             return Err(HttpError::Protocol("too many headers".into()));
         }
-        let line = read_line(&mut r).map_err(|e| map_io(e, cancel))?;
+        let line = poll_line(&mut r, &mut w)?;
         if line.is_empty() {
             break;
         }
@@ -332,7 +487,7 @@ fn exchange(
         };
         let (name, value) = (name.trim().to_ascii_lowercase(), value.trim());
         if name == "transfer-encoding" && value.eq_ignore_ascii_case("chunked") {
-            framing = Framing::Chunked { left: 0, done: false };
+            framing = Framing::Chunked(Chunk::Size(Vec::new()));
         } else if name == "content-length" && !matches!(framing, Framing::Chunked { .. }) {
             framing = Framing::Length(
                 value
@@ -345,5 +500,6 @@ fn exchange(
         status,
         body: Body { r, framing },
         cancel: cancel.cloned(),
+        gap: req.timeout,
     })
 }

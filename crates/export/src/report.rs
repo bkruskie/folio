@@ -227,3 +227,104 @@ fn html(project: &str, check: &CitationCheck, refs: &[ReferenceEntry]) -> String
     s.push_str("</body></html>\n");
     s
 }
+
+/// The citation verification report as report blocks, for the instructor PDF: the summary,
+/// what to fix, each citation with its six steps in words, and the reference list.
+pub fn citation_report_blocks(
+    project: &str,
+    check: &CitationCheck,
+    refs: &[ReferenceEntry],
+) -> Vec<crate::ReportBlock> {
+    use crate::ReportBlock as B;
+    let mut b = vec![
+        B::Heading {
+            level: 1,
+            text: format!("Citation check: {project}"),
+        },
+        B::Paragraph {
+            text: summary(check),
+        },
+        B::Paragraph {
+            text: "Steps: 1 source identified, 2 metadata verified, 3 evidence extracted, 4 evidence linked to a claim, 5 relevance reviewed (the student's decision alone), 6 formatting validated. This reports the check as it stands; it is not a certificate.".into(),
+        },
+    ];
+    if !check.findings.is_empty() {
+        b.push(B::Heading {
+            level: 2,
+            text: "What to fix".into(),
+        });
+        b.push(B::Bullets {
+            items: check
+                .findings
+                .iter()
+                .map(|f| {
+                    let sev = if f.severity == FindingSeverity::Problem {
+                        "Problem"
+                    } else {
+                        "Attention"
+                    };
+                    format!("{sev}: {} Fix: {}", f.message, f.fix)
+                })
+                .collect(),
+        });
+    }
+    b.push(B::Heading {
+        level: 2,
+        text: "Citations".into(),
+    });
+    if check.units.is_empty() {
+        b.push(B::Paragraph {
+            text: "No citations recorded.".into(),
+        });
+    }
+    for (i, u) in check.units.iter().enumerate() {
+        let what = u
+            .claim_text
+            .clone()
+            .or_else(|| u.evidence_text.clone())
+            .unwrap_or_else(|| "(citation in the paper)".into());
+        b.push(B::Paragraph {
+            text: format!(
+                "{}. {what}{}",
+                i + 1,
+                u.in_text
+                    .as_deref()
+                    .map(|t| format!(" — cited as {t}"))
+                    .unwrap_or_default()
+            ),
+        });
+        b.push(B::Bullets {
+            items: u
+                .steps
+                .iter()
+                .map(|st| format!("{} {}: {}. {}", st.step, st.name, word(st.status), st.detail))
+                .collect(),
+        });
+    }
+    b.push(B::Heading {
+        level: 2,
+        text: "References".into(),
+    });
+    let listed: Vec<String> = refs
+        .iter()
+        .filter(|e| e.listed)
+        .map(|e| {
+            let n = e.number.map(|n| format!("[{n}] ")).unwrap_or_default();
+            let text: String = e.runs.iter().map(|r| r.text.as_str()).collect();
+            let miss = if e.missing.is_empty() {
+                String::new()
+            } else {
+                format!(" (missing: {})", e.missing.join(", "))
+            };
+            format!("{n}{text}{miss}")
+        })
+        .collect();
+    b.push(if listed.is_empty() {
+        B::Paragraph {
+            text: "No references listed.".into(),
+        }
+    } else {
+        B::Bullets { items: listed }
+    });
+    b
+}

@@ -7,9 +7,9 @@
 //! * **Notes** sit at the foot of the page that refers to them, under a short rule; a note too
 //!   long for the space left continues at the foot of the next page.
 //! * **Links:** web addresses and DOIs are link annotations (`/URI` actions) over their text.
-//! * **Images:** JPEG is embedded as it is (DCTDecode); PNG of every kind (grey, RGB, palette,
-//!   with or without alpha or transparency, 1–16 bits, interlaced or not) is decoded and
-//!   embedded with Flate, its alpha as a soft mask. Other formats get a labelled placeholder.
+//! * **Images:** pictures arrive decoded (in the limited extractor child) as 8-bit RGBA and are
+//!   embedded with Flate as grey or RGB, their alpha as a soft mask. A picture that could not be
+//!   decoded gets a labelled placeholder; nothing here parses a picture file.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
@@ -18,7 +18,7 @@ use miniz_oxide::deflate::compress_to_vec_zlib;
 use crate::font::{self, Face};
 use crate::img;
 use crate::model::{Align, Block, Doc, PKind, Para, Run};
-use crate::Assets;
+use crate::{placeholder, Asset, Assets, Picture};
 
 const PAGE_W: f64 = 612.0;
 const PAGE_H: f64 = 792.0;
@@ -32,6 +32,11 @@ const BOTTOM: f64 = MARGIN;
 /// The header's baseline: half an inch from the top edge, as Word places it.
 const HEADER_Y: f64 = PAGE_H - 36.0 - SIZE * 0.8;
 const NOTE_SIZE: f64 = 10.0;
+/// The footer line: below the text and its notes, half an inch from the bottom edge.
+const FOOTER_SIZE: f64 = 8.0;
+const FOOTER_Y: f64 = 34.0;
+/// Single spacing for report sections.
+const REPORT_LEAD: f64 = 17.0;
 const NOTE_LEAD: f64 = 12.0;
 /// Space between two notes.
 const NOTE_GAP: f64 = 4.0;
@@ -214,98 +219,27 @@ struct Image {
     smask: Option<(u32, u32, Vec<u8>)>,
 }
 
-/// The largest picture decoded for a PDF (pixels), so a hostile file cannot exhaust memory.
-const MAX_PIXELS: u64 = 40_000_000;
-
-/// A decoded PNG as 8-bit samples: width, height, colours (1 grey or 3 RGB), the colour
-/// samples and the alpha samples, if any.
-type Decoded = (u32, u32, u8, Vec<u8>, Option<Vec<u8>>);
-
-fn decode_png(bytes: &[u8]) -> Option<Decoded> {
-    let h = img::png_header(bytes)?;
-    if h.width as u64 * h.height as u64 > MAX_PIXELS {
-        return None;
-    }
-    let mut dec = png::Decoder::new_with_limits(
-        std::io::Cursor::new(bytes),
-        png::Limits {
-            bytes: (MAX_PIXELS * 8) as usize,
-        },
-    );
-    // Palette and low-bit images expand to 8 bits; 16-bit samples keep their high byte.
-    dec.set_transformations(png::Transformations::normalize_to_color8());
-    let mut reader = dec.read_info().ok()?;
-    let mut buf = vec![0; reader.output_buffer_size()?];
-    let info = reader.next_frame(&mut buf).ok()?;
-    let (w, h) = (info.width, info.height);
-    let px = (w as usize) * (h as usize);
-    let stride = info.line_size;
-    let (colors, has_alpha) = match info.color_type {
-        png::ColorType::Grayscale => (1, false),
-        png::ColorType::GrayscaleAlpha => (1, true),
-        png::ColorType::Rgb => (3, false),
-        png::ColorType::Rgba => (3, true),
-        png::ColorType::Indexed => return None, // expanded by the transformation
+/// An image XObject from samples decoded in the extractor child: grey or RGB, alpha as a mask.
+fn image_object(p: &Picture) -> (Image, u32, u32) {
+    let (w, h) = (p.width(), p.height());
+    let pl = img::planes(p);
+    let cs = if pl.colors == 1 {
+        "/DeviceGray"
+    } else {
+        "/DeviceRGB"
     };
-    let per = colors + has_alpha as usize;
-    let mut color = Vec::with_capacity(px * colors);
-    let mut alpha = has_alpha.then(|| Vec::with_capacity(px));
-    for row in buf.chunks(stride).take(h as usize) {
-        for p in row.chunks(per).take(w as usize) {
-            color.extend_from_slice(&p[..colors]);
-            if let Some(a) = alpha.as_mut() {
-                a.push(p[colors]);
-            }
-        }
-    }
-    // A fully opaque alpha channel needs no mask.
-    if alpha.as_ref().is_some_and(|a| a.iter().all(|&v| v == 255)) {
-        alpha = None;
-    }
-    Some((w, h, colors as u8, color, alpha))
-}
-
-/// An image XObject for JPEG (as it is) or PNG (decoded).
-fn image_object(media: &str, bytes: &[u8]) -> Option<(Image, u32, u32)> {
-    if media == "image/jpeg" || media == "image/jpg" {
-        let j = img::jpeg_info(bytes)?;
-        let cs = match j.components {
-            1 => "/DeviceGray",
-            3 => "/DeviceRGB",
-            4 => "/DeviceCMYK",
-            _ => return None,
-        };
-        let dict = format!(
-            "/Type /XObject /Subtype /Image /Width {} /Height {} /ColorSpace {cs} /BitsPerComponent 8 /Filter /DCTDecode",
-            j.width, j.height
-        );
-        return Some((
-            Image {
-                dict,
-                data: bytes.to_vec(),
-                smask: None,
-            },
-            j.width,
-            j.height,
-        ));
-    }
-    if media == "image/png" {
-        let (w, h, colors, color, alpha) = decode_png(bytes)?;
-        let cs = if colors == 1 { "/DeviceGray" } else { "/DeviceRGB" };
-        let dict = format!(
-            "/Type /XObject /Subtype /Image /Width {w} /Height {h} /ColorSpace {cs} /BitsPerComponent 8 /Filter /FlateDecode"
-        );
-        return Some((
-            Image {
-                dict,
-                data: deflate(&color),
-                smask: alpha.map(|a| (w, h, deflate(&a))),
-            },
-            w,
-            h,
-        ));
-    }
-    None
+    let dict = format!(
+        "/Type /XObject /Subtype /Image /Width {w} /Height {h} /ColorSpace {cs} /BitsPerComponent 8 /Filter /FlateDecode"
+    );
+    (
+        Image {
+            dict,
+            data: deflate(&pl.color),
+            smask: pl.alpha.map(|a| (w, h, deflate(&a))),
+        },
+        w,
+        h,
+    )
 }
 
 /// Character codes per face: each character the paper uses gets its own CID (from 1), in the
@@ -438,6 +372,12 @@ impl Writer<'_> {
             (None, _) => self.text_at(right(&num), HEADER_Y, &num, ROMAN, SIZE),
         };
         self.page().content.push_str(&c);
+        // The footer line (an instructor report's record fingerprint), centred half an inch up.
+        if let Some(f) = self.doc.footer.clone() {
+            let x = (PAGE_W - width(&f, ROMAN, FOOTER_SIZE)) / 2.0;
+            let t = self.text_at(x.max(MARGIN / 2.0), FOOTER_Y, &f, ROMAN, FOOTER_SIZE);
+            self.page().content.push_str(&t);
+        }
         // Notes carried over from the page before come first, in at most the lower half of
         // the page so the text goes on above them.
         let carry = std::mem::take(&mut self.carry);
@@ -691,7 +631,8 @@ impl Writer<'_> {
         let obj = self
             .assets
             .get(asset_id)
-            .and_then(|a| image_object(&a.media_type, &a.bytes));
+            .and_then(Asset::picture)
+            .map(image_object);
         match obj {
             Some((im, pw, ph)) => {
                 let (w, h) = img::fit_points(pw, ph, TEXT_W, PAGE_H - 2.0 * MARGIN - LEAD);
@@ -706,11 +647,7 @@ impl Writer<'_> {
                 self.y -= h + (LEAD - SIZE);
             }
             None => {
-                let label = if self.assets.contains_key(asset_id) {
-                    format!("[Image: {alt} (this picture could not be placed in the PDF; see the Word or web export)]")
-                } else {
-                    format!("[Image not available: {alt}]")
-                };
+                let label = placeholder(self.assets, asset_id, alt);
                 let p = Para {
                     kind: PKind::Front,
                     align: Align::Center,
@@ -735,14 +672,19 @@ pub fn write(doc: &Doc, assets: &Assets) -> Vec<u8> {
         placed: HashSet::new(),
     };
     w.new_page();
-    for b in &doc.blocks {
+    for (i, b) in doc.blocks.iter().enumerate() {
+        let lead = if doc.single_spaced.iter().any(|r| r.contains(&i)) {
+            REPORT_LEAD
+        } else {
+            LEAD
+        };
         match b {
             Block::PageBreak => {
                 if w.page().body {
                     w.new_page();
                 }
             }
-            Block::P(p) => w.para(p, LEAD),
+            Block::P(p) => w.para(p, lead),
             Block::Table(t) => w.table(t),
             Block::Image { asset_id, alt } => w.image(asset_id, alt),
         }
@@ -1037,23 +979,15 @@ mod tests {
         }
     }
     #[test]
-    fn palette_transparency_becomes_a_soft_mask() {
-        let mut out = Vec::new();
-        {
-            let mut e = png::Encoder::new(&mut out, 2, 1);
-            e.set_color(png::ColorType::Indexed);
-            e.set_depth(png::BitDepth::Eight);
-            e.set_palette(vec![255, 0, 0, 0, 0, 255]);
-            e.set_trns(vec![0]); // entry 0 fully transparent
-            let mut w = e.write_header().expect("header");
-            w.write_image_data(&[0, 1]).expect("data");
-        }
-        let (w, h, colors, color, alpha) = decode_png(&out).expect("decodes");
-        assert_eq!((w, h, colors), (2, 1, 3));
-        assert_eq!(color, vec![255, 0, 0, 0, 0, 255]);
-        assert_eq!(alpha, Some(vec![0, 255]));
-        let (im, _, _) = image_object("image/png", &out).expect("image");
+    fn transparency_becomes_a_soft_mask_and_opaque_pictures_have_none() {
+        let p = Picture::new(2, 1, vec![255, 0, 0, 0, 0, 0, 255, 255]).expect("picture");
+        let (im, w, h) = image_object(&p);
+        assert_eq!((w, h), (2, 1));
+        assert!(im.dict.contains("/DeviceRGB"));
         assert!(im.smask.is_some());
+        let p = Picture::new(1, 1, vec![9, 9, 9, 255]).expect("picture");
+        let (im, _, _) = image_object(&p);
+        assert!(im.dict.contains("/DeviceGray") && im.smask.is_none());
     }
     #[test]
     fn to_unicode_maps_each_code_and_astral_characters() {

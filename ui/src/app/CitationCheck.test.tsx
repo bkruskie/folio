@@ -116,6 +116,8 @@ describe("Citation check", () => {
     render(<CitationCheck api={citationsFrom(desk)} projectId={PID} projectName="Essay" onClose={() => {}} />);
     await userEvent.click(await screen.findByRole("button", { name: "Export PDF" }));
     expect(exported).toEqual([["doc_now", "pdf"]]);
+    await userEvent.click(screen.getByRole("button", { name: "Export instructor report (PDF)" }));
+    expect(exported).toEqual([["doc_now", "pdf"], ["doc_now", "instructor"]]);
     expect(screen.queryByLabelText("Paper")).toBeNull(); // one active paper: nothing to choose
     tell!({ ok: true, file_name: "Paper.pdf", bytes: 48213, format: "pdf" });
     expect(await screen.findByText(/Saved Paper\.pdf \(48,213 bytes\)/)).toBeTruthy();

@@ -103,6 +103,8 @@ export interface Queries {
   "figure.image": { data_url: string };
   /** A figure's label (numbered by its place) and its credit in the paper's style, now. */
   "figure.caption": import("./review.ts").FigureCaption;
+  /** Older figures (picture + written caption) in a paper, and the title converting keeps. */
+  "document.old_figures": import("./review.ts").OldFigures;
   /** The project's assignment details (instructions, question, discipline, style, format). */
   "assignment.get": import("../contracts/AssignmentView").AssignmentView;
   /** The six-step citation check in a style, with findings and fixes. */
@@ -119,6 +121,8 @@ export interface Queries {
   "runtime.connections": { reachable: boolean; port: number; models: string[]; reason?: string };
   /** A role's model tested with a tiny request; figures only as the runtime reports them. */
   "models.test": import("../contracts/ModelTestReport").ModelTestReport;
+  /** A registered model's readiness: what Folio checked and what will and will not work. */
+  "models.doctor": DoctorReport;
   // Glass Screen: pictures, PDF pages and figures.
   "asset.visual": import("../contracts/AssetVisual").AssetVisual | null;
   "asset.image": { data_url: string };
@@ -139,6 +143,14 @@ export interface Queries {
   // Originality check: the stored report of a paper, and its section for the instructor.
   "originality.report": import("../contracts/OriginalityReport").OriginalityReport | null;
   "originality.export": import("../contracts/RenderedReport").RenderedReport;
+}
+
+/** `models.doctor`: each check (ok / warn / fail / unknown) and what will and will not work. */
+export interface DoctorReport {
+  checks: { id: string; status: "ok" | "warn" | "fail" | "unknown"; title: string; detail: string }[];
+  works: string[];
+  wont: string[];
+  summary: string;
 }
 
 /** Queries that take arguments. */
@@ -163,11 +175,13 @@ export interface QueryArgs {
   "figure.placement": import("./review.ts").PlacementRequest;
   "figure.image": { evidence_id: string };
   "figure.caption": { style: string; number: number; attrs: Record<string, unknown> };
+  "document.old_figures": { document_id: string };
   "citations.check": { style?: CitationStyle };
   "references.list": { style?: CitationStyle; cited_only?: boolean };
   "citations.report": { style?: CitationStyle; format?: "markdown" | "html"; title?: string };
   "runtime.connections": { backend: "ollama" | "lm_studio"; address?: string };
   "models.test": { role: "writing" | "reasoning" | "vision" | "embeddings" };
+  "models.doctor": { model_id: string };
   "asset.visual": { asset_id: string };
   "asset.image": { asset_id: string };
   "asset.page_image": { asset_id: string; page: number; max_px?: number };
@@ -182,7 +196,8 @@ export interface QueryArgs {
 }
 type ArgsFor<Q extends keyof Queries> = Q extends keyof QueryArgs ? [args: QueryArgs[Q]] : [];
 
-export type ExportFormat = "docx" | "pdf" | "html" | "md" | "txt";
+/** `instructor`: one PDF with the paper, the citation check, the AI use statement and the process summary, the record fingerprint on every page. */
+export type ExportFormat = "docx" | "pdf" | "html" | "md" | "txt" | "instructor";
 
 export interface ModelCopy { name: string; done?: number; total?: number; finished?: boolean }
 

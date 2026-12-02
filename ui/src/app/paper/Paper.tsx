@@ -29,6 +29,7 @@ import { CommentBar, CommentsPanel } from "./CommentsPanel.tsx";
 import { ComparePanel } from "./ComparePanel.tsx";
 import { FigurePicker } from "./FigurePicker.tsx";
 import { TitlePageDialog } from "./TitlePageDialog.tsx";
+import { OldFiguresBanner } from "./OldFigures.tsx";
 import type { DocumentSettings } from "../../contracts/DocumentSettings";
 import "./paper.css";
 import "./review.css";
@@ -293,12 +294,19 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
   const reload = async () => {
     try { onReplaced(await api.get(view.summary.id)); } catch (e) { onProblem(e); }
   };
+  // Older figures, converted only when the student confirms (a new version).
+  const convertFigures = async (ids: string[]) => {
+    await saver.flush();
+    if (saver.current.kind === "failed") throw new Error("Save the paper first, then try again.");
+    onReplaced(await api.convertFigures(projectId, summary.current, ids));
+  };
 
   return (
     <div className="fo-paper-main">
       <Toolbar editor={editor} onFind={() => setFinding((f) => !f)} onCite={() => setCiting((c) => !c)} onNote={() => setNoting((n) => !n)}
         onComment={startComment} onFigure={() => setPlacing((p) => !p)} onTitlePage={() => setTitlePage(true)}
         panel={panel} setPanel={setPanel} />
+      <OldFiguresBanner api={api} documentId={view.summary.id} revision={revision} onConvert={convertFigures} />
       {notice ? <div className="fo-findbar" role="status"><span>{notice}</span><button className="fo-link" onClick={() => setNotice(null)}>Close</button></div> : null}
       {commenting ? <CommentBar quote={commenting.quote} onSubmit={(t) => void addComment(t)} onCancel={() => setCommenting(null)} /> : null}
       {placing ? <FigurePicker api={api} editor={editor} evidence={evidence} style={settings.style} onDone={() => setPlacing(false)} onProblem={onProblem} /> : null}

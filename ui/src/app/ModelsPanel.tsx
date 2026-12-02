@@ -7,6 +7,7 @@ import type { RoleModel } from "../contracts/RoleModel";
 import type { ModelListing } from "../contracts/ModelListing";
 import { BACKEND_WORD, type AssistantApi, type Connection } from "../data/assistant.ts";
 import { RoleTest } from "./RoleTest.tsx";
+import { ModelDoctor } from "./ModelDoctor.tsx";
 import { failureText } from "../data/transport.ts";
 
 const ROLES: { key: keyof ModelRoles; label: string }[] = [
@@ -66,6 +67,8 @@ export function ModelsPanel({ api, onClose }: { api: AssistantApi; onClose: () =
           </div>
         );
       })}
+
+      <ModelDoctor api={api} models={registered} />
 
       <div className="fo-label">Roles</div>
       {ROLES.map(({ key, label }) => {

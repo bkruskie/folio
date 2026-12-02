@@ -523,11 +523,27 @@ fn export_document_dialog(
     format: String,
 ) -> Result<(), String> {
     use tauri_plugin_dialog::DialogExt;
-    let Some(fmt) = export::Format::parse(&format) else {
+    // "instructor": the instructor report, one PDF (paper, citation check, AI use, process).
+    let instructor = format == "instructor";
+    let Some(fmt) = (if instructor {
+        Some(export::Format::Pdf)
+    } else {
+        export::Format::parse(&format)
+    }) else {
         return Err("Folio cannot export to that format.".into());
     };
     // Check there is something to export before asking where to put it.
-    let (name, _) = host.export_document(&document_id, fmt).map_err(|e| e.summary)?;
+    let (name, _) = if instructor {
+        host.export_instructor_report(&document_id)
+    } else {
+        host.export_document(&document_id, fmt)
+    }
+    .map_err(|e| e.summary)?;
+    let name = if instructor {
+        format!("{name} - instructor report")
+    } else {
+        name
+    };
     let safe: String = name
         .chars()
         .map(|c| {
@@ -546,7 +562,7 @@ fn export_document_dialog(
     let handle = app.clone();
     app.dialog()
         .file()
-        .set_title("Export your paper")
+        .set_title(if instructor { "Save the instructor report" } else { "Export your paper" })
         .set_file_name(format!("{safe}.{}", fmt.extension()))
         .add_filter(fmt.label(), &[fmt.extension()])
         .save_file(move |picked| {
@@ -560,9 +576,14 @@ fn export_document_dialog(
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            let said = match host.export_document_to(&document_id, fmt, &path) {
+            let written = if instructor {
+                host.export_instructor_report_to(&document_id, &path)
+            } else {
+                host.export_document_to(&document_id, fmt, &path)
+            };
+            let said = match written {
                 Ok(bytes) => {
-                    json!({ "ok": true, "file_name": file_name, "bytes": bytes, "format": fmt.extension() })
+                    json!({ "ok": true, "file_name": file_name, "bytes": bytes, "format": if instructor { "instructor" } else { fmt.extension() } })
                 }
                 Err(e) => json!({ "ok": false, "summary": e.summary }),
             };

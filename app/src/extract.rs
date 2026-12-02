@@ -129,7 +129,42 @@ impl Child {
                 .decode(png)
                 .map_err(|_| "The extractor returned an unreadable picture.".to_string()),
             extractor::Response::Refused { reason, .. } => Err(reason),
-            extractor::Response::Extracted { .. } => Err("The extractor answered the wrong question.".into()),
+            extractor::Response::Extracted { .. } | extractor::Response::Picture { .. } => {
+                Err("The extractor answered the wrong question.".into())
+            }
+        }
+    }
+
+    /// Decode a picture, or a region of a picture or PDF page, for a paper export: in the child,
+    /// under limits, as 8-bit RGBA no larger than `max_px` a side. The parent only checks that
+    /// the answer is the size it says; it never decodes a picture itself (ADR-0034, ADR-0037).
+    pub fn picture(
+        &self,
+        media_type: &str,
+        bytes: &[u8],
+        pdfium: Option<&Path>,
+        page: Option<u32>,
+        region: Option<[f32; 4]>,
+        max_px: u32,
+    ) -> Result<export::Picture, String> {
+        use base64::Engine;
+        let req = extractor::picture_request_bytes(media_type, bytes, pdfium, page, region, max_px);
+        match self.ask(&req, &draw_limits())? {
+            extractor::Response::Picture {
+                width, height, rgba, ..
+            } => {
+                let rgba = base64::engine::general_purpose::STANDARD
+                    .decode(rgba)
+                    .map_err(|_| "The extractor returned an unreadable picture.".to_string())?;
+                let side = max_px.min(extractor::MAX_EXPORT_PX);
+                if width == 0 || height == 0 || width.max(height) > side {
+                    return Err("The extractor returned a picture of the wrong size.".into());
+                }
+                export::Picture::new(width, height, rgba)
+                    .ok_or_else(|| "The extractor returned a picture of the wrong size.".to_string())
+            }
+            extractor::Response::Refused { reason, .. } => Err(reason),
+            _ => Err("The extractor answered the wrong question.".into()),
         }
     }
 }
@@ -295,7 +330,9 @@ pub fn extractor_with(
                     ..Default::default()
                 })
             }
-            extractor::Response::Rendered { .. } => Err("The extractor answered the wrong question.".into()),
+            extractor::Response::Rendered { .. } | extractor::Response::Picture { .. } => {
+                Err("The extractor answered the wrong question.".into())
+            }
         }
     })
 }
