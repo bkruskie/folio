@@ -169,6 +169,10 @@ fn count(conn: &Connection, sql: &str) -> rusqlite::Result<i64> {
     conn.query_row(sql, [], |r| r.get(0))
 }
 
+/// An assistant message that holds no answer: the request failed before the model wrote anything
+/// (for example, the model was not running). It is not an exchange with a model.
+const NO_ANSWER: &str = "(error IS NOT NULL AND COALESCE(raw, '') = '')";
+
 /// What the record says about AI use.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AiFacts {
@@ -199,6 +203,11 @@ pub struct AiFacts {
     pub incorporated_segments: i64,
     pub revised_after_incorporation: i64,
     pub deleted_sessions: i64,
+    /// Sessions (not deleted) in which no model ever answered, e.g. because the model was not
+    /// running: counted as sessions, so the statement says how many of them got no answer.
+    pub unanswered_sessions: i64,
+    /// Requests to a model that got no answer at all (not counted as exchanges).
+    pub unanswered_requests: i64,
     /// Whether the assistant's own session table exists in this project.
     pub session_table: bool,
 }
@@ -262,6 +271,8 @@ pub fn ai_facts(conn: &Connection) -> rusqlite::Result<AiFacts> {
             conn,
             "SELECT COUNT(*) FROM audit WHERE event_type = 'ai.session.deleted'",
         )?,
+        unanswered_sessions: 0,
+        unanswered_requests: 0,
         session_table,
     };
     if session_table {
@@ -308,10 +319,12 @@ pub fn ai_facts(conn: &Connection) -> rusqlite::Result<AiFacts> {
     if has_table(conn, "ai_messages") {
         let (ex, ms, tin, tout, uin, uout, us): (i64, Option<i64>, Option<i64>, Option<i64>, i64, i64, i64) =
             conn.query_row(
-                "SELECT COUNT(*), SUM(elapsed_ms), SUM(prompt_tokens), SUM(completion_tokens),
+                &format!(
+                    "SELECT COUNT(*), SUM(elapsed_ms), SUM(prompt_tokens), SUM(completion_tokens),
                         COUNT(*) - COUNT(prompt_tokens), COUNT(*) - COUNT(completion_tokens),
                         COUNT(DISTINCT CASE WHEN prompt_tokens IS NULL OR completion_tokens IS NULL THEN session_id END)
-                 FROM ai_messages WHERE role = 'assistant'",
+                 FROM ai_messages WHERE role = 'assistant' AND NOT {NO_ANSWER}"
+                ),
                 [],
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?)),
             )?;
@@ -322,6 +335,19 @@ pub fn ai_facts(conn: &Connection) -> rusqlite::Result<AiFacts> {
         f.tokens_in_unreported = uin;
         f.tokens_out_unreported = uout;
         f.sessions_tokens_unreported = us;
+        f.unanswered_requests = count(
+            conn,
+            &format!("SELECT COUNT(*) FROM ai_messages WHERE role = 'assistant' AND {NO_ANSWER}"),
+        )?;
+        if session_table {
+            f.unanswered_sessions = count(
+                conn,
+                &format!(
+                    "SELECT COUNT(*) FROM ai_sessions s WHERE s.deleted_at IS NULL AND NOT EXISTS
+                         (SELECT 1 FROM ai_messages m WHERE m.session_id = s.id AND m.role = 'assistant' AND NOT {NO_ANSWER})"
+                ),
+            )?;
+        }
     }
     if has_table(conn, "ai_suggestions") {
         f.outcomes = conn.query_row(
@@ -571,8 +597,22 @@ pub fn ai_statement_parts(conn: &Connection, project: &str, now: TimestampMs) ->
             ));
         }
         let mut usage = vec![
-            format!("Sessions: {}", f.sessions),
-            format!("Exchanges with a model: {}", f.exchanges),
+            if f.unanswered_sessions > 0 {
+                format!(
+                    "Sessions: {} ({} in which no model answered, for example because it was not running)",
+                    f.sessions, f.unanswered_sessions
+                )
+            } else {
+                format!("Sessions: {}", f.sessions)
+            },
+            if f.unanswered_requests > 0 {
+                format!(
+                    "Exchanges with a model: {} ({} more request(s) got no answer: the model could not be reached)",
+                    f.exchanges, f.unanswered_requests
+                )
+            } else {
+                format!("Exchanges with a model: {}", f.exchanges)
+            },
             format!(
                 "Inference time (measured by Folio around each request): {}",
                 f.inference_ms

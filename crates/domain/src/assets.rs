@@ -425,7 +425,7 @@ fn import_job(ctx: &JobCtx<'_>, input: &Value) -> Result<Value, JobFailure> {
         return Err(fail("This file is larger than 256 MB, the import limit."));
     }
     let media_type = media_type_for(&path).ok_or_else(|| {
-        fail("Only .txt, .md, .json, .pdf, .png, .jpg, .webp, .html, .docx, .pptx, .xlsx, .epub, .bib and .ris files can be imported for now.")
+        fail("Folio cannot read this kind of file yet. It imports .pdf, .docx, .pptx, .xlsx, .epub, .html, .txt, .md, .csv, .tsv, .tex, .json, .png, .jpg, .webp, .bib and .ris files.")
     })?;
     if crate::vision::is_image(media_type) && meta.len() > crate::vision::MAX_IMAGE_BYTES {
         return Err(fail("This picture is larger than 64 MB, the limit for pictures."));
@@ -744,7 +744,9 @@ fn display_name(path: &Path) -> String {
 pub fn media_type_for(path: &Path) -> Option<&'static str> {
     let ext = path.extension()?.to_string_lossy().to_lowercase();
     match ext.as_str() {
-        "txt" | "text" => Some("text/plain"),
+        // Data tables (CSV, TSV) and LaTeX are read as plain text: every row or line keeps its
+        // exact place, and the file keeps its own name and bytes.
+        "txt" | "text" | "csv" | "tsv" | "tex" => Some("text/plain"),
         "md" | "markdown" => Some("text/markdown"),
         "json" => Some("application/json"),
         "pdf" => Some("application/pdf"),

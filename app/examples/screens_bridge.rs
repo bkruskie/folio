@@ -312,6 +312,101 @@ fn invoke(cmd: &str, args: &Value, root: &Path) -> Result<Value, Value> {
             }
             Ok(Value::Null)
         }
+        // Project files (ADR-0030), as the app's dialogs: the bridge saves a package to
+        // `<data folder>/exports/<project name>.folio` and opens the newest `.folio` file in
+        // `<data folder>/fixtures` (where the student would have picked it), through the same
+        // host calls, and tells the window with the app's events. The use-case scenarios move a
+        // project between two "computers" this way.
+        "export_package_dialog" => {
+            let id: csm::Id<csm::kinds::Project> = args["projectId"]
+                .as_str()
+                .and_then(|s| s.parse().ok())
+                .ok_or_else(|| json!("Which project?"))?;
+            let password = args["password"].as_str().filter(|p| !p.is_empty());
+            let name = host
+                .query("projects.list", &json!({}))
+                .ok()
+                .and_then(|v| v.as_array().cloned())
+                .and_then(|l| l.into_iter().find(|p| p["id"] == args["projectId"]))
+                .and_then(|p| p["name"].as_str().map(safe_name))
+                .unwrap_or_else(|| "project".into());
+            let dir = root.join("exports");
+            std::fs::create_dir_all(&dir).map_err(|e| json!(e.to_string()))?;
+            let path = dir.join(format!("{name}.folio"));
+            let said = match host.export_package(id, &path, password) {
+                Ok((info, evs)) => {
+                    emit_all(evs);
+                    json!({ "ok": true, "file_name": format!("{name}.folio"), "package": info })
+                }
+                Err(e) => json!({ "ok": false, "summary": e.summary }),
+            };
+            emit(folio_app::PACKAGE_EXPORTED, said);
+            Ok(Value::Null)
+        }
+        "import_package_dialog" | "import_package_unlock" => {
+            let newest = std::fs::read_dir(root.join("fixtures"))
+                .map_err(|e| json!(e.to_string()))?
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| p.extension().is_some_and(|x| x == "folio"))
+                .max_by_key(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok());
+            let Some(path) = newest else {
+                return Ok(Value::Null);
+            };
+            let password = args["password"].as_str();
+            let file_name = path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let said = match host.import_package(&path, password) {
+                Ok((result, evs)) => {
+                    emit_all(evs);
+                    json!({ "ok": true, "file_name": file_name, "project": result["project"] })
+                }
+                Err(e) => {
+                    let pw = e
+                        .field_errors
+                        .iter()
+                        .find(|f| f.field == "password")
+                        .map(|f| f.message.clone());
+                    let mut v = json!({ "ok": false, "summary": e.summary, "password": pw });
+                    if pw.is_some() {
+                        v["token"] = json!("bridge");
+                        v["file_name"] = json!(file_name);
+                    }
+                    v
+                }
+            };
+            emit(folio_app::PACKAGE_IMPORTED, said);
+            Ok(Value::Null)
+        }
+        "import_package_cancel" => Ok(Value::Null),
+        // Backups (ADR-0030), as the app's commands (which answer with `backup://done`).
+        "back_up_now" | "restore_backup" => {
+            let id: csm::Id<csm::kinds::Project> = args["projectId"]
+                .as_str()
+                .and_then(|s| s.parse().ok())
+                .ok_or_else(|| json!("Which project?"))?;
+            let said = if cmd == "back_up_now" {
+                match host.back_up_now(&domain::Session::new(csm::Actor::User), id) {
+                    Ok((entry, evs)) => {
+                        emit_all(evs);
+                        json!({ "ok": true, "action": "backup", "backup": entry })
+                    }
+                    Err(e) => json!({ "ok": false, "action": "backup", "summary": e.summary }),
+                }
+            } else {
+                match host.restore_backup(id, args["file"].as_str().unwrap_or("")) {
+                    Ok((result, evs)) => {
+                        emit_all(evs);
+                        json!({ "ok": true, "action": "restore", "project": result["project"] })
+                    }
+                    Err(e) => json!({ "ok": false, "action": "restore", "summary": e.summary }),
+                }
+            };
+            emit(folio_app::BACKUP_DONE, said.clone());
+            Ok(said)
+        }
         // Folio Capture's loopback receiver is not started by the bridge.
         "capture_set_enabled" => Err(json!("Folio Capture is not available in the screens bridge.")),
         // Native dialogs and the file manager: nothing to drive in a script.
@@ -322,6 +417,19 @@ fn invoke(cmd: &str, args: &Value, root: &Path) -> Result<Value, Value> {
         | "pick_label_image" => Ok(Value::Null),
         other => Err(json!(format!("the screens bridge has no command {other}"))),
     }
+}
+
+/// A project name made safe as a file name (as the app's save dialog suggests it).
+fn safe_name(n: &str) -> String {
+    n.chars()
+        .map(|c| {
+            if c.is_alphanumeric() || c == ' ' || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect()
 }
 
 fn reply(s: &mut TcpStream, status: &str, ty: &str, body: &[u8]) -> std::io::Result<()> {

@@ -95,3 +95,11 @@ html, body { margin: 0; }
 .fo-conn { display: flex; gap: 8px; align-items: center; padding: 4px 8px; }
 .fo-role { border: 1px solid var(--fo-line); border-radius: var(--fo-radius-lg); padding: 6px 10px; margin: 0; display: flex; flex-direction: column; gap: 4px; }
 .fo-role legend { font-weight: 600; font-size: 12px; padding: 0 4px; }
+
+/* Files chosen but not imported, and why (ImportProblems.tsx). */
+.fo-import-problems { margin: 4px 8px 8px; padding: 6px 8px; border-radius: 6px; background: var(--fo-warn-bg); color: var(--fo-warn); font-size: 12px; }
+.fo-import-problems .fo-label { color: var(--fo-warn); padding: 2px 0 4px; }
+.fo-import-problems ul { margin: 0; padding: 0 0 0 14px; }
+.fo-import-problems li { margin: 2px 0; }
+.fo-import-problems .fo-link { color: var(--fo-warn); }
+.fo-asset-why { display: block; padding: 0 8px 4px; font-size: 12px; color: var(--fo-warn); }

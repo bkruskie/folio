@@ -32,6 +32,7 @@
     "allow-choose-lake-project",
     "allow-writing-check",
     "core:event:allow-listen",
-    "core:event:allow-unlisten"
+    "core:event:allow-unlisten",
+    "core:window:allow-destroy"
   ]
 }

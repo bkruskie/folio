@@ -25,6 +25,7 @@ import { Paper } from "./paper/Paper.tsx";
 import { ProjectDetailsDialog } from "./ProjectDetails.tsx";
 import type { CitationsApi } from "../data/citations.ts";
 import { CitationCheck } from "./CitationCheck.tsx";
+import { ImportProblems } from "./ImportProblems.tsx";
 import { Originality } from "./Originality.tsx";
 import type { OriginalityApi } from "../data/originality.ts";
 import type { AssistantApi } from "../data/assistant.ts";
@@ -198,7 +199,8 @@ export function App({ projects, sources, research, provenance, capture, packages
                 {documents && detailsOpen ? <ProjectDetailsDialog api={documents} projectId={open.id} onClose={() => setDetailsOpen(false)} /> : null}
               </div>
               <div className="fo-label">Sources</div>
-              {assets.length === 0 ? <p className="fo-muted">No files yet. Import a PDF, Word export, text, Markdown or JSON file.</p> : null}
+              {sources ? <ImportProblems api={sources} projectId={open.id} /> : null}
+              {assets.length === 0 ? <p className="fo-muted">No files yet. Import PDFs, Word, PowerPoint or Excel files, web pages, pictures, text, Markdown, CSV, EPUB or reference files (.bib, .ris).</p> : null}
               <ul className="fo-list">
                 {assets.map((a) => (
                   <li key={a.id}>
@@ -206,6 +208,7 @@ export function App({ projects, sources, research, provenance, capture, packages
                       <span id={`fo-asset-${a.id}`}>{a.name}</span>
                       <span className="fo-muted">{stateWord(a)}</span>
                     </button>
+                    {a.extraction === "failed" && a.extraction_error ? <span className="fo-asset-why">{a.extraction_error}</span> : null}
                     {research ? <button className="fo-link fo-nav-details" aria-describedby={`fo-asset-${a.id}`} aria-pressed={sourceDetails === a.id}
                       onClick={() => { setSourceDetails(sourceDetails === a.id ? null : a.id); documents?.assignment().then((v) => setProjectStyle(citationStyleOf(v.details.citation_style)), () => {}); if (reading?.asset.id !== a.id || centerTab !== "source") void read(a); }}>Source details</button> : null}
                   </li>

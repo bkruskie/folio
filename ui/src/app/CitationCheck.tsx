@@ -10,7 +10,12 @@ import type { CitationUnit } from "../contracts/CitationUnit";
 import type { ReferenceEntry } from "../contracts/ReferenceEntry";
 import { EXPORT_FORMATS, STEP_MARK, STYLES, type CitationsApi } from "../data/citations.ts";
 import { failureText, type ExportFormat } from "../data/transport.ts";
+import type { DocumentStyle } from "../contracts/DocumentStyle";
+import { citationStyleOf } from "./SourceDetails.tsx";
 import "./citations.css";
+
+const DOC_STYLE_LABEL: Record<DocumentStyle, string> = { apa7: "APA 7", mla9: "MLA 9", chicago17: "Chicago 17", ieee: "IEEE" };
+const styleLabel = (s: DocumentStyle) => DOC_STYLE_LABEL[s] ?? s;
 
 export function StepMarks({ unit }: { unit: CitationUnit }) {
   return (
@@ -103,6 +108,23 @@ export function CitationCheck({ api, projectId, projectName, documentId, onClose
     return () => stop();
   }, [api]);
 
+  // Open in the style the paper is written in (not always APA), and say when the assignment asks
+  // for another one: a student who picked the wrong style finds out here, before handing it in.
+  const [styles, setStyles] = useState<{ paper: DocumentStyle | null; assignment: DocumentStyle | null } | null>(null);
+  useEffect(() => {
+    if (!api.styles) return;
+    let live = true;
+    api.styles(paperId).then((s) => {
+      if (!live) return;
+      setStyles(s);
+      if (s.paper || s.assignment) setStyle(citationStyleOf(s.paper ?? s.assignment));
+    }, () => {});
+    return () => { live = false; };
+  }, [api, paperId]);
+  const mismatch = styles?.paper && styles.assignment && styles.paper !== styles.assignment
+    ? `Your assignment asks for ${styleLabel(styles.assignment)}, but this paper is set to ${styleLabel(styles.paper)}. Change it in the paper's Title page and style.`
+    : null;
+
   const load = useCallback(async () => {
     try {
       const [c, r] = await Promise.all([api.check(style), api.references(style)]);
@@ -147,6 +169,7 @@ export function CitationCheck({ api, projectId, projectName, documentId, onClose
       </div>
       <p className="fo-muted">{"✓"} done · ! needs attention or a fix · {"○"} waiting. Steps: 1 source identified, 2 metadata verified, 3 evidence extracted, 4 linked to a claim, 5 relevance reviewed (yours alone), 6 formatting validated.</p>
       {problem ? <p className="fo-banner" role="alert">{problem}</p> : null}
+      {mismatch ? <p className="fo-cc-notice" role="status" data-testid="style-mismatch">{mismatch}</p> : null}
       {notice ? <p className="fo-cc-notice" role="status">{notice}</p> : null}
       {check ? (
         <>

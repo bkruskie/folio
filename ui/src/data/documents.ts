@@ -66,6 +66,8 @@ export interface DocumentsApi {
   convertFigures(projectId: string, d: DocumentSummary, segmentIds: string[]): Promise<DocumentView>;
   /** A figure's region or a picture file, as a data URL, for showing in the paper. */
   imageUrl(a: { evidenceId: string | null; assetId: string }): Promise<string>;
+  /** The project's sources, to cite a work as a whole (with a page) before saving evidence. */
+  sources?: (() => Promise<import("../contracts/SourceView").SourceView[]>) | undefined;
 }
 
 export function documentsFrom(t: CoreTransport): DocumentsApi {
@@ -103,6 +105,7 @@ export function documentsFrom(t: CoreTransport): DocumentsApi {
     figureCaption: (style, number, attrs) => t.query("figure.caption", { style, number, attrs }),
     oldFigures: (document_id) => t.query("document.old_figures", { document_id }),
     convertFigures: (p, d, segment_ids) => run("document.convert_figures", p, { segment_ids }, on(d)),
+    sources: () => t.query("sources.list"),
     imageUrl: async ({ evidenceId, assetId }) =>
       (evidenceId ? await t.query("figure.image", { evidence_id: evidenceId }) : await t.query("asset.image", { asset_id: assetId })).data_url,
     watch: (onChanged) => {

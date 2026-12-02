@@ -21,6 +21,7 @@ import { annotationsFrom, type AnnotationsApi } from "./data/annotations.ts";
 import { writingFrom, type WritingApi } from "./data/writing.ts";
 import { watchStateMotion } from "./motion/watch.ts";
 import { startAppearance } from "./app/appearance.ts";
+import { installCloseGuard } from "./app/closeGuard.ts";
 
 const root = document.getElementById("root");
 if (!root) throw new Error("missing #root");
@@ -64,6 +65,12 @@ if (core.kind === "connected") {
 }
 
 watchStateMotion(document.body);
+// Closing or hiding the window saves the paper first (never lose the last words typed).
+installCloseGuard(core.kind === "connected" ? (mayClose) => {
+  void import("@tauri-apps/api/window").then(({ getCurrentWindow }) => getCurrentWindow().onCloseRequested(async (e) => {
+    if (!(await mayClose())) e.preventDefault();
+  })).catch(() => {});
+} : undefined);
 void startAppearance(settings);
 
 createRoot(root).render(

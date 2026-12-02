@@ -305,7 +305,7 @@ fn import_dialog(app: tauri::AppHandle) {
             "Papers, pages, pictures and reference files",
             &[
                 "pdf", "docx", "pptx", "xlsx", "epub", "html", "htm", "xhtml", "txt", "md", "markdown",
-                "json", "png", "jpg", "jpeg", "webp", "bib", "bibtex", "ris",
+                "csv", "tsv", "tex", "json", "png", "jpg", "jpeg", "webp", "bib", "bibtex", "ris",
             ],
         )
         .pick_files(move |picked| {

@@ -1307,3 +1307,41 @@ fn review_reads_the_projects_assignment_unless_overridden_and_findings_become_pr
         .expect("kept");
     assert_eq!(kept["status"], "open");
 }
+
+/// Use case: a student opens the assistant while Ollama is not running. The session is recorded
+/// (it was started) and the failed request too, but neither is counted as an exchange with a
+/// model, and the statement says so instead of letting an instructor read them as conversations.
+#[test]
+fn a_session_in_which_no_model_answered_is_named_as_such() {
+    let mut fx = Fx::new();
+    let raw = json!({ "statements": [], "not_found": true, "suggestion": "" });
+    let answered = start(&mut fx, "research");
+    record(&mut fx, answered, "One", &[], raw, usage()).expect("1");
+    let silent = start(&mut fx, "research");
+    fx.run(
+        &system(),
+        assistant::EXCHANGE_RECORD,
+        json!({ "session_id": silent, "question": "Two", "passages": [], "raw": "",
+                "usage": { "prompt_tokens": null, "completion_tokens": null, "elapsed_ms": 3 },
+                "error": "could not reach the local model server: Connection refused" }),
+        None,
+    )
+    .expect("the failed request is recorded");
+    let f = domain::provreport::ai_facts(fx.conn()).expect("facts");
+    assert_eq!(
+        (
+            f.sessions,
+            f.exchanges,
+            f.unanswered_sessions,
+            f.unanswered_requests
+        ),
+        (2, 1, 1, 1)
+    );
+    let st = domain::provreport::ai_statement(fx.conn(), "Paper", csm::now_ms()).expect("statement");
+    for line in [
+        "Sessions: 2 (1 in which no model answered, for example because it was not running)",
+        "Exchanges with a model: 1 (1 more request(s) got no answer: the model could not be reached)",
+    ] {
+        assert!(st.markdown.contains(line), "{line}\n{}", st.markdown);
+    }
+}

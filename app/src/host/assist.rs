@@ -24,7 +24,7 @@ use csm::{
 use domain::{assistant, models, retrieval, settings, Core, Session};
 use inference::adapter::{ChatRequest, InferError, Message};
 use inference::backends::{self, ChatBackend};
-use inference::http::Cancel;
+use inference::http::{Cancel, HttpError};
 use serde_json::{json, Value};
 
 use super::{internal, no_project, stopped, CoreHost, ASSIST_ASK, DEFAULT_PASSAGE_BUDGET};
@@ -388,7 +388,12 @@ impl CoreHost {
                 Some("The answer was cut off before it finished.".to_string()),
                 None,
             ),
-            Err(e) => (String::new(), unreported, Some(e.to_string()), None),
+            Err(e) => (
+                String::new(),
+                unreported,
+                Some(failure_words(&e, prep.session.model.backend)),
+                None,
+            ),
         };
         tracing::info!(
             mode = mode.as_str(),
@@ -632,7 +637,7 @@ impl CoreHost {
                 r.reply = Some(a.text.trim().chars().take(80).collect());
                 r.ok = true;
             }
-            Err(e) => r.problem = Some(format!("It did not answer: {e}.")),
+            Err(e) => r.problem = Some(format!("It did not answer. {}", failure_words(&e, used.backend))),
         }
         match (used.backend, &assigned) {
             (BackendKind::BuiltIn, _) => {
@@ -656,5 +661,51 @@ fn set_context(r: &mut ModelTestReport, kind: backends::Kind, port: u16, model: 
     if let Some(c) = backends::context_length(kind, port, model) {
         r.context = Some(c.tokens);
         r.context_note = c.what;
+    }
+}
+
+/// Why a request got no answer, in words that say what to do. A model server that is not
+/// running is the common case (use case: Ollama assigned but not started); the runtime's own
+/// words stay at the end for anyone who needs them.
+pub fn failure_words(e: &InferError, backend: BackendKind) -> String {
+    match e {
+        InferError::Http(HttpError::Connect(why)) => {
+            let what = match backend {
+                BackendKind::Ollama => "Ollama is not running on this computer. Start Ollama",
+                BackendKind::LmStudio => "LM Studio's server is not running on this computer. Start its local server",
+                BackendKind::BuiltIn => "Folio's model server is not running. Load the model in Models",
+            };
+            format!("{what}, then ask again. Nothing was sent anywhere else. ({why})")
+        }
+        InferError::Http(HttpError::TimedOut) => {
+            "The model did not answer in time. It may still be loading or the computer may be busy: try again, or choose a smaller model in Models.".into()
+        }
+        e => e.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_model_server_that_is_not_running_is_named_with_what_to_do() {
+        let refused = InferError::Http(HttpError::Connect("Connection refused (os error 111)".into()));
+        let w = failure_words(&refused, BackendKind::Ollama);
+        assert!(
+            w.starts_with("Ollama is not running on this computer. Start Ollama, then ask again."),
+            "{w}"
+        );
+        assert!(w.ends_with("(Connection refused (os error 111))"), "{w}");
+        assert!(
+            failure_words(&refused, BackendKind::LmStudio).starts_with("LM Studio's server is not running")
+        );
+        assert!(failure_words(&refused, BackendKind::BuiltIn).contains("Load the model in Models"));
+        let slow = failure_words(&InferError::Http(HttpError::TimedOut), BackendKind::Ollama);
+        assert!(slow.starts_with("The model did not answer in time."), "{slow}");
+        assert_eq!(
+            failure_words(&InferError::Cancelled, BackendKind::Ollama),
+            "the request was cancelled"
+        );
     }
 }

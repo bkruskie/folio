@@ -815,6 +815,10 @@ fn word_epub_and_reference_files_are_imported_by_their_content() {
         ("x.bib", "application/x-bibtex"),
         ("x.ris", "application/x-research-info-systems"),
         ("x.html", "text/html"),
+        // Data tables and LaTeX are read as text (use cases: the lab report's data).
+        ("pendulum.csv", "text/plain"),
+        ("pendulum.TSV", "text/plain"),
+        ("thesis.tex", "text/plain"),
         ("x.epub", "application/epub+zip"),
         (
             "x.pptx",

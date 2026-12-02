@@ -2,6 +2,7 @@
 // relevance decisions and paper exports. The core decides everything; this only asks.
 import type { CitationCheck } from "../contracts/CitationCheck";
 import type { CitationStyle } from "../contracts/CitationStyle";
+import type { DocumentStyle } from "../contracts/DocumentStyle";
 import type { DocumentSummary } from "../contracts/DocumentSummary";
 import type { ReferenceEntry } from "../contracts/ReferenceEntry";
 import type { Relevance } from "../contracts/Relevance";
@@ -49,6 +50,9 @@ export interface CitationsApi {
   papers?: (() => Promise<DocumentSummary[]>) | undefined;
   /** Desktop only: the outcome of an export, once the file is written (or not). */
   onExported?: ((cb: (r: ExportOutcome) => void) => Subscription) | undefined;
+  /** The style a paper is written in, and the style its assignment asks for (none if not said):
+   *  the check opens in the paper's style and says when the two differ. */
+  styles?: ((documentId: string | null) => Promise<{ paper: DocumentStyle | null; assignment: DocumentStyle | null }>) | undefined;
 }
 
 export function citationsFrom(t: CoreTransport): CitationsApi {
@@ -61,5 +65,12 @@ export function citationsFrom(t: CoreTransport): CitationsApi {
     exportDocument: t.exportDocumentDialog ? (id, f) => t.exportDocumentDialog!(id, f) : undefined,
     papers: () => t.query("documents.list"),
     onExported: t.onDocumentExported ? (cb) => t.onDocumentExported!(cb) : undefined,
+    styles: async (documentId) => {
+      const [paper, assignment] = await Promise.all([
+        documentId ? t.query("document.get", { document_id: documentId }).then((d) => d.settings.style, () => null) : Promise.resolve(null),
+        t.query("assignment.get").then((a) => a.details.citation_style, () => null),
+      ]);
+      return { paper, assignment };
+    },
   };
 }

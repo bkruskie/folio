@@ -1522,15 +1522,11 @@ fn quotation_flag(
 }
 
 fn store(conn: &Connection, r: &OriginalityReport, used: &[String]) -> rusqlite::Result<()> {
-    conn.execute(
-        "INSERT OR REPLACE INTO originality_reports (document_id, revision, report, computed_at) VALUES (?1, ?2, ?3, ?4)",
-        params![
-            r.document_id,
-            r.revision as i64,
-            serde_json::to_string(r).unwrap_or_else(|_| "{}".into()),
-            r.computed_at
-        ],
-    )?;
+    let json = serde_json::to_string(r).unwrap_or_else(|_| "{}".into());
+    if !store_row(conn, &r.document_id, r.revision, &json, r.computed_at)? {
+        // A check of a later version finished first: keep its report (and its cache rows).
+        return Ok(());
+    }
     // Keep only this paper's cache rows that the check just used.
     let keep = serde_json::to_string(used).unwrap_or_else(|_| "[]".into());
     conn.execute(
@@ -1538,6 +1534,28 @@ fn store(conn: &Connection, r: &OriginalityReport, used: &[String]) -> rusqlite:
         params![r.document_id, keep],
     )?;
     Ok(())
+}
+
+/// Store a paper's report unless the stored one is for a later version. Two checks of one paper
+/// can run at once (one per save); the older one may finish last, and must not leave the paper
+/// with an out-of-date report (found by the use-case scenarios: a 30,000-word thesis saved twice
+/// while the first check ran stayed "out of date" until the next save). Returns whether it was
+/// stored.
+fn store_row(
+    conn: &Connection,
+    document_id: &str,
+    revision: u64,
+    json: &str,
+    computed_at: i64,
+) -> rusqlite::Result<bool> {
+    let n = conn.execute(
+        "INSERT INTO originality_reports (document_id, revision, report, computed_at) VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT(document_id) DO UPDATE SET revision = excluded.revision, report = excluded.report,
+             computed_at = excluded.computed_at
+         WHERE excluded.revision >= originality_reports.revision",
+        params![document_id, revision as i64, json, computed_at],
+    )?;
+    Ok(n > 0)
 }
 
 /// The stored report for a paper, marked stale when the paper has been saved since.
@@ -1984,6 +2002,32 @@ mod tests {
         assert_eq!(locator_pages("p. 12", None), vec![(12, 12)]);
         assert_eq!(locator_pages("pp. 247–249", Some(245)), vec![(247, 249), (3, 5)]);
         assert!(locator_pages("chap. one", None).is_empty());
+    }
+
+    #[test]
+    fn an_older_check_finishing_last_never_replaces_the_newer_report() {
+        let conn = Connection::open_in_memory().expect("db");
+        conn.execute_batch(
+            "CREATE TABLE originality_reports (document_id TEXT PRIMARY KEY, revision INTEGER NOT NULL,
+                 report TEXT NOT NULL, computed_at INTEGER NOT NULL);",
+        )
+        .expect("table");
+        let stored = |conn: &Connection| -> (i64, String) {
+            conn.query_row(
+                "SELECT revision, report FROM originality_reports WHERE document_id = 'd'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .expect("row")
+        };
+        assert!(store_row(&conn, "d", 2, "two", 1).expect("store"));
+        assert!(store_row(&conn, "d", 3, "three", 2).expect("store"));
+        // The check of version 2 finishes after the check of version 3.
+        assert!(!store_row(&conn, "d", 2, "two again", 3).expect("store"));
+        assert_eq!(stored(&conn), (3, "three".to_string()));
+        // The same version checked again (e.g. asked for by the student) replaces it.
+        assert!(store_row(&conn, "d", 3, "three again", 4).expect("store"));
+        assert_eq!(stored(&conn), (3, "three again".to_string()));
     }
 
     #[test]

@@ -55,3 +55,4 @@
 .fo-paper-status [data-save="failed"] { color: var(--fo-danger); font-weight: 600; }
 .fo-center:has(.fo-paper-wrap) { display: flex; flex-direction: column; overflow: hidden; }
 .fo-center .fo-paper-wrap { flex: 1; height: auto; }
+.fo-tabs-list { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }

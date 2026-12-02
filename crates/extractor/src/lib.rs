@@ -290,9 +290,7 @@ pub fn detect_only(
     if media_type == "application/pdf" {
         let lib = pdfium.ok_or("PDF support files are missing from this installation.")?;
         let p = bind(lib).map_err(|r| r.reason)?;
-        let doc = p.load_pdf_from_byte_slice(bytes, None).map_err(|_| {
-            "This PDF could not be read. It may be damaged or password-protected.".to_string()
-        })?;
+        let doc = p.load_pdf_from_byte_slice(bytes, None).map_err(pdf_open_error)?;
         let info = pdf_info(&doc);
         let refs: Vec<(&str, String)> = info.iter().map(|(k, v)| (*k, v.clone())).collect();
         return Ok(details::detect(media_type, bytes, &refs));
@@ -340,9 +338,9 @@ fn extract_text(media_type: &str, bytes: &[u8]) -> Result<(String, Vec<Segment>)
 /// PDF: each page's text layer, pages joined by a blank line so no segment spans two pages.
 fn pdf(bytes: &[u8], lib: &std::path::Path) -> Result<Extraction, Refusal> {
     let pdfium = bind(lib)?;
-    let doc = pdfium.load_pdf_from_byte_slice(bytes, None).map_err(|_| {
-        Refusal::from("This PDF could not be read. It may be damaged or password-protected.".to_string())
-    })?;
+    let doc = pdfium
+        .load_pdf_from_byte_slice(bytes, None)
+        .map_err(|e| Refusal::from(pdf_open_error(e)))?;
     let doc_meta = pdf_meta(&doc);
     let info = pdf_info(&doc);
     let info_refs: Vec<(&str, String)> = info.iter().map(|(k, v)| (*k, v.clone())).collect();
@@ -395,6 +393,21 @@ fn pdf(bytes: &[u8], lib: &std::path::Path) -> Result<Extraction, Refusal> {
 
 /// Every document property a PDF states, as `(name, value)`; blank, overlong and control
 /// characters left out.
+/// Why a PDF could not be opened, in words that say what the student can do about it: a locked
+/// PDF is not a damaged one (use case: the ESL literature review with a publisher's locked file).
+fn pdf_open_error(e: pdfium_render::prelude::PdfiumError) -> String {
+    use pdfium_render::prelude::{PdfiumError, PdfiumInternalError};
+    match e {
+        PdfiumError::PdfiumLibraryInternalError(PdfiumInternalError::PasswordError) => {
+            "This PDF is locked with a password, so Folio cannot read it. Open it in a PDF reader with its password, save or print an unlocked copy, and import that.".into()
+        }
+        PdfiumError::PdfiumLibraryInternalError(PdfiumInternalError::SecurityError) => {
+            "This PDF's security settings do not allow it to be read. Save an unlocked copy from a PDF reader and import that.".into()
+        }
+        _ => "This PDF could not be read: it seems to be damaged or incomplete. Download it again, or ask for another copy.".into(),
+    }
+}
+
 fn pdf_info(doc: &pdfium_render::prelude::PdfDocument<'_>) -> Vec<(&'static str, String)> {
     use pdfium_render::prelude::PdfDocumentMetadataTagType as T;
     let m = doc.metadata();

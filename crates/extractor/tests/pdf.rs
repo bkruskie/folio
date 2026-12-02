@@ -249,3 +249,14 @@ fn pdf_document_properties_are_read_as_written() {
         other => panic!("{other:?}"),
     }
 }
+
+#[test]
+fn a_locked_pdf_is_named_as_locked_and_a_damaged_one_as_damaged() {
+    // A PDF that needs a password to open (made with pypdf, user password "student").
+    let locked = include_bytes!("fixtures/locked.pdf");
+    let e = extract_with("application/pdf", locked, Some(&pdfium())).expect_err("locked");
+    assert!(e.contains("locked with a password"), "{e}");
+    let good = make_pdf(&[&["A whole page."]]);
+    let e = extract_with("application/pdf", &good[..good.len() / 3], Some(&pdfium())).expect_err("damaged");
+    assert!(e.contains("damaged or incomplete"), "{e}");
+}

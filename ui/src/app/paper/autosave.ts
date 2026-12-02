@@ -2,6 +2,8 @@
 // while one is in flight, "Not saved" whenever there are changes the core has not accepted
 // (waiting for a pause, refused, or failed). A change made during a save is saved after it.
 
+import { registerSaver } from "../closeGuard.ts";
+
 export type SaveState =
   | { kind: "saved" }
   | { kind: "pending" }
@@ -27,10 +29,16 @@ export class Autosaver {
   private readonly onState: (s: SaveState) => void;
   private readonly delayMs: number;
 
+  private readonly handle: { unsaved: () => boolean; flush: () => Promise<void> };
+  private unregister: () => void;
+
   constructor(save: () => Promise<void>, onState: (s: SaveState) => void, delayMs = 1200) {
     this.save = save;
     this.onState = onState;
     this.delayMs = delayMs;
+    // Closing or hiding the window saves what is waiting (closeGuard.ts).
+    this.handle = { unsaved: () => this.dirty || this.inFlight !== null, flush: () => this.flush() };
+    this.unregister = registerSaver(this.handle);
   }
 
   get current(): SaveState { return this.state; }
@@ -38,6 +46,7 @@ export class Autosaver {
   /** The paper changed: save after a pause in typing. */
   changed() {
     this.dirty = true;
+    this.unregister = registerSaver(this.handle);
     // A paper that changed elsewhere is not retried: the student decides what to keep.
     if (this.state.kind === "failed" && this.state.conflict) return;
     if (this.state.kind !== "saving") this.set({ kind: "pending" });
@@ -63,7 +72,7 @@ export class Autosaver {
     await this.inFlight;
   }
 
-  dispose() { if (this.timer) clearTimeout(this.timer); }
+  dispose() { if (this.timer) clearTimeout(this.timer); this.unregister(); }
 
   private set(s: SaveState) { this.state = s; this.onState(s); }
 }

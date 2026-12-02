@@ -14,6 +14,7 @@ import type { DocumentView } from "../../contracts/DocumentView";
 import type { EvidenceView } from "../../contracts/EvidenceView";
 import type { SegmentChange } from "../../contracts/SegmentChange";
 import type { SegmentHistory } from "../../contracts/SegmentHistory";
+import type { SourceView } from "../../contracts/SourceView";
 import type { DocumentsApi } from "../../data/documents.ts";
 import { newId } from "../../data/ids.ts";
 import { placeOf } from "../../data/research.ts";
@@ -85,6 +86,8 @@ export function Paper({ api, projectId, evidence, claims, onProblem, references,
   const [view, setView] = useState<DocumentView | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
+  // A paper the student has just started takes the focus, so typing goes into it.
+  const [fresh, setFresh] = useState<string | null>(null);
   const flushRef = useRef<() => Promise<void>>(async () => {});
 
   const load = useCallback(async () => {
@@ -114,6 +117,7 @@ export function Paper({ api, projectId, evidence, claims, onProblem, references,
     try {
       await flushRef.current();
       const v = await api.create(projectId, docs.length ? `Untitled paper ${docs.length + 1}` : "Paper");
+      setFresh(v.summary.id);
       setDocs((d) => [...d, v.summary]);
       setView(v);
       setActiveId(v.summary.id);
@@ -146,7 +150,9 @@ export function Paper({ api, projectId, evidence, claims, onProblem, references,
   if (!loaded) return <div className="fo-empty"><p>Opening your papers…</p></div>;
   return (
     <div className="fo-paper-wrap">
-      <div className="fo-tabs" role="tablist" aria-label="Papers in this project">
+      <div className="fo-tabs">
+        {/* Only the papers' tabs are in the tab list (screen readers expect tabs and nothing else there). */}
+        <div className="fo-tabs-list" role="tablist" aria-label="Papers in this project">
         {docs.map((d) => renaming === d.id ? (
           <input key={d.id} className="fo-tab-rename" aria-label="Paper name" defaultValue={d.name} autoFocus maxLength={200}
             onBlur={(e) => void rename(d, e.currentTarget.value)}
@@ -157,6 +163,7 @@ export function Paper({ api, projectId, evidence, claims, onProblem, references,
             {d.name}
           </button>
         ))}
+        </div>
         <button className="fo-tab fo-tab-new" onClick={() => void create()}>+ New paper</button>
         <span className="fo-grow" />
         {view ? <>
@@ -168,7 +175,7 @@ export function Paper({ api, projectId, evidence, claims, onProblem, references,
         <div className="fo-empty"><p>No paper yet. <button className="fo-primary" onClick={() => void create()}>Start a paper</button></p></div>
       ) : !view ? <div className="fo-empty"><p>Opening…</p></div> : (
         <PaperEditor key={`${view.summary.id}:${view.summary.revision}`}
-          api={api} projectId={projectId} view={view} evidence={evidence} claims={claims} writing={writing}
+          api={api} projectId={projectId} view={view} evidence={evidence} claims={claims} writing={writing} focus={fresh === view.summary.id}
           onSaved={saved} onProblem={onProblem} flushRef={flushRef} references={references}
           onReplaced={(v) => { saved(v.summary); setView(v); }} />
       )}
@@ -176,7 +183,8 @@ export function Paper({ api, projectId, evidence, claims, onProblem, references,
   );
 }
 
-function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProblem, flushRef, onReplaced, references, writing }: {
+function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProblem, flushRef, onReplaced, references, writing, focus }: {
+  focus?: boolean;
   api: DocumentsApi; projectId: string; view: DocumentView; evidence: EvidenceView[]; claims: ClaimView[]; writing?: WritingApi | null | undefined;
   references?: PaperProps["references"];
   onSaved: (s: DocumentSummary) => void; onProblem: (e: unknown) => void;
@@ -218,6 +226,7 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
 
   const editor = useEditor({
     extensions: paperExtensions(),
+    autofocus: focus ? "end" : false,
     content: (view.body as { content?: unknown[] }).content?.length ? (view.body as JSONContent) : null,
     editorProps: { attributes: { class: "fo-prose", "aria-label": `${view.summary.name}, paper text`, spellcheck: "true" } },
     onUpdate: ({ transaction }) => { if (!transaction.getMeta("folioIds")) saver.changed(); },
@@ -366,7 +375,7 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
       {placing ? <FigurePicker api={api} editor={editor} evidence={evidence} style={settings.style} onDone={() => setPlacing(false)} onProblem={onProblem} /> : null}
       {titlePage ? <TitlePageDialog settings={settings} onSave={saveSettings} onClose={() => setTitlePage(false)} /> : null}
       {finding ? <FindBar editor={editor} onClose={() => setFinding(false)} /> : null}
-      {citing ? <CitePicker editor={editor} evidence={evidence} claims={claims} onDone={() => setCiting(false)} /> : null}
+      {citing ? <CitePicker editor={editor} evidence={evidence} claims={claims} sources={api.sources} onDone={() => setCiting(false)} /> : null}
       {noting ? <FootnoteBar editor={editor} onDone={() => setNoting(false)} /> : null}
       <div className="fo-paper-row">
         <div className="fo-paper-scroll">
@@ -395,7 +404,18 @@ export function citationLabel(a: CitationAttrs, evidence: EvidenceView[], claims
   const ev = a.evidenceIds.map((id) => evidence.find((e) => e.id === id)).filter((e): e is EvidenceView => !!e);
   if (ev[0]) return ev[0].kind === "observation" ? "your observation" : placeOf(ev[0]).replace(/^Page/, "p.").replace(/^Lines?/, (m) => m.toLowerCase());
   if (a.claimId) return claims.some((c) => c.id === a.claimId) ? "claim" : "missing claim";
-  return a.sourceIds.length ? "source" : "cite";
+  if (a.sourceIds.length) return a.locator ? `source, ${a.locator}` : "source";
+  return "cite";
+}
+
+/** A page given for a whole-work citation, written as the styles expect ("p. 4", "pp. 4–6"). */
+export function pageLocator(raw: string): string | null {
+  const t = raw.trim();
+  if (!t) return null;
+  if (/^(pp?|para|par|ch|sec)\./i.test(t)) return t;
+  if (/^\d+\s*[-–]\s*\d+$/.test(t)) return `pp. ${t.replace(/\s*[-–]\s*/, "–")}`;
+  if (/^\d+$/.test(t)) return `p. ${t}`;
+  return t;
 }
 
 function Toolbar({ editor, onFind, onCite, onNote, onComment, onFigure, onTitlePage, panel, setPanel, writing }: {
@@ -486,9 +506,21 @@ export function claimCitationAttrs(c: ClaimView, evidence: EvidenceView[]): Omit
   return { claimId: c.id, evidenceIds, sourceIds, locator: null };
 }
 
-function CitePicker({ editor, evidence, claims, onDone }: { editor: Editor; evidence: EvidenceView[]; claims: ClaimView[]; onDone: () => void }) {
+function CitePicker({ editor, evidence, claims, sources, onDone }: {
+  editor: Editor; evidence: EvidenceView[]; claims: ClaimView[]; onDone: () => void;
+  sources?: (() => Promise<SourceView[]>) | undefined;
+}) {
   const usable = evidence.filter((e) => e.state === "accepted");
   const live = claims.filter((c) => !c.withdrawn);
+  // A work can be cited as a whole (with a page the student gives) before any evidence is saved:
+  // the citation check then says the evidence step is still waiting, rather than a dead end here.
+  const [works, setWorks] = useState<SourceView[]>([]);
+  const [page, setPage] = useState("");
+  useEffect(() => {
+    let live = true;
+    sources?.().then((l) => { if (live) setWorks(l); }, () => {});
+    return () => { live = false; };
+  }, [sources]);
   const cite = (attrs: Omit<CitationAttrs, "citationId">, quote?: EvidenceView) => {
     const node = { type: "citation", attrs: { ...attrs, citationId: newId("cit") } };
     const c = editor.chain().focus();
@@ -505,7 +537,7 @@ function CitePicker({ editor, evidence, claims, onDone }: { editor: Editor; evid
     <div className="fo-citepick" role="dialog" aria-label="Cite">
       <div className="fo-citepick-head"><strong>Cite</strong><span className="fo-muted">Citations point at your claims and evidence; nothing is made up.</span>
         <span className="fo-grow" /><button className="fo-link" onClick={onDone}>Close</button></div>
-      {!usable.length && !live.length ? <p className="fo-muted">Save evidence or add a claim first; a citation must point at something in this project.</p> : null}
+      {!usable.length && !live.length && !works.length ? <p className="fo-muted">Nothing to cite yet: a citation must point at something in this project. Import a file and give it its details (Source details, beside the file), or save a passage as evidence.</p> : null}
       {live.length ? <div className="fo-label">Claims</div> : null}
       <ul className="fo-citelist">
         {live.map((c) => (
@@ -525,6 +557,17 @@ function CitePicker({ editor, evidence, claims, onDone }: { editor: Editor; evid
           );
         })}
       </ul>
+      {works.length ? <>
+        <div className="fo-label">Sources (the whole work)</div>
+        <p className="fo-muted">For a quotation or a figure, save it as evidence first: then the citation shows exactly where it is.</p>
+        <label className="fo-citepage">Page (optional) <input aria-label="Page for the source citation" value={page} maxLength={40} placeholder="e.g. 12 or 12-14" onChange={(e) => setPage(e.target.value)} /></label>
+        <ul className="fo-citelist">
+          {works.map((w) => (
+            <li key={w.id}><span>{short(w.fields.title ?? "Untitled source")}</span>
+              <button aria-label={`Cite ${w.fields.title ?? "this source"}`} onClick={() => cite({ claimId: null, evidenceIds: [], sourceIds: [w.id], locator: pageLocator(page) })}>Cite</button></li>
+          ))}
+        </ul>
+      </> : null}
     </div>
   );
 }
