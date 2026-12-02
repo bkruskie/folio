@@ -40,6 +40,7 @@ export const tauriTransport: CoreTransport = {
   assistantAsk: (command) => invoke("assistant_ask", { command }),
   onAssistantDelta: (cb) => listenTo<import("../contracts/AssistDelta").AssistDelta>("assistant://delta", cb),
   testModelRole: (role) => invoke<import("../contracts/ModelTestReport").ModelTestReport>("test_model_role", { role }),
+  writingCheck: (request) => invoke<import("../contracts/WritingReport").WritingReport>("writing_check", { request }),
   onRuntimeStatus: (cb) => listenTo<import("../contracts/RuntimeStatus").RuntimeStatus>("runtime://status", cb),
   subscribe: (onDelivery) => {
     let stop: (() => void) | null = null;

@@ -1,4 +1,4 @@
-//! Source details read from a file's own structure, in the limited child (ADR-0044).
+//! Source details read from a file's own structure, in the limited child (ADR-0048).
 //!
 //! Every value keeps where it was found (which property or tag, and the page when there is one)
 //! and how much it can be relied on, and nothing is merged: two places that disagree give two
@@ -2034,8 +2034,10 @@ fn tiff(out: &mut FileDetails, t: &[u8], whose: &str) {
     let utf16 = |ty: u16, count: u32, at: usize| -> Option<String> {
         let b = bytes_of(ty, count, at)?;
         let units: Vec<u16> = b
-            .chunks_exact(2)
-            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|c| u16::from_le_bytes(*c))
             .take_while(|&u| u != 0)
             .collect();
         Some(String::from_utf16_lossy(&units).trim().to_string())

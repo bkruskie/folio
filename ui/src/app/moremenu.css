@@ -1,4 +1,4 @@
-/* The "⋯" menu for rare changes (ADR-0044). */
+/* The "⋯" menu for rare changes (ADR-0048). */
 .fo-more { position: relative; display: inline-flex; }
 .fo-more-button { font: inherit; font-size: 14px; line-height: 1; padding: 2px 6px; border: 1px solid transparent; border-radius: var(--fo-radius-sm); background: transparent; color: var(--fo-ink-soft); cursor: pointer; }
 .fo-more-button:hover, .fo-more-button[aria-expanded="true"] { border-color: var(--fo-line); background: var(--fo-panel); color: var(--fo-ink); }

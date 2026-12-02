@@ -132,6 +132,9 @@ pub enum ChangeOrigin {
     },
     /// Inserted from an AI suggestion the student accepted.
     AiInserted { suggestion_id: String },
+    /// A writing-check suggestion (Folio's deterministic checker, not AI) that the student
+    /// applied with a click; `rule` names the rule that suggested it.
+    WritingCheck { rule: String },
     /// Brought back by restoring an earlier version (recorded by the core, never the window).
     Restored {
         #[ts(type = "number")]

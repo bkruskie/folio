@@ -28,6 +28,7 @@
     "allow-capture-pairing-code",
     "allow-assistant-ask",
     "allow-test-model-role",
+    "allow-writing-check",
     "core:event:allow-listen",
     "core:event:allow-unlisten"
   ]

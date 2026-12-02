@@ -1061,6 +1061,9 @@ pub fn check(conn: &Connection, style: CitationStyle) -> rusqlite::Result<Citati
         }
     }
 
+    // Quotations in the papers that are not word for word in the source they cite (ADR-0044).
+    findings.extend(crate::originality::quotation_findings(conn)?);
+
     let fully_checked = units
         .iter()
         .filter(|u| u.steps.iter().all(|s| s.status == StepStatus::Done))

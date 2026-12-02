@@ -1,4 +1,4 @@
-//! Source details through the host with the real extractor child (ADR-0044): a Word file, a web
+//! Source details through the host with the real extractor child (ADR-0048): a Word file, a web
 //! page and a BibTeX file are imported and their details read in the child; a file imported
 //! without detection is looked at again in the background when the project opens and on
 //! "Look again"; the history of a source is read from the record.

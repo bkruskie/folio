@@ -1,5 +1,5 @@
 //! Source details: what Folio can read about a source from its file, and how a source would read
-//! in a reference list before it is saved (ADR-0043, ADR-0044).
+//! in a reference list before it is saved (ADR-0043, ADR-0048).
 //!
 //! * **Detected, never invented.** The extractor child reads what the file itself declares
 //!   (PDF properties and XMP, Word/PowerPoint/Excel properties, EPUB package metadata, HTML
@@ -64,7 +64,7 @@ pub const SOURCE_DETAILS_V1: Migration = Migration {
 /// list (migrations run with foreign keys off, so references stay intact). PDF properties
 /// read before are carried over as detected values.
 pub const SOURCE_DETAILS_V2: Migration = Migration {
-    version: 22,
+    version: 24,
     name: "detected_details",
     sql: "
         CREATE TABLE assets_v3 (

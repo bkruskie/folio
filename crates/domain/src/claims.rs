@@ -97,7 +97,7 @@ pub const CLAIMS_V1: Migration = Migration {
 /// Project-database migration: a link can be withdrawn, with a reason, and kept. Changing how
 /// something bears on a claim is a withdrawal plus a new link (`replaced_by`); both stay.
 pub const CLAIM_LINKS_V2: Migration = Migration {
-    version: 23,
+    version: 25,
     name: "claim_link_withdrawal",
     sql: "
         ALTER TABLE claim_links ADD COLUMN withdrawn_at INTEGER;

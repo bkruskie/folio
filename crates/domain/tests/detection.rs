@@ -1,4 +1,4 @@
-//! Source details detected from files (ADR-0044): every value keeps its place and reliability;
+//! Source details detected from files (ADR-0048): every value keeps its place and reliability;
 //! disagreeing places are all shown; reference-file entries become sources only when the
 //! student adds them; older files are looked at again in the background without touching what
 //! the student typed or verified; and the rare updates (withdrawing a claim link, editing a

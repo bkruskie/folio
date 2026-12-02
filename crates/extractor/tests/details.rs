@@ -1,4 +1,4 @@
-//! Source details detected from every kind of file Folio imports (ADR-0044): each value keeps
+//! Source details detected from every kind of file Folio imports (ADR-0048): each value keeps
 //! where it was found and how much it can be relied on; disagreeing places give two values;
 //! hostile files never crash the reader and never make it allocate without limit.
 

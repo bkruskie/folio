@@ -19,6 +19,7 @@ pub mod fileintel;
 pub mod id;
 pub mod maps;
 pub mod model;
+pub mod originality;
 pub mod package;
 pub mod project;
 pub mod provenance;
@@ -28,6 +29,7 @@ pub mod search;
 pub mod settings;
 pub mod task;
 pub mod vision;
+pub mod writing;
 
 pub use annotations::{
     AddHighlight, AddSourceNote, EditSourceNote, HighlightColour, HighlightToEvidence, HighlightView,
@@ -66,6 +68,10 @@ pub use model::{
     ModelListing, ModelPlacement, ModelSummary, RegisterModel, RuntimeBuild, RuntimeState, RuntimeStatus,
     SetModelAppearance,
 };
+pub use originality::{
+    Arrival, CategoryCount, CorpusSummary, MarkedPiece, MatchJudgement, MatchKind, MatchPlace, MeaningMatch,
+    MeaningReport, OriginalityFlag, OriginalityMatch, OriginalityReport, Similarity, SourceTally, WordMark,
+};
 pub use package::{BackupEntry, BackupSettings, NetworkStatus, PackageInfo, SetBackupSettings, SetNetwork};
 pub use project::{
     ActivityEntry, CreateProject, DeleteProject, DeletedProjectBackup, ProjectActivity, ProjectStatus,
@@ -92,6 +98,12 @@ pub use task::{ResourceClass, TaskState, TaskSummary};
 pub use vision::{
     AssetVisual, CaptureFigure, ConfirmNumber, DescribeFigure, FigureArea, FigureView, ImageFacts,
     ModelReading, ReadFigure, TextOrigin, VisibleText,
+};
+pub use writing::{
+    IgnoreWritingIssue, ParagraphStats, RecordWritingCheck, SetWritingDialect, SetWritingRule,
+    WritingBlockKind, WritingCategory, WritingCategoryCount, WritingCheckPoint, WritingCheckRequest,
+    WritingDialect, WritingIssue, WritingReport, WritingRuleCount, WritingRuleInfo, WritingRuleOff,
+    WritingSegment, WritingSettingsView, WritingSeverity, WritingSummary, WritingWord,
 };
 
 /// Milliseconds since the Unix epoch. Used for every timestamp crossing the boundary.

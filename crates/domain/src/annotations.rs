@@ -103,7 +103,7 @@ pub const SOURCE_VIEWER_V1: Migration = Migration {
 /// is kept (`source_note_versions`, never changed or deleted). The database refuses a new
 /// wording unless the one it replaces is already the latest kept version.
 pub const NOTE_HISTORY_V1: Migration = Migration {
-    version: 24,
+    version: 26,
     name: "source_note_history",
     sql: "
         CREATE TABLE source_note_versions (

@@ -160,6 +160,7 @@ pub enum FindingSeverity {
 #[ts(export)]
 pub struct CheckFinding {
     /// Stable key: `missing_page`, `doi_format`, `never_cited`, `cited_not_listed`,
+    /// `quotation_not_word_for_word` (a quotation in a paper, from the originality check),
     /// `inconsistent_style`, `claim_without_evidence`, `incomplete_reference`.
     pub kind: String,
     pub severity: FindingSeverity,

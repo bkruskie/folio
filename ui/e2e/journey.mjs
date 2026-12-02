@@ -369,6 +369,20 @@ for (const [label, ext] of [["Word (.docx)", "docx"], ["PDF", "pdf"]]) {
 await page.getByRole("button", { name: "Citation check" }).click();
 
 // ---------------------------------------------------------------------------------------------
+step("originality");
+// Each save queued a check; the last one is read here.
+await page.getByRole("button", { name: "Originality" }).click();
+const orig = page.locator("section.fo-or");
+await orig.getByText(/words are in a match/).waitFor({ timeout: 60000 });
+await shot("95-originality-check");
+await contrast("originality check");
+await orig.getByRole("tab", { name: "In the paper" }).click();
+await orig.locator(".fo-or-paper").waitFor();
+await shot("96-originality-in-the-paper");
+await contrast("originality in the paper");
+await page.getByRole("button", { name: "Originality" }).click();
+
+// ---------------------------------------------------------------------------------------------
 step("maps");
 await page.getByRole("button", { name: "Maps" }).click();
 // More room for the drawings: both side panels fold away (the buttons beside them).

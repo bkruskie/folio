@@ -1,0 +1,19 @@
+[package]
+publish = false
+name = "prose"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Folio's writing checker: deterministic, offline spelling, grammar, academic style, consistency, readability and evidence checks."
+
+[dependencies]
+csm = { path = "../csm" }
+harper-core = { version = "=3.2.0", default-features = false, features = ["concurrent"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+hex.workspace = true
+
+[lints]
+workspace = true

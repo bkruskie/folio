@@ -186,6 +186,14 @@ pub enum Response {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pages: Option<u32>,
     },
+    /// A picture decoded for a paper export (`mode: "picture"`): 8-bit RGBA samples, row by
+    /// row, base64, its longest side at most the request's `max_px` (ADR-0037, ADR-0034).
+    Picture {
+        version: u32,
+        width: u32,
+        height: u32,
+        rgba: String,
+    },
     /// One PDF page rendered as PNG (`mode: "render_page"`).
     Rendered {
         version: u32,
@@ -567,6 +575,17 @@ pub fn render_region(
     region: [f32; 4],
     max_px: u32,
 ) -> Result<(Vec<u8>, u32, u32), String> {
+    png_of(&region_image(media_type, bytes, pdfium, page, region, max_px)?)
+}
+
+fn region_image(
+    media_type: &str,
+    bytes: &[u8],
+    pdfium: Option<&std::path::Path>,
+    page: Option<u32>,
+    region: [f32; 4],
+    max_px: u32,
+) -> Result<image::DynamicImage, String> {
     let [x, y, w, h] = region;
     let ok = |v: f32| v.is_finite() && (0.0..=1.0).contains(&v);
     if !(ok(x) && ok(y) && ok(w) && ok(h)) || w <= 0.0 || h <= 0.0 || x + w > 1.0001 || y + h > 1.0001 {
@@ -603,7 +622,37 @@ pub fn render_region(
         );
         crop.resize_exact(nw, nh, image::imageops::FilterType::Triangle)
     };
-    png_of(&out)
+    Ok(out)
+}
+
+/// Longest side of a picture decoded for export (pixels); 2,000 px is about 300 dpi across a
+/// page's text width.
+pub const MAX_EXPORT_PX: u32 = 2_000;
+
+/// Decode a picture for a paper export, here in the limited child: the whole picture, or a
+/// region of a picture or PDF page (a Glass Screen figure). Returns width, height and 8-bit
+/// RGBA samples (16-bit samples reduced, palettes and transparency expanded to alpha), the
+/// longest side at most `max_px` (capped at [`MAX_EXPORT_PX`]); never enlarged.
+pub fn export_pixels(
+    media_type: &str,
+    bytes: &[u8],
+    pdfium: Option<&std::path::Path>,
+    page: Option<u32>,
+    region: Option<[f32; 4]>,
+    max_px: u32,
+) -> Result<(u32, u32, Vec<u8>), String> {
+    let max_px = max_px.clamp(16, MAX_EXPORT_PX);
+    let img = match region {
+        Some(r) => region_image(media_type, bytes, pdfium, page, r, max_px)?,
+        None => decode_image(media_type, bytes)?,
+    };
+    let img = if img.width().max(img.height()) > max_px {
+        img.resize(max_px, max_px, image::imageops::FilterType::Triangle)
+    } else {
+        img
+    };
+    let rgba = img.to_rgba8();
+    Ok((rgba.width(), rgba.height(), rgba.into_raw()))
 }
 
 /// Decode an image under strict limits and describe it. Nothing but its pixels is trusted.
@@ -759,6 +808,34 @@ pub fn serve(mut input: impl Read, mut output: impl Write) -> i32 {
             Err(_) => 1,
         };
     }
+    if req.mode.as_deref() == Some("picture") {
+        use base64::Engine;
+        let response = match export_pixels(
+            &req.media_type,
+            &bytes,
+            pdfium,
+            req.page,
+            req.region,
+            req.max_px.unwrap_or(MAX_EXPORT_PX),
+        ) {
+            Ok((width, height, rgba)) => Response::Picture {
+                version: PROTOCOL_VERSION,
+                width,
+                height,
+                rgba: base64::engine::general_purpose::STANDARD.encode(rgba),
+            },
+            Err(reason) => Response::Refused {
+                version: PROTOCOL_VERSION,
+                reason,
+                code: None,
+                pages: None,
+            },
+        };
+        return match serde_json::to_writer(&mut output, &response) {
+            Ok(()) => 0,
+            Err(_) => 1,
+        };
+    }
     if req.mode.as_deref() == Some("render_page") {
         use base64::Engine;
         let response = match (pdfium, req.media_type.as_str()) {
@@ -900,6 +977,30 @@ pub fn region_request_bytes(
     )
 }
 
+/// Build the stdin bytes to decode a picture (or a region of a picture or PDF page) for a paper
+/// export, as RGBA pixels.
+pub fn picture_request_bytes(
+    media_type: &str,
+    file: &[u8],
+    pdfium: Option<&std::path::Path>,
+    page: Option<u32>,
+    region: Option<[f32; 4]>,
+    max_px: u32,
+) -> Vec<u8> {
+    request_bytes_for(
+        &Request {
+            version: PROTOCOL_VERSION,
+            media_type: media_type.into(),
+            pdfium: pdfium.map(|p| p.to_string_lossy().into_owned()),
+            mode: Some("picture".into()),
+            page,
+            max_px: Some(max_px),
+            region,
+        },
+        file,
+    )
+}
+
 fn request_bytes_for(req: &Request, file: &[u8]) -> Vec<u8> {
     let header = serde_json::to_vec(req).unwrap_or_default();
     let mut out = Vec::with_capacity(header.len() + 1 + file.len());
@@ -917,7 +1018,8 @@ pub fn parse_response(stdout: &[u8]) -> Result<Response, String> {
         Response::Extracted { version, .. }
         | Response::Refused { version, .. }
         | Response::Rendered { version, .. }
-        | Response::Detected { version, .. } => *version,
+        | Response::Detected { version, .. }
+        | Response::Picture { version, .. } => *version,
     };
     if version != PROTOCOL_VERSION {
         return Err("The extractor speaks a different protocol version.".into());

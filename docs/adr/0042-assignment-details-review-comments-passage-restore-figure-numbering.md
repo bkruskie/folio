@@ -76,5 +76,27 @@ figure's credited source as cited.
   UI `paper/editor3.test.tsx` (7, two with axe) and the Review streaming test extended.
 * A figure no longer declares a `pasted_internal` origin: it has no text passage. Its title is
   an attribute (kept in versions, not in segment history).
-* Not done: converting old-shape figures to the new shape; restoring a passage's position
-  (moves); comment threads on sources.
+* Not done: restoring a passage's position (moves); comment threads on sources.
+
+## Addendum: converting older figures (built)
+
+Older figures (a picture that is not `figure: true`, with the caption paragraphs right after it
+and, when not another picture's, the one right before it) are offered for conversion when the
+paper opens: `document.old_figures {document_id}` (query) lists each with its caption as
+written, the title that would be kept and the page found. The student confirms in the banner
+above the paper ("Show what changes" / "Convert N figures" / "Not now"); nothing changes before.
+`document.convert_figures {segment_ids}` (student; target = the paper at the revision seen;
+every id must be an older figure that can be converted, else nothing changes) removes the
+caption paragraphs and gives the picture (same passage id, alt text, source, evidence)
+`figure: true`, `figureTitle` and `figurePage`. **What is kept**: Folio's label ("Figure n",
+"Fig. n.") at the start of a caption is dropped; Folio's credit for the figure's source is
+dropped when it is found word for word as `crates/cite` writes it in any style (with the page
+read from where the page goes), or IEEE's "Reproduced from" + citation (page from its
+locator); every other caption word — the title and anything the student added or changed —
+is kept, whitespace collapsed and Folio's separators trimmed, as the title. A figure whose kept
+words exceed 500 characters is not converted and says why. Written as a new version
+(`figures_converted`) and audited as `figures.converted` with each figure's caption as
+written, title kept and page. Tests: domain `paper_review.rs` (APA with page, MLA, IEEE with
+locator, an edited Chicago credit keeping the student's words, a hand-written caption without a
+source; refused ids, stale revision, event, earlier version unchanged, numbering after);
+UI `paper/oldfigures.test.tsx` (3, one with axe).

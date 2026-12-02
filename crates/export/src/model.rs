@@ -32,6 +32,8 @@ pub enum PKind {
     /// A block quotation paragraph: indented half an inch, no first-line indent.
     Quote,
     Caption,
+    /// A plain paragraph with no indent (report sections).
+    Plain,
 }
 
 /// Where a list item sits: which list (each list in the paper has its own number, so ordered
@@ -117,6 +119,10 @@ pub struct Doc {
     pub title_page: bool,
     /// Whether the title page shows its page number (APA 7: yes; Chicago: counted, not shown).
     pub number_title_page: bool,
+    /// A line printed at the foot of every page (PDF), e.g. the record's fingerprint.
+    pub footer: Option<String>,
+    /// Blocks whose lines are single-spaced (PDF; an instructor report's cover and sections).
+    pub single_spaced: Vec<std::ops::Range<usize>>,
 }
 
 fn style_ref_heading(s: CitationStyle) -> &'static str {
@@ -760,5 +766,7 @@ pub fn build(body: &Value, settings: &Settings, sources: &[Source]) -> Result<Do
         // APA 7 numbers the title page; Chicago counts it but does not show the number.
         number_title_page: style != CitationStyle::Chicago17Notes
             && style != CitationStyle::Chicago17AuthorDate,
+        footer: None,
+        single_spaced: Vec::new(),
     })
 }

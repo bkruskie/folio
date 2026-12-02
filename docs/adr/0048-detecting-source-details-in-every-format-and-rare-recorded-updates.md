@@ -1,4 +1,4 @@
-# ADR-0045: Detecting source details in every imported format, and rare, recorded updates
+# ADR-0048: Detecting source details in every imported format, and rare, recorded updates
 
 Status: accepted (built). Extends ADR-0023 (research store), ADR-0027 (claims), ADR-0039 (source
 notes) and ADR-0043 (source details). The owner: "We need to make sure we detect all of that…

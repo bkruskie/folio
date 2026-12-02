@@ -42,6 +42,30 @@ pub struct GgufInfo {
     pub tensor_count: u64,
     pub file_size: u64,
     pub has_chat_template: bool,
+    /// The chat template's family, recognised from its markers (see [`template_family`]); `None`
+    /// when there is no template or it is not one Folio recognises.
+    pub chat_template_family: Option<String>,
+}
+
+/// Recognise a chat template's family from the markers it writes. Only for explaining it to the
+/// student; the runtime applies the template as written either way.
+pub fn template_family(t: &str) -> Option<&'static str> {
+    let has = |m: &str| t.contains(m);
+    Some(if has("<|im_start|>") {
+        "ChatML (Qwen, SmolLM and others)"
+    } else if has("<|start_header_id|>") {
+        "Llama 3"
+    } else if has("<start_of_turn>") {
+        "Gemma"
+    } else if has("[INST]") {
+        "Mistral / Llama 2"
+    } else if has("<|user|>") || has("<|assistant|>") {
+        "Phi / Zephyr"
+    } else if has("<｜User｜>") || has("<｜Assistant｜>") {
+        "DeepSeek"
+    } else {
+        return None;
+    })
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -241,6 +265,9 @@ pub fn read(path: &Path) -> Result<GgufInfo, GgufError> {
 pub struct ProjectorInfo {
     pub projector_type: Option<String>,
     pub file_size: u64,
+    /// The width of what the projector hands the language model (`clip.vision.projection_dim`),
+    /// when the file says: it must equal the model's embedding width.
+    pub projection_dim: Option<u64>,
 }
 
 /// Read a vision projector's header: it must be a GGUF of architecture `clip` with a vision
@@ -301,9 +328,15 @@ pub fn parse_projector(src: impl Read, size: u64) -> Result<ProjectorInfo, GgufE
         Some(Val::Str(t)) => Some(t.chars().take(64).collect()),
         _ => None,
     };
+    let projection_dim = match kv.get("clip.vision.projection_dim") {
+        Some(Val::U(n)) => Some(*n),
+        Some(Val::I(n)) if *n > 0 => Some(*n as u64),
+        _ => None,
+    };
     Ok(ProjectorInfo {
         projector_type,
         file_size: size,
+        projection_dim,
     })
 }
 
@@ -409,6 +442,10 @@ pub fn parse(src: impl Read, size: u64) -> Result<GgufInfo, GgufError> {
             kv.get("tokenizer.chat_template"),
             Some(Val::Str(_) | Val::Skipped)
         ),
+        chat_template_family: match kv.get("tokenizer.chat_template") {
+            Some(Val::Str(t)) => template_family(t).map(str::to_string),
+            _ => None,
+        },
         architecture: arch,
     })
 }

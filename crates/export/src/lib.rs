@@ -1,7 +1,7 @@
 //! # export — Folio's paper exports
 //!
 //! [`render`] turns a document (the TipTap/ProseMirror JSON contract), its settings, the sources
-//! it cites and the bytes of its images into **DOCX, PDF, HTML, Markdown or plain text**. It
+//! it cites and its pictures (decoded) into **DOCX, PDF, HTML, Markdown or plain text**. It
 //! knows nothing about storage: the caller reads the document and hands everything in.
 //!
 //! The body is first turned into one layout model ([`model`]): front matter for the style (an
@@ -12,9 +12,10 @@
 //! Everything is written by hand. DOCX is a stored ZIP of WordprocessingML with Word numbering
 //! for lists, real footnotes and hyperlinks. PDF embeds Source Serif 4 (SIL OFL 1.1, bundled
 //! in `fonts/`) as subsetted TrueType fonts with a Unicode map, places footnotes at the foot of
-//! their page, makes web addresses and DOIs live links, and embeds JPEG as it is and every kind
-//! of PNG (alpha as a soft mask). The only outside crates are `miniz_oxide` (Flate) and `png`
-//! (decoding), both pure safe Rust. Nothing is invented: a citation of a source that is missing
+//! their page, makes web addresses and DOIs live links, and embeds every
+//! picture as Flate samples (alpha as a soft mask). Pictures arrive already decoded (in the
+//! limited extractor child, never here) as [`Picture`]s. The only outside crate is
+//! `miniz_oxide` (Flate), pure safe Rust. Nothing is invented: a citation of a source that is missing
 //! is printed visibly as "[missing source]".
 
 use std::collections::HashMap;
@@ -28,14 +29,16 @@ mod docx;
 mod font;
 mod html;
 mod img;
+mod instructor;
 mod model;
 mod pdf;
 mod report;
 mod text;
 mod zip;
 
+pub use instructor::{instructor_pdf, ReportBlock, ReportFacts};
 pub use model::{find_links, Align, Block, Doc, ListMark, PKind, Para, Run, Table};
-pub use report::{citation_report, ReportFormat};
+pub use report::{citation_report, citation_report_blocks, ReportFormat};
 /// Read back a DOCX written by Folio (stored ZIP), checking every checksum: name → bytes.
 pub use zip::read_stored;
 
@@ -106,11 +109,77 @@ impl Settings {
     }
 }
 
-/// An image's bytes, by asset id.
+/// The most pixels a picture handed to the export may have (the child sends at most
+/// 2,000 px a side; this is a second, generous check).
+pub const MAX_PICTURE_PIXELS: u64 = 40_000_000;
+
+/// A picture already decoded in the limited extractor child: 8-bit RGBA samples, row by row.
+/// The export never decodes a picture file itself (ADR-0034, ADR-0037).
+#[derive(Clone, PartialEq, Eq)]
+pub struct Picture {
+    width: u32,
+    height: u32,
+    rgba: Vec<u8>,
+}
+
+impl Picture {
+    /// `None` when the samples are not exactly `width × height × 4` or the picture is empty or
+    /// larger than [`MAX_PICTURE_PIXELS`].
+    pub fn new(width: u32, height: u32, rgba: Vec<u8>) -> Option<Self> {
+        let px = u64::from(width) * u64::from(height);
+        (px > 0 && px <= MAX_PICTURE_PIXELS && rgba.len() as u64 == px * 4).then_some(Self {
+            width,
+            height,
+            rgba,
+        })
+    }
+    pub fn width(&self) -> u32 {
+        self.width
+    }
+    pub fn height(&self) -> u32 {
+        self.height
+    }
+    pub fn rgba(&self) -> &[u8] {
+        &self.rgba
+    }
+    /// The picture as a PNG written from its samples (what DOCX and HTML embed).
+    pub fn to_png(&self) -> Vec<u8> {
+        img::encode_png(self)
+    }
+}
+
+impl std::fmt::Debug for Picture {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Picture({}x{})", self.width, self.height)
+    }
+}
+
+/// A picture in the paper, by asset id: decoded, or why it could not be (the export then
+/// prints a labelled placeholder for that picture alone; the rest of the paper is written).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Asset {
-    pub media_type: String,
-    pub bytes: Vec<u8>,
+pub enum Asset {
+    Picture(Picture),
+    Unreadable(String),
+}
+
+impl Asset {
+    fn picture(&self) -> Option<&Picture> {
+        match self {
+            Self::Picture(p) => Some(p),
+            Self::Unreadable(_) => None,
+        }
+    }
+}
+
+/// What the paper prints where a picture cannot be shown: the student's alt text and why.
+fn placeholder(assets: &Assets, asset_id: &str, alt: &str) -> String {
+    match assets.get(asset_id) {
+        Some(Asset::Unreadable(why)) => {
+            let why = why.trim().trim_end_matches('.');
+            format!("[Picture not shown: {alt}. {why}.]")
+        }
+        _ => format!("[Image not available: {alt}]"),
+    }
 }
 
 pub type Assets = HashMap<String, Asset>;

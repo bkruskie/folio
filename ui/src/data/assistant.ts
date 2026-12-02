@@ -54,6 +54,8 @@ export interface AssistantApi {
   testRole(role: Role): Promise<ModelTestReport>;
   /** Models registered in Folio (for choosing the built-in embedding model). */
   models(): Promise<ModelListing[]>;
+  /** Is a registered model ready, and for what: its header, runtime and projector, in words. */
+  doctor(modelId: string): Promise<import("./transport.ts").DoctorReport>;
   watch(onChanged: () => void): Subscription;
 }
 
@@ -91,6 +93,7 @@ export function assistantFrom(t: CoreTransport): AssistantApi {
     test: (backend, address) => t.query("runtime.connections", address ? { backend, address } : { backend }),
     testRole: (role) => (t.testModelRole ? t.testModelRole(role) : t.query("models.test", { role })),
     models: () => t.query("models.list"),
+    doctor: (model_id) => t.query("models.doctor", { model_id }),
     watch: (onChanged) => {
       if (!t.subscribe) return subscription(() => {});
       const client = new EventClient({
