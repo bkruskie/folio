@@ -117,8 +117,8 @@ const saveDetails = async () => {
 await openDetails("lindqvist-2024.pdf");
 const foundInFile = details().getByRole("group", { name: "Found in the file" });
 await foundInFile.getByText("read as Lindqvist, A.", { exact: false }).waitFor();
-await foundInFile.getByRole("button", { name: "Use the title found in the file" }).click();
-await foundInFile.getByRole("button", { name: "Use the authors found in the file" }).click();
+await foundInFile.getByRole("button", { name: "Use the title found in the PDF's document properties (Title)" }).click();
+await foundInFile.getByRole("button", { name: "Use the authors found in the PDF's document properties (Author)" }).click();
 await details().getByLabel("Publication date").fill("2024");
 await details().getByLabel("Journal", { exact: true }).fill("Journal of Illustrative Cyber Ethics");
 await details().getByLabel("Volume").fill("3");
@@ -367,6 +367,20 @@ for (const [label, ext] of [["Word (.docx)", "docx"], ["PDF", "pdf"]]) {
   await shot(`79-exported-${ext}`);
 }
 await page.getByRole("button", { name: "Citation check" }).click();
+
+// ---------------------------------------------------------------------------------------------
+step("originality");
+// Each save queued a check; the last one is read here.
+await page.getByRole("button", { name: "Originality" }).click();
+const orig = page.locator("section.fo-or");
+await orig.getByText(/words are in a match/).waitFor({ timeout: 60000 });
+await shot("95-originality-check");
+await contrast("originality check");
+await orig.getByRole("tab", { name: "In the paper" }).click();
+await orig.locator(".fo-or-paper").waitFor();
+await shot("96-originality-in-the-paper");
+await contrast("originality in the paper");
+await page.getByRole("button", { name: "Originality" }).click();
 
 // ---------------------------------------------------------------------------------------------
 step("maps");

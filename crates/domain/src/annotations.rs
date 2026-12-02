@@ -17,9 +17,9 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 
 use csm::{
-    kinds, AddHighlight, AddSourceNote, ErrorCode, ErrorEnvelope, HighlightColour, HighlightToEvidence,
-    HighlightView, Id, RecolourHighlight, RemoveAnnotation, Revision, SourceAnnotations, SourceNoteView,
-    TextLocator,
+    kinds, AddHighlight, AddSourceNote, EditSourceNote, ErrorCode, ErrorEnvelope, HighlightColour,
+    HighlightToEvidence, HighlightView, Id, NoteEarlier, RecolourHighlight, RemoveAnnotation, Revision,
+    SourceAnnotations, SourceNoteView, TextLocator,
 };
 use storage::Migration;
 
@@ -32,6 +32,7 @@ pub const HIGHLIGHT_REMOVE: &str = "highlight.remove";
 pub const HIGHLIGHT_TO_EVIDENCE: &str = "highlight.make_evidence";
 pub const NOTE_ADD: &str = "source_note.add";
 pub const NOTE_REMOVE: &str = "source_note.remove";
+pub const NOTE_EDIT: &str = "source_note.edit";
 
 /// Longest highlight, in characters (the same limit as evidence).
 const MAX_HIGHLIGHT: usize = 20_000;
@@ -98,6 +99,39 @@ pub const SOURCE_VIEWER_V1: Migration = Migration {
     ",
 };
 
+/// Project-database migration: a note's wording may change, rarely, and every earlier wording
+/// is kept (`source_note_versions`, never changed or deleted). The database refuses a new
+/// wording unless the one it replaces is already the latest kept version.
+pub const NOTE_HISTORY_V1: Migration = Migration {
+    version: 26,
+    name: "source_note_history",
+    sql: "
+        CREATE TABLE source_note_versions (
+            note_id     TEXT NOT NULL REFERENCES source_notes (id),
+            seq         INTEGER NOT NULL CHECK (seq > 0),
+            text        TEXT NOT NULL,
+            replaced_at INTEGER NOT NULL,
+            PRIMARY KEY (note_id, seq)
+        );
+        CREATE TRIGGER source_note_versions_fixed BEFORE UPDATE ON source_note_versions
+            BEGIN SELECT RAISE(ABORT, 'an earlier wording is kept as it was'); END;
+        CREATE TRIGGER source_note_versions_kept BEFORE DELETE ON source_note_versions
+            BEGIN SELECT RAISE(ABORT, 'an earlier wording is never deleted'); END;
+        DROP TRIGGER source_notes_fixed;
+        CREATE TRIGGER source_notes_fixed
+            BEFORE UPDATE OF id, asset_id, highlight_id, page ON source_notes
+            BEGIN SELECT RAISE(ABORT, 'a note stays where it was written'); END;
+        CREATE TRIGGER source_notes_removed_text BEFORE UPDATE OF text ON source_notes
+            WHEN OLD.removed_at IS NOT NULL
+            BEGIN SELECT RAISE(ABORT, 'a removed note is kept as it was'); END;
+        CREATE TRIGGER source_notes_text_kept BEFORE UPDATE OF text ON source_notes
+            WHEN NEW.text <> OLD.text AND NOT EXISTS (
+                SELECT 1 FROM source_note_versions v WHERE v.note_id = OLD.id AND v.text = OLD.text
+                  AND v.seq = (SELECT MAX(seq) FROM source_note_versions WHERE note_id = OLD.id))
+            BEGIN SELECT RAISE(ABORT, 'a note''s earlier wording is kept before it changes'); END;
+    ",
+};
+
 /// Only the student marks and notes their sources.
 pub fn grant(policy: &mut Policy) {
     for c in [
@@ -107,13 +141,15 @@ pub fn grant(policy: &mut Policy) {
         HIGHLIGHT_TO_EVIDENCE,
         NOTE_ADD,
         NOTE_REMOVE,
+        NOTE_EDIT,
     ] {
         policy.grant(c, &[ActorClass::User]);
     }
 }
 
 pub fn register(core: &mut Core) {
-    let handlers: [(&'static str, crate::Handler); 6] = [
+    let handlers: [(&'static str, crate::Handler); 7] = [
+        (NOTE_EDIT, note_edit),
         (HIGHLIGHT_ADD, highlight_add),
         (HIGHLIGHT_RECOLOUR, highlight_recolour),
         (HIGHLIGHT_REMOVE, highlight_remove),
@@ -202,7 +238,21 @@ fn note_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<SourceNoteView> {
         removed: r.get::<_, Option<i64>>(5)?.is_some(),
         revision: Revision(r.get::<_, i64>(6)? as u64),
         created_at: r.get(7)?,
+        earlier: Vec::new(),
     })
+}
+
+/// A note's earlier wordings, oldest first.
+fn earlier(conn: &Connection, id: &str) -> rusqlite::Result<Vec<NoteEarlier>> {
+    let mut st =
+        conn.prepare("SELECT text, replaced_at FROM source_note_versions WHERE note_id = ?1 ORDER BY seq")?;
+    let rows = st.query_map([id], |r| {
+        Ok(NoteEarlier {
+            text: r.get(0)?,
+            replaced_at: r.get(1)?,
+        })
+    })?;
+    rows.collect()
 }
 
 pub fn highlight(conn: &Connection, id: Id<kinds::Highlight>) -> rusqlite::Result<Option<HighlightView>> {
@@ -220,7 +270,12 @@ pub fn note(conn: &Connection, id: Id<kinds::Note>) -> rusqlite::Result<Option<S
         [id.to_string()],
         note_row,
     )
-    .optional()
+    .optional()?
+    .map(|mut n| {
+        n.earlier = earlier(conn, &id.to_string())?;
+        Ok(n)
+    })
+    .transpose()
 }
 
 /// Every highlight and note in one source, in reading order (removed ones included, marked).
@@ -236,9 +291,12 @@ pub fn annotations(conn: &Connection, asset: Id<kinds::SourceAsset>) -> rusqlite
         "SELECT id, asset_id, highlight_id, page, text, removed_at, revision, created_at FROM source_notes
          WHERE asset_id = ?1 ORDER BY created_at, id",
     )?;
-    let notes = st
+    let mut notes = st
         .query_map([&aid], note_row)?
         .collect::<rusqlite::Result<Vec<_>>>()?;
+    for n in &mut notes {
+        n.earlier = earlier(conn, &n.id.to_string())?;
+    }
     Ok(SourceAnnotations {
         asset_id: asset,
         highlights,
@@ -564,6 +622,58 @@ fn note_add(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnv
         Some(id.to_string()),
         Some(v.revision),
         json!({ "asset_id": v.asset_id, "highlight_id": v.highlight_id, "page": v.page, "text": v.text }),
+    );
+    serde_json::to_value(&v).map_err(|_| ctx.error(ErrorCode::InternalInvariant, "encode"))
+}
+
+/// `source_note.edit` (target: the note and the revision seen): new wording; the earlier one is
+/// kept in the note's history first (the database refuses the change otherwise).
+fn note_edit(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvelope> {
+    let p: EditSourceNote = decode(ctx, payload)?;
+    let text = clean_note(ctx, &p.text)?;
+    let (id, seen) = target::<kinds::Note>(ctx)?;
+    let n = note(ctx.tx(), id)
+        .map_err(|e| storage(ctx, e))?
+        .ok_or_else(|| not_found(ctx, "note"))?;
+    if seen.is_none_or(|s| s != n.revision) {
+        return Err(stale(ctx));
+    }
+    if n.removed {
+        return Err(invalid(ctx, "That note was removed; it is kept as it was."));
+    }
+    if n.text == text {
+        return Err(invalid(ctx, "The note already says that."));
+    }
+    let now = csm::now_ms();
+    let next: i64 = ctx
+        .tx()
+        .query_row(
+            "SELECT COALESCE(MAX(seq), 0) + 1 FROM source_note_versions WHERE note_id = ?1",
+            [id.to_string()],
+            |r| r.get(0),
+        )
+        .map_err(|e| storage(ctx, e))?;
+    ctx.tx()
+        .execute(
+            "INSERT INTO source_note_versions (note_id, seq, text, replaced_at) VALUES (?1, ?2, ?3, ?4)",
+            params![id.to_string(), next, n.text, now],
+        )
+        .map_err(|e| storage(ctx, e))?;
+    ctx.tx()
+        .execute(
+            "UPDATE source_notes SET text = ?1, revision = revision + 1, updated_at = ?2 WHERE id = ?3 AND revision = ?4",
+            params![text, now, id.to_string(), n.revision.0 as i64],
+        )
+        .map_err(|e| storage(ctx, e))?;
+    let v = note(ctx.tx(), id)
+        .map_err(|e| storage(ctx, e))?
+        .ok_or_else(|| ctx.error(ErrorCode::InternalInvariant, "note vanished"))?;
+    // The student's own words, before and after.
+    ctx.emit(
+        "research.note_edited",
+        Some(id.to_string()),
+        Some(v.revision),
+        json!({ "asset_id": v.asset_id, "text": v.text, "earlier": n.text }),
     );
     serde_json::to_value(&v).map_err(|_| ctx.error(ErrorCode::InternalInvariant, "encode"))
 }

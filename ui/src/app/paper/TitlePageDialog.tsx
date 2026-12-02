@@ -14,6 +14,8 @@ export function cleanSettings(s: DocumentSettings): DocumentSettings {
   return {
     style: s.style, title: s.title.trim(), author: s.author.trim(), course: s.course.trim(),
     instructor: s.instructor.trim(), date: s.date.trim(), running_head: head ? head : null,
+    // The page setup and styles are kept as they are.
+    ...(s.layout ? { layout: s.layout } : {}),
   };
 }
 

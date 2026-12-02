@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/csm", "crates/storage", "crates/obs", "crates/runtime", "crates/extractor", "crates/inference", "crates/domain", "crates/cite", "crates/export", "crates/math", "app"]
+members = ["crates/csm", "crates/storage", "crates/obs", "crates/runtime", "crates/extractor", "crates/inference", "crates/domain", "crates/cite", "crates/export", "crates/prose", "crates/math", "app"]
 exclude = ["spikes"]
 
 [workspace.package]
@@ -32,3 +32,66 @@ unwrap_used = "warn"
 # realistic search performance.
 [profile.dev.package.libsqlite3-sys]
 opt-level = 3
+
+# The writing checker (harper-core and its dictionary/tagger) is optimised in debug builds too, so
+# the 5,000-word timing test and the running app measure realistic speed.
+[profile.dev.package.harper-core]
+opt-level = 3
+debug = false
+[profile.dev.package.harper-brill]
+opt-level = 3
+debug = false
+[profile.dev.package.fst]
+opt-level = 3
+debug = false
+[profile.dev.package.levenshtein_automata]
+opt-level = 3
+debug = false
+[profile.dev.package.trie-rs]
+opt-level = 3
+debug = false
+[profile.dev.package.louds-rs]
+opt-level = 3
+debug = false
+[profile.dev.package.harper-pos-utils]
+opt-level = 3
+debug = false
+[profile.dev.package.burn]
+opt-level = 3
+debug = false
+[profile.dev.package.burn-core]
+opt-level = 3
+debug = false
+[profile.dev.package.burn-nn]
+opt-level = 3
+debug = false
+[profile.dev.package.burn-tensor]
+opt-level = 3
+debug = false
+[profile.dev.package.burn-ndarray]
+opt-level = 3
+debug = false
+[profile.dev.package.burn-common]
+opt-level = 3
+debug = false
+[profile.dev.package.burn-ir]
+opt-level = 3
+debug = false
+[profile.dev.package.ndarray]
+opt-level = 3
+debug = false
+[profile.dev.package.matrixmultiply]
+opt-level = 3
+debug = false
+[profile.dev.package.unicode-script]
+opt-level = 3
+debug = false
+[profile.dev.package.unicode-blocks]
+opt-level = 3
+debug = false
+[profile.dev.package.prose]
+opt-level = 3
+debug = false
+[profile.dev.package.rayon-core]
+opt-level = 3
+debug = false

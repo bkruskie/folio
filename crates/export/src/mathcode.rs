@@ -1,4 +1,4 @@
-//! Equations and code in every export (ADR-0045).
+//! Equations and code in every export (ADR-0049).
 //!
 //! * Display equations are numbered in order — (1), (2)… — unless the student turned numbering
 //!   off for one or gave it a `\tag{…}`; a reference to a label prints its number, and a label
@@ -176,14 +176,14 @@ pub fn docx_equation(latex: &str, number: Option<&str>) -> String {
     let m = docx_inline(latex);
     match number {
         Some(n) => format!(
-            "<w:p><w:pPr><w:tabs><w:tab w:val=\"center\" w:pos=\"4680\"/><w:tab w:val=\"right\" w:pos=\"9360\"/></w:tabs></w:pPr>\
+            "<w:p><w:pPr><w:tabs><w:tab w:val=\"center\" w:pos=\"4680\"/><w:tab w:val=\"right\" w:pos=\"9360\"/></w:tabs><w:ind w:firstLine=\"0\"/></w:pPr>\
              <w:r><w:tab/></w:r>{m}<w:r><w:tab/></w:r><w:r><w:t xml:space=\"preserve\">{}</w:t></w:r></w:p>",
             esc(n)
         ),
         None if m.starts_with("<m:oMath>") => {
             format!("<w:p><m:oMathPara><m:oMathParaPr><m:jc m:val=\"center\"/></m:oMathParaPr>{m}</m:oMathPara></w:p>")
         }
-        None => format!("<w:p><w:pPr><w:jc w:val=\"center\"/></w:pPr>{m}</w:p>"),
+        None => format!("<w:p><w:pPr><w:ind w:firstLine=\"0\"/><w:jc w:val=\"center\"/></w:pPr>{m}</w:p>"),
     }
 }
 
@@ -193,12 +193,12 @@ pub fn docx_code(c: &Code) -> String {
     let mut x = String::new();
     if let Some(l) = &c.label {
         x.push_str(&format!(
-            "<w:p><w:pPr><w:keepNext/></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t>{}</w:t></w:r></w:p>",
+            "<w:p><w:pPr><w:keepNext/><w:ind w:firstLine=\"0\"/></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t>{}</w:t></w:r></w:p>",
             esc(l)
         ));
         if let Some(cap) = &c.caption {
             x.push_str(&format!(
-                "<w:p><w:pPr><w:keepNext/></w:pPr><w:r><w:rPr><w:i/></w:rPr><w:t xml:space=\"preserve\">{}</w:t></w:r></w:p>",
+                "<w:p><w:pPr><w:keepNext/><w:ind w:firstLine=\"0\"/></w:pPr><w:r><w:rPr><w:i/></w:rPr><w:t xml:space=\"preserve\">{}</w:t></w:r></w:p>",
                 esc(cap)
             ));
         }
@@ -224,7 +224,7 @@ pub fn docx_code(c: &Code) -> String {
 
 /// Paragraph styles for code (added to `styles.xml`).
 pub const DOCX_STYLES: &str = "<w:style w:type=\"paragraph\" w:styleId=\"Code\"><w:name w:val=\"Code\"/><w:basedOn w:val=\"Normal\"/>\
-<w:pPr><w:spacing w:line=\"240\" w:lineRule=\"auto\"/><w:ind w:left=\"360\"/></w:pPr><w:rPr>\
+<w:pPr><w:spacing w:line=\"240\" w:lineRule=\"auto\"/><w:ind w:left=\"360\" w:firstLine=\"0\"/></w:pPr><w:rPr>\
 <w:rFonts w:ascii=\"Consolas\" w:hAnsi=\"Consolas\" w:cs=\"Consolas\"/><w:sz w:val=\"20\"/><w:szCs w:val=\"20\"/></w:rPr></w:style>\
 <w:style w:type=\"paragraph\" w:styleId=\"CodeOutput\"><w:name w:val=\"Code Output\"/><w:basedOn w:val=\"Code\"/></w:style>";
 

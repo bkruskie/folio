@@ -1,4 +1,4 @@
-// Equations, code blocks and computed outputs in the editor (ADR-0045): the body the core
+// Equations, code blocks and computed outputs in the editor (ADR-0049): the body the core
 // receives, equation and listing numbers, references, highlighting, the equation editor and a
 // run's panel (fake core).
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";

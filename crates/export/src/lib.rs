@@ -1,7 +1,7 @@
 //! # export — Folio's paper exports
 //!
 //! [`render`] turns a document (the TipTap/ProseMirror JSON contract), its settings, the sources
-//! it cites and the bytes of its images into **DOCX, PDF, HTML, Markdown or plain text**. It
+//! it cites and its pictures (decoded) into **DOCX, PDF, HTML, Markdown or plain text**. It
 //! knows nothing about storage: the caller reads the document and hands everything in.
 //!
 //! The body is first turned into one layout model ([`model`]): front matter for the style (an
@@ -9,11 +9,17 @@
 //! reference list on its own page with hanging indents, and notes. Each format then writes that
 //! model, so every format carries the same words.
 //!
-//! Everything is written by hand. DOCX is a stored ZIP of WordprocessingML with Word numbering
-//! for lists, real footnotes and hyperlinks. PDF embeds Source Serif 4 (SIL OFL 1.1, bundled
-//! in `fonts/`) as subsetted TrueType fonts with a Unicode map, places footnotes at the foot of
-//! their page, makes web addresses and DOIs live links, and embeds JPEG as it is and every kind
-//! of PNG (alpha as a soft mask). The only outside crates are `miniz_oxide` (Flate) and `png`
+//! Every paragraph carries its named style (Normal, Title, Heading 1–6, Quote, Caption,
+//! Abstract, References) and its own formatting; the paper has sections with their page setup,
+//! headers and footers (ADR-0047).
+//!
+//! Everything is written by hand. DOCX is a stored ZIP of WordprocessingML with real styles,
+//! sections, Word numbering for lists, fields for page numbers and contents, real footnotes and
+//! hyperlinks. PDF embeds Liberation Serif/Sans/Mono and Source Serif 4 (SIL OFL 1.1, bundled
+//! in `fonts/`) as subsetted TrueType fonts with a Unicode map, lays out columns and sections,
+//! places footnotes at the foot of their page, makes web addresses and DOIs live links, and
+//! embeds every picture as Flate samples (alpha as a soft mask). Pictures arrive already
+//! decoded (in the limited extractor child, never here) as [`Picture`]s. The only outside crates are `miniz_oxide` (Flate) and `png`
 //! (decoding), both pure safe Rust. Nothing is invented: a citation of a source that is missing
 //! is printed visibly as "[missing source]".
 
@@ -28,6 +34,7 @@ mod docx;
 mod font;
 mod html;
 mod img;
+mod instructor;
 mod mathcode;
 mod model;
 mod pdf;
@@ -35,8 +42,12 @@ mod report;
 mod text;
 mod zip;
 
-pub use model::{find_links, Align, Block, Code, Doc, ListMark, PKind, Para, Run, Table};
-pub use report::{citation_report, ReportFormat};
+pub use instructor::{instructor_pdf, ReportBlock, ReportFacts};
+pub use model::{
+    find_links, Block, Borders, Cell, Code, Doc, ListMark, PKind, Para, ParaFmt, Run, Section, Start, Style,
+    Table, Toc, TocEntry, Vert,
+};
+pub use report::{citation_report, citation_report_blocks, ReportFormat};
 /// Read back a DOCX written by Folio (stored ZIP), checking every checksum: name → bytes.
 pub use zip::read_stored;
 
@@ -82,8 +93,8 @@ impl Format {
 }
 
 /// Document settings (the shared contract): `{style, title, author, course, instructor, date,
-/// running_head?}`. Missing values are left out of the title page, never made up.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+/// running_head?, layout?}`. Missing values are left out of the title page, never made up.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     pub style: Option<String>,
@@ -93,6 +104,8 @@ pub struct Settings {
     pub instructor: Option<String>,
     pub date: Option<String>,
     pub running_head: Option<String>,
+    /// Page setup and named styles (ADR-0047); absent: the style guide's.
+    pub layout: Option<csm::layout::PaperLayout>,
 }
 
 impl Settings {
@@ -107,11 +120,77 @@ impl Settings {
     }
 }
 
-/// An image's bytes, by asset id.
+/// The most pixels a picture handed to the export may have (the child sends at most
+/// 2,000 px a side; this is a second, generous check).
+pub const MAX_PICTURE_PIXELS: u64 = 40_000_000;
+
+/// A picture already decoded in the limited extractor child: 8-bit RGBA samples, row by row.
+/// The export never decodes a picture file itself (ADR-0034, ADR-0037).
+#[derive(Clone, PartialEq, Eq)]
+pub struct Picture {
+    width: u32,
+    height: u32,
+    rgba: Vec<u8>,
+}
+
+impl Picture {
+    /// `None` when the samples are not exactly `width × height × 4` or the picture is empty or
+    /// larger than [`MAX_PICTURE_PIXELS`].
+    pub fn new(width: u32, height: u32, rgba: Vec<u8>) -> Option<Self> {
+        let px = u64::from(width) * u64::from(height);
+        (px > 0 && px <= MAX_PICTURE_PIXELS && rgba.len() as u64 == px * 4).then_some(Self {
+            width,
+            height,
+            rgba,
+        })
+    }
+    pub fn width(&self) -> u32 {
+        self.width
+    }
+    pub fn height(&self) -> u32 {
+        self.height
+    }
+    pub fn rgba(&self) -> &[u8] {
+        &self.rgba
+    }
+    /// The picture as a PNG written from its samples (what DOCX and HTML embed).
+    pub fn to_png(&self) -> Vec<u8> {
+        img::encode_png(self)
+    }
+}
+
+impl std::fmt::Debug for Picture {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Picture({}x{})", self.width, self.height)
+    }
+}
+
+/// A picture in the paper, by asset id: decoded, or why it could not be (the export then
+/// prints a labelled placeholder for that picture alone; the rest of the paper is written).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Asset {
-    pub media_type: String,
-    pub bytes: Vec<u8>,
+pub enum Asset {
+    Picture(Picture),
+    Unreadable(String),
+}
+
+impl Asset {
+    fn picture(&self) -> Option<&Picture> {
+        match self {
+            Self::Picture(p) => Some(p),
+            Self::Unreadable(_) => None,
+        }
+    }
+}
+
+/// What the paper prints where a picture cannot be shown: the student's alt text and why.
+fn placeholder(assets: &Assets, asset_id: &str, alt: &str) -> String {
+    match assets.get(asset_id) {
+        Some(Asset::Unreadable(why)) => {
+            let why = why.trim().trim_end_matches('.');
+            format!("[Picture not shown: {alt}. {why}.]")
+        }
+        _ => format!("[Image not available: {alt}]"),
+    }
 }
 
 pub type Assets = HashMap<String, Asset>;
@@ -140,7 +219,17 @@ pub fn render(
     assets: &Assets,
     format: Format,
 ) -> Result<Vec<u8>, ExportError> {
-    let doc = model::build(body, settings, sources)?;
+    let mut doc = model::build(body, settings, sources)?;
+    // Contents lists and page cross-references need the pages: lay the paper out, write the
+    // pages in, and again until they settle (a longer number can move a line).
+    if doc.needs_pages() {
+        for _ in 0..3 {
+            let pages = pdf::page_map(&doc, assets);
+            if !doc.fill_pages(&pages) {
+                break;
+            }
+        }
+    }
     Ok(match format {
         Format::Docx => docx::write(&doc, assets),
         Format::Pdf => pdf::write(&doc, assets),
@@ -155,5 +244,13 @@ pub fn layout(body: &Value, settings: &Settings, sources: &[Source]) -> Result<D
     model::build(body, settings, sources)
 }
 
+/// The page (as printed) of every heading, figure, table and bookmarked passage, as the PDF
+/// lays the paper out.
+pub fn pages_of(doc: &Doc, assets: &Assets) -> HashMap<String, String> {
+    pdf::page_map(doc, assets)
+}
+
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_layout;

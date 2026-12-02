@@ -19,7 +19,7 @@ const L = "rel_01a232ba910774afa1d223b5757c9111";
 
 const standing = { evidence: 0, found_word_for_word: 0, sources: 0, contested: false, unanswered_challenges: 0, tentative: false, gaps: [] };
 const claim = (id: string, text: string, extra: Partial<ClaimView> = {}): ClaimView => ({
-  id, text, kind: "argument", kind_basis: "declared", suggested_kind: null, withdrawn: false, links: [], standing, revision: 4, created_at: 0, ...extra,
+  id, text, kind: "argument", kind_basis: "declared", suggested_kind: null, withdrawn: false, links: [], withdrawn_links: [], standing, revision: 4, created_at: 0, ...extra,
 });
 const ev: EvidenceView = {
   id: E, kind: "statistic", text: "62 of 80 automated responses ran before an analyst saw an alert", asset_id: "ast_1", source_id: null,
@@ -59,6 +59,32 @@ describe("Claims panel", () => {
     const c = sent.find((x) => x.command_type === "claim.link")!;
     expect(c.payload).toEqual({ relation: "challenges", to: { type: "claim", id: B } });
     expect(c.target).toEqual({ record_id: A, expected_revision: 4 });
+    const results = await axe.run(container, { rules: { "color-contrast": { enabled: false } } });
+    expect(results.violations.filter((v) => v.impact === "serious" || v.impact === "critical")).toEqual([]);
+  });
+
+  test("a link is withdrawn with a reason, or changed (withdraw + new), from the ⋯ menu", async () => {
+    const a = claim(A, "Speed removes the human from the loop.", {
+      links: [{ id: L, relation: "supports", target: { type: "evidence", id: E }, basis: "declared", suggested_by: null, state: "accepted", reason: null, created_at: 0 }],
+      withdrawn_links: [{
+        link: { id: "rel_old", relation: "challenges", target: { type: "evidence", id: E }, basis: "declared", suggested_by: null, state: "accepted", reason: null, created_at: 0 },
+        withdraw_reason: "I misread the figure.", withdrawn_at: 0, replaced_by: null,
+      }],
+    });
+    const { sent, user, container } = setup([a]);
+    const item = document.getElementById(`fo-claim-${A}`)!;
+    expect(within(item).getByText(/1 link withdrawn \(kept in the record\)/)).toBeInTheDocument();
+    expect(within(item).getByRole("list", { name: "Withdrawn links" })).toHaveTextContent("I misread the figure.");
+    await user.click(within(item).getByRole("button", { name: "More for this link" }));
+    await user.click(screen.getByRole("button", { name: "Change how it bears…" }));
+    const form = within(item).getByRole("form", { name: "Change how it bears" });
+    await user.selectOptions(within(form).getByLabelText("How it bears on this claim now"), "qualifies");
+    expect(within(form).getByRole("button", { name: "Change link" })).toBeDisabled();
+    await user.type(within(form).getByLabelText("Why (kept in the record)"), "It only holds for set thresholds.");
+    await user.click(within(form).getByRole("button", { name: "Change link" }));
+    const w = sent.find((x) => x.command_type === "claim.withdraw_link")!;
+    expect(w.payload).toEqual({ reason: "It only holds for set thresholds.", replace_with: "qualifies" });
+    expect(w.target).toEqual({ record_id: L, expected_revision: null });
     const results = await axe.run(container, { rules: { "color-contrast": { enabled: false } } });
     expect(results.violations.filter((v) => v.impact === "serious" || v.impact === "critical")).toEqual([]);
   });

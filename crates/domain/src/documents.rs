@@ -41,6 +41,8 @@ pub const SET_SETTINGS: &str = "document.settings.set";
 pub const SAVE: &str = "document.save";
 pub const RESTORE: &str = "document.restore";
 pub const RESTORE_PASSAGE: &str = "document.restore_passage";
+/// Convert older figures (picture + written caption) to figure nodes, as the student confirmed.
+pub const CONVERT_FIGURES: &str = "document.convert_figures";
 
 /// A whole body is kept every this many versions (and for the first).
 pub const SNAPSHOT_EVERY: u64 = 20;
@@ -121,13 +123,14 @@ pub fn grant(policy: &mut Policy) {
         SAVE,
         RESTORE,
         RESTORE_PASSAGE,
+        CONVERT_FIGURES,
     ] {
         policy.grant(c, &[ActorClass::User]);
     }
 }
 
 pub fn register(core: &mut Core) {
-    let handlers: [(&'static str, crate::Handler); 8] = [
+    let handlers: [(&'static str, crate::Handler); 9] = [
         (CREATE, create),
         (RENAME, rename),
         (ARCHIVE, archive),
@@ -136,6 +139,7 @@ pub fn register(core: &mut Core) {
         (SAVE, save),
         (RESTORE, restore),
         (RESTORE_PASSAGE, restore_passage),
+        (CONVERT_FIGURES, convert_figures),
     ];
     for (command_type, handler) in handlers {
         core.register(CommandSpec {
@@ -167,12 +171,24 @@ const BLOCKS: &[&str] = &[
     "image",
     "caption",
     "pageBreak",
-    // Equations, code and computed outputs (ADR-0045, `compute`).
+    // Layout (ADR-0047).
+    "horizontalRule",
+    "sectionBreak",
+    "tableOfContents",
+    // Equations, code and computed outputs (ADR-0049, `compute`).
     "mathBlock",
     "codeBlock",
     "computedOutput",
 ];
-const INLINES: &[&str] = &["text", "hardBreak", "citation", "footnote", "math", "eqref"];
+const INLINES: &[&str] = &[
+    "text",
+    "hardBreak",
+    "citation",
+    "footnote",
+    "crossRef",
+    "math",
+    "eqref",
+];
 /// Blocks whose content is text: the segments writing provenance follows. A display equation's
 /// LaTeX, a code block's code and a computed output's run are followed like text.
 const TEXTBLOCKS: &[&str] = &[
@@ -203,6 +219,8 @@ struct Walk {
     footnotes: HashSet<String>,
     labels: HashSet<String>,
     refs: References,
+    /// Passages cross-references point at (each must be in the paper).
+    xrefs: Vec<String>,
 }
 
 fn id_ok<K: csm::RecordKind>(s: &str) -> bool {
@@ -237,6 +255,10 @@ fn str_list(v: Option<&Value>, what: &str) -> Result<Vec<String>, String> {
     }
 }
 
+fn ty_of(o: &Map<String, Value>) -> Option<&str> {
+    o.get("type").and_then(Value::as_str)
+}
+
 fn walk(node: &Value, depth: usize, top: bool, w: &mut Walk) -> Result<(), String> {
     w.nodes += 1;
     if w.nodes > MAX_NODES {
@@ -257,10 +279,16 @@ fn walk(node: &Value, depth: usize, top: bool, w: &mut Walk) -> Result<(), Strin
         .get("type")
         .and_then(Value::as_str)
         .ok_or("A part of the document has no type.")?;
-    let attrs = match o.get("attrs") {
+    let mut attrs = match o.get("attrs") {
         None | Some(Value::Null) => Map::new(),
         Some(Value::Object(a)) => a.clone(),
         Some(_) => return Err("Attributes must be an object.".into()),
+    };
+    // A section break's page setup is the one object an attribute may hold (checked whole).
+    let setup = if ty_of(o) == Some("sectionBreak") {
+        attrs.remove("setup")
+    } else {
+        None
     };
     if !attrs.values().all(attr_value_ok) {
         return Err(format!("A {ty} has an attribute Folio cannot keep."));
@@ -271,6 +299,12 @@ fn walk(node: &Value, depth: usize, top: bool, w: &mut Walk) -> Result<(), Strin
         }
     } else if !BLOCKS.contains(&ty) && !INLINES.contains(&ty) {
         return Err(format!("\"{ty}\" is not part of Folio's document format."));
+    }
+    crate::layout::check_attrs(ty, &attrs, setup.as_ref())?;
+    if ty == "crossRef" {
+        if let Some(t) = attrs.get("targetId").and_then(Value::as_str) {
+            w.xrefs.push(t.to_string());
+        }
     }
     if BLOCKS.contains(&ty) {
         let seg = attrs
@@ -300,11 +334,12 @@ fn walk(node: &Value, depth: usize, top: bool, w: &mut Walk) -> Result<(), Strin
                         .get("type")
                         .and_then(Value::as_str)
                         .ok_or("A mark has no type.")?;
-                    if !MARKS.contains(&mt) {
+                    if !MARKS.contains(&mt) && !crate::layout::LAYOUT_MARKS.contains(&mt) {
                         return Err(format!(
                             "The \"{mt}\" format is not part of Folio's document format."
                         ));
                     }
+                    crate::layout::check_mark(mk)?;
                 }
             }
             if o.contains_key("content") {
@@ -314,8 +349,8 @@ fn walk(node: &Value, depth: usize, top: bool, w: &mut Walk) -> Result<(), Strin
         }
         "heading" => {
             let level = attrs.get("level").and_then(Value::as_u64).unwrap_or(0);
-            if !(1..=3).contains(&level) {
-                return Err("Headings go from level 1 to 3.".into());
+            if !(1..=6).contains(&level) {
+                return Err("Headings go from level 1 to 6.".into());
             }
         }
         "citation" => {
@@ -435,8 +470,12 @@ pub fn validate(body: &Value) -> Result<References, String> {
         footnotes: HashSet::new(),
         labels: HashSet::new(),
         refs: References::default(),
+        xrefs: Vec::new(),
     };
     walk(body, 0, true, &mut w)?;
+    if w.xrefs.iter().any(|t| !w.segments.contains(t)) {
+        return Err("A cross-reference points at a passage that is not in the paper.".into());
+    }
     Ok(w.refs)
 }
 
@@ -905,6 +944,9 @@ fn settings_ok(ctx: &HandlerCtx<'_>, s: &DocumentSettings) -> Result<(), ErrorEn
     {
         return Err(invalid(ctx, "A title-page field is too long."));
     }
+    if let Some(l) = &s.layout {
+        l.check().map_err(|w| invalid(ctx, &w))?;
+    }
     Ok(())
 }
 
@@ -1089,6 +1131,22 @@ fn write_version(
             }),
         );
     }
+    // How the paper looks, apart from its words: recorded as formatting, never as authorship.
+    if let Some(f) = v
+        .previous
+        .and_then(|p| crate::layout::formatting_changes(p, v.body))
+    {
+        let mut payload = json!({ "document_id": id, "revision": revision });
+        if let (Some(o), Some(f)) = (payload.as_object_mut(), f.as_object()) {
+            o.extend(f.clone());
+        }
+        ctx.emit(
+            "document.formatted",
+            Some(id.to_string()),
+            Some(Revision(revision)),
+            payload,
+        );
+    }
     let view = get(ctx.tx(), id)
         .map_err(|e| storage(ctx, e))?
         .ok_or_else(|| ctx.error(ErrorCode::InternalInvariant, "document vanished"))?;
@@ -1133,6 +1191,9 @@ fn origins_of(
                 if suggestion_id.is_empty() || suggestion_id.len() > 100 =>
             {
                 return Err(invalid(ctx, "An AI suggestion reference is malformed."))
+            }
+            ChangeOrigin::WritingCheck { rule } if !csm::writing::valid_rule_id(rule) => {
+                return Err(invalid(ctx, "A writing-check rule name is malformed."))
             }
             _ => {}
         }
@@ -1234,7 +1295,23 @@ fn rename(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvel
 fn set_settings(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvelope> {
     let p: SetDocumentSettings = decode(ctx, payload)?;
     settings_ok(ctx, &p.settings)?;
-    meta_change(ctx, "settings_changed", None, Some(&p.settings), None)
+    let before = current(ctx)?.settings.layout;
+    let out = meta_change(ctx, "settings_changed", None, Some(&p.settings), None)?;
+    // A change of page setup or styles is formatting, recorded as such.
+    if let Some(parts) = crate::layout::layout_changes(before.as_ref(), p.settings.layout.as_ref()) {
+        let id = ctx.target().map(|t| t.record_id.clone()).unwrap_or_default();
+        let rev = out
+            .pointer("/summary/revision")
+            .and_then(Value::as_u64)
+            .unwrap_or(0);
+        ctx.emit(
+            "document.layout_changed",
+            Some(id.clone()),
+            Some(Revision(rev)),
+            json!({ "document_id": id, "revision": rev, "changed": parts, "layout": p.settings.layout }),
+        );
+    }
+    Ok(out)
 }
 
 fn archive(ctx: &mut HandlerCtx<'_>, _p: &Value) -> Result<Value, ErrorEnvelope> {
@@ -1674,6 +1751,68 @@ fn restore_passage(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, E
     Ok(view)
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ConvertFigures {
+    /// The pictures (passage ids) the student saw in the preview and confirmed.
+    segment_ids: Vec<String>,
+}
+
+/// `document.convert_figures {segment_ids}` (student; target = the paper at the revision seen):
+/// each named older figure (picture + written caption, from before ADR-0042) becomes one figure
+/// node; caption words that differ from Folio's label and credit are kept as its title. Written
+/// as a new version (`document.figures_converted`) plus `figures.converted` listing each figure
+/// with its caption as written and the title kept. Nothing earlier changes.
+fn convert_figures(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvelope> {
+    let p: ConvertFigures = decode(ctx, payload)?;
+    let d = current(ctx)?;
+    if d.summary.status == DocumentStatus::Archived {
+        return Err(invalid(
+            ctx,
+            "This document is archived; restore it from the archive first.",
+        ));
+    }
+    if p.segment_ids.is_empty() {
+        return Err(invalid(ctx, "Choose at least one figure to convert."));
+    }
+    let (body, done) =
+        crate::paperfigures::convert_old(ctx.tx(), &d.body, &p.segment_ids).map_err(|w| invalid(ctx, &w))?;
+    body_ok(ctx, &body)?;
+    let revision = d.summary.revision.0 + 1;
+    let view = write_version(
+        ctx,
+        d.summary.id,
+        revision,
+        NewVersion {
+            kind: "figures_converted",
+            body: &body,
+            previous: Some(&d.body),
+            origins: &HashMap::new(),
+            restored_from: None,
+            name: None,
+            settings: None,
+            status: None,
+        },
+    )?;
+    ctx.emit(
+        "figures.converted",
+        Some(d.summary.id.to_string()),
+        Some(Revision(revision)),
+        json!({
+            "document_id": d.summary.id,
+            "revision": revision,
+            "figures": done.iter().map(|f| json!({
+                "segment_id": f.segment_id,
+                "caption_segments": f.caption_segments,
+                "caption_as_written": f.caption_text,
+                "title_kept": f.title,
+                "page": f.page,
+            })).collect::<Vec<_>>(),
+        }),
+    );
+    Ok(view)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1802,7 +1941,7 @@ mod tests {
             json!({"type":"doc","content":[{"type":"codeBlock","attrs":{"segmentId":seg(),"language":"cobol"}}]}),
             json!({"type":"doc","content":[{"type":"marquee","attrs":{"segmentId":seg()}}]}),
             json!({"type":"doc","content":[{"type":"paragraph","attrs":{"segmentId":seg()},"content":[{"type":"text","text":"x","marks":[{"type":"link"}]}]}]}),
-            json!({"type":"doc","content":[{"type":"heading","attrs":{"segmentId":seg(),"level":5}}]}),
+            json!({"type":"doc","content":[{"type":"heading","attrs":{"segmentId":seg(),"level":7}}]}),
             json!({"type":"doc","content":[{"type":"paragraph","attrs":{"segmentId":seg()},"content":[{"type":"citation","attrs":{"citationId":Id::<kinds::Citation>::new().to_string()}}]}]}),
             json!({"type":"doc","content":[],"script":"x"}),
         ] {

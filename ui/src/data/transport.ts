@@ -103,6 +103,8 @@ export interface Queries extends ComputeQueries {
   "figure.image": { data_url: string };
   /** A figure's label (numbered by its place) and its credit in the paper's style, now. */
   "figure.caption": import("./review.ts").FigureCaption;
+  /** Older figures (picture + written caption) in a paper, and the title converting keeps. */
+  "document.old_figures": import("./review.ts").OldFigures;
   /** The project's assignment details (instructions, question, discipline, style, format). */
   "assignment.get": import("../contracts/AssignmentView").AssignmentView;
   /** The six-step citation check in a style, with findings and fixes. */
@@ -119,6 +121,8 @@ export interface Queries extends ComputeQueries {
   "runtime.connections": { reachable: boolean; port: number; models: string[]; reason?: string };
   /** A role's model tested with a tiny request; figures only as the runtime reports them. */
   "models.test": import("../contracts/ModelTestReport").ModelTestReport;
+  /** A registered model's readiness: what Folio checked and what will and will not work. */
+  "models.doctor": DoctorReport;
   // Glass Screen: pictures, PDF pages and figures.
   "asset.visual": import("../contracts/AssetVisual").AssetVisual | null;
   "asset.image": { data_url: string };
@@ -135,10 +139,26 @@ export interface Queries extends ComputeQueries {
   "annotations.list": import("../contracts/SourceAnnotations").SourceAnnotations;
   // Source details: what a file says about its source, and a reference previewed as typed.
   "source.detect": import("../contracts/FileDetection").FileDetection;
+  "source.history": import("../contracts/SourceChange").SourceChange[];
   "reference.preview": import("../contracts/ReferencePreview").ReferencePreview;
+  // Originality check: the stored report of a paper, and its section for the instructor.
+  "originality.report": import("../contracts/OriginalityReport").OriginalityReport | null;
+  "originality.export": import("../contracts/RenderedReport").RenderedReport;
+  // The writing checker: a paper's settings, Folio's rules and the writing summary.
+  "writing.settings": import("../contracts/WritingSettingsView").WritingSettingsView;
+  "writing.rules": import("../contracts/WritingRuleInfo").WritingRuleInfo[];
+  "writing.summary": import("../contracts/WritingSummary").WritingSummary;
 }
 
-/** Equations, code runs and Lean checks (ADR-0045). */
+/** `models.doctor`: each check (ok / warn / fail / unknown) and what will and will not work. */
+export interface DoctorReport {
+  checks: { id: string; status: "ok" | "warn" | "fail" | "unknown"; title: string; detail: string }[];
+  works: string[];
+  wont: string[];
+  summary: string;
+}
+
+/** Equations, code runs and Lean checks (ADR-0049). */
 export interface ComputeQueries {
   "compute.interpreters": import("./compute.ts").InterpreterList;
   "compute.settings": import("./compute.ts").ComputeSettings;
@@ -175,11 +195,13 @@ export interface QueryArgs {
   "figure.placement": import("./review.ts").PlacementRequest;
   "figure.image": { evidence_id: string };
   "figure.caption": { style: string; number: number; attrs: Record<string, unknown> };
+  "document.old_figures": { document_id: string };
   "citations.check": { style?: CitationStyle };
   "references.list": { style?: CitationStyle; cited_only?: boolean };
   "citations.report": { style?: CitationStyle; format?: "markdown" | "html"; title?: string };
   "runtime.connections": { backend: "ollama" | "lm_studio"; address?: string };
   "models.test": { role: "writing" | "reasoning" | "vision" | "embeddings" };
+  "models.doctor": { model_id: string };
   "asset.visual": { asset_id: string };
   "asset.image": { asset_id: string };
   "asset.page_image": { asset_id: string; page: number; max_px?: number };
@@ -188,11 +210,17 @@ export interface QueryArgs {
   "maps.timeline": { writing_limit?: number };
   "annotations.list": { asset_id: string };
   "source.detect": { asset_id: string };
+  "source.history": { source_id: string };
+  "originality.report": { document_id: string };
+  "originality.export": { document_id: string };
+  "writing.settings": { document_id: string };
+  "writing.rules": { document_id: string };
   "reference.preview": { style: CitationStyle; kind: import("../contracts/SourceKind").SourceKind; fields: import("../contracts/SourceFields").SourceFields };
 }
 type ArgsFor<Q extends keyof Queries> = Q extends keyof QueryArgs ? [args: QueryArgs[Q]] : [];
 
-export type ExportFormat = "docx" | "pdf" | "html" | "md" | "txt";
+/** `instructor`: one PDF with the paper, the citation check, the AI use statement and the process summary, the record fingerprint on every page. */
+export type ExportFormat = "docx" | "pdf" | "html" | "md" | "txt" | "instructor";
 
 export interface ModelCopy { name: string; done?: number; total?: number; finished?: boolean }
 
@@ -265,6 +293,8 @@ export interface CoreTransport {
   onAssistantDelta?(cb: (d: import("../contracts/AssistDelta").AssistDelta) => void): Subscription;
   /** Test a role's model off the window's thread (desktop). */
   testModelRole?(role: "writing" | "reasoning" | "vision" | "embeddings"): Promise<import("../contracts/ModelTestReport").ModelTestReport>;
+  /** Check the paper's writing off the window's thread (desktop): Folio's deterministic checker. */
+  writingCheck?(request: import("../contracts/WritingCheckRequest").WritingCheckRequest): Promise<import("../contracts/WritingReport").WritingReport>;
   /** Core events (at-least-once, per-stream sequence). Call the result to unsubscribe. */
   subscribe?(onDelivery: (d: EventDelivery) => void): Subscription;
 }

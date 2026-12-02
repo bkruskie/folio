@@ -72,10 +72,9 @@ const MAX_OUTPUTS: usize = 16;
 const MAX_OUTPUT_BYTES: usize = 8 * 1024 * 1024;
 const MAX_LABEL: usize = 64;
 
-/// Project-database migration: runs, their outputs, and compute settings. (22 on this branch;
-/// the integrator renumbers it after the migrations merged before it, e.g. to 23.)
+/// Project-database migration: runs, their outputs, and compute settings.
 pub const COMPUTE_V1: Migration = Migration {
-    version: 22,
+    version: 27,
     name: "code_runs_and_proof_checks",
     sql: "
         CREATE TABLE code_runs (

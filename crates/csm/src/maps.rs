@@ -172,6 +172,8 @@ pub enum WritingOrigin {
     PastedInternal,
     PastedExternal,
     AiSuggestion,
+    /// A writing-check suggestion the student applied (Folio's checker, not AI).
+    WritingCheck,
     Restored,
     /// The window did not report where it came from (undo, drop…); never guessed.
     NotReported,

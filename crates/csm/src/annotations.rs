@@ -135,6 +135,27 @@ pub struct SourceNoteView {
     pub revision: Revision,
     #[ts(type = "number")]
     pub created_at: TimestampMs,
+    /// Earlier wordings of this note, oldest first, each kept when the student changed it.
+    #[serde(default)]
+    pub earlier: Vec<NoteEarlier>,
+}
+
+/// One earlier wording of a note, and when it was replaced.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct NoteEarlier {
+    pub text: String,
+    #[ts(type = "number")]
+    pub replaced_at: TimestampMs,
+}
+
+/// `source_note.edit` (student; target = the note and the revision seen): new wording. The
+/// earlier wording is kept in the note's history; nothing is lost.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct EditSourceNote {
+    pub text: String,
 }
 
 /// Everything the student marked in one source (`annotations.list`).

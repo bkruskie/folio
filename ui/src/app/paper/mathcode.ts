@@ -1,4 +1,4 @@
-// Equations and code in the paper (ADR-0045), as TipTap nodes on the core's document contract:
+// Equations and code in the paper (ADR-0049), as TipTap nodes on the core's document contract:
 // - `math` (inline) and `mathBlock` (display): the LaTeX the student typed, drawn with KaTeX (MIT);
 //   display equations are numbered in order unless numbering is off or `\tag{…}` names one;
 // - `eqref`: a reference to an equation's label, drawn as its number, "(??)" when no numbered

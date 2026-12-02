@@ -1,0 +1,286 @@
+// The writing check beside the paper: issues found by Folio's deterministic checker (on this
+// computer, no AI), each explained in plain words with why it matters in academic writing. Fixes
+// are never automatic: the student applies a suggestion with a click (recorded in the passage
+// history as a writing-check change), ignores it once, or turns its rule off for this paper.
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { Editor } from "@tiptap/react";
+import type { WritingCategory } from "../../contracts/WritingCategory";
+import type { WritingDialect } from "../../contracts/WritingDialect";
+import type { WritingIssue } from "../../contracts/WritingIssue";
+import type { WritingReport } from "../../contracts/WritingReport";
+import type { WritingRuleInfo } from "../../contracts/WritingRuleInfo";
+import type { WritingSettingsView } from "../../contracts/WritingSettingsView";
+import { CATEGORY_LINE, CATEGORY_WORDS, type WritingApi } from "../../data/writing.ts";
+import { failureText } from "../../data/transport.ts";
+import { applySuggestion, issueRange, paperSegments, writingKey, type CheckedState } from "./writingText.ts";
+import "./writing.css";
+
+const ORDER: WritingCategory[] = ["spelling", "grammar", "punctuation", "evidence", "style", "consistency", "readability"];
+
+export interface WritingCheck {
+  report: WritingReport | null;
+  status: "checking" | "ready" | "failed";
+  error: string | null;
+  active: string | null;
+  hidden: boolean;
+  setActive: (key: string | null) => void;
+  setHidden: (h: boolean) => void;
+  recheck: () => void;
+}
+
+function publish(editor: Editor, st: CheckedState) {
+  if (editor.isDestroyed) return;
+  editor.view.dispatch(editor.state.tr.setMeta(writingKey, st).setMeta("addToHistory", false));
+}
+
+/** Check the paper as the student writes (after a pause): the fast pass first, then the deeper
+ *  grammar pass. Only passages whose text changed are checked again (the core caches the rest). */
+export function useWritingCheck(editor: Editor, api: WritingApi | null | undefined, projectId: string, documentId: string,
+  onOpenIssue?: (key: string) => void): WritingCheck {
+  const [report, setReport] = useState<WritingReport | null>(null);
+  const [status, setStatus] = useState<WritingCheck["status"]>("checking");
+  const [error, setError] = useState<string | null>(null);
+  const [active, setActiveState] = useState<string | null>(null);
+  const [hidden, setHiddenState] = useState(false);
+  const gen = useRef(0);
+  const texts = useRef(new Map<string, string>());
+  const view = useRef({ active, hidden, issues: [] as WritingIssue[] });
+
+  const draw = useCallback(() => {
+    publish(editor, { issues: view.current.issues, texts: texts.current, active: view.current.active, hidden: view.current.hidden });
+  }, [editor]);
+
+  const run = useCallback(async () => {
+    if (!api || editor.isDestroyed) return;
+    const g = ++gen.current;
+    const segments = paperSegments(editor.state.doc);
+    const checked = new Map(segments.map((s) => [s.segment_id, s.text]));
+    setStatus("checking");
+    try {
+      for (const deep of [false, true]) {
+        const r = await api.check({ document_id: documentId, segments, deep });
+        if (g !== gen.current) return;
+        texts.current = checked;
+        view.current.issues = r.issues;
+        setReport(r);
+        draw();
+      }
+      setStatus("ready");
+      setError(null);
+    } catch (e) {
+      if (g === gen.current) { setStatus("failed"); setError(failureText(e)); }
+    }
+  }, [api, editor, documentId, draw]);
+
+  useEffect(() => {
+    if (!api) return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const changed = () => { if (timer) clearTimeout(timer); timer = setTimeout(() => void run(), 600); };
+    editor.on("update", changed);
+    void run();
+    return () => { editor.off("update", changed); if (timer) clearTimeout(timer); gen.current += 1; };
+  }, [api, editor, run]);
+
+  // The writing summary: Folio checks the saved paper now and then (once per saved version).
+  useEffect(() => {
+    if (!api) return;
+    const record = () => { void api.record(projectId, documentId).catch(() => {}); };
+    record();
+    const t = setInterval(record, 3 * 60_000);
+    return () => { clearInterval(t); record(); };
+  }, [api, projectId, documentId]);
+
+  // Clicking an underline opens its issue.
+  useEffect(() => {
+    const dom = editor.view.dom as HTMLElement;
+    const click = (e: MouseEvent) => {
+      const el = (e.target as HTMLElement | null)?.closest?.("[data-wc]");
+      const key = el?.getAttribute("data-wc");
+      if (key) { view.current.active = key; setActiveState(key); draw(); onOpenIssue?.(key); }
+    };
+    dom.addEventListener("click", click);
+    return () => dom.removeEventListener("click", click);
+  }, [editor, draw, onOpenIssue]);
+
+  return {
+    report, status, error, active, hidden,
+    setActive: (key) => { view.current.active = key; setActiveState(key); draw(); },
+    setHidden: (h) => { view.current.hidden = h; setHiddenState(h); draw(); },
+    recheck: () => void run(),
+  };
+}
+
+export function WritingPanel({ editor, api, check, projectId, documentId, segment, onProblem }: {
+  editor: Editor; api: WritingApi; check: WritingCheck; projectId: string; documentId: string; segment: string | null;
+  onProblem: (e: unknown) => void;
+}) {
+  const { report } = check;
+  const [filter, setFilter] = useState<WritingCategory | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const issues = report?.issues ?? [];
+  const rules = useMemo(() => new Map((report?.rules ?? []).map((r) => [r.id, r])), [report]);
+  const counts = useMemo(() => {
+    const m = new Map<WritingCategory, number>();
+    for (const i of issues) m.set(i.category, (m.get(i.category) ?? 0) + 1);
+    return m;
+  }, [issues]);
+  const shown = issues.filter((i) => !filter || i.category === filter);
+  const paragraph = report?.paragraphs.find((p) => p.segment_id === segment) ?? null;
+
+  const act = async (f: () => Promise<unknown>, done: string) => {
+    try { await f(); setNotice(done); check.recheck(); } catch (e) { onProblem(e); }
+  };
+  const apply = (i: WritingIssue, text: string) => {
+    const st = writingKey.getState(editor.state);
+    const tr = st ? applySuggestion(editor.state, st, i, text) : null;
+    if (!tr) { setNotice("The passage changed since it was checked. Checking again…"); check.recheck(); return; }
+    editor.view.dispatch(tr);
+    editor.commands.focus();
+    check.setActive(null);
+    setNotice(text ? `Changed to “${text}”. Undo puts it back.` : "Removed. Undo puts it back.");
+  };
+  const select = (i: WritingIssue) => {
+    check.setActive(check.active === i.key ? null : i.key);
+    const st = writingKey.getState(editor.state);
+    const r = st ? issueRange(editor.state.doc, st, i) : null;
+    if (r) editor.view.domAtPos(r.from).node.parentElement?.scrollIntoView?.({ block: "center" });
+  };
+
+  return (
+    <aside className="fo-side fo-wc-panel" aria-label="Writing check">
+      <div className="fo-wc-head">
+        <div className="fo-label">Writing check</div>
+        <span className="fo-grow" />
+        <button className="fo-link" aria-pressed={check.hidden} onClick={() => check.setHidden(!check.hidden)}>
+          {check.hidden ? "Show underlines" : "Hide underlines"}</button>
+        <button className="fo-link" aria-expanded={settingsOpen} onClick={() => setSettingsOpen((o) => !o)}>Settings</button>
+      </div>
+      <p className="fo-muted fo-wc-note" role="status" aria-live="polite">
+        {check.status === "failed" ? `Could not check: ${check.error ?? "unknown reason"}`
+          : check.status === "checking" && !report ? "Checking on this computer…"
+          : report ? `${issues.length === 1 ? "1 thing" : `${issues.length} things`} to look at${report.hidden ? ` (${report.hidden} hidden by your choices)` : ""}. ${report.deep ? "Grammar checked in depth." : "Checking grammar in depth…"}` : ""}
+      </p>
+      <p className="fo-muted fo-wc-note">Folio's own rules on this computer, not AI. Nothing changes unless you apply a suggestion.</p>
+      {notice ? <p className="fo-wc-notice" role="status">{notice} <button className="fo-link" onClick={() => setNotice(null)}>Close</button></p> : null}
+      {settingsOpen ? <WritingSettings api={api} projectId={projectId} documentId={documentId} onChanged={check.recheck} onProblem={onProblem} /> : null}
+      <div className="fo-wc-filters" role="group" aria-label="Show issues of one kind">
+        <button aria-pressed={filter === null} onClick={() => setFilter(null)}>All {issues.length}</button>
+        {ORDER.filter((c) => counts.get(c)).map((c) => (
+          <button key={c} aria-pressed={filter === c} onClick={() => setFilter(filter === c ? null : c)}>
+            <span className={`fo-wc-swatch fo-wc-${c}`} aria-hidden="true">ab</span> {CATEGORY_WORDS[c]} {counts.get(c)}
+          </button>
+        ))}
+      </div>
+      {paragraph ? (
+        <div className="fo-wc-para" aria-label="This paragraph">
+          <div className="fo-label">This paragraph</div>
+          <p className="fo-muted">
+            {paragraph.sentences} {paragraph.sentences === 1 ? "sentence" : "sentences"}, {paragraph.words} words,
+            {" "}{paragraph.average_sentence_words} words a sentence on average, longest {paragraph.longest_sentence_words}.
+            {paragraph.grade_level != null ? ` Reading level about grade ${paragraph.grade_level} (Flesch–Kincaid; a rough guide, not a score).` : ""}
+          </p>
+        </div>
+      ) : null}
+      {report && !shown.length ? <p className="fo-muted">{issues.length ? "Nothing of this kind." : "Nothing found. The checker can miss things; reading aloud still helps."}</p> : null}
+      <ol className="fo-wc-list">
+        {shown.map((i) => {
+          const r = rules.get(i.rule);
+          const open = check.active === i.key;
+          return (
+            <li key={i.key} className="fo-wc-item" data-open={open}>
+              <button className="fo-wc-summary" aria-expanded={open} onClick={() => select(i)}>
+                <span className="fo-wc-cat"><span className={`fo-wc-swatch fo-wc-${i.category}`} aria-hidden="true">ab</span>{CATEGORY_WORDS[i.category]}{i.severity === "info" ? " (information)" : ""}</span>
+                <span className="fo-wc-msg">{i.message}</span>
+              </button>
+              {open ? (
+                <div className="fo-wc-detail">
+                  {r ? <>
+                    <p><strong>{r.title}.</strong> {r.explanation}</p>
+                    <p className="fo-wc-why"><strong>Why it matters:</strong> {r.why}</p>
+                    {r.engine === "harper" ? <p className="fo-muted">Rule from Harper (open-source grammar checker), run on this computer.</p> : null}
+                  </> : null}
+                  <div className="fo-wc-actions">
+                    {i.suggestions.map((s, n) => (
+                      <button key={n} className="fo-primary" onClick={() => apply(i, s)}>{s ? `Use “${s}”` : "Remove"}</button>
+                    ))}
+                    {!i.suggestions.length && i.category === "evidence" ? <span className="fo-muted">Use Cite… in the toolbar to link it to your evidence.</span> : null}
+                    <button onClick={() => void act(() => api.ignore(projectId, documentId, i), "Ignored here. It comes back if these words change.")}>Ignore once</button>
+                    <button onClick={() => void act(() => api.setRule(projectId, documentId, i.rule, false), `“${r?.title ?? i.rule}” is off for this paper. Turn it back on in Settings.`)}>Turn off this rule</button>
+                    {i.rule === "spelling" ? (
+                      <button onClick={() => void act(() => api.addWord(projectId, i.flagged), `“${i.flagged}” added to this project's dictionary.`)}>Add to dictionary</button>
+                    ) : null}
+                  </div>
+                </div>
+              ) : null}
+            </li>
+          );
+        })}
+      </ol>
+      <details className="fo-wc-legend">
+        <summary>What the underlines mean</summary>
+        <ul>
+          {ORDER.map((c) => <li key={c}><span className={`fo-wc-swatch fo-wc-${c}`} aria-hidden="true">ab</span> {CATEGORY_WORDS[c]}: {CATEGORY_LINE[c]}</li>)}
+        </ul>
+        {report ? <p className="fo-muted">{report.engine}.</p> : null}
+      </details>
+    </aside>
+  );
+}
+
+const DIALECTS: { value: WritingDialect; label: string }[] = [
+  { value: "auto", label: "Follow the paper (whichever it mostly uses)" },
+  { value: "us", label: "US English" },
+  { value: "uk", label: "UK English" },
+];
+
+function WritingSettings({ api, projectId, documentId, onChanged, onProblem }: {
+  api: WritingApi; projectId: string; documentId: string; onChanged: () => void; onProblem: (e: unknown) => void;
+}) {
+  const [s, setS] = useState<WritingSettingsView | null>(null);
+  const [rules, setRules] = useState<WritingRuleInfo[]>([]);
+  const load = useCallback(async () => {
+    try {
+      const [st, rs] = await Promise.all([api.settings(documentId), api.rules(documentId)]);
+      setS(st);
+      setRules(rs);
+    } catch (e) { onProblem(e); }
+  }, [api, documentId, onProblem]);
+  useEffect(() => { void load(); }, [load]);
+  const run = async (f: () => Promise<unknown>) => {
+    try { await f(); await load(); onChanged(); } catch (e) { onProblem(e); }
+  };
+  if (!s) return <p className="fo-muted">Opening settings…</p>;
+  const isOn = (r: WritingRuleInfo) => (s.rules_off.includes(r.id) ? false : s.rules_on.includes(r.id) ? true : r.default_on);
+  const harperOff = s.rules_off.filter((r) => r.startsWith("harper:"));
+  return (
+    <div className="fo-wc-settings">
+      <label className="fo-label" htmlFor="fo-wc-dialect">English</label>
+      <select id="fo-wc-dialect" value={s.dialect} onChange={(e) => void run(() => api.setDialect(projectId, documentId, e.target.value as WritingDialect))}>
+        {DIALECTS.map((d) => <option key={d.value} value={d.value}>{d.label}</option>)}
+      </select>
+      <fieldset className="fo-wc-rules">
+        <legend className="fo-label">Rules for this paper</legend>
+        {rules.map((r) => (
+          <label key={r.id} className="fo-wc-rule">
+            <input type="checkbox" checked={isOn(r)} onChange={(e) => void run(() => api.setRule(projectId, documentId, r.id, e.target.checked))} />
+            <span>{r.title}<span className="fo-muted"> · {CATEGORY_WORDS[r.category]}{r.default_on ? "" : " · off by default for this style"}</span></span>
+          </label>
+        ))}
+        {harperOff.map((id) => (
+          <label key={id} className="fo-wc-rule">
+            <input type="checkbox" checked={false} onChange={() => void run(() => api.setRule(projectId, documentId, id, true))} />
+            <span>{id.slice(7).replace(/([a-z])([A-Z])/g, "$1 $2")}<span className="fo-muted"> · Harper grammar rule</span></span>
+          </label>
+        ))}
+      </fieldset>
+      <div className="fo-label">This project's dictionary</div>
+      <p className="fo-muted">{s.source_words} words from your sources are accepted too.</p>
+      {s.words.length ? (
+        <ul className="fo-wc-words">
+          {s.words.map((w) => <li key={w}>{w} <button className="fo-link" aria-label={`Remove ${w} from the dictionary`} onClick={() => void run(() => api.removeWord(projectId, w))}>Remove</button></li>)}
+        </ul>
+      ) : <p className="fo-muted">No words added yet.</p>}
+    </div>
+  );
+}

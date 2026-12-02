@@ -20,7 +20,7 @@ use serde_json::Value;
 use csm::{
     kinds, Basis, ClaimKind, ClaimLinkView, ClaimRelation, ClaimStanding, ClaimView, CreateClaim, DecideLink,
     ErrorCode, ErrorEnvelope, EvidenceKind, EvidenceState, Id, LinkClaim, LinkTarget, QuoteCheck, Revision,
-    SetKind, SuggestKind,
+    SetKind, SuggestKind, WithdrawLink, WithdrawnLinkView,
 };
 use storage::Migration;
 
@@ -34,6 +34,7 @@ pub const LINK: &str = "claim.link";
 pub const PROPOSE_LINK: &str = "claim.propose_link";
 pub const DECIDE_LINK: &str = "claim.decide_link";
 pub const WITHDRAW: &str = "claim.withdraw";
+pub const WITHDRAW_LINK: &str = "claim.withdraw_link";
 
 const MAX_TEXT: usize = 4_000;
 
@@ -93,8 +94,26 @@ pub const CLAIMS_V1: Migration = Migration {
     ",
 };
 
+/// Project-database migration: a link can be withdrawn, with a reason, and kept. Changing how
+/// something bears on a claim is a withdrawal plus a new link (`replaced_by`); both stay.
+pub const CLAIM_LINKS_V2: Migration = Migration {
+    version: 25,
+    name: "claim_link_withdrawal",
+    sql: "
+        ALTER TABLE claim_links ADD COLUMN withdrawn_at INTEGER;
+        ALTER TABLE claim_links ADD COLUMN withdraw_reason TEXT;
+        ALTER TABLE claim_links ADD COLUMN replaced_by TEXT;
+        CREATE TRIGGER claim_links_withdrawn_stays BEFORE UPDATE ON claim_links
+            WHEN OLD.withdrawn_at IS NOT NULL
+            BEGIN SELECT RAISE(ABORT, 'a withdrawn link stays as it was withdrawn'); END;
+        CREATE TRIGGER claim_links_withdrawal_has_reason BEFORE UPDATE OF withdrawn_at ON claim_links
+            WHEN NEW.withdrawn_at IS NOT NULL AND (NEW.withdraw_reason IS NULL OR length(trim(NEW.withdraw_reason)) = 0)
+            BEGIN SELECT RAISE(ABORT, 'withdrawing a link needs a reason'); END;
+    ",
+};
+
 pub fn grant(policy: &mut Policy) {
-    for c in [CREATE, SET_KIND, LINK, DECIDE_LINK, WITHDRAW] {
+    for c in [CREATE, SET_KIND, LINK, DECIDE_LINK, WITHDRAW, WITHDRAW_LINK] {
         policy.grant(c, &[ActorClass::User]);
     }
     for c in [SUGGEST_KIND, PROPOSE_LINK] {
@@ -103,7 +122,8 @@ pub fn grant(policy: &mut Policy) {
 }
 
 pub fn register(core: &mut Core) {
-    let handlers: [(&'static str, crate::Handler); 7] = [
+    let handlers: [(&'static str, crate::Handler); 8] = [
+        (WITHDRAW_LINK, withdraw_link),
         (CREATE, create),
         (SET_KIND, set_kind),
         (SUGGEST_KIND, suggest_kind),
@@ -148,9 +168,37 @@ fn basis_of(s: &str) -> Basis {
     }
 }
 
-fn links_of(conn: &Connection, claim: &str) -> rusqlite::Result<Vec<ClaimLinkView>> {
+/// A claim's live links and, apart, the ones the student withdrew.
+fn links_of(
+    conn: &Connection,
+    claim: &str,
+) -> rusqlite::Result<(Vec<ClaimLinkView>, Vec<WithdrawnLinkView>)> {
+    let all = all_links_of(conn, claim)?;
+    let mut live = Vec::new();
+    let mut gone = Vec::new();
+    for (l, w) in all {
+        match w {
+            None => live.push(l),
+            Some((at, reason, replaced_by)) => gone.push(WithdrawnLinkView {
+                link: l,
+                withdraw_reason: reason,
+                withdrawn_at: at,
+                replaced_by,
+            }),
+        }
+    }
+    Ok((live, gone))
+}
+
+type Withdrawal = (i64, String, Option<Id<kinds::Relationship>>);
+
+fn all_links_of(
+    conn: &Connection,
+    claim: &str,
+) -> rusqlite::Result<Vec<(ClaimLinkView, Option<Withdrawal>)>> {
     let mut st = conn.prepare(
-        "SELECT id, relation, target_type, target_id, basis, suggested_by, state, reason, created_at
+        "SELECT id, relation, target_type, target_id, basis, suggested_by, state, reason, created_at,
+                withdrawn_at, withdraw_reason, replaced_by
          FROM claim_links WHERE claim_id = ?1 ORDER BY created_at, id",
     )?;
     let bad =
@@ -172,7 +220,7 @@ fn links_of(conn: &Connection, claim: &str) -> rusqlite::Result<Vec<ClaimLinkVie
                 id: target.parse().map_err(|e: csm::IdError| bad(3, e.to_string()))?,
             }
         };
-        Ok(ClaimLinkView {
+        let view = ClaimLinkView {
             id: id.parse().map_err(|e: csm::IdError| bad(0, e.to_string()))?,
             relation: ClaimRelation::parse(&relation).ok_or_else(|| bad(1, relation.clone()))?,
             target,
@@ -183,7 +231,20 @@ fn links_of(conn: &Connection, claim: &str) -> rusqlite::Result<Vec<ClaimLinkVie
             state: EvidenceState::parse(&state).ok_or_else(|| bad(6, state.clone()))?,
             reason: r.get(7)?,
             created_at: r.get(8)?,
-        })
+        };
+        let at: Option<i64> = r.get(9)?;
+        let replaced: Option<String> = r.get(11)?;
+        let w = match at {
+            Some(at) => Some((
+                at,
+                r.get::<_, Option<String>>(10)?.unwrap_or_default(),
+                replaced
+                    .map(|x| x.parse().map_err(|e: csm::IdError| bad(11, e.to_string())))
+                    .transpose()?,
+            )),
+            None => None,
+        };
+        Ok((view, w))
     })?;
     rows.collect()
 }
@@ -245,7 +306,7 @@ pub fn standing(
         };
         let answered: bool = if ty == "claim" {
             conn.query_row(
-                "SELECT EXISTS (SELECT 1 FROM claim_links WHERE relation = 'challenges' AND state = 'accepted'
+                "SELECT EXISTS (SELECT 1 FROM claim_links WHERE relation = 'challenges' AND state = 'accepted' AND withdrawn_at IS NULL
                      AND claim_id = ?1 AND target_type = 'claim')",
                 params![id],
                 |r| r.get(0),
@@ -255,7 +316,7 @@ pub fn standing(
             // when the student qualifies the challenged claim with another claim (a condition
             // or limit that takes the evidence into account).
             conn.query_row(
-                "SELECT EXISTS (SELECT 1 FROM claim_links WHERE relation = 'qualifies' AND state = 'accepted'
+                "SELECT EXISTS (SELECT 1 FROM claim_links WHERE relation = 'qualifies' AND state = 'accepted' AND withdrawn_at IS NULL
                      AND claim_id = ?1 AND target_type = 'claim')",
                 params![claim],
                 |r| r.get(0),
@@ -319,7 +380,7 @@ fn claim_row(conn: &Connection, r: &rusqlite::Row<'_>) -> rusqlite::Result<Claim
     let suggested: Option<String> = r.get(4)?;
     let kind = ClaimKind::parse(&kind).ok_or_else(|| bad(2, kind.clone()))?;
     let kind_basis = basis_of(&basis);
-    let links = links_of(conn, &id)?;
+    let (links, withdrawn_links) = links_of(conn, &id)?;
     let standing = standing(conn, &id, kind, kind_basis, &links)?;
     Ok(ClaimView {
         id: id.parse().map_err(|e: csm::IdError| bad(0, e.to_string()))?,
@@ -331,6 +392,7 @@ fn claim_row(conn: &Connection, r: &rusqlite::Row<'_>) -> rusqlite::Result<Claim
             .filter(|s| *s != kind),
         withdrawn: r.get::<_, i64>(5)? == 1,
         links,
+        withdrawn_links,
         standing,
         revision: Revision(r.get(6)?),
         created_at: r.get(7)?,
@@ -516,7 +578,7 @@ fn insert_link(
         .tx()
         .query_row(
             "SELECT EXISTS (SELECT 1 FROM claim_links WHERE claim_id = ?1 AND relation = ?2 AND target_type = ?3
-                 AND target_id = ?4 AND state <> 'rejected')",
+                 AND target_id = ?4 AND state <> 'rejected' AND withdrawn_at IS NULL)",
             params![claim.to_string(), relation.as_str(), ty, target],
             |r| r.get(0),
         )
@@ -713,7 +775,7 @@ fn decide_link(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, Error
     let row: Option<(String, String)> = ctx
         .tx()
         .query_row(
-            "SELECT claim_id, state FROM claim_links WHERE id = ?1",
+            "SELECT claim_id, CASE WHEN withdrawn_at IS NULL THEN state ELSE 'withdrawn' END FROM claim_links WHERE id = ?1",
             [link_id.to_string()],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
@@ -790,4 +852,109 @@ fn withdraw(ctx: &mut HandlerCtx<'_>, _payload: &Value) -> Result<Value, ErrorEn
     let c = current(ctx, true)?;
     bump(ctx, &c, "withdrawn = 1", None)?;
     emit(ctx, "claim.withdrawn", c.id)
+}
+
+/// `claim.withdraw_link` (student; target: the link): take one link back with a reason. The link
+/// stays in the claim's history, marked withdrawn; it no longer counts for the claim's standing.
+/// With `replace_with`, a new link to the same thing with that relation is made in the same
+/// step and named as the replacement.
+fn withdraw_link(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvelope> {
+    let p: WithdrawLink = decode(ctx, payload)?;
+    let t = ctx
+        .target()
+        .ok_or_else(|| invalid(ctx, "Say which link this is for."))?;
+    let link_id: Id<kinds::Relationship> = t
+        .record_id
+        .parse()
+        .map_err(|_| invalid(ctx, "That is not a link."))?;
+    let reason = reason_ok(ctx, &Some(p.reason.clone()))?
+        .ok_or_else(|| invalid(ctx, "Say briefly why you are withdrawing this link."))?;
+    let row: Option<(String, String, String, String, String, Option<i64>)> = ctx
+        .tx()
+        .query_row(
+            "SELECT claim_id, state, relation, target_type, target_id, withdrawn_at FROM claim_links WHERE id = ?1",
+            [link_id.to_string()],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
+        )
+        .optional()
+        .map_err(|e| storage(ctx, e))?;
+    let (claim, state, relation, ty, target, withdrawn) = row.ok_or_else(|| {
+        ctx.error(
+            ErrorCode::NotFoundRecord,
+            "That link does not exist. Nothing was changed.",
+        )
+    })?;
+    if withdrawn.is_some() {
+        return Err(invalid(ctx, "This link was already withdrawn."));
+    }
+    if state != "accepted" {
+        return Err(invalid(
+            ctx,
+            "Only a link you made or accepted can be withdrawn; decide a suggested link instead.",
+        ));
+    }
+    let claim_id: Id<kinds::Claim> = claim
+        .parse()
+        .map_err(|_| ctx.error(ErrorCode::StorageCorrupt, "claim id"))?;
+    let live: Option<i64> = ctx
+        .tx()
+        .query_row("SELECT withdrawn FROM claims WHERE id = ?1", [&claim], |r| {
+            r.get(0)
+        })
+        .optional()
+        .map_err(|e| storage(ctx, e))?;
+    if live != Some(0) {
+        return Err(invalid(
+            ctx,
+            "This claim was withdrawn; its links are kept as they were.",
+        ));
+    }
+    let now = csm::now_ms();
+    // The replacement (a different relation to the same thing) is made first, then the old link
+    // is withdrawn naming it, in one write: a withdrawn link never changes again.
+    let mut replaced: Option<Id<kinds::Relationship>> = None;
+    if let Some(rel) = p.replace_with {
+        if rel.as_str() == relation {
+            return Err(invalid(
+                ctx,
+                "That is how it bears already; choose a different relation.",
+            ));
+        }
+        let to = if ty == "evidence" {
+            LinkTarget::Evidence {
+                id: target
+                    .parse()
+                    .map_err(|_| ctx.error(ErrorCode::StorageCorrupt, "target"))?,
+            }
+        } else {
+            LinkTarget::Claim {
+                id: target
+                    .parse()
+                    .map_err(|_| ctx.error(ErrorCode::StorageCorrupt, "target"))?,
+            }
+        };
+        let (kind, text): (String, String) = ctx
+            .tx()
+            .query_row("SELECT kind, text FROM claims WHERE id = ?1", [&claim], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .map_err(|e| storage(ctx, e))?;
+        if let Some(k) = ClaimKind::parse(&kind) {
+            figure_guard(ctx, k, &text, rel, &to)?;
+        }
+        replaced = Some(insert_link(ctx, claim_id, rel, &to, None, Some(reason.clone()))?);
+    }
+    ctx.tx()
+        .execute(
+            "UPDATE claim_links SET withdrawn_at = ?2, withdraw_reason = ?3, replaced_by = ?4, updated_at = ?2 WHERE id = ?1",
+            params![link_id.to_string(), now, reason, replaced.map(|r| r.to_string())],
+        )
+        .map_err(|e| storage(ctx, e))?;
+    ctx.tx()
+        .execute(
+            "UPDATE claims SET revision = revision + 1, updated_at = ?2 WHERE id = ?1",
+            params![claim, now],
+        )
+        .map_err(|e| storage(ctx, e))?;
+    emit(ctx, "claim.link_withdrawn", claim_id)
 }

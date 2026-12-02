@@ -20,7 +20,10 @@ student confirms it. Everything stays on this computer.
    thumbnail. PDFs also report the pictures PDFium finds on each page (page + region as
    fractions) and their page count. A new extractor mode cuts a region of a picture or PDF page
    to PNG (small regions enlarged up to 3× for reading). Hostile pictures are refused in the
-   child; the parent never decodes a picture. Snips and screenshots from Folio Capture arrive as
+   child; the parent never decodes a picture. **This includes exports** (owner's decision,
+   revising ADR-0037 §5): every picture and figure in an exported paper is decoded by its own
+   child (`mode: "picture"`) into RGBA of at most 2,000 px a side; a picture the child refuses
+   or that stops its child becomes a labelled placeholder in that paper only. Snips and screenshots from Folio Capture arrive as
    sealed PDFs (ADR-0029) with their capture time and are handled as PDF pages.
 2. **OCR** uses a locally installed Tesseract (Apache-2.0), found through `FOLIO_TESSERACT` or the
    PATH, run by the **parent** as its own limited child (`tesseract stdin stdout`), because the

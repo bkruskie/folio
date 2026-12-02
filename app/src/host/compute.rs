@@ -1,4 +1,4 @@
-//! Running code blocks and checking Lean in the host (ADR-0045).
+//! Running code blocks and checking Lean in the host (ADR-0049).
 //!
 //! * **Interpreters are found, never fetched.** Python, R (`Rscript`), Julia, Node and Lean
 //!   (`lean`, `lake`, also in `~/.elan/bin`) are looked for on this computer's `PATH`; each one's

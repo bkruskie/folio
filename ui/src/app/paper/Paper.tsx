@@ -29,14 +29,23 @@ import { CommentBar, CommentsPanel } from "./CommentsPanel.tsx";
 import { ComparePanel } from "./ComparePanel.tsx";
 import { FigurePicker } from "./FigurePicker.tsx";
 import { TitlePageDialog } from "./TitlePageDialog.tsx";
+import { OldFiguresBanner } from "./OldFigures.tsx";
 import type { DocumentSettings } from "../../contracts/DocumentSettings";
+import { LayoutBar, type View } from "./LayoutBar.tsx";
+import { layoutExtensions, refreshLayout, type LayoutStorage } from "./layoutExtensions.ts";
+import { pageSize, resolvePage, stylesCss } from "./layout.ts";
+import type { ReferenceEntry } from "../../contracts/ReferenceEntry";
+import type { WritingApi } from "../../data/writing.ts";
+import { WritingMarks } from "../writing/writingText.ts";
+import { WritingPanel, useWritingCheck } from "../writing/WritingPanel.tsx";
+import "./paper.css";
+import "./layout.css";
 import { mathCodeExtensions, mathStorage } from "./mathcode.ts";
 import { MathCodeTools } from "./MathCodeViews.tsx";
-import "./paper.css";
 import "./mathcode.css";
 import "./review.css";
 
-type Panel = "history" | "versions" | "comments" | "compare";
+type Panel = "history" | "versions" | "comments" | "compare" | "writing";
 let lastPanel: Panel | null = "history";
 
 export interface PaperProps {
@@ -45,25 +54,32 @@ export interface PaperProps {
   evidence: EvidenceView[];
   claims: ClaimView[];
   onProblem: (e: unknown) => void;
+  /** The paper's reference list as the citation engine formats it (for the word count). */
+  references?: ((style: DocumentSettings["style"]) => Promise<ReferenceEntry[]>) | undefined;
+  /** Folio's writing check (desktop); absent in the browser preview. */
+  writing?: WritingApi | null | undefined;
 }
 
-/** Editor extensions: the core's contract and nothing else (no strike, links or rules; code blocks
- *  and equations are Folio's own, ADR-0045). */
+let lastView: View = { print: true, zoom: 1, ruler: true };
+
+/** Editor extensions: the core's contract and nothing else (code blocks and equations are Folio's own, ADR-0049). */
 export function paperExtensions() {
   return [
     StarterKit.configure({
-      code: false, codeBlock: false, strike: false, horizontalRule: false, link: false, trailingNode: false,
-      heading: { levels: [1, 2, 3] },
+      code: false, codeBlock: false, trailingNode: false,
+      heading: { levels: [1, 2, 3, 4, 5, 6] },
+      link: { openOnClick: false, autolink: false, linkOnPaste: false, HTMLAttributes: { target: null, rel: null, class: null } },
     }),
     TableKit.configure({ table: { resizable: false } }),
     Placeholder.configure({ placeholder: "Start writing…" }),
     SegmentIds, OriginTracker, Citation, Footnote, PageBreak, FindHighlight,
-    FigureImage, Caption, CommentMarks,
+    FigureImage, Caption, CommentMarks, WritingMarks,
+    ...layoutExtensions(),
     ...mathCodeExtensions(),
   ];
 }
 
-export function Paper({ api, projectId, evidence, claims, onProblem }: PaperProps) {
+export function Paper({ api, projectId, evidence, claims, onProblem, references, writing }: PaperProps) {
   const [docs, setDocs] = useState<DocumentSummary[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [view, setView] = useState<DocumentView | null>(null);
@@ -152,16 +168,17 @@ export function Paper({ api, projectId, evidence, claims, onProblem }: PaperProp
         <div className="fo-empty"><p>No paper yet. <button className="fo-primary" onClick={() => void create()}>Start a paper</button></p></div>
       ) : !view ? <div className="fo-empty"><p>Opening…</p></div> : (
         <PaperEditor key={`${view.summary.id}:${view.summary.revision}`}
-          api={api} projectId={projectId} view={view} evidence={evidence} claims={claims}
-          onSaved={saved} onProblem={onProblem} flushRef={flushRef}
+          api={api} projectId={projectId} view={view} evidence={evidence} claims={claims} writing={writing}
+          onSaved={saved} onProblem={onProblem} flushRef={flushRef} references={references}
           onReplaced={(v) => { saved(v.summary); setView(v); }} />
       )}
     </div>
   );
 }
 
-function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProblem, flushRef, onReplaced }: {
-  api: DocumentsApi; projectId: string; view: DocumentView; evidence: EvidenceView[]; claims: ClaimView[];
+function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProblem, flushRef, onReplaced, references, writing }: {
+  api: DocumentsApi; projectId: string; view: DocumentView; evidence: EvidenceView[]; claims: ClaimView[]; writing?: WritingApi | null | undefined;
+  references?: PaperProps["references"];
   onSaved: (s: DocumentSummary) => void; onProblem: (e: unknown) => void;
   flushRef: React.MutableRefObject<() => Promise<void>>; onReplaced: (v: DocumentView) => void;
 }) {
@@ -183,6 +200,8 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
   const [finding, setFinding] = useState(false);
   const [citing, setCiting] = useState(false);
   const [noting, setNoting] = useState(false);
+  const [look, setLookState] = useState<View>(() => lastView);
+  const setLook = (v: View) => { lastView = v; setLookState(v); };
 
   const saver = useMemo(() => new Autosaver(async () => {
     const ed = editorRef.current;
@@ -211,6 +230,7 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
     },
   });
   editorRef.current = editor;
+  const check = useWritingCheck(editor, writing, projectId, view.summary.id, useCallback(() => setPanel("writing"), []));
 
   // While this paper is open, the Assistant panel may put an accepted suggestion into it — only
   // when the student clicks "Insert into paper" there.
@@ -240,6 +260,12 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
     s.citation.label = (a: CitationAttrs) => citationLabel(a, evidence, claims);
     refreshCitations(s.citation);
   }, [editor, evidence, claims]);
+
+  // Cross-references and contents lists number figures and tables in the paper's style.
+  useEffect(() => {
+    (editor.storage as unknown as { crossRef: LayoutStorage }).crossRef.style = settings.style;
+    refreshLayout(editor);
+  }, [editor, settings.style]);
 
   // Pictures in the paper are drawn by the core (a figure's region, or the picture file).
   useEffect(() => {
@@ -307,12 +333,34 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
   const reload = async () => {
     try { onReplaced(await api.get(view.summary.id)); } catch (e) { onProblem(e); }
   };
+  // Older figures, converted only when the student confirms (a new version).
+  const convertFigures = async (ids: string[]) => {
+    await saver.flush();
+    if (saver.current.kind === "failed") throw new Error("Save the paper first, then try again.");
+    onReplaced(await api.convertFigures(projectId, summary.current, ids));
+  };
 
+  const page = resolvePage(settings);
+  const [pw] = pageSize(page);
+  const sheetVars = (el: HTMLDivElement | null) => {
+    if (!el) return;
+    el.style.setProperty("--fo-page-w", `${pw}pt`);
+    el.style.setProperty("--fo-page-ml", `${page.margin_left ?? 72}pt`);
+    el.style.setProperty("--fo-page-mr", `${page.margin_right ?? 72}pt`);
+    el.style.setProperty("--fo-page-mt", `${page.margin_top ?? 72}pt`);
+    el.style.setProperty("--fo-page-cols", String(page.columns ?? 1));
+    el.style.setProperty("--fo-zoom", String(look.zoom));
+  };
   return (
     <div className="fo-paper-main">
+      <style>{stylesCss(settings, ".fo-sheet-doc .fo-prose")}</style>
+      <LayoutBar editor={editor} settings={settings} onSettings={saveSettings} view={look} onView={setLook} references={references}
+        commands={{ find: () => setFinding((f) => !f), cite: () => setCiting((c) => !c), note: () => setNoting((n) => !n),
+          figure: () => setPlacing((p) => !p), comment: startComment, titlePage: () => setTitlePage(true), save: () => void saver.flush() }} />
       <Toolbar editor={editor} onFind={() => setFinding((f) => !f)} onCite={() => setCiting((c) => !c)} onNote={() => setNoting((n) => !n)}
         onComment={startComment} onFigure={() => setPlacing((p) => !p)} onTitlePage={() => setTitlePage(true)}
-        panel={panel} setPanel={setPanel} />
+        panel={panel} setPanel={setPanel} writing={!!writing} />
+      <OldFiguresBanner api={api} documentId={view.summary.id} revision={revision} onConvert={convertFigures} />
       {notice ? <div className="fo-findbar" role="status"><span>{notice}</span><button className="fo-link" onClick={() => setNotice(null)}>Close</button></div> : null}
       {commenting ? <CommentBar quote={commenting.quote} onSubmit={(t) => void addComment(t)} onCancel={() => setCommenting(null)} /> : null}
       {placing ? <FigurePicker api={api} editor={editor} evidence={evidence} style={settings.style} onDone={() => setPlacing(false)} onProblem={onProblem} /> : null}
@@ -322,11 +370,14 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
       {noting ? <FootnoteBar editor={editor} onDone={() => setNoting(false)} /> : null}
       <div className="fo-paper-row">
         <div className="fo-paper-scroll">
-          <div className="fo-sheet"><EditorContent editor={editor} /></div>
+          <div className={`fo-sheet fo-sheet-doc${look.print ? " fo-print-layout" : " fo-web-layout"}`} ref={sheetVars} data-zoom={look.zoom}>
+            <EditorContent editor={editor} />
+          </div>
         </div>
         {panel === "history" ? <PassageHistory api={api} documentId={view.summary.id} segment={segment} revision={revision} /> : null}
         {panel === "versions" ? <Versions api={api} documentId={view.summary.id} revision={revision} onRestore={restore} /> : null}
         {panel === "comments" ? <CommentsPanel api={api} projectId={projectId} documentId={view.summary.id} editor={editor} refresh={revision * 1000 + commentsKey} onProblem={onProblem} /> : null}
+        {panel === "writing" && writing ? <WritingPanel editor={editor} api={writing} check={check} projectId={projectId} documentId={view.summary.id} segment={segment} onProblem={onProblem} /> : null}
         {panel === "compare" ? <ComparePanel api={api} documentId={view.summary.id} revision={revision} onRestorePassage={restorePassage} /> : null}
       </div>
       <div className="fo-paper-status">
@@ -347,52 +398,28 @@ export function citationLabel(a: CitationAttrs, evidence: EvidenceView[], claims
   return a.sourceIds.length ? "source" : "cite";
 }
 
-function Toolbar({ editor, onFind, onCite, onNote, onComment, onFigure, onTitlePage, panel, setPanel }: {
+function Toolbar({ editor, onFind, onCite, onNote, onComment, onFigure, onTitlePage, panel, setPanel, writing }: {
   editor: Editor; onFind: () => void; onCite: () => void; onNote: () => void;
   onComment: () => void; onFigure: () => void; onTitlePage: () => void;
-  panel: Panel | null; setPanel: (p: Panel | null) => void;
+  panel: Panel | null; setPanel: (p: Panel | null) => void; writing?: boolean;
 }) {
   const s = useEditorState({
     editor,
     selector: ({ editor: e }) => ({
-      style: e.isActive("heading", { level: 1 }) ? "h1" : e.isActive("heading", { level: 2 }) ? "h2" : e.isActive("heading", { level: 3 }) ? "h3" : e.isActive("blockquote") ? "quote" : "p",
-      bold: e.isActive("bold"), italic: e.isActive("italic"), underline: e.isActive("underline"),
-      bullet: e.isActive("bulletList"), ordered: e.isActive("orderedList"),
       undo: e.can().undo(), redo: e.can().redo(), inTable: e.isActive("table"),
     }),
   });
-  const setStyle = (v: string) => {
-    const c = editor.chain().focus();
-    if (v === "p") c.setParagraph().run();
-    else if (v === "quote") c.setParagraph().setBlockquote().run();
-    else c.setHeading({ level: Number(v.slice(1)) as 1 | 2 | 3 }).run();
-  };
   const btn = (label: string, on: boolean | undefined, run: () => void, text: React.ReactNode, disabled = false) => (
     <button type="button" aria-label={label} title={label} aria-pressed={on} disabled={disabled}
       onMouseDown={(e) => e.preventDefault()} onClick={run}>{text}</button>
   );
   return (
-    <div className="fo-toolbar" role="toolbar" aria-label="Formatting">
-      <select aria-label="Paragraph style" value={s.style} onChange={(e) => setStyle(e.target.value)}>
-        <option value="p">Body text</option>
-        <option value="h1">Heading 1</option>
-        <option value="h2">Heading 2</option>
-        <option value="h3">Heading 3</option>
-        <option value="quote">Block quotation</option>
-      </select>
-      {btn("Bold", s.bold, () => editor.chain().focus().toggleBold().run(), <b>B</b>)}
-      {btn("Italic", s.italic, () => editor.chain().focus().toggleItalic().run(), <i>I</i>)}
-      {btn("Underline", s.underline, () => editor.chain().focus().toggleUnderline().run(), <u>U</u>)}
-      <span className="fo-sep" />
-      {btn("Bulleted list", s.bullet, () => editor.chain().focus().toggleBulletList().run(), "• List")}
-      {btn("Numbered list", s.ordered, () => editor.chain().focus().toggleOrderedList().run(), "1. List")}
-      {btn("Insert table", undefined, () => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(), "Table", s.inTable)}
+    <div className="fo-toolbar" role="toolbar" aria-label="Paper tools">
       {s.inTable ? <>
         {btn("Add row", undefined, () => editor.chain().focus().addRowAfter().run(), "+ Row")}
         {btn("Add column", undefined, () => editor.chain().focus().addColumnAfter().run(), "+ Col")}
         {btn("Delete table", undefined, () => editor.chain().focus().deleteTable().run(), "Delete table")}
       </> : null}
-      {btn("Page break", undefined, () => editor.chain().focus().insertContent({ type: "pageBreak" }).run(), "Page break")}
       <span className="fo-sep" />
       {btn("Cite a claim or evidence", undefined, onCite, "Cite…")}
       {btn("Add a footnote", undefined, onNote, "Footnote…")}
@@ -405,6 +432,7 @@ function Toolbar({ editor, onFind, onCite, onNote, onComment, onFigure, onTitleP
       {btn("Redo", undefined, () => editor.chain().focus().redo().run(), "Redo", !s.redo)}
       {btn("Find", undefined, onFind, "Find")}
       <span className="fo-grow" />
+      {writing ? btn("Writing check: spelling, grammar, style and evidence", panel === "writing", () => setPanel(panel === "writing" ? null : "writing"), "Writing") : null}
       {btn("Passage history", panel === "history", () => setPanel(panel === "history" ? null : "history"), "History")}
       {btn("Versions", panel === "versions", () => setPanel(panel === "versions" ? null : "versions"), "Versions")}
       {btn("Comments", panel === "comments", () => setPanel(panel === "comments" ? null : "comments"), "Comments")}
@@ -518,6 +546,7 @@ export function originWords(o: ChangeOrigin): string {
       return host ? `Pasted from outside Folio (${host})` : "Pasted from outside Folio";
     }
     case "ai_inserted": return "Inserted from an assistant suggestion you accepted";
+    case "writing_check": return "A writing-check suggestion you applied (Folio's checker, not AI)";
     case "restored": return `Restored from version ${o.from_revision}`;
   }
 }

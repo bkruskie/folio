@@ -2,6 +2,8 @@
 // evidence, learning, work sessions, and the statement of AI use. Every figure comes from the
 // core; what the record does not know is shown as not recorded, never estimated.
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { WritingApi } from "../data/writing.ts";
+import { WritingSummaryView } from "./writing/WritingSummary.tsx";
 import type { ActivityKind } from "../contracts/ActivityKind";
 import type { LearningKind } from "../contracts/LearningKind";
 import type { LearningView } from "../contracts/LearningView";
@@ -19,7 +21,7 @@ import {
 import { failureText } from "../data/transport.ts";
 import "./insights.css";
 
-type Tab = "timeline" | "research" | "learning" | "work" | "ai";
+type Tab = "timeline" | "research" | "learning" | "work" | "ai" | "writing";
 const TABS: { id: Tab; label: string }[] = [
   { id: "timeline", label: "Activity timeline" },
   { id: "research", label: "Research & evidence" },
@@ -73,7 +75,7 @@ export function eventWords(t: string, payload: unknown): string {
   return map[t] ?? t;
 }
 
-export function Insights({ api, projectId, onClose }: { api: ProvenanceApi; projectId: string; onClose: () => void }) {
+export function Insights({ api, projectId, onClose, writing }: { api: ProvenanceApi; projectId: string; onClose: () => void; writing?: WritingApi | null | undefined }) {
   const [tab, setTab] = useState<Tab>("timeline");
   const [timeline, setTimeline] = useState<Timeline | null>(null);
   const [work, setWork] = useState<WorkSummary | null>(null);
@@ -107,7 +109,7 @@ export function Insights({ api, projectId, onClose }: { api: ProvenanceApi; proj
         <button className="fo-link" onClick={onClose}>Back to sources</button>
       </div>
       <div role="tablist" aria-label="Insights" className="fo-tabs">
-        {TABS.map((t) => (
+        {[...TABS, ...(writing ? [{ id: "writing" as Tab, label: "Writing" }] : [])].map((t) => (
           <button key={t.id} role="tab" aria-selected={tab === t.id} className="fo-tab" onClick={() => setTab(t.id)}>{t.label}</button>
         ))}
       </div>
@@ -120,6 +122,7 @@ export function Insights({ api, projectId, onClose }: { api: ProvenanceApi; proj
         {tab === "learning" ? <LearningTab view={learning} api={api} projectId={projectId} act={act} /> : null}
         {tab === "work" ? <WorkTab work={work} /> : null}
         {tab === "ai" ? <ReportTab report={statement} api={api} fail={fail} /> : null}
+        {tab === "writing" && writing ? <WritingSummaryView api={writing} onProblem={fail} /> : null}
         {trace ? <TracePanel trace={trace} onClose={() => setTrace(null)} /> : null}
       </div>
     </section>

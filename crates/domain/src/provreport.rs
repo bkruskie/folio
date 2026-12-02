@@ -443,7 +443,7 @@ fn token_lines(f: &AiFacts) -> Vec<String> {
     out
 }
 
-fn record_footer(conn: &Connection) -> rusqlite::Result<(Block, String, bool)> {
+pub(crate) fn record_footer(conn: &Connection) -> rusqlite::Result<(Block, String, bool)> {
     let c = crate::audit::verify_chain(conn)?;
     let intact = c.broken_at.is_none();
     let text = if intact {
@@ -512,8 +512,35 @@ fn limits(conn: &Connection, now: TimestampMs) -> rusqlite::Result<Vec<String>> 
     Ok(out)
 }
 
+/// A report's content before it is written as Markdown, HTML or PDF.
+#[derive(Debug, Clone)]
+pub struct Parts {
+    pub title: String,
+    pub blocks: Vec<Block>,
+    /// The record's fingerprint (last hash of the chain) when the report was made.
+    pub fingerprint: String,
+    pub record_intact: bool,
+}
+
+impl Parts {
+    fn render(self) -> RenderedReport {
+        RenderedReport {
+            markdown: markdown(&self.blocks),
+            html: html(&self.title, &self.blocks),
+            title: self.title,
+            fingerprint: self.fingerprint,
+            record_intact: self.record_intact,
+        }
+    }
+}
+
 /// The AI usage statement.
 pub fn ai_statement(conn: &Connection, project: &str, now: TimestampMs) -> rusqlite::Result<RenderedReport> {
+    ai_statement_parts(conn, project, now).map(Parts::render)
+}
+
+/// The AI usage statement's content (for the instructor PDF).
+pub fn ai_statement_parts(conn: &Connection, project: &str, now: TimestampMs) -> rusqlite::Result<Parts> {
     let f = ai_facts(conn)?;
     let title = format!("Statement of AI use — {project}");
     let mut b = vec![Block::H(1, title.clone())];
@@ -616,16 +643,15 @@ pub fn ai_statement(conn: &Connection, project: &str, now: TimestampMs) -> rusql
             )
         }));
     }
-    // Code runs and Lean checks, with where each block's code came from (ADR-0045).
+    // Code runs and Lean checks, with where each block's code came from (ADR-0049).
     b.extend(crate::compute::report_blocks(conn, false)?);
     b.push(Block::H(2, "Limits of this record".into()));
     b.push(Block::Bullets(limits(conn, now)?));
     let (footer, fingerprint, intact) = record_footer(conn)?;
     b.push(footer);
-    Ok(RenderedReport {
-        markdown: markdown(&b),
-        html: html(&title, &b),
+    Ok(Parts {
         title,
+        blocks: b,
         fingerprint,
         record_intact: intact,
     })
@@ -641,6 +667,11 @@ pub fn project_report(
     project: &str,
     now: TimestampMs,
 ) -> rusqlite::Result<RenderedReport> {
+    project_report_parts(conn, project, now).map(Parts::render)
+}
+
+/// The project provenance report's content (for the instructor PDF).
+pub fn project_report_parts(conn: &Connection, project: &str, now: TimestampMs) -> rusqlite::Result<Parts> {
     let title = format!("How this project was made — {project}");
     let mut b = vec![Block::H(1, title.clone())];
 
@@ -880,16 +911,18 @@ pub fn project_report(
     work.push("Time is a record of activity, not a measure of effort or ability.".into());
     b.push(Block::Bullets(work));
 
-    // Code runs and Lean checks, with where each block's code came from (ADR-0045).
+    // 8. Originality checks of the papers (stored reports; ADR-0044).
+    b.extend(crate::originality::instructor_blocks(conn)?);
+
+    // Code runs and Lean checks, with where each block's code came from (ADR-0049).
     b.extend(crate::compute::report_blocks(conn, false)?);
     b.push(Block::H(2, "Limits of this record".into()));
     b.push(Block::Bullets(limits(conn, now)?));
     let (footer, fingerprint, intact) = record_footer(conn)?;
     b.push(footer);
-    Ok(RenderedReport {
-        markdown: markdown(&b),
-        html: html(&title, &b),
+    Ok(Parts {
         title,
+        blocks: b,
         fingerprint,
         record_intact: intact,
     })

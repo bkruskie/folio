@@ -1,27 +1,30 @@
-//! The layout model every format writes: paragraphs with runs, tables, images, page breaks and
-//! notes, with the style's front matter and reference list already in place.
+//! The layout model every format writes: paragraphs with runs, tables, images, page and section
+//! breaks, rules, contents lists and notes, with the style's front matter and reference list
+//! already in place, and every paragraph's named style and direct formatting (ADR-0047).
+//!
+//! Lengths in the model are twips (1/20 point), font sizes half points and line spacing 240ths
+//! of single spacing, as in WordprocessingML, so the model is exact and every writer converts.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use cite::{Bibliography, CitationStyle, Locator, Source};
+pub use csm::layout::{
+    FontFamily, HeaderFooterText, LineNumberRestart, NumberFormat, Orientation, PageSize, TextAlign,
+};
+use csm::layout::{ParagraphStyle, SectionSetup};
+use csm::DocumentStyle;
 use serde_json::Value;
 
 use crate::{ExportError, Settings};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Align {
-    Left,
-    Center,
-}
-
-/// What a paragraph is, which decides its spacing and indents.
+/// What a paragraph is (its role in the paper; its look comes from its style).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PKind {
-    /// Body text: first line indented half an inch (APA, MLA, Chicago).
+    /// Body text.
     Body,
-    /// Heading level 1–3.
+    /// Heading level 1–6.
     Heading(u8),
-    /// Title lines on the title page or above the text.
+    /// Title-page and heading-block lines.
     Front,
     /// The reference list heading ("References", "Works Cited", "Bibliography").
     RefHeading,
@@ -29,16 +32,19 @@ pub enum PKind {
     Reference,
     /// A list item with its marker ("•", "1.") and the list it belongs to.
     ListItem(ListMark),
-    /// A block quotation paragraph: indented half an inch, no first-line indent.
+    /// A block quotation paragraph.
     Quote,
     Caption,
+    /// A plain paragraph with no indent (report sections).
+    Plain,
 }
 
 /// Where a list item sits: which list (each list in the paper has its own number, so ordered
-/// lists restart), whether it is numbered, how deeply it is nested and the number it starts at.
+/// lists restart; a list that continues another shares its number), whether it is numbered,
+/// how deeply it is nested, the number it starts at and its marker style.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ListMark {
-    /// The marker as printed: "•", "–", "1.", "a.", "i.".
+    /// The marker as printed: "•", "–", "1.", "a)", "i.", "1.2.".
     pub marker: String,
     /// 1-based, unique per list in the paper.
     pub list: u32,
@@ -46,6 +52,17 @@ pub struct ListMark {
     /// 0 for a top-level list, 1 inside it, …
     pub level: u8,
     pub start: u64,
+    /// The list's marker style (`disc`, `decimal`, `lowerAlphaParen`, `outline` …).
+    pub style: String,
+}
+
+/// Vertical position of a run.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Vert {
+    #[default]
+    Base,
+    Super,
+    Sub,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -54,13 +71,25 @@ pub struct Run {
     pub bold: bool,
     pub italic: bool,
     pub underline: bool,
+    pub strike: bool,
+    pub small_caps: bool,
+    pub vert: Vert,
+    /// Typeface, size (half points) and colour set on this text; unset: the paragraph style's.
+    pub font: Option<FontFamily>,
+    pub size: Option<u32>,
+    pub color: Option<[u8; 3]>,
+    pub highlight: Option<[u8; 3]>,
     /// A note reference (1-based) shown as a superscript number; `text` is empty.
     pub note: Option<u32>,
     /// A hard line break; `text` is empty.
     pub line_break: bool,
     /// The address this text links to (a DOI or URL written in the text, or a link mark).
     pub link: Option<String>,
-    /// An inline equation: its LaTeX source; `text` is empty.
+    /// A place in the paper this text links to (a segment id or bookmark name).
+    pub anchor: Option<String>,
+    /// This text is the page number of a place in the paper (filled in once pages are known).
+    pub page_of: Option<String>,
+    /// An inline equation: its LaTeX source; `text` is empty (ADR-0049).
     pub math: Option<String>,
 }
 
@@ -73,27 +102,282 @@ impl Run {
     }
 }
 
+/// A paragraph's own formatting (what it sets beyond its style). Twips; line in 240ths.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ParaFmt {
+    pub align: Option<TextAlign>,
+    pub line: Option<u32>,
+    pub before: Option<i32>,
+    pub after: Option<i32>,
+    pub left: Option<i32>,
+    pub right: Option<i32>,
+    pub first: Option<i32>,
+    pub keep_next: Option<bool>,
+    pub keep_lines: Option<bool>,
+    pub page_break_before: Option<bool>,
+    pub widow: Option<bool>,
+    pub tabs: Option<Vec<i32>>,
+}
+
+/// A named style, every value set.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Style {
+    pub font: FontFamily,
+    /// Half points.
+    pub size: u32,
+    pub bold: bool,
+    pub italic: bool,
+    pub underline: bool,
+    pub small_caps: bool,
+    pub color: [u8; 3],
+    pub align: TextAlign,
+    /// 240ths of single spacing (480 = double).
+    pub line: u32,
+    pub before: i32,
+    pub after: i32,
+    pub left: i32,
+    pub right: i32,
+    pub first: i32,
+    pub keep_next: bool,
+    pub keep_lines: bool,
+    pub page_break_before: bool,
+    pub widow: bool,
+}
+
+/// A paragraph's formatting with its style and its own settings combined.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Resolved {
+    pub style: Style,
+    pub tabs: Vec<i32>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Para {
     pub kind: PKind,
-    pub align: Align,
-    /// Extra left indent in half-inch steps (lists, quotations).
+    /// Named style id (`normal`, `heading1`, `references` …).
+    pub style: String,
+    pub fmt: ParaFmt,
+    /// Nesting depth (lists and quotations), for the text formats.
     pub indent: u8,
     pub runs: Vec<Run>,
+    /// The passage's segment id (a target for cross-references and contents).
+    pub seg: Option<String>,
+    /// A bookmark the student named on it.
+    pub bookmark: Option<String>,
 }
 
 impl Para {
     pub fn text(&self) -> String {
         self.runs.iter().map(|r| r.text.as_str()).collect()
     }
+    pub fn new(kind: PKind, style: &str, runs: Vec<Run>) -> Self {
+        Para {
+            kind,
+            style: style.to_string(),
+            fmt: ParaFmt::default(),
+            indent: 0,
+            runs,
+            seg: None,
+            bookmark: None,
+        }
+    }
+    /// The paragraph's look: its style with its own settings on top.
+    pub fn resolve(&self, styles: &BTreeMap<String, Style>) -> Resolved {
+        let mut s = styles
+            .get(&self.style)
+            .or_else(|| styles.get("normal"))
+            .cloned()
+            .unwrap_or_else(fallback_style);
+        let f = &self.fmt;
+        macro_rules! set {
+            ($($a:ident => $b:ident),*) => { $( if let Some(v) = f.$a.clone() { s.$b = v; } )* };
+        }
+        set!(align => align, line => line, before => before, after => after, left => left, right => right,
+             first => first, keep_next => keep_next, keep_lines => keep_lines,
+             page_break_before => page_break_before, widow => widow);
+        Resolved {
+            style: s,
+            tabs: f.tabs.clone().unwrap_or_default(),
+        }
+    }
+}
+
+fn fallback_style() -> Style {
+    style_of(&csm::layout::preset_styles(DocumentStyle::Apa7)["normal"], None)
+}
+
+/// Table borders.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Borders {
+    /// Rules above and below the table and under the header (APA), thin rules between rows.
+    Academic,
+    All,
+    Outer,
+    Horizontal,
+    None,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VAlign {
+    Top,
+    Middle,
+    Bottom,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Cell {
+    pub runs: Vec<Run>,
+    pub colspan: u32,
+    pub rowspan: u32,
+    pub align: TextAlign,
+    pub valign: VAlign,
+    pub shade: Option<[u8; 3]>,
+    pub header: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Table {
-    /// Rows of cells; each cell is runs.
-    pub rows: Vec<Vec<Vec<Run>>>,
+    /// Rows of cells, as written (a cell spanning columns or rows appears once).
+    pub rows: Vec<Vec<Cell>>,
     /// Which rows are header rows.
     pub header: Vec<bool>,
+    /// Relative column widths (empty: equal).
+    pub widths: Vec<u32>,
+    pub borders: Borders,
+    pub border_color: [u8; 3],
+    /// Header rows are repeated at the top of each page the table continues on.
+    pub repeat_header: bool,
+    pub seg: Option<String>,
+}
+
+impl Table {
+    /// Number of grid columns.
+    pub fn columns(&self) -> usize {
+        self.rows
+            .iter()
+            .map(|r| r.iter().map(|c| c.colspan.max(1) as usize).sum::<usize>())
+            .max()
+            .unwrap_or(1)
+            .max(1)
+    }
+    /// Each written cell's grid position: (row, column) of its top-left corner, laid out
+    /// around cells that span rows from above.
+    pub fn grid(&self) -> Vec<Vec<(usize, usize)>> {
+        let cols = self.columns();
+        let mut taken = vec![vec![false; cols]; self.rows.len()];
+        let mut out = Vec::new();
+        for (ri, row) in self.rows.iter().enumerate() {
+            let mut c = 0;
+            let mut pos = Vec::new();
+            for cell in row {
+                while c < cols && taken[ri][c] {
+                    c += 1;
+                }
+                let at = c.min(cols.saturating_sub(1));
+                pos.push((ri, at));
+                let (r1, c1) = (
+                    (ri + cell.rowspan.max(1) as usize).min(self.rows.len()),
+                    (at + cell.colspan.max(1) as usize).min(cols),
+                );
+                for row in taken.iter_mut().take(r1).skip(ri) {
+                    for x in row.iter_mut().take(c1).skip(at) {
+                        *x = true;
+                    }
+                }
+                c = at + cell.colspan.max(1) as usize;
+            }
+            out.push(pos);
+        }
+        out
+    }
+}
+
+/// One line of a contents list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TocEntry {
+    pub level: u8,
+    pub text: String,
+    pub target: String,
+    /// The page as printed (filled in once pages are known).
+    pub page: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Toc {
+    pub title: Option<String>,
+    /// `contents`, `figures` or `tables`.
+    pub kind: String,
+    pub entries: Vec<TocEntry>,
+}
+
+/// How a section starts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Start {
+    NextPage,
+    Continuous,
+    OddPage,
+    EvenPage,
+}
+
+/// A section's page setup, every value set (twips).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Section {
+    pub start: Start,
+    pub size: PageSize,
+    /// Page width and height as laid out (landscape already applied).
+    pub width: u32,
+    pub height: u32,
+    pub landscape: bool,
+    pub top: u32,
+    pub bottom: u32,
+    /// Inside margin with mirror margins.
+    pub left: u32,
+    /// Outside margin with mirror margins.
+    pub right: u32,
+    pub gutter: u32,
+    pub mirror: bool,
+    pub columns: u8,
+    pub gap: u32,
+    pub header: HeaderFooterText,
+    pub footer: HeaderFooterText,
+    pub different_first: bool,
+    pub first_header: HeaderFooterText,
+    pub first_footer: HeaderFooterText,
+    pub odd_even: bool,
+    pub even_header: HeaderFooterText,
+    pub even_footer: HeaderFooterText,
+    pub number_format: NumberFormat,
+    pub number_start: Option<u32>,
+    pub line_numbers: bool,
+    pub line_restart: LineNumberRestart,
+}
+
+impl Section {
+    /// Left and right margins of a page (mirror margins swap them on even pages; the gutter
+    /// goes on the inside).
+    pub fn margins(&self, page_number: usize) -> (u32, u32) {
+        let even = page_number.is_multiple_of(2);
+        if self.mirror && even {
+            (self.right, self.left + self.gutter)
+        } else {
+            (self.left + self.gutter, self.right)
+        }
+    }
+    pub fn text_width(&self) -> u32 {
+        self.width
+            .saturating_sub(self.left + self.right + self.gutter)
+            .max(1440)
+    }
+    /// Header and footer of a page: `first` is the section's first page, `even` an even page.
+    pub fn header_footer(&self, first: bool, even: bool) -> (&HeaderFooterText, &HeaderFooterText) {
+        if first && self.different_first {
+            (&self.first_header, &self.first_footer)
+        } else if even && self.odd_even {
+            (&self.even_header, &self.even_footer)
+        } else {
+            (&self.header, &self.footer)
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -105,7 +389,12 @@ pub enum Block {
         alt: String,
     },
     PageBreak,
-    /// A display equation (LaTeX) with its number, "(3)", when it is numbered.
+    /// A horizontal rule.
+    Rule,
+    /// The start of section `n` (an index into `Doc::sections`).
+    SectionBreak(usize),
+    Toc(Toc),
+    /// A display equation (LaTeX) with its number, "(3)", when it is numbered (ADR-0049).
     Equation {
         latex: String,
         number: Option<String>,
@@ -132,16 +421,233 @@ pub struct Code {
 pub struct Doc {
     pub style: CitationStyle,
     pub title: String,
+    pub author: String,
+    pub running_head: String,
     pub blocks: Vec<Block>,
     /// Footnotes (and Chicago citation notes), 1-based by position.
     pub notes: Vec<Vec<Run>>,
-    /// Text in the page header before the page number (MLA: the author's surname; APA:
-    /// the running head if the student set one).
+    /// The style guide's page-header text before the page number (MLA: the author's surname;
+    /// APA: the running head if the student set one).
     pub header: Option<String>,
     /// Whether the first page is a title page.
     pub title_page: bool,
     /// Whether the title page shows its page number (APA 7: yes; Chicago: counted, not shown).
     pub number_title_page: bool,
+    /// Every named style, resolved.
+    pub styles: BTreeMap<String, Style>,
+    /// Sections: the first, then one per section break.
+    pub sections: Vec<Section>,
+    /// A line printed at the foot of every page (PDF), e.g. the record's fingerprint.
+    pub footer: Option<String>,
+    /// Blocks whose lines are single-spaced (PDF; an instructor report's cover and sections).
+    pub single_spaced: Vec<std::ops::Range<usize>>,
+}
+
+impl Doc {
+    /// Whether anything in the paper shows a page number of a place in it.
+    pub fn needs_pages(&self) -> bool {
+        self.blocks.iter().any(|b| match b {
+            Block::Toc(t) => !t.entries.is_empty(),
+            Block::P(p) => p.runs.iter().any(|r| r.page_of.is_some()),
+            Block::Table(t) => t
+                .rows
+                .iter()
+                .flatten()
+                .any(|c| c.runs.iter().any(|r| r.page_of.is_some())),
+            _ => false,
+        })
+    }
+    /// Write the pages of places in the paper into contents lists and page cross-references.
+    /// Returns whether anything changed.
+    pub fn fill_pages(&mut self, pages: &HashMap<String, String>) -> bool {
+        let mut changed = false;
+        let fill = |runs: &mut Vec<Run>, changed: &mut bool| {
+            for r in runs {
+                if let Some(t) = &r.page_of {
+                    let p = pages.get(t).cloned().unwrap_or_else(|| "?".into());
+                    if r.text != p {
+                        r.text = p;
+                        *changed = true;
+                    }
+                }
+            }
+        };
+        for b in &mut self.blocks {
+            match b {
+                Block::Toc(t) => {
+                    for e in &mut t.entries {
+                        let p = pages.get(&e.target).cloned().unwrap_or_else(|| "?".into());
+                        if e.page != p {
+                            e.page = p;
+                            changed = true;
+                        }
+                    }
+                }
+                Block::P(p) => fill(&mut p.runs, &mut changed),
+                Block::Table(t) => {
+                    for c in t.rows.iter_mut().flatten() {
+                        fill(&mut c.runs, &mut changed);
+                    }
+                }
+                _ => {}
+            }
+        }
+        changed
+    }
+}
+
+/// A page number written in a format.
+pub fn format_number(n: u64, f: NumberFormat) -> String {
+    match f {
+        NumberFormat::Decimal => n.to_string(),
+        NumberFormat::LowerRoman => roman(n),
+        NumberFormat::UpperRoman => roman(n).to_uppercase(),
+        NumberFormat::LowerLetter => letters(n),
+        NumberFormat::UpperLetter => letters(n).to_uppercase(),
+    }
+}
+
+/// `#rrggbb` as bytes.
+pub fn rgb(s: &str) -> Option<[u8; 3]> {
+    csm::layout::colour_ok(s).ok()?;
+    let h = |i: usize| u8::from_str_radix(&s[i..i + 2], 16).ok();
+    Some([h(1)?, h(3)?, h(5)?])
+}
+
+fn twips(pt: f64) -> i32 {
+    (pt * 20.0).round() as i32
+}
+
+/// Every named style: like Word's styles based on Normal, a style is Normal (the guide's, with
+/// the student's changes) with what the guide sets differently for it, then the student's
+/// changes to it. So a new typeface for Normal reaches every style that does not set its own.
+pub fn resolve_styles(
+    guide: DocumentStyle,
+    user: &BTreeMap<String, ParagraphStyle>,
+) -> BTreeMap<String, Style> {
+    let preset = csm::layout::preset_styles(guide);
+    let empty = ParagraphStyle::default();
+    let normal = preset.get("normal").cloned().unwrap_or_default();
+    let normal_now = normal.overlay(user.get("normal").unwrap_or(&empty));
+    preset
+        .iter()
+        .map(|(k, p)| {
+            let s = if k == "normal" {
+                normal_now.clone()
+            } else {
+                normal_now
+                    .overlay(&differs(p, &normal))
+                    .overlay(user.get(k).unwrap_or(&empty))
+            };
+            (k.clone(), style_of(&s, None))
+        })
+        .collect()
+}
+
+/// The fields of `s` that differ from `base`.
+fn differs(s: &ParagraphStyle, base: &ParagraphStyle) -> ParagraphStyle {
+    macro_rules! d {
+        ($($f:ident),*) => { ParagraphStyle { $($f: if s.$f != base.$f { s.$f.clone() } else { None }),* } };
+    }
+    d!(
+        font,
+        size,
+        bold,
+        italic,
+        underline,
+        small_caps,
+        color,
+        align,
+        line_spacing,
+        space_before,
+        space_after,
+        indent_left,
+        indent_right,
+        indent_first,
+        keep_next,
+        keep_lines,
+        page_break_before,
+        widow_control
+    )
+}
+
+/// A style from a complete preset style with the student's changes on top.
+fn style_of(base: &ParagraphStyle, over: Option<&ParagraphStyle>) -> Style {
+    let s = match over {
+        Some(o) => base.overlay(o),
+        None => base.clone(),
+    };
+    Style {
+        font: s.font.unwrap_or(FontFamily::Times),
+        size: (s.size.unwrap_or(12.0) * 2.0).round() as u32,
+        bold: s.bold.unwrap_or(false),
+        italic: s.italic.unwrap_or(false),
+        underline: s.underline.unwrap_or(false),
+        small_caps: s.small_caps.unwrap_or(false),
+        color: s.color.as_deref().and_then(rgb).unwrap_or([0, 0, 0]),
+        align: s.align.unwrap_or(TextAlign::Left),
+        line: (s.line_spacing.unwrap_or(2.0) * 240.0).round() as u32,
+        before: twips(s.space_before.unwrap_or(0.0)),
+        after: twips(s.space_after.unwrap_or(0.0)),
+        left: twips(s.indent_left.unwrap_or(0.0)),
+        right: twips(s.indent_right.unwrap_or(0.0)),
+        first: twips(s.indent_first.unwrap_or(0.0)),
+        keep_next: s.keep_next.unwrap_or(false),
+        keep_lines: s.keep_lines.unwrap_or(false),
+        page_break_before: s.page_break_before.unwrap_or(false),
+        widow: s.widow_control.unwrap_or(true),
+    }
+}
+
+fn document_style(s: CitationStyle) -> DocumentStyle {
+    match s {
+        CitationStyle::Mla9 => DocumentStyle::Mla9,
+        CitationStyle::Chicago17Notes | CitationStyle::Chicago17AuthorDate => DocumentStyle::Chicago17,
+        CitationStyle::Ieee => DocumentStyle::Ieee,
+        _ => DocumentStyle::Apa7,
+    }
+}
+
+/// A section from its setup (every field resolved) and how it starts.
+fn section_of(s: &SectionSetup, start: Start) -> Section {
+    let (pw, ph) = match s.size.unwrap_or(PageSize::Letter) {
+        PageSize::Custom => (s.width.unwrap_or(612.0), s.height.unwrap_or(792.0)),
+        other => other.points().unwrap_or((612.0, 792.0)),
+    };
+    let landscape = s.orientation == Some(Orientation::Landscape);
+    let (w, h) = if landscape {
+        (ph.max(pw), pw.min(ph))
+    } else {
+        (pw, ph)
+    };
+    let t = |v: Option<f64>, d: f64| twips(v.unwrap_or(d)).max(0) as u32;
+    Section {
+        start,
+        size: s.size.unwrap_or(PageSize::Letter),
+        width: t(Some(w), 612.0),
+        height: t(Some(h), 792.0),
+        landscape,
+        top: t(s.margin_top, 72.0),
+        bottom: t(s.margin_bottom, 72.0),
+        left: t(s.margin_left, 72.0),
+        right: t(s.margin_right, 72.0),
+        gutter: t(s.gutter, 0.0),
+        mirror: s.mirror_margins.unwrap_or(false),
+        columns: s.columns.unwrap_or(1).clamp(1, 3),
+        gap: t(s.column_gap, 36.0),
+        header: s.header.clone().unwrap_or_default(),
+        footer: s.footer.clone().unwrap_or_default(),
+        different_first: s.different_first_page.unwrap_or(false),
+        first_header: s.first_header.clone().unwrap_or_default(),
+        first_footer: s.first_footer.clone().unwrap_or_default(),
+        odd_even: s.different_odd_even.unwrap_or(false),
+        even_header: s.even_header.clone().unwrap_or_default(),
+        even_footer: s.even_footer.clone().unwrap_or_default(),
+        number_format: s.page_number_format.unwrap_or(NumberFormat::Decimal),
+        number_start: s.page_number_start,
+        line_numbers: s.line_numbers.unwrap_or(false),
+        line_restart: s.line_number_restart.unwrap_or(LineNumberRestart::Page),
+    }
 }
 
 fn style_ref_heading(s: CitationStyle) -> &'static str {
@@ -152,37 +658,75 @@ fn style_ref_heading(s: CitationStyle) -> &'static str {
     }
 }
 
-fn p(kind: PKind, align: Align, runs: Vec<Run>) -> Block {
-    Block::P(Para {
-        kind,
-        align,
-        indent: 0,
-        runs,
-    })
+fn p(kind: PKind, style: &str, align: Option<TextAlign>, runs: Vec<Run>) -> Block {
+    let mut para = Para::new(kind, style, runs);
+    para.fmt.align = align;
+    if style == "normal" {
+        para.fmt.first = Some(0);
+    }
+    Block::P(para)
 }
-fn bold(t: &str) -> Run {
-    Run {
-        text: t.into(),
-        bold: true,
-        ..Default::default()
+
+/// What a cross-reference can point at.
+#[derive(Debug, Clone)]
+struct Target {
+    /// "Figure 2", "Table 1", or a heading's or paragraph's words.
+    label: String,
+    /// A figure's or table's title, a heading's words, a paragraph's first words.
+    text: String,
+}
+
+/// Bullet or number marker for item `n` of a list at `level` in `style` (`path`: the numbers
+/// of the items it sits in, for outline numbering).
+pub fn marker(style: &str, ordered: bool, level: u8, n: u64, path: &[u64]) -> String {
+    if !ordered {
+        return match style {
+            "circle" => "\u{25E6}",
+            "square" => "\u{25AA}",
+            "dash" => "\u{2013}",
+            "disc" => "\u{2022}",
+            _ => {
+                if level.is_multiple_of(2) {
+                    "\u{2022}"
+                } else {
+                    "\u{2013}"
+                }
+            }
+        }
+        .to_string();
+    }
+    match style {
+        "decimal" => format!("{n}."),
+        "decimalParen" => format!("{n})"),
+        "lowerAlpha" => format!("{}.", letters(n)),
+        "lowerAlphaParen" => format!("{})", letters(n)),
+        "upperAlpha" => format!("{}.", letters(n).to_uppercase()),
+        "lowerRoman" => format!("{}.", roman(n)),
+        "lowerRomanParen" => format!("{})", roman(n)),
+        "upperRoman" => format!("{}.", roman(n).to_uppercase()),
+        "outline" => {
+            let mut parts: Vec<String> = path.iter().map(u64::to_string).collect();
+            parts.push(n.to_string());
+            format!("{}.", parts.join("."))
+        }
+        _ => list_marker(true, level, n),
     }
 }
 
-struct Builder<'a> {
-    style: CitationStyle,
-    bib: Bibliography,
-    known: HashSet<String>,
-    notes: Vec<Vec<Run>>,
-    noted: HashSet<String>,
-    _sources: &'a [Source],
-    /// Lists started so far (numbers each list).
-    lists: u32,
-    /// How deeply the current list is nested.
-    list_depth: u8,
-    /// Equation numbers by label, and listing numbers, decided before the body is built.
-    numbers: crate::mathcode::Numbers,
+/// The marker for item number `n` of a list at `level` (Word's defaults: 1., a., i.; •, –).
+pub fn list_marker(ordered: bool, level: u8, n: u64) -> String {
+    if ordered {
+        match level % 3 {
+            0 => format!("{n}."),
+            1 => format!("{}.", letters(n)),
+            _ => format!("{}.", roman(n)),
+        }
+    } else if level.is_multiple_of(2) {
+        "\u{2022}".to_string()
+    } else {
+        "\u{2013}".to_string()
+    }
 }
-
 fn roman(mut n: u64) -> String {
     let mut s = String::new();
     for (v, r) in [
@@ -217,21 +761,6 @@ fn letters(mut n: u64) -> String {
     }
     s.reverse();
     String::from_utf8(s).unwrap_or_default()
-}
-
-/// The marker for item number `n` of a list at `level` (Word's defaults: 1., a., i.; •, –).
-pub fn list_marker(ordered: bool, level: u8, n: u64) -> String {
-    if ordered {
-        match level % 3 {
-            0 => format!("{n}."),
-            1 => format!("{}.", letters(n)),
-            _ => format!("{}.", roman(n)),
-        }
-    } else if level.is_multiple_of(2) {
-        "\u{2022}".to_string()
-    } else {
-        "\u{2013}".to_string()
-    }
 }
 
 /// The end of a web address or DOI written in running text: trailing punctuation that closes
@@ -370,7 +899,207 @@ fn parse_locator(s: &str) -> Locator {
     Locator::Section(t.to_string())
 }
 
+struct Builder<'a> {
+    style: CitationStyle,
+    bib: Bibliography,
+    known: HashSet<String>,
+    notes: Vec<Vec<Run>>,
+    noted: HashSet<String>,
+    styles: &'a BTreeMap<String, Style>,
+    /// Lists started so far (numbers each list).
+    lists: u32,
+    /// How deeply the current list is nested.
+    list_depth: u8,
+    /// The last numbered list at each depth: its id and the number after its last item.
+    last_ordered: HashMap<u8, (u32, u64)>,
+    /// Numbers of the items the current list sits in (outline numbering).
+    path: Vec<u64>,
+    targets: HashMap<String, Target>,
+    bookmarks: HashMap<String, String>,
+    /// Contents entries: headings (level, words, segment), figures and tables (words, segment).
+    headings: Vec<(u8, String, String)>,
+    figures: Vec<(String, String)>,
+    tables: Vec<(String, String)>,
+    tables_seen: u32,
+    /// Section setups so far (each break's setup on top of the one before).
+    setup: SectionSetup,
+    sections: Vec<Section>,
+    /// Equation numbers by label, and listing numbers, decided before the body is built.
+    numbers: crate::mathcode::Numbers,
+}
+
+fn words_of(n: &Value) -> String {
+    let mut s = String::new();
+    fn go(n: &Value, s: &mut String) {
+        if let Some(t) = n.get("text").and_then(Value::as_str) {
+            s.push_str(t);
+        }
+        if n.get("type").and_then(Value::as_str) == Some("hardBreak") {
+            s.push(' ');
+        }
+        for c in n.get("content").and_then(Value::as_array).into_iter().flatten() {
+            go(c, s);
+        }
+    }
+    go(n, &mut s);
+    s.trim().to_string()
+}
+
+fn seg_of(n: &Value) -> Option<String> {
+    n.pointer("/attrs/segmentId")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+}
+
+pub fn figure_label(style: CitationStyle, n: u32) -> String {
+    match style {
+        CitationStyle::Mla9 | CitationStyle::Ieee => format!("Fig. {n}"),
+        _ => format!("Figure {n}"),
+    }
+}
+
+pub fn table_label(style: CitationStyle, n: u32) -> String {
+    match style {
+        CitationStyle::Ieee => format!("TABLE {}", roman(n as u64).to_uppercase()),
+        _ => format!("Table {n}"),
+    }
+}
+
+/// A paragraph's own formatting, from its attributes (points to twips).
+fn para_fmt(a: &Value) -> ParaFmt {
+    let num = |k: &str| a.get(k).and_then(Value::as_f64);
+    let flag = |k: &str| a.get(k).and_then(Value::as_bool);
+    ParaFmt {
+        align: a
+            .get("textAlign")
+            .and_then(Value::as_str)
+            .and_then(TextAlign::parse),
+        line: num("lineHeight").map(|l| (l * 240.0).round() as u32),
+        before: num("spaceBefore").map(twips),
+        after: num("spaceAfter").map(twips),
+        left: num("indentLeft").map(twips),
+        right: num("indentRight").map(twips),
+        first: num("indentFirst").map(twips),
+        keep_next: flag("keepNext"),
+        keep_lines: flag("keepLines"),
+        page_break_before: flag("pageBreakBefore"),
+        widow: flag("widowControl"),
+        tabs: a
+            .get("tabs")
+            .and_then(Value::as_array)
+            .map(|t| t.iter().filter_map(Value::as_f64).map(twips).collect()),
+    }
+}
+
 impl Builder<'_> {
+    /// Number figures and tables, and note every place a cross-reference or contents list can
+    /// point at, in the order of the paper.
+    fn collect(&mut self, body: &Value) {
+        let mut figures = 0u32;
+        let mut tables = 0u32;
+        let mut items: Vec<&Value> = Vec::new();
+        fn flat<'v>(n: &'v Value, out: &mut Vec<&'v Value>) {
+            out.push(n);
+            for c in n.get("content").and_then(Value::as_array).into_iter().flatten() {
+                flat(c, out);
+            }
+        }
+        flat(body, &mut items);
+        for (i, n) in items.iter().enumerate() {
+            let ty = n.get("type").and_then(Value::as_str).unwrap_or("");
+            let seg = seg_of(n);
+            match ty {
+                "image" => {
+                    figures += 1;
+                    let label = figure_label(self.style, figures);
+                    let title = n
+                        .pointer("/attrs/figureTitle")
+                        .and_then(Value::as_str)
+                        .map(str::to_string)
+                        .filter(|t| !t.trim().is_empty())
+                        .or_else(|| {
+                            // An older figure: its caption, written after it.
+                            items[i + 1..]
+                                .iter()
+                                .take(3)
+                                .find(|c| c.get("type").and_then(Value::as_str) == Some("caption"))
+                                .map(|c| words_of(c))
+                        })
+                        .unwrap_or_default();
+                    if let Some(s) = seg {
+                        let entry = if title.is_empty() || title.starts_with(&label) {
+                            if title.is_empty() {
+                                label.clone()
+                            } else {
+                                title.clone()
+                            }
+                        } else {
+                            format!("{label}. {title}")
+                        };
+                        self.figures.push((entry, s.clone()));
+                        self.targets.insert(s, Target { label, text: title });
+                    }
+                }
+                "table" => {
+                    tables += 1;
+                    let label = table_label(self.style, tables);
+                    let title = n
+                        .pointer("/attrs/tableTitle")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .trim()
+                        .to_string();
+                    if let Some(s) = seg {
+                        let entry = if title.is_empty() {
+                            label.clone()
+                        } else {
+                            format!("{label}. {title}")
+                        };
+                        self.tables.push((entry, s.clone()));
+                        self.targets.insert(s, Target { label, text: title });
+                    }
+                }
+                "heading" => {
+                    let level = n
+                        .pointer("/attrs/level")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(1)
+                        .clamp(1, 6) as u8;
+                    let w = words_of(n);
+                    if let Some(s) = seg {
+                        self.headings.push((level, w.clone(), s.clone()));
+                        self.targets.insert(
+                            s,
+                            Target {
+                                label: w.clone(),
+                                text: w,
+                            },
+                        );
+                    }
+                }
+                "paragraph" | "caption" => {
+                    if let Some(s) = seg {
+                        let w: String = words_of(n).chars().take(80).collect();
+                        self.targets.entry(s).or_insert(Target {
+                            label: w.clone(),
+                            text: w,
+                        });
+                    }
+                }
+                _ => {}
+            }
+            if let (Some(b), Some(s)) = (n.pointer("/attrs/bookmark").and_then(Value::as_str), seg_of(n)) {
+                self.bookmarks.insert(b.to_string(), s);
+            }
+        }
+    }
+
+    /// A link inside the paper: `#seg_…` or `#bookmark`, as the passage's segment id.
+    fn anchor(&self, href: &str) -> Option<String> {
+        let t = href.strip_prefix('#')?;
+        Some(self.bookmarks.get(t).cloned().unwrap_or_else(|| t.to_string()))
+    }
+
     /// The citation as text (or as a note reference for Chicago notes).
     fn citation(&mut self, attrs: &Value) -> Run {
         let ids: Vec<String> = attrs
@@ -430,45 +1159,66 @@ impl Builder<'_> {
         Run::plain(&text)
     }
 
+    fn text_run(&self, n: &Value) -> Run {
+        let marks: Vec<&Value> = n
+            .get("marks")
+            .and_then(Value::as_array)
+            .map(|m| m.iter().collect())
+            .unwrap_or_default();
+        let has = |t: &str| {
+            marks
+                .iter()
+                .any(|m| m.get("type").and_then(Value::as_str) == Some(t))
+        };
+        let attr = |t: &str, k: &str| -> Option<&Value> {
+            marks
+                .iter()
+                .find(|m| m.get("type").and_then(Value::as_str) == Some(t))
+                .and_then(|m| m.get("attrs"))
+                .and_then(|a| a.get(k))
+        };
+        let href = attr("link", "href").and_then(Value::as_str);
+        let link = href
+            .filter(|h| {
+                let h = h.to_ascii_lowercase();
+                h.starts_with("https://") || h.starts_with("http://") || h.starts_with("mailto:")
+            })
+            .map(str::to_string);
+        Run {
+            text: n.get("text").and_then(Value::as_str).unwrap_or("").to_string(),
+            bold: has("bold"),
+            italic: has("italic"),
+            underline: has("underline"),
+            strike: has("strike"),
+            small_caps: has("smallCaps"),
+            vert: if has("superscript") {
+                Vert::Super
+            } else if has("subscript") {
+                Vert::Sub
+            } else {
+                Vert::Base
+            },
+            font: attr("textStyle", "fontFamily")
+                .and_then(Value::as_str)
+                .and_then(FontFamily::parse),
+            size: attr("textStyle", "fontSize")
+                .and_then(Value::as_f64)
+                .map(|s| (s * 2.0).round() as u32),
+            color: attr("textStyle", "color").and_then(Value::as_str).and_then(rgb),
+            highlight: attr("highlight", "color").and_then(Value::as_str).and_then(rgb),
+            link,
+            anchor: href.and_then(|h| self.anchor(h)),
+            ..Default::default()
+        }
+    }
+
     fn inlines(&mut self, content: Option<&Value>, out: &mut Vec<Run>) {
         let Some(items) = content.and_then(Value::as_array) else {
             return;
         };
         for n in items {
             match n.get("type").and_then(Value::as_str) {
-                Some("text") => {
-                    let href = n
-                        .get("marks")
-                        .and_then(Value::as_array)
-                        .and_then(|m| {
-                            m.iter()
-                                .find(|x| x.get("type").and_then(Value::as_str) == Some("link"))
-                        })
-                        .and_then(|m| m.pointer("/attrs/href"))
-                        .and_then(Value::as_str)
-                        .filter(|h| {
-                            let h = h.to_ascii_lowercase();
-                            h.starts_with("https://") || h.starts_with("http://") || h.starts_with("mailto:")
-                        })
-                        .map(str::to_string);
-                    let marks: Vec<&str> = n
-                        .get("marks")
-                        .and_then(Value::as_array)
-                        .map(|m| {
-                            m.iter()
-                                .filter_map(|x| x.get("type").and_then(Value::as_str))
-                                .collect()
-                        })
-                        .unwrap_or_default();
-                    out.push(Run {
-                        text: n.get("text").and_then(Value::as_str).unwrap_or("").to_string(),
-                        bold: marks.contains(&"bold"),
-                        italic: marks.contains(&"italic"),
-                        underline: marks.contains(&"underline"),
-                        link: href,
-                        ..Default::default()
-                    });
-                }
+                Some("text") => out.push(self.text_run(n)),
                 Some("hardBreak") => out.push(Run {
                     line_break: true,
                     ..Default::default()
@@ -507,12 +1257,70 @@ impl Builder<'_> {
                         ..Default::default()
                     });
                 }
+                Some("crossRef") => {
+                    let t = n
+                        .pointer("/attrs/targetId")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string();
+                    let show = n
+                        .pointer("/attrs/show")
+                        .and_then(Value::as_str)
+                        .unwrap_or("label");
+                    let Some(target) = self.targets.get(&t).cloned() else {
+                        out.push(Run::plain("[missing cross-reference]"));
+                        continue;
+                    };
+                    let linked = |text: String| Run {
+                        text,
+                        anchor: Some(t.clone()),
+                        ..Default::default()
+                    };
+                    let page = Run {
+                        text: "?".into(),
+                        anchor: Some(t.clone()),
+                        page_of: Some(t.clone()),
+                        ..Default::default()
+                    };
+                    match show {
+                        "text" => out.push(linked(if target.text.is_empty() {
+                            target.label
+                        } else {
+                            target.text
+                        })),
+                        "page" => out.push(page),
+                        "labelPage" => {
+                            out.push(linked(format!("{} on page ", target.label)));
+                            out.push(page);
+                        }
+                        _ => out.push(linked(target.label)),
+                    }
+                }
                 _ => self.inlines(n.get("content"), out),
             }
         }
     }
 
-    fn blocks(&mut self, content: Option<&Value>, out: &mut Vec<Block>, indent: u8, quote: bool) {
+    fn para(&mut self, n: &Value, kind: PKind, style: &str) -> Para {
+        let mut runs = Vec::new();
+        self.inlines(n.get("content"), &mut runs);
+        let a = n.get("attrs").cloned().unwrap_or(Value::Null);
+        Para {
+            kind,
+            style: style.to_string(),
+            fmt: para_fmt(&a),
+            indent: 0,
+            runs,
+            seg: seg_of(n),
+            bookmark: a.get("bookmark").and_then(Value::as_str).map(str::to_string),
+        }
+    }
+
+    fn base_left(&self, style: &str) -> i32 {
+        self.styles.get(style).map(|s| s.left).unwrap_or(0)
+    }
+
+    fn blocks(&mut self, content: Option<&Value>, out: &mut Vec<Block>, depth: u8, quote: u8) {
         let Some(items) = content.and_then(Value::as_array) else {
             return;
         };
@@ -520,116 +1328,109 @@ impl Builder<'_> {
             let ty = n.get("type").and_then(Value::as_str).unwrap_or("");
             match ty {
                 "paragraph" => {
-                    let mut runs = Vec::new();
-                    self.inlines(n.get("content"), &mut runs);
-                    let kind = if quote { PKind::Quote } else { PKind::Body };
-                    out.push(Block::P(Para {
-                        kind,
-                        align: Align::Left,
-                        indent,
-                        runs,
-                    }));
+                    let named = n.pointer("/attrs/styleId").and_then(Value::as_str);
+                    let (kind, style) = match named {
+                        Some("references") => (PKind::Reference, "references"),
+                        Some("caption") => (PKind::Caption, "caption"),
+                        Some(s @ ("title" | "abstract" | "quote" | "normal")) => {
+                            (if s == "quote" { PKind::Quote } else { PKind::Body }, s)
+                        }
+                        _ if quote > 0 => (PKind::Quote, "quote"),
+                        _ => (PKind::Body, "normal"),
+                    };
+                    let mut para = self.para(n, kind, style);
+                    para.indent = depth;
+                    // Nested quotations step in half an inch each beyond the style's indent.
+                    if quote > 1 && para.fmt.left.is_none() {
+                        para.fmt.left = Some(self.base_left("quote") + 720 * (quote as i32 - 1));
+                    }
+                    out.push(Block::P(para));
                 }
                 "heading" => {
                     let level = n
                         .pointer("/attrs/level")
                         .and_then(Value::as_u64)
                         .unwrap_or(1)
-                        .clamp(1, 3) as u8;
-                    let mut runs = Vec::new();
-                    self.inlines(n.get("content"), &mut runs);
-                    for r in &mut runs {
-                        r.bold = true;
-                        if level == 3 {
-                            r.italic = true;
-                        }
-                    }
-                    let align = if level == 1 && self.style != CitationStyle::Ieee {
-                        Align::Center
-                    } else {
-                        Align::Left
-                    };
-                    out.push(Block::P(Para {
-                        kind: PKind::Heading(level),
-                        align,
-                        indent: 0,
-                        runs,
-                    }));
+                        .clamp(1, 6) as u8;
+                    let para = self.para(n, PKind::Heading(level), &format!("heading{level}"));
+                    out.push(Block::P(para));
                 }
                 "bulletList" | "orderedList" => {
                     let ordered = ty == "orderedList";
-                    let start = n.pointer("/attrs/start").and_then(Value::as_u64).unwrap_or(1);
-                    self.lists += 1;
-                    let list = self.lists;
                     let level = self.list_depth;
+                    let lstyle = n
+                        .pointer("/attrs/listStyle")
+                        .and_then(Value::as_str)
+                        .map(str::to_string)
+                        .unwrap_or_else(|| {
+                            if ordered {
+                                ["decimal", "lowerAlpha", "lowerRoman"][level as usize % 3].to_string()
+                            } else if level.is_multiple_of(2) {
+                                "disc".to_string()
+                            } else {
+                                "dash".to_string()
+                            }
+                        });
+                    let continues = ordered
+                        && n.pointer("/attrs/continueNumbering").and_then(Value::as_bool) == Some(true);
+                    let (list, start) = match (continues, self.last_ordered.get(&level)) {
+                        (true, Some(&(id, next))) => (id, next),
+                        _ => {
+                            self.lists += 1;
+                            (
+                                self.lists,
+                                n.pointer("/attrs/start").and_then(Value::as_u64).unwrap_or(1),
+                            )
+                        }
+                    };
                     self.list_depth += 1;
-                    for (i, item) in n
-                        .get("content")
-                        .and_then(Value::as_array)
-                        .into_iter()
-                        .flatten()
-                        .enumerate()
-                    {
+                    let mut number = start;
+                    for item in n.get("content").and_then(Value::as_array).into_iter().flatten() {
                         let mark = ListMark {
-                            marker: list_marker(ordered, level, start + i as u64),
+                            marker: marker(&lstyle, ordered, level, number, &self.path),
                             list,
                             ordered,
                             level,
                             start,
+                            style: lstyle.clone(),
                         };
+                        self.path.push(number);
                         let mut inner = Vec::new();
-                        self.blocks(item.get("content"), &mut inner, indent + 1, quote);
+                        self.blocks(item.get("content"), &mut inner, depth + 1, quote);
+                        self.path.pop();
+                        let left =
+                            720 * (depth as i32 + 1) + if quote > 0 { self.base_left("quote") } else { 0 };
                         let mut first = true;
                         for b in inner {
                             match b {
-                                Block::P(mut para) if first && para.kind == PKind::Body => {
+                                Block::P(mut para)
+                                    if first && matches!(para.kind, PKind::Body | PKind::Quote) =>
+                                {
                                     para.kind = PKind::ListItem(mark.clone());
+                                    para.fmt.left.get_or_insert(left);
+                                    para.fmt.first.get_or_insert(-360);
                                     first = false;
                                     out.push(Block::P(para));
                                 }
-                                Block::P(mut para) if para.kind == PKind::Body => {
-                                    para.kind = PKind::Quote; // continuation paragraph: no first-line indent
+                                Block::P(mut para) if matches!(para.kind, PKind::Body | PKind::Quote) => {
+                                    // A continuation paragraph: at the text, no first-line indent.
+                                    para.kind = PKind::Quote;
+                                    para.fmt.left.get_or_insert(left);
+                                    para.fmt.first.get_or_insert(0);
                                     out.push(Block::P(para));
                                 }
                                 other => out.push(other),
                             }
                         }
+                        number += 1;
                     }
                     self.list_depth -= 1;
-                }
-                "blockquote" => self.blocks(n.get("content"), out, indent + 1, true),
-                "table" => {
-                    let mut rows = Vec::new();
-                    let mut header = Vec::new();
-                    for row in n.get("content").and_then(Value::as_array).into_iter().flatten() {
-                        let mut cells = Vec::new();
-                        let mut is_header = false;
-                        for cell in row.get("content").and_then(Value::as_array).into_iter().flatten() {
-                            is_header |= cell.get("type").and_then(Value::as_str) == Some("tableHeader");
-                            let mut runs = Vec::new();
-                            // Cell paragraphs joined with line breaks.
-                            for (k, para) in cell
-                                .get("content")
-                                .and_then(Value::as_array)
-                                .into_iter()
-                                .flatten()
-                                .enumerate()
-                            {
-                                if k > 0 {
-                                    runs.push(Run {
-                                        line_break: true,
-                                        ..Default::default()
-                                    });
-                                }
-                                self.inlines(para.get("content"), &mut runs);
-                            }
-                            cells.push(runs);
-                        }
-                        rows.push(cells);
-                        header.push(is_header);
+                    if ordered {
+                        self.last_ordered.insert(level, (list, number));
                     }
-                    out.push(Block::Table(Table { rows, header }));
                 }
+                "blockquote" => self.blocks(n.get("content"), out, depth + 1, quote + 1),
+                "table" => self.table(n, out),
                 "image" => out.push(Block::Image {
                     // A figure (a region of a picture or page) is supplied under its evidence
                     // id; a whole picture under its file id.
@@ -646,14 +1447,8 @@ impl Builder<'_> {
                         .to_string(),
                 }),
                 "caption" => {
-                    let mut runs = Vec::new();
-                    self.inlines(n.get("content"), &mut runs);
-                    out.push(Block::P(Para {
-                        kind: PKind::Caption,
-                        align: Align::Left,
-                        indent: 0,
-                        runs,
-                    }));
+                    let para = self.para(n, PKind::Caption, "caption");
+                    out.push(Block::P(para));
                 }
                 "pageBreak" => out.push(Block::PageBreak),
                 "mathBlock" | "codeBlock" | "codeOutput" => {
@@ -661,15 +1456,227 @@ impl Builder<'_> {
                         out.push(b);
                     }
                 }
-                "horizontalRule" => {}
-                _ => self.blocks(n.get("content"), out, indent, quote),
+                "horizontalRule" => out.push(Block::Rule),
+                "sectionBreak" => {
+                    let start = match n.pointer("/attrs/kind").and_then(Value::as_str) {
+                        Some("continuous") => Start::Continuous,
+                        Some("oddPage") => Start::OddPage,
+                        Some("evenPage") => Start::EvenPage,
+                        _ => Start::NextPage,
+                    };
+                    let over: SectionSetup = n
+                        .pointer("/attrs/setup")
+                        .and_then(|v| serde_json::from_value(v.clone()).ok())
+                        .unwrap_or_default();
+                    self.setup = self.setup.then(&over);
+                    self.sections.push(section_of(&self.setup, start));
+                    out.push(Block::SectionBreak(self.sections.len() - 1));
+                }
+                "tableOfContents" => {
+                    let kind = n
+                        .pointer("/attrs/kind")
+                        .and_then(Value::as_str)
+                        .unwrap_or("contents")
+                        .to_string();
+                    let levels = n
+                        .pointer("/attrs/levels")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(3)
+                        .clamp(1, 6) as u8;
+                    let title = match n.pointer("/attrs/title").and_then(Value::as_str) {
+                        Some(t) => Some(t.trim().to_string()).filter(|t| !t.is_empty()),
+                        None => Some(
+                            match kind.as_str() {
+                                "figures" => "List of Figures",
+                                "tables" => "List of Tables",
+                                _ => "Contents",
+                            }
+                            .to_string(),
+                        ),
+                    };
+                    let entry = |level: u8, text: &str, target: &str| TocEntry {
+                        level,
+                        text: text.to_string(),
+                        target: target.to_string(),
+                        page: "?".into(),
+                    };
+                    let entries = match kind.as_str() {
+                        "figures" => self.figures.iter().map(|(t, s)| entry(1, t, s)).collect(),
+                        "tables" => self.tables.iter().map(|(t, s)| entry(1, t, s)).collect(),
+                        _ => self
+                            .headings
+                            .iter()
+                            .filter(|(l, _, _)| *l <= levels)
+                            .map(|(l, t, s)| entry(*l, t, s))
+                            .collect(),
+                    };
+                    out.push(Block::Toc(Toc { title, kind, entries }));
+                }
+                _ => self.blocks(n.get("content"), out, depth, quote),
             }
         }
     }
+
+    fn table(&mut self, n: &Value, out: &mut Vec<Block>) {
+        self.tables_seen += 1;
+        let a = n.get("attrs").cloned().unwrap_or(Value::Null);
+        let title = a
+            .get("tableTitle")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        if !title.is_empty() {
+            // Numbered like figures, the label and title above the table (APA, MLA, Chicago,
+            // IEEE each as they print it).
+            let label = table_label(self.style, self.tables_seen);
+            let cap = |runs: Vec<Run>, align: Option<TextAlign>| {
+                let mut p = Para::new(PKind::Caption, "caption", runs);
+                p.fmt.keep_next = Some(true);
+                p.fmt.align = align;
+                Block::P(p)
+            };
+            match self.style {
+                CitationStyle::Ieee => {
+                    out.push(cap(vec![Run::plain(&label)], Some(TextAlign::Center)));
+                    out.push(cap(
+                        vec![Run {
+                            text: title,
+                            small_caps: true,
+                            ..Default::default()
+                        }],
+                        Some(TextAlign::Center),
+                    ));
+                }
+                CitationStyle::Chicago17Notes | CitationStyle::Chicago17AuthorDate => {
+                    out.push(cap(vec![Run::plain(&format!("{label}. {title}"))], None));
+                }
+                CitationStyle::Mla9 => {
+                    out.push(cap(vec![Run::plain(&label)], None));
+                    out.push(cap(vec![Run::plain(&title)], None));
+                }
+                _ => {
+                    out.push(cap(
+                        vec![Run {
+                            text: label,
+                            bold: true,
+                            ..Default::default()
+                        }],
+                        None,
+                    ));
+                    out.push(cap(
+                        vec![Run {
+                            text: title,
+                            italic: true,
+                            ..Default::default()
+                        }],
+                        None,
+                    ));
+                }
+            }
+        }
+        let mut rows = Vec::new();
+        let mut header = Vec::new();
+        let mut widths: Vec<u32> = Vec::new();
+        for (ri, row) in n
+            .get("content")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .enumerate()
+        {
+            let mut cells = Vec::new();
+            let mut is_header = false;
+            for cell in row.get("content").and_then(Value::as_array).into_iter().flatten() {
+                let head = cell.get("type").and_then(Value::as_str) == Some("tableHeader");
+                is_header |= head;
+                let ca = cell.get("attrs").cloned().unwrap_or(Value::Null);
+                let colspan = ca.get("colspan").and_then(Value::as_u64).unwrap_or(1).max(1) as u32;
+                if ri == 0 {
+                    let w: Vec<Option<f64>> = ca
+                        .get("colwidth")
+                        .and_then(Value::as_array)
+                        .map(|w| w.iter().map(Value::as_f64).collect())
+                        .unwrap_or_default();
+                    for k in 0..colspan as usize {
+                        widths.push(w.get(k).copied().flatten().map(|x| x.round() as u32).unwrap_or(0));
+                    }
+                }
+                let mut runs = Vec::new();
+                // Cell paragraphs joined with line breaks.
+                for (k, para) in cell
+                    .get("content")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .enumerate()
+                {
+                    if k > 0 {
+                        runs.push(Run {
+                            line_break: true,
+                            ..Default::default()
+                        });
+                    }
+                    self.inlines(para.get("content"), &mut runs);
+                }
+                cells.push(Cell {
+                    runs,
+                    colspan,
+                    rowspan: ca.get("rowspan").and_then(Value::as_u64).unwrap_or(1).max(1) as u32,
+                    align: ca
+                        .get("align")
+                        .and_then(Value::as_str)
+                        .and_then(TextAlign::parse)
+                        .unwrap_or(TextAlign::Left),
+                    valign: match ca.get("valign").and_then(Value::as_str) {
+                        Some("middle") => VAlign::Middle,
+                        Some("bottom") => VAlign::Bottom,
+                        _ => VAlign::Top,
+                    },
+                    shade: ca.get("background").and_then(Value::as_str).and_then(rgb),
+                    header: head,
+                });
+            }
+            rows.push(cells);
+            header.push(is_header);
+        }
+        // Widths given for some columns only: the others share the rest equally.
+        if widths.iter().all(|w| *w == 0) {
+            widths.clear();
+        } else {
+            let known: Vec<u32> = widths.iter().copied().filter(|w| *w > 0).collect();
+            let avg = known.iter().sum::<u32>() / known.len().max(1) as u32;
+            for w in &mut widths {
+                if *w == 0 {
+                    *w = avg.max(1);
+                }
+            }
+        }
+        out.push(Block::Table(Table {
+            rows,
+            header,
+            widths,
+            borders: match a.get("borders").and_then(Value::as_str) {
+                Some("all") => Borders::All,
+                Some("outer") => Borders::Outer,
+                Some("horizontal") => Borders::Horizontal,
+                Some("none") => Borders::None,
+                _ => Borders::Academic,
+            },
+            border_color: a
+                .get("borderColor")
+                .and_then(Value::as_str)
+                .and_then(rgb)
+                .unwrap_or([0, 0, 0]),
+            repeat_header: a.get("repeatHeader").and_then(Value::as_bool).unwrap_or(true),
+            seg: seg_of(n),
+        }));
+    }
 }
 
-fn val(s: &Option<String>) -> Option<&str> {
-    s.as_deref().map(str::trim).filter(|s| !s.is_empty())
+/// No braces in literal header text (they would read as fields).
+fn literal(s: &str) -> String {
+    s.replace(['{', '}'], "")
 }
 
 /// Front matter for the style.
@@ -678,20 +1685,23 @@ fn front(style: CitationStyle, s: &Settings, title: &str) -> (Vec<Block>, bool) 
         .into_iter()
         .filter_map(val)
         .collect();
+    let line = |t: &str, align| p(PKind::Front, "normal", Some(align), vec![Run::plain(t)]);
+    let title_line = || {
+        let mut para = Para::new(PKind::Front, "title", vec![Run::plain(title)]);
+        para.fmt.keep_next = Some(false);
+        Block::P(para)
+    };
     match style {
         CitationStyle::Mla9 => {
             // MLA: heading block at the top left, then the title centred; no title page.
-            let mut b: Vec<Block> = lines
-                .iter()
-                .map(|l| p(PKind::Front, Align::Left, vec![Run::plain(l)]))
-                .collect();
-            b.push(p(PKind::Front, Align::Center, vec![Run::plain(title)]));
+            let mut b: Vec<Block> = lines.iter().map(|l| line(l, TextAlign::Left)).collect();
+            b.push(title_line());
             (b, false)
         }
         CitationStyle::Ieee => {
-            let mut b = vec![p(PKind::Front, Align::Center, vec![bold(title)])];
+            let mut b = vec![title_line()];
             for l in lines {
-                b.push(p(PKind::Front, Align::Center, vec![Run::plain(l)]));
+                b.push(line(l, TextAlign::Center));
             }
             (b, false)
         }
@@ -699,21 +1709,20 @@ fn front(style: CitationStyle, s: &Settings, title: &str) -> (Vec<Block>, bool) 
             // APA 7 student paper (and Chicago): a title page with the title in bold, a blank line,
             // then author, course, instructor and date, centred in the upper half; the title is
             // repeated in bold at the top of the first page of text.
-            let mut b = vec![
-                p(PKind::Front, Align::Center, vec![]),
-                p(PKind::Front, Align::Center, vec![]),
-                p(PKind::Front, Align::Center, vec![]),
-                p(PKind::Front, Align::Center, vec![bold(title)]),
-                p(PKind::Front, Align::Center, vec![]),
-            ];
+            let blank = || p(PKind::Front, "normal", Some(TextAlign::Center), vec![]);
+            let mut b = vec![blank(), blank(), blank(), title_line(), blank()];
             for l in lines {
-                b.push(p(PKind::Front, Align::Center, vec![Run::plain(l)]));
+                b.push(line(l, TextAlign::Center));
             }
             b.push(Block::PageBreak);
-            b.push(p(PKind::Front, Align::Center, vec![bold(title)]));
+            b.push(title_line());
             (b, true)
         }
     }
+}
+
+fn val(s: &Option<String>) -> Option<&str> {
+    s.as_deref().map(str::trim).filter(|s| !s.is_empty())
 }
 
 pub fn build(body: &Value, settings: &Settings, sources: &[Source]) -> Result<Doc, ExportError> {
@@ -732,29 +1741,84 @@ pub fn build(body: &Value, settings: &Settings, sources: &[Source]) -> Result<Do
     let bib = Bibliography::new(style, &cited);
     let title = val(&settings.title).unwrap_or("Untitled").to_string();
 
+    // Styles: the style guide's preset, then the student's changes.
+    let layout = settings.layout.clone().unwrap_or_default();
+    let guide = layout.preset.unwrap_or_else(|| document_style(style));
+    let styles = resolve_styles(guide, &layout.styles);
+
+    let header = match style {
+        CitationStyle::Mla9 => {
+            val(&settings.author).map(|a| a.split_whitespace().last().unwrap_or(a).to_string())
+        }
+        _ => val(&settings.running_head).map(|h| h.to_uppercase()),
+    };
     let (mut blocks, title_page) = front(style, settings, &title);
+    let number_title_page =
+        style != CitationStyle::Chicago17Notes && style != CitationStyle::Chicago17AuthorDate;
+
+    // The first section: the style guide's page with the student's setup on top; headers the
+    // style guide prints unless the student wrote their own.
+    let mut setup = csm::layout::preset_page(guide).then(&layout.page);
+    setup.page_number_start = layout.page.page_number_start;
+    if setup.header.is_none() {
+        setup.header = Some(match (&header, style) {
+            (Some(h), CitationStyle::Mla9) => HeaderFooterText {
+                right: format!("{} {{page}}", literal(h)),
+                ..Default::default()
+            },
+            (Some(h), _) => HeaderFooterText {
+                left: literal(h),
+                right: "{page}".into(),
+                ..Default::default()
+            },
+            (None, _) => HeaderFooterText {
+                right: "{page}".into(),
+                ..Default::default()
+            },
+        });
+        if title_page && !number_title_page && layout.page.different_first_page.is_none() {
+            setup.different_first_page = Some(true);
+            setup.first_header = Some(HeaderFooterText::default());
+        }
+    }
+    let first = section_of(&setup, Start::NextPage);
+
     let mut b = Builder {
         style,
         bib,
         known: cited.iter().map(|s| s.key.clone()).collect(),
         notes: Vec::new(),
         noted: HashSet::new(),
-        _sources: sources,
+        styles: &styles,
         lists: 0,
         list_depth: 0,
+        last_ordered: HashMap::new(),
+        path: Vec::new(),
+        targets: HashMap::new(),
+        bookmarks: HashMap::new(),
+        headings: Vec::new(),
+        figures: Vec::new(),
+        tables: Vec::new(),
+        tables_seen: 0,
+        setup,
+        sections: vec![first],
         numbers: crate::mathcode::Numbers::of(body),
     };
-    b.blocks(body.get("content"), &mut blocks, 0, false);
+    b.collect(body);
+    b.blocks(body.get("content"), &mut blocks, 0, 0);
 
     // The reference list on a new page.
     let listed: Vec<&cite::Entry> = b.bib.entries().iter().filter(|e| e.formatted.listed).collect();
     if !listed.is_empty() {
         blocks.push(Block::PageBreak);
-        blocks.push(p(
+        let mut head = Para::new(
             PKind::RefHeading,
-            Align::Center,
-            vec![bold(style_ref_heading(style))],
-        ));
+            "title",
+            vec![Run::plain(style_ref_heading(style))],
+        );
+        head.fmt.keep_next = Some(true);
+        head.fmt.align = Some(TextAlign::Center);
+        blocks.push(Block::P(head));
         for e in listed {
             let mut runs = Vec::new();
             if let Some(n) = e.number {
@@ -767,44 +1831,48 @@ pub fn build(body: &Value, settings: &Settings, sources: &[Source]) -> Result<Do
                     ..Default::default()
                 });
             }
-            blocks.push(Block::P(Para {
-                kind: PKind::Reference,
-                align: Align::Left,
-                indent: 0,
-                runs,
-            }));
+            blocks.push(Block::P(Para::new(PKind::Reference, "references", runs)));
         }
     }
-    let header = match style {
-        CitationStyle::Mla9 => {
-            val(&settings.author).map(|a| a.split_whitespace().last().unwrap_or(a).to_string())
-        }
-        _ => val(&settings.running_head).map(|h| h.to_uppercase()),
-    };
     // Web addresses and DOIs become links in every format that has them.
     for blk in &mut blocks {
         match blk {
             Block::P(p) => p.runs = linkify(std::mem::take(&mut p.runs)),
             Block::Table(t) => {
-                for row in &mut t.rows {
-                    for cell in row {
-                        *cell = linkify(std::mem::take(cell));
-                    }
+                for cell in t.rows.iter_mut().flatten() {
+                    cell.runs = linkify(std::mem::take(&mut cell.runs));
                 }
             }
             _ => {}
         }
     }
     let notes = b.notes.into_iter().map(linkify).collect();
+    let sections = b.sections;
     Ok(Doc {
         style,
         title,
+        author: val(&settings.author).unwrap_or("").to_string(),
+        running_head: val(&settings.running_head)
+            .map(str::to_uppercase)
+            .unwrap_or_default(),
         blocks,
         notes,
         header,
         title_page,
         // APA 7 numbers the title page; Chicago counts it but does not show the number.
-        number_title_page: style != CitationStyle::Chicago17Notes
-            && style != CitationStyle::Chicago17AuthorDate,
+        number_title_page,
+        styles,
+        sections,
+        footer: None,
+        single_spaced: Vec::new(),
     })
+}
+
+/// A header or footer part with its fields filled in.
+pub fn fill_fields(t: &str, doc: &Doc, page: &str, pages: &str) -> String {
+    t.replace("{page}", page)
+        .replace("{pages}", pages)
+        .replace("{title}", &doc.title)
+        .replace("{author}", &doc.author)
+        .replace("{running_head}", &doc.running_head)
 }

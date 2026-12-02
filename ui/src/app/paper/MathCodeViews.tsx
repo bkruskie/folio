@@ -1,4 +1,4 @@
-// Node views and tools for equations, code blocks and computed outputs (ADR-0045).
+// Node views and tools for equations, code blocks and computed outputs (ADR-0049).
 // - Display equations draw with KaTeX, numbered as the exports number them; double-click edits.
 // - The equation editor: LaTeX with a live preview, a symbol palette, label and numbering, and
 //   the exporter's own check ("Word, PDF and web: ready" or the command it cannot convert).

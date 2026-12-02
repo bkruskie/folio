@@ -96,3 +96,21 @@ export interface Placement {
   note: string | null;
   credit: string | null;
 }
+
+/** An older figure (picture + written caption, from before figures were numbered for you) and
+ *  what converting it keeps. */
+export interface OldFigure {
+  segment_id: string;
+  caption_segments: string[];
+  /** The captions as written, one per line. */
+  caption_text: string;
+  /** The caption words that are not Folio's label or credit: kept as the figure's title. */
+  title: string;
+  page: string | null;
+  label_found: boolean;
+  credit_found: boolean;
+  /** Why this figure stays as written, when it cannot be converted. */
+  refused: string | null;
+}
+
+export interface OldFigures { revision: number; figures: OldFigure[] }

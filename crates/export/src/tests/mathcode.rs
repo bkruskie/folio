@@ -111,7 +111,10 @@ fn the_pdf_draws_equations_with_the_math_fonts_and_they_read_back() {
         s.contains("+KaTeX_Size2-Regular"),
         "the display sum from the large size"
     );
-    assert!(s.contains("+KaTeX_Typewriter-Regular"), "code face");
+    assert!(
+        s.contains("+LiberationMono-Regular"),
+        "code face (Courier New metrics)"
+    );
     let pages = read_pdf(&pdf);
     let all = all_text(&pages);
     // Every symbol is searchable and copies as itself, ℝ included.

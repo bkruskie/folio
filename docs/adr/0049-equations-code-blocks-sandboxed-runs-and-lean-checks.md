@@ -1,4 +1,4 @@
-# ADR-0045: Equations, code blocks, sandboxed runs and Lean checks
+# ADR-0049: Equations, code blocks, sandboxed runs and Lean checks
 
 Status: accepted (built, first slice).
 
@@ -42,7 +42,7 @@ computer, and with the same provenance as everything else in Folio.
    group killed on Stop/timeout. Only **saved** code runs: the core refuses a record whose code is
    not the saved block's text. Outputs: printed text, and PNG/JPEG/CSV/TXT files written to
    `outputs/` (matplotlib figures left open are saved there, Agg backend).
-5. **Records** (`domain::compute`, project migration 22 on this branch, kind `crn`):
+5. **Records** (`domain::compute`, project migration 27, kind `crn`):
    `code_runs` and `code_outputs`, written only by Folio (`code.run.record`, system actor),
    never changed or deleted (triggers), audited as `code.run.recorded` / `proof.check.recorded`:
    code and SHA-256, interpreter path and its own `--version` line, start/finish, how it ended,

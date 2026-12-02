@@ -8,6 +8,9 @@
 //!   a non-zero exit means the extractor itself failed (crash, limit, bad request).
 //!
 //! Supported: `text/plain`, `text/markdown`, `application/json` (checked to be valid JSON),
+//! `text/html` (the words a reader sees), BibTeX and RIS reference files (kept as written),
+//! Word, PowerPoint and Excel (their XML parts; slides and sheets are pages), EPUB (chapters in
+//! reading order),
 //! images (`image/png`, `image/jpeg`, `image/webp`: decoded here with size limits, giving their
 //! dimensions and a thumbnail; their text comes from OCR in the parent), and `application/pdf`
 //! through PDFium (ADR-0019), which also lists the images on each page as figure regions and can
@@ -20,6 +23,14 @@
 //! Every locator's `char_start..char_end` slices the extracted text to exactly the segment.
 
 use std::io::{Read, Write};
+
+pub mod details;
+pub mod html;
+pub mod office;
+pub mod xml;
+pub mod zip;
+
+pub use details::FileDetails;
 
 use csm::TextLocator;
 use serde::{Deserialize, Serialize};
@@ -97,6 +108,8 @@ pub struct Extraction {
     pub page_texts: Vec<String>,
     /// What a PDF's document properties say (title, author), as written in the file.
     pub doc_meta: Option<DocMeta>,
+    /// Source details read from the file's own structure (see [`details`]).
+    pub details: FileDetails,
 }
 
 /// A PDF's own document properties, as the file states them. Folio offers them to the student
@@ -139,6 +152,7 @@ pub struct Segment {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "status", rename_all = "snake_case")]
+#[allow(clippy::large_enum_variant)] // one answer per process
 pub enum Response {
     Extracted {
         version: u32,
@@ -157,7 +171,12 @@ pub enum Response {
         /// A PDF's document properties (title, author), when it has any.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         doc_meta: Option<DocMeta>,
+        /// Source details read from the file's structure.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        details: Option<FileDetails>,
     },
+    /// Source details only (`mode: "detect"`): the file's text is not read again.
+    Detected { version: u32, details: FileDetails },
     /// The file was read, but text could not be extracted (user-facing reason).
     Refused {
         version: u32,
@@ -166,6 +185,14 @@ pub enum Response {
         code: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pages: Option<u32>,
+    },
+    /// A picture decoded for a paper export (`mode: "picture"`): 8-bit RGBA samples, row by
+    /// row, base64, its longest side at most the request's `max_px` (ADR-0037, ADR-0034).
+    Picture {
+        version: u32,
+        width: u32,
+        height: u32,
+        rgba: String,
     },
     /// One PDF page rendered as PNG (`mode: "render_page"`).
     Rendered {
@@ -202,6 +229,7 @@ pub fn extract_full(
         let info = image_info(media_type, bytes)?;
         return Ok(Extraction {
             image: Some(info),
+            details: details::detect(media_type, bytes, &[]),
             ..Default::default()
         });
     }
@@ -211,17 +239,80 @@ pub fn extract_full(
         })?;
         return pdf(bytes, lib);
     }
-    let (text, segments) = extract_text(media_type, bytes)?;
+    let x = match media_type {
+        m if office::is_ooxml(m) || m == office::EPUB => match office::text(m, bytes)? {
+            office::OfficeText::Whole(t) => {
+                let text = normalise(&t);
+                let segments = segment(&text, false)?;
+                Extraction {
+                    pages: None,
+                    text,
+                    segments,
+                    ..Default::default()
+                }
+            }
+            office::OfficeText::Pages(p) => {
+                let p: Vec<String> = p.iter().map(|t| normalise(t).trim_end().to_string()).collect();
+                if p.iter().all(|t| t.trim().is_empty()) {
+                    return Err(Refusal::from("This file has no text Folio can read.".to_string()));
+                }
+                let (text, segments) = join_pages(&p)?;
+                Extraction {
+                    pages: Some(p.len() as u32),
+                    text,
+                    segments,
+                    ..Default::default()
+                }
+            }
+        },
+        _ => {
+            let (text, segments) = extract_text(media_type, bytes)?;
+            Extraction {
+                text,
+                segments,
+                ..Default::default()
+            }
+        }
+    };
     Ok(Extraction {
-        text,
-        segments,
-        ..Default::default()
+        details: details::detect(media_type, bytes, &[]),
+        ..x
     })
+}
+
+/// Source details only, without reading the text again (for files imported before detection
+/// existed, or "Look again"). PDFs need PDFium for their document properties.
+pub fn detect_only(
+    media_type: &str,
+    bytes: &[u8],
+    pdfium: Option<&std::path::Path>,
+) -> Result<FileDetails, String> {
+    if media_type == "application/pdf" {
+        let lib = pdfium.ok_or("PDF support files are missing from this installation.")?;
+        let p = bind(lib).map_err(|r| r.reason)?;
+        let doc = p.load_pdf_from_byte_slice(bytes, None).map_err(|_| {
+            "This PDF could not be read. It may be damaged or password-protected.".to_string()
+        })?;
+        let info = pdf_info(&doc);
+        let refs: Vec<(&str, String)> = info.iter().map(|(k, v)| (*k, v.clone())).collect();
+        return Ok(details::detect(media_type, bytes, &refs));
+    }
+    Ok(details::detect(media_type, bytes, &[]))
 }
 
 fn extract_text(media_type: &str, bytes: &[u8]) -> Result<(String, Vec<Segment>), String> {
     match media_type {
-        "text/plain" | "text/markdown" => {
+        "text/html" => {
+            let raw = std::str::from_utf8(bytes).map_err(|_| "This page is not UTF-8 text.".to_string())?;
+            let toks = html::tokens(raw)?;
+            let text = normalise(&html::text(&toks));
+            if text.trim().is_empty() {
+                return Err("This page has no text Folio can read.".into());
+            }
+            let segments = segment(&text, false)?;
+            Ok((text, segments))
+        }
+        "text/plain" | "text/markdown" | "application/x-bibtex" | "application/x-research-info-systems" => {
             let raw = std::str::from_utf8(bytes).map_err(|_| "This file is not UTF-8 text.".to_string())?;
             let text = normalise(raw);
             let segments = segment(&text, media_type == "text/markdown")?;
@@ -253,6 +344,9 @@ fn pdf(bytes: &[u8], lib: &std::path::Path) -> Result<Extraction, Refusal> {
         Refusal::from("This PDF could not be read. It may be damaged or password-protected.".to_string())
     })?;
     let doc_meta = pdf_meta(&doc);
+    let info = pdf_info(&doc);
+    let info_refs: Vec<(&str, String)> = info.iter().map(|(k, v)| (*k, v.clone())).collect();
+    let found = details::detect("application/pdf", bytes, &info_refs);
     let pages = doc.pages();
     if pages.len() as usize > MAX_PDF_PAGES {
         return Err(Refusal::from(format!(
@@ -295,7 +389,29 @@ fn pdf(bytes: &[u8], lib: &std::path::Path) -> Result<Extraction, Refusal> {
         pages,
         page_texts,
         doc_meta,
+        details: found,
     })
+}
+
+/// Every document property a PDF states, as `(name, value)`; blank, overlong and control
+/// characters left out.
+fn pdf_info(doc: &pdfium_render::prelude::PdfDocument<'_>) -> Vec<(&'static str, String)> {
+    use pdfium_render::prelude::PdfDocumentMetadataTagType as T;
+    let m = doc.metadata();
+    [
+        (T::Title, "Title"),
+        (T::Author, "Author"),
+        (T::Subject, "Subject"),
+        (T::Keywords, "Keywords"),
+        (T::CreationDate, "CreationDate"),
+    ]
+    .into_iter()
+    .filter_map(|(t, name)| {
+        let v = m.get(t)?.value().trim().to_string();
+        (!v.is_empty() && v.chars().count() <= 2 * MAX_META && !v.chars().any(char::is_control))
+            .then_some((name, v))
+    })
+    .collect()
 }
 
 /// Longest document property kept (characters).
@@ -459,6 +575,17 @@ pub fn render_region(
     region: [f32; 4],
     max_px: u32,
 ) -> Result<(Vec<u8>, u32, u32), String> {
+    png_of(&region_image(media_type, bytes, pdfium, page, region, max_px)?)
+}
+
+fn region_image(
+    media_type: &str,
+    bytes: &[u8],
+    pdfium: Option<&std::path::Path>,
+    page: Option<u32>,
+    region: [f32; 4],
+    max_px: u32,
+) -> Result<image::DynamicImage, String> {
     let [x, y, w, h] = region;
     let ok = |v: f32| v.is_finite() && (0.0..=1.0).contains(&v);
     if !(ok(x) && ok(y) && ok(w) && ok(h)) || w <= 0.0 || h <= 0.0 || x + w > 1.0001 || y + h > 1.0001 {
@@ -495,7 +622,37 @@ pub fn render_region(
         );
         crop.resize_exact(nw, nh, image::imageops::FilterType::Triangle)
     };
-    png_of(&out)
+    Ok(out)
+}
+
+/// Longest side of a picture decoded for export (pixels); 2,000 px is about 300 dpi across a
+/// page's text width.
+pub const MAX_EXPORT_PX: u32 = 2_000;
+
+/// Decode a picture for a paper export, here in the limited child: the whole picture, or a
+/// region of a picture or PDF page (a Glass Screen figure). Returns width, height and 8-bit
+/// RGBA samples (16-bit samples reduced, palettes and transparency expanded to alpha), the
+/// longest side at most `max_px` (capped at [`MAX_EXPORT_PX`]); never enlarged.
+pub fn export_pixels(
+    media_type: &str,
+    bytes: &[u8],
+    pdfium: Option<&std::path::Path>,
+    page: Option<u32>,
+    region: Option<[f32; 4]>,
+    max_px: u32,
+) -> Result<(u32, u32, Vec<u8>), String> {
+    let max_px = max_px.clamp(16, MAX_EXPORT_PX);
+    let img = match region {
+        Some(r) => region_image(media_type, bytes, pdfium, page, r, max_px)?,
+        None => decode_image(media_type, bytes)?,
+    };
+    let img = if img.width().max(img.height()) > max_px {
+        img.resize(max_px, max_px, image::imageops::FilterType::Triangle)
+    } else {
+        img
+    };
+    let rgba = img.to_rgba8();
+    Ok((rgba.width(), rgba.height(), rgba.into_raw()))
 }
 
 /// Decode an image under strict limits and describe it. Nothing but its pixels is trusted.
@@ -633,6 +790,52 @@ pub fn serve(mut input: impl Read, mut output: impl Write) -> i32 {
             Err(_) => 1,
         };
     }
+    if req.mode.as_deref() == Some("detect") {
+        let response = match detect_only(&req.media_type, &bytes, pdfium) {
+            Ok(details) => Response::Detected {
+                version: PROTOCOL_VERSION,
+                details,
+            },
+            Err(reason) => Response::Refused {
+                version: PROTOCOL_VERSION,
+                reason,
+                code: None,
+                pages: None,
+            },
+        };
+        return match serde_json::to_writer(&mut output, &response) {
+            Ok(()) => 0,
+            Err(_) => 1,
+        };
+    }
+    if req.mode.as_deref() == Some("picture") {
+        use base64::Engine;
+        let response = match export_pixels(
+            &req.media_type,
+            &bytes,
+            pdfium,
+            req.page,
+            req.region,
+            req.max_px.unwrap_or(MAX_EXPORT_PX),
+        ) {
+            Ok((width, height, rgba)) => Response::Picture {
+                version: PROTOCOL_VERSION,
+                width,
+                height,
+                rgba: base64::engine::general_purpose::STANDARD.encode(rgba),
+            },
+            Err(reason) => Response::Refused {
+                version: PROTOCOL_VERSION,
+                reason,
+                code: None,
+                pages: None,
+            },
+        };
+        return match serde_json::to_writer(&mut output, &response) {
+            Ok(()) => 0,
+            Err(_) => 1,
+        };
+    }
     if req.mode.as_deref() == Some("render_page") {
         use base64::Engine;
         let response = match (pdfium, req.media_type.as_str()) {
@@ -674,6 +877,7 @@ pub fn serve(mut input: impl Read, mut output: impl Write) -> i32 {
             pages: x.pages,
             page_texts: x.page_texts,
             doc_meta: x.doc_meta,
+            details: (x.details != FileDetails::default()).then_some(x.details),
         },
         Err(r) => Response::Refused {
             version: PROTOCOL_VERSION,
@@ -710,6 +914,22 @@ pub fn request_bytes_with(media_type: &str, file: &[u8], pdfium: Option<&std::pa
             media_type: media_type.to_string(),
             pdfium: pdfium.map(|p| p.to_string_lossy().into_owned()),
             mode: None,
+            page: None,
+            max_px: None,
+            region: None,
+        },
+        file,
+    )
+}
+
+/// Build the stdin bytes to detect a file's source details only (no text).
+pub fn detect_request_bytes(media_type: &str, file: &[u8], pdfium: Option<&std::path::Path>) -> Vec<u8> {
+    request_bytes_for(
+        &Request {
+            version: PROTOCOL_VERSION,
+            media_type: media_type.into(),
+            pdfium: pdfium.map(|p| p.to_string_lossy().into_owned()),
+            mode: Some("detect".into()),
             page: None,
             max_px: None,
             region: None,
@@ -757,6 +977,30 @@ pub fn region_request_bytes(
     )
 }
 
+/// Build the stdin bytes to decode a picture (or a region of a picture or PDF page) for a paper
+/// export, as RGBA pixels.
+pub fn picture_request_bytes(
+    media_type: &str,
+    file: &[u8],
+    pdfium: Option<&std::path::Path>,
+    page: Option<u32>,
+    region: Option<[f32; 4]>,
+    max_px: u32,
+) -> Vec<u8> {
+    request_bytes_for(
+        &Request {
+            version: PROTOCOL_VERSION,
+            media_type: media_type.into(),
+            pdfium: pdfium.map(|p| p.to_string_lossy().into_owned()),
+            mode: Some("picture".into()),
+            page,
+            max_px: Some(max_px),
+            region,
+        },
+        file,
+    )
+}
+
 fn request_bytes_for(req: &Request, file: &[u8]) -> Vec<u8> {
     let header = serde_json::to_vec(req).unwrap_or_default();
     let mut out = Vec::with_capacity(header.len() + 1 + file.len());
@@ -773,7 +1017,9 @@ pub fn parse_response(stdout: &[u8]) -> Result<Response, String> {
     let version = match &r {
         Response::Extracted { version, .. }
         | Response::Refused { version, .. }
-        | Response::Rendered { version, .. } => *version,
+        | Response::Rendered { version, .. }
+        | Response::Detected { version, .. }
+        | Response::Picture { version, .. } => *version,
     };
     if version != PROTOCOL_VERSION {
         return Err("The extractor speaks a different protocol version.".into());

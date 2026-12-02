@@ -4,6 +4,7 @@ import type { ClaimKind } from "./ClaimKind";
 import type { ClaimLinkView } from "./ClaimLinkView";
 import type { ClaimStanding } from "./ClaimStanding";
 import type { Revision } from "./Revision";
+import type { WithdrawnLinkView } from "./WithdrawnLinkView";
 
 /**
  * A claim in the project.
@@ -17,4 +18,12 @@ kind_basis: Basis,
 /**
  * The assistant's suggested kind, when it differs from what the student declared.
  */
-suggested_kind: ClaimKind | null, withdrawn: boolean, links: Array<ClaimLinkView>, standing: ClaimStanding, revision: Revision, created_at: number, };
+suggested_kind: ClaimKind | null, withdrawn: boolean, 
+/**
+ * Live links (accepted, proposed or rejected); withdrawn ones are in `withdrawn_links`.
+ */
+links: Array<ClaimLinkView>, 
+/**
+ * Links the student withdrew, kept with their reasons.
+ */
+withdrawn_links: Array<WithdrawnLinkView>, standing: ClaimStanding, revision: Revision, created_at: number, };

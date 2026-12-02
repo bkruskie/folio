@@ -52,12 +52,23 @@ function fakeCore() {
       switch (name) {
         case "sources.list": return source ? [source] : [];
         case "source.detect": return {
-          asset_id: AID, notes: [],
+          asset_id: AID, notes: [], detected_at: 1_700_000_000_000, looking: false,
           values: [
-            { field: "title", value: "Designing Responsibility", authors: [], found_in: "the file's document properties" },
-            { field: "authors", value: "A. Lindqvist", authors: [{ family: "Lindqvist", given: "A." }], found_in: "the file's document properties" },
+            { field: "title", value: "Designing Responsibility", raw: null, page: null, confidence: "medium", usable: true, authors: [], found_in: "the file's document properties" },
+            { field: "title", value: "draft7.docx", raw: null, page: null, confidence: "medium", usable: true, authors: [], found_in: "the file's XMP metadata" },
+            { field: "authors", value: "A. Lindqvist", raw: null, page: null, confidence: "medium", usable: true, authors: [{ family: "Lindqvist", given: "A." }], found_in: "the file's document properties" },
+            { field: "issn", value: "0140-2390", raw: null, page: 1, confidence: "high", usable: false, authors: [], found_in: "page 1 of the file's text" },
           ],
+          conflicts: [{ field: "title", values: ["Designing Responsibility", "draft7.docx"] }],
+          references: [{ index: 1, kind: "book", label: "@book{hale", found_in: "entry 1, line 1", skipped: ["The ISBN's check digit does not match."], already: null,
+            fields: { ...EMPTY_FIELDS, title: "Rivers of Europe", authors: [{ family: "Hale", given: "Morgan" }], issued: "2019" } }],
         };
+        case "source.history": return [
+          { at: 1, event: "source.created", actor: "user", kind_before: null, kind_after: "journal_article",
+            changes: [{ field: "title", before: null, after: "Designing Responsibility", verified_before: false, verified_after: false, origin_after: "file" }] },
+          { at: 2, event: "source.verified", actor: "user", kind_before: "journal_article", kind_after: "journal_article",
+            changes: [{ field: "title", before: "Designing Responsibility", after: "Designing Responsibility", verified_before: false, verified_after: true, origin_after: "file" }] },
+        ];
         case "reference.preview": {
           const f = args.fields!;
           previews.push(f);
@@ -89,8 +100,11 @@ describe("Source details", () => {
     const missing = await screen.findByRole("note", { name: "Missing details" });
     expect(missing).toHaveTextContent("A reference to a journal article needs: author, publication date, title, journal, book or site name, volume.");
 
-    await user.click(within(found).getByRole("button", { name: "Use the title found in the file" }));
-    await user.click(within(found).getByRole("button", { name: "Use the authors found in the file" }));
+    // Places that disagree are all shown; Folio picks none.
+    expect(within(found).getByRole("note")).toHaveTextContent("different title values");
+    expect(within(found).getByText("For information")).toBeInTheDocument();
+    await user.click(within(found).getByRole("button", { name: "Use the title found in the file's document properties" }));
+    await user.click(within(found).getByRole("button", { name: "Use the authors found in the file's document properties" }));
     expect(screen.getByLabelText("Title")).toHaveValue("Designing Responsibility");
     expect(screen.getByLabelText("Family name or organisation (1)")).toHaveValue("Lindqvist");
     await user.type(screen.getByLabelText("Publication date"), "2024");
@@ -119,6 +133,17 @@ describe("Source details", () => {
     expect(v.target).toEqual({ record_id: SID, expected_revision: 1 });
     expect(await within(titleRow).findByText("Verified by you")).toBeInTheDocument();
 
+    // A verified detail is kept as checked; changing it (rare) means taking the check back first.
+    expect(screen.getByLabelText("Title")).toHaveAttribute("readonly");
+    await user.click(within(titleRow).getByRole("button", { name: "More for title" }));
+    await user.click(screen.getByRole("button", { name: "History of this detail" }));
+    const hist = await screen.findByRole("group", { name: "History of title" });
+    expect(hist).toHaveTextContent("marked verified");
+    await user.click(within(titleRow).getByRole("button", { name: "More for title" }));
+    await user.click(screen.getByRole("button", { name: "Un-verify to change it" }));
+    const un = sent.filter((c) => c.command_type === "source.verify")[1]!;
+    expect(un.payload).toEqual({ fields: ["title"], verified: false });
+    await waitFor(() => expect(screen.getByLabelText("Title")).not.toHaveAttribute("readonly"));
     // Changing a value makes it the student's, unsaved, and it can no longer be verified as is.
     await user.clear(screen.getByLabelText("Title"));
     await user.type(screen.getByLabelText("Title"), "Designing responsibility");
@@ -128,10 +153,25 @@ describe("Source details", () => {
     // Unchanged fields keep their origin and check in the core; only the new title is sent as typed.
     expect((up.payload as { from_file?: string[] }).from_file).toBeUndefined();
     expect((up.payload as { fields: SourceFields }).fields.title).toBe("Designing responsibility");
-    expect(up.target).toEqual({ record_id: SID, expected_revision: 2 });
+    expect(up.target).toEqual({ record_id: SID, expected_revision: 3 });
 
     const results = await axe.run(container, { rules: { "color-contrast": { enabled: false } } });
     expect(results.violations.filter((x) => x.impact === "serious" || x.impact === "critical")).toEqual([]);
+  });
+
+  test("reference-file entries are added one by one, and Look again asks for a fresh reading", async () => {
+    const { t, sent } = fakeCore();
+    const user = userEvent.setup();
+    render(<SourceDetails api={researchFrom(t)} projectId={PID} asset={asset} onClose={() => {}} />);
+    const refs = await screen.findByRole("group", { name: "Entries in this reference file" });
+    expect(refs).toHaveTextContent("not used: The ISBN's check digit does not match.");
+    await user.click(within(refs).getByRole("button", { name: "Add “Rivers of Europe” as a source" }));
+    const add = sent.find((c) => c.command_type === "source.create")!;
+    expect(add.payload).toMatchObject({ kind: "book", from_reference: { asset_id: AID, index: 1 } });
+    await user.click(screen.getByRole("button", { name: "Look again" }));
+    const again = sent.find((c) => c.command_type === "source.look_again")!;
+    expect(again.target).toEqual({ record_id: AID, expected_revision: null });
+    expect(await screen.findByText(/reading the file's details again/)).toBeInTheDocument();
   });
 
   test("a value the core would refuse is said in words and nothing is previewed", async () => {
@@ -159,7 +199,7 @@ describe("Source details", () => {
     const f = cleanFields({ ...EMPTY_FIELDS, title: "  A  ", authors: [{ family: " ", given: "" }, { family: "Hale", given: " M. " }] });
     expect(f.title).toBe("A");
     expect(f.authors).toEqual([{ family: "Hale", given: "M." }]);
-    const v = { field: "authors", value: "M. Hale", authors: [{ family: "Hale", given: "M." }], found_in: "x" };
+    const v = { field: "authors", value: "M. Hale", authors: [{ family: "Hale", given: "M." }] };
     expect(sameAsDetected(f, v)).toBe(true);
     expect(sameAsDetected({ ...f, authors: [{ family: "Hale", given: "Morgan" }] }, v)).toBe(false);
   });

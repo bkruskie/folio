@@ -10,7 +10,7 @@ use csm::{Author, SourceFields, SourceKind};
 use serde_json::{json, Value};
 
 use super::*;
-use crate::zip::{crc32, read_stored};
+use crate::zip::read_stored;
 
 fn source() -> Source {
     Source {
@@ -57,35 +57,21 @@ fn cite(ids: &[&str], loc: Option<&str>) -> Value {
     json!({ "type": "citation", "attrs": { "citationId": "c", "claimId": null, "evidenceIds": [], "sourceIds": ids, "locator": loc } })
 }
 
-/// A 2×2 RGB PNG, written with a stored (uncompressed) zlib stream.
+/// A 2×2 RGB picture, as the extractor child hands it over (RGBA samples).
+fn pic() -> Picture {
+    Picture::new(
+        2,
+        2,
+        vec![
+            200, 30, 30, 255, 30, 30, 200, 255, 30, 200, 30, 255, 240, 230, 210, 255,
+        ],
+    )
+    .expect("picture")
+}
+
+/// The PNG the export writes for [`pic`].
 fn png() -> Vec<u8> {
-    fn chunk(out: &mut Vec<u8>, ty: &[u8], data: &[u8]) {
-        out.extend_from_slice(&(data.len() as u32).to_be_bytes());
-        let mut c = ty.to_vec();
-        c.extend_from_slice(data);
-        out.extend_from_slice(&c);
-        out.extend_from_slice(&crc32(&c).to_be_bytes());
-    }
-    let raw: Vec<u8> = vec![0, 200, 30, 30, 30, 30, 200, 0, 30, 200, 30, 240, 230, 210];
-    let (mut a, mut b) = (1u32, 0u32);
-    for &x in &raw {
-        a = (a + x as u32) % 65521;
-        b = (b + a) % 65521;
-    }
-    let mut z = vec![0x78, 0x01, 0x01];
-    z.extend_from_slice(&(raw.len() as u16).to_le_bytes());
-    z.extend_from_slice(&(!(raw.len() as u16)).to_le_bytes());
-    z.extend_from_slice(&raw);
-    z.extend_from_slice(&((b << 16) | a).to_be_bytes());
-    let mut out = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
-    let mut ihdr = Vec::new();
-    ihdr.extend_from_slice(&2u32.to_be_bytes());
-    ihdr.extend_from_slice(&2u32.to_be_bytes());
-    ihdr.extend_from_slice(&[8, 2, 0, 0, 0]);
-    chunk(&mut out, b"IHDR", &ihdr);
-    chunk(&mut out, b"IDAT", &z);
-    chunk(&mut out, b"IEND", &[]);
-    out
+    pic().to_png()
 }
 
 fn body() -> Value {
@@ -130,13 +116,7 @@ fn settings(style: &str) -> Settings {
 
 fn assets() -> Assets {
     let mut a = Assets::new();
-    a.insert(
-        "img1".into(),
-        Asset {
-            media_type: "image/png".into(),
-            bytes: png(),
-        },
-    );
+    a.insert("img1".into(), Asset::Picture(pic()));
     a
 }
 
@@ -144,7 +124,7 @@ fn out(fmt: Format, style: &str) -> Vec<u8> {
     render(&body(), &settings(style), &[source(), book()], &assets(), fmt).expect("render")
 }
 
-fn pdfium() -> PathBuf {
+pub(crate) fn pdfium() -> PathBuf {
     if let Some(p) = std::env::var_os("FOLIO_PDFIUM") {
         return PathBuf::from(p);
     }
@@ -265,7 +245,7 @@ fn docx_unzips_to_valid_parts_with_apa_layout() {
 }
 
 /// Tags open and close in order (a light well-formedness check without an XML crate).
-fn assert_balanced(name: &str, xml: &str) {
+pub(crate) fn assert_balanced(name: &str, xml: &str) {
     let mut stack: Vec<String> = Vec::new();
     let mut rest = xml;
     while let Some(i) = rest.find('<') {
@@ -287,7 +267,7 @@ fn assert_balanced(name: &str, xml: &str) {
 }
 
 /// PDFium, bound once for the test process (pdfium-render allows one binding per process).
-fn pdfium_lib() -> std::sync::MutexGuard<'static, Pdfium> {
+pub(crate) fn pdfium_lib() -> std::sync::MutexGuard<'static, Pdfium> {
     static P: std::sync::OnceLock<std::sync::Mutex<Pdfium>> = std::sync::OnceLock::new();
     P.get_or_init(|| {
         let lib = pdfium();
@@ -299,7 +279,7 @@ fn pdfium_lib() -> std::sync::MutexGuard<'static, Pdfium> {
 }
 
 /// A rectangle in PDF points: left, bottom, right, top.
-type Rect = (f32, f32, f32, f32);
+pub(crate) type Rect = (f32, f32, f32, f32);
 
 fn rect(r: &PdfRect) -> Rect {
     (r.left().value, r.bottom().value, r.right().value, r.top().value)
@@ -307,17 +287,17 @@ fn rect(r: &PdfRect) -> Rect {
 
 /// One page as PDFium reads it.
 #[derive(Debug, Default)]
-struct ReadPage {
-    text: String,
+pub(crate) struct ReadPage {
+    pub(crate) text: String,
     /// Text segments (runs of characters on one line) with their bounds.
-    segments: Vec<(String, Rect)>,
+    pub(crate) segments: Vec<(String, Rect)>,
     /// Link annotations: address and rectangle.
-    links: Vec<(String, Rect)>,
+    pub(crate) links: Vec<(String, Rect)>,
     /// Image objects' bounds.
-    images: Vec<Rect>,
+    pub(crate) images: Vec<Rect>,
 }
 
-fn read_pdf(bytes: &[u8]) -> Vec<ReadPage> {
+pub(crate) fn read_pdf(bytes: &[u8]) -> Vec<ReadPage> {
     let p = pdfium_lib();
     let doc = p.load_pdf_from_byte_slice(bytes, None).expect("PDFium opens it");
     let mut out = Vec::new();
@@ -365,7 +345,7 @@ fn render_page(bytes: &[u8], page: i32) -> (u32, u32, Vec<u8>) {
 }
 
 /// The 1-based page and the bounds of the first segment containing `w`.
-fn find(pages: &[ReadPage], w: &str) -> (usize, Rect) {
+pub(crate) fn find(pages: &[ReadPage], w: &str) -> (usize, Rect) {
     for (i, p) in pages.iter().enumerate() {
         if let Some((_, r)) = p.segments.iter().find(|(t, _)| t.contains(w)) {
             return (i + 1, *r);
@@ -377,7 +357,7 @@ fn find(pages: &[ReadPage], w: &str) -> (usize, Rect) {
     );
 }
 
-fn all_text(pages: &[ReadPage]) -> String {
+pub(crate) fn all_text(pages: &[ReadPage]) -> String {
     pages
         .iter()
         .map(|p| p.text.as_str())
@@ -453,7 +433,7 @@ fn pdf_reads_back_with_pdfium_words_and_page_numbers() {
     // Fonts are embedded (subsetted TrueType with a Unicode map), never the standard 14.
     let raw = String::from_utf8_lossy(&bytes);
     assert!(raw.contains("/CIDFontType2") && raw.contains("/FontFile2") && raw.contains("/ToUnicode"));
-    assert!(raw.contains("+SourceSerif4-Regular") && raw.contains("+SourceSerif4-Bold"));
+    assert!(raw.contains("+LiberationSerif-Regular") && raw.contains("+LiberationSerif-Bold"));
     assert!(!raw.contains("/Times-Roman") && !raw.contains("/Type1"));
     assert_eq!(bytes, out(Format::Pdf, "apa7"), "reproducible");
 }
@@ -464,17 +444,33 @@ fn pdf_places_png_images_and_labels_what_it_cannot() {
     let pages = read_pdf(&bytes);
     assert_eq!(pages.iter().map(|p| p.images.len()).sum::<usize>(), 1);
     assert!(!all_text(&pages).contains("[Image"));
+    // A picture the child could not decode: that picture alone becomes a labelled placeholder,
+    // in every format, and the rest of the paper is written.
     let mut a = Assets::new();
     a.insert(
         "img1".into(),
-        Asset {
-            media_type: "image/webp".into(),
-            bytes: vec![1, 2, 3],
-        },
+        Asset::Unreadable("This picture could not be read. It may be damaged.".into()),
     );
     let bytes = render(&body(), &settings("apa7"), &[source()], &a, Format::Pdf).expect("render");
-    let text = all_text(&read_pdf(&bytes));
-    assert!(text.contains("[Image: Incident chart"), "{text}");
+    let pages = read_pdf(&bytes);
+    let text = all_text(&pages);
+    assert!(
+        text.contains(
+            "[Picture not shown: Incident chart. This picture could not be read. It may be damaged.]"
+        ),
+        "{text}"
+    );
+    assert!(text.contains("Introduction") && text.contains("References"));
+    assert_eq!(pages.iter().map(|p| p.images.len()).sum::<usize>(), 0);
+    for f in [Format::Docx, Format::Html] {
+        let out = render(&body(), &settings("apa7"), &[source()], &a, f).expect("render");
+        let s = if f == Format::Docx {
+            docx_part(&read_stored(&out).expect("zip"), "word/document.xml")
+        } else {
+            String::from_utf8(out).expect("utf8")
+        };
+        assert!(s.contains("[Picture not shown: Incident chart."), "{f:?}");
+    }
 }
 
 #[test]
@@ -482,13 +478,18 @@ fn html_markdown_and_text_carry_the_same_paper() {
     let html = String::from_utf8(out(Format::Html, "apa7")).expect("utf8");
     assert!(html.starts_with("<!DOCTYPE html>"));
     assert!(
-        html.contains("<p class=\"ref\">Abbott, B. (2019). <em>Machines and blame</em>. Harbor Press.</p>"),
+        html.contains(
+            "<p class=\"s-references\">Abbott, B. (2019). <em>Machines and blame</em>. Harbor Press.</p>"
+        ),
         "{html}"
     );
     assert!(html.contains("data:image/png;base64,"));
     assert!(html.contains("<th>Year</th>"));
     assert!(html.contains("<sup><a href=\"#note-1\""));
-    assert!(html.contains("line-height:2"));
+    assert!(
+        html.contains("line-height:2.3"),
+        "double spacing (Word's single is 1.15)"
+    );
 
     let md = String::from_utf8(out(Format::Markdown, "apa7")).expect("utf8");
     assert!(
@@ -659,21 +660,8 @@ fn web() -> Source {
     }
 }
 
-/// A PNG made with the `png` encoder: `color` is its colour type, `depth` 8 or 16.
-fn encode_png(w: u32, h: u32, color: png::ColorType, depth: png::BitDepth, data: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    {
-        let mut e = png::Encoder::new(&mut out, w, h);
-        e.set_color(color);
-        e.set_depth(depth);
-        let mut wr = e.write_header().expect("header");
-        wr.write_image_data(data).expect("data");
-    }
-    out
-}
-
 /// 40×20 RGBA: left half fully transparent red, right half opaque blue.
-fn alpha_png() -> Vec<u8> {
+fn alpha_pic() -> Picture {
     let mut d = Vec::new();
     for _y in 0..20 {
         for x in 0..40 {
@@ -684,34 +672,18 @@ fn alpha_png() -> Vec<u8> {
             });
         }
     }
-    encode_png(40, 20, png::ColorType::Rgba, png::BitDepth::Eight, &d)
+    Picture::new(40, 20, d).expect("picture")
 }
 
-/// 40×20 RGB at 16 bits per sample: solid green (0x0000, 0xC000, 0x0000).
-fn png16() -> Vec<u8> {
-    let mut d = Vec::new();
-    for _ in 0..40 * 20 {
-        d.extend_from_slice(&[0, 0, 0xC0, 0, 0, 0]);
-    }
-    encode_png(40, 20, png::ColorType::Rgb, png::BitDepth::Sixteen, &d)
+/// 40×20 solid green (what the child makes of a 16-bit green PNG).
+fn green_pic() -> Picture {
+    Picture::new(40, 20, [0, 0xC0, 0, 255].repeat(40 * 20)).expect("picture")
 }
 
 fn rich_assets() -> Assets {
     let mut a = Assets::new();
-    a.insert(
-        "alpha".into(),
-        Asset {
-            media_type: "image/png".into(),
-            bytes: alpha_png(),
-        },
-    );
-    a.insert(
-        "deep".into(),
-        Asset {
-            media_type: "image/png".into(),
-            bytes: png16(),
-        },
-    );
+    a.insert("alpha".into(), Asset::Picture(alpha_pic()));
+    a.insert("deep".into(), Asset::Picture(green_pic()));
     a
 }
 
@@ -813,8 +785,8 @@ fn pdf_embeds_fonts_so_unicode_prints_and_extracts() {
     assert!(!text.contains('\u{FFFD}'), "no replacement characters");
     // Bold and italic faces are embedded too, as subsets (far smaller than the four faces).
     let raw = String::from_utf8_lossy(&bytes);
-    for f in ["Regular", "Bold", "It"] {
-        assert!(raw.contains(&format!("+SourceSerif4-{f} ")), "{f}");
+    for f in ["Regular", "Bold", "Italic"] {
+        assert!(raw.contains(&format!("+LiberationSerif-{f} ")), "{f}");
     }
     assert!(
         bytes.len() < 200_000,
@@ -1012,7 +984,7 @@ fn running_heads_and_page_numbers_follow_the_style() {
     assert!(!docx_part(&apa, "word/document.xml").contains("<w:titlePg/>"));
 }
 
-fn docx_part(parts: &[(String, Vec<u8>)], name: &str) -> String {
+pub(crate) fn docx_part(parts: &[(String, Vec<u8>)], name: &str) -> String {
     String::from_utf8(
         parts
             .iter()
@@ -1066,7 +1038,7 @@ fn docx_lists_use_word_numbering_nested_and_restarting() {
     assert!(!doc.contains(">\u{2022}<"));
     // The nested numbered list starts at 3; the second numbered list starts again at 1.
     assert!(num.contains("<w:num w:numId=\"2\"><w:abstractNumId w:val=\"2\"/><w:lvlOverride w:ilvl=\"1\"><w:startOverride w:val=\"3\"/>"));
-    assert!(num.contains("<w:num w:numId=\"4\"><w:abstractNumId w:val=\"2\"/><w:lvlOverride w:ilvl=\"0\"><w:startOverride w:val=\"1\"/>"));
+    assert!(num.contains("<w:num w:numId=\"4\"><w:abstractNumId w:val=\"4\"/><w:lvlOverride w:ilvl=\"0\"><w:startOverride w:val=\"1\"/>"));
     assert!(num.contains("<w:num w:numId=\"1\"><w:abstractNumId w:val=\"1\"/>"));
     for (name, b) in &parts {
         if name.ends_with(".xml") || name.ends_with(".rels") {
@@ -1164,13 +1136,7 @@ fn figure_body(style: &str) -> Value {
 
 fn figure_assets() -> Assets {
     let mut a = Assets::new();
-    a.insert(
-        "evd_fig".into(),
-        Asset {
-            media_type: "image/png".into(),
-            bytes: png(),
-        },
-    );
+    a.insert("evd_fig".into(), Asset::Picture(pic()));
     a
 }
 
@@ -1243,6 +1209,100 @@ fn figure_captions_and_credits_export_with_their_marks_and_the_source_is_listed(
     let md = String::from_utf8(render_fig("apa7", Format::Markdown)).expect("utf8");
     assert!(md.contains("**Figure 1**"), "{md}");
     assert!(md.contains("*Note*. From *Machines and blame* (p. 45)"), "{md}");
+}
+
+#[test]
+fn the_instructor_report_is_one_pdf_with_the_record_fingerprint_on_every_page() {
+    let fp = "9f2c4be07a1d5e3386c1f0a2b4d6e8f00112233445566778899aabbccddeeff0";
+    let facts = ReportFacts {
+        project: "Security Studies".into(),
+        paper: "Who Decides?".into(),
+        made: "2026-12-01 10:00 UTC".into(),
+        fingerprint: fp.into(),
+        record_intact: true,
+    };
+    // Sections in the shape `domain::provreport::blocks_json` writes.
+    let section = |v: Value| -> Vec<ReportBlock> { serde_json::from_value(v).expect("blocks") };
+    let ai = section(json!([
+        { "type": "heading", "level": 1, "text": "Statement of AI use — Security Studies" },
+        { "type": "heading", "level": 2, "text": "Models" },
+        { "type": "table", "header": ["Model", "Version", "Runtime", "Sessions"], "rows": [["folio-tiny-test", "F32", "llama.cpp", "2"]] },
+        { "type": "bullets", "items": ["Sessions: 2", "Tokens in: not reported"] },
+        { "type": "paragraph", "text": "No AI-suggested text was recorded as incorporated into the paper." }
+    ]));
+    let process = section(json!([
+        { "type": "heading", "level": 1, "text": "How this project was made — Security Studies" },
+        { "type": "paragraph", "text": &"Active writing time was recorded in sessions. ".repeat(80) }
+    ]));
+    let cites = vec![
+        ReportBlock::Heading {
+            level: 1,
+            text: "Citation check: Who Decides?".into(),
+        },
+        ReportBlock::Paragraph {
+            text: "2 citations checked in APA 7.".into(),
+        },
+    ];
+    let bytes = instructor_pdf(
+        &body(),
+        &settings("apa7"),
+        &[source(), book()],
+        &assets(),
+        &facts,
+        &[cites, ai, process],
+    )
+    .expect("report");
+    let pages = read_pdf(&bytes);
+    assert!(
+        pages.len() >= 6,
+        "cover, paper pages, three sections: {}",
+        pages.len()
+    );
+    for (i, p) in pages.iter().enumerate() {
+        assert!(
+            p.text.contains(&format!("Folio record fingerprint: {fp}")),
+            "page {}: {}",
+            i + 1,
+            p.text
+        );
+        // Numbered throughout.
+        assert!(p.text.contains(&(i + 1).to_string()));
+    }
+    let text = all_text(&pages);
+    assert!(pages[0].text.contains("Instructor report") && pages[0].text.contains("Who Decides?"));
+    // (Words as read, whatever the line breaks.)
+    let cover = pages[0].text.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        cover.contains("is not a verdict on who wrote the paper"),
+        "{cover}"
+    );
+    assert!(cover.contains("checked out"));
+    // The paper as exported (its own title page, text, picture and references) …
+    let (paper_page, _) = find(&pages, "Introduction");
+    assert!(paper_page > 1);
+    assert!(text.contains("Responsibility for automated responses"));
+    assert_eq!(pages.iter().map(|p| p.images.len()).sum::<usize>(), 1);
+    // … then each section on its own pages, in order.
+    let (c, _) = find(&pages, "Citation check: Who Decides?");
+    let (a, _) = find(&pages, "Statement of AI use — Security");
+    let (h, _) = find(&pages, "How this project was made — Security");
+    assert!(paper_page < c && c < a && a < h, "{paper_page} {c} {a} {h}");
+    assert!(text.contains("folio-tiny-test") && text.contains("Tokens in: not reported"));
+    // The fingerprint line sits below the text, at the foot of the page.
+    let (_, r) = find(&pages[h - 1..], "Folio record fingerprint");
+    assert!(r.3 < 50.0, "{r:?}");
+    // A record that did not check out says so on the cover.
+    let broken = ReportFacts {
+        record_intact: false,
+        ..facts
+    };
+    let bytes = instructor_pdf(&body(), &settings("apa7"), &[source()], &assets(), &broken, &[]).expect("r");
+    let cover = read_pdf(&bytes)[0]
+        .text
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(cover.contains("did NOT check out"), "{cover}");
 }
 
 mod mathcode;

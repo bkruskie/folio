@@ -30,6 +30,7 @@
     "allow-test-model-role",
     "allow-code-run",
     "allow-choose-lake-project",
+    "allow-writing-check",
     "core:event:allow-listen",
     "core:event:allow-unlisten"
   ]

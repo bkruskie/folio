@@ -1,0 +1,49 @@
+/* The writing check. Underlines use token colours AND a different line style per kind, so the
+   kind never depends on colour alone (wavy, double, solid, dotted, dashed, thick dashed). The
+   paper is a light island, so the light token values apply there in both themes. */
+.fo-wc { text-decoration-line: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; text-decoration-skip-ink: none; cursor: pointer; }
+.fo-wc-spelling { text-decoration-color: var(--fo-danger); text-decoration-style: wavy; }
+.fo-wc-grammar { text-decoration-color: var(--fo-warn); text-decoration-style: double; }
+.fo-wc-punctuation { text-decoration-color: var(--fo-warn); text-decoration-style: solid; }
+.fo-wc-style { text-decoration-color: var(--fo-accent); text-decoration-style: dotted; text-decoration-thickness: 3px; }
+.fo-wc-consistency { text-decoration-color: var(--fo-info); text-decoration-style: dashed; }
+.fo-wc-evidence { text-decoration-color: var(--fo-ok); text-decoration-style: dashed; text-decoration-thickness: 3px; }
+.fo-wc-readability { text-decoration-color: var(--fo-muted); text-decoration-style: dotted; text-decoration-thickness: 1px; }
+.fo-wc-active { background: var(--fo-highlight); }
+
+.fo-wc-panel { display: flex; flex-direction: column; gap: 8px; }
+.fo-wc-head { display: flex; align-items: center; gap: 8px; }
+.fo-wc-note { margin: 0; font-size: .9em; }
+.fo-wc-notice { margin: 0; padding: 6px 8px; background: var(--fo-info-bg); color: var(--fo-info); border-radius: var(--fo-radius-md); }
+.fo-wc-filters { display: flex; flex-wrap: wrap; gap: 4px; }
+.fo-wc-filters button { background: var(--fo-paper); color: var(--fo-ink); border: 1px solid var(--fo-field-line); border-radius: var(--fo-radius-pill); padding: 2px 9px; font-size: .9em; }
+.fo-wc-filters button[aria-pressed="true"] { background: var(--fo-info-bg); color: var(--fo-info); border-color: var(--fo-accent); }
+.fo-wc-swatch { font-family: var(--fo-font-serif); font-size: .85em; margin-right: 4px; color: var(--fo-ink); text-decoration-line: underline; text-decoration-thickness: 2px; text-underline-offset: 2px; }
+.fo-wc-para { padding: 6px 8px; background: var(--fo-sunken); border-radius: var(--fo-radius-md); }
+.fo-wc-para p { margin: 2px 0 0; }
+.fo-wc-list { list-style: none; margin: 0; padding: 0; }
+.fo-wc-item { border-bottom: 1px solid var(--fo-line-faint); }
+.fo-wc-item[data-open="true"] { background: var(--fo-paper); }
+.fo-wc-summary { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; text-align: left; background: none; border: 0; padding: 8px 4px; color: var(--fo-ink); font: inherit; cursor: pointer; }
+.fo-wc-cat { font-size: .8em; font-weight: 600; color: var(--fo-ink-soft); text-transform: uppercase; letter-spacing: .03em; }
+.fo-wc-msg { color: var(--fo-ink); }
+.fo-wc-detail { padding: 0 4px 10px; }
+.fo-wc-detail p { margin: 4px 0; }
+.fo-wc-why { color: var(--fo-ink-soft); }
+.fo-wc-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.fo-wc-actions button { background: var(--fo-paper); color: var(--fo-ink); border: 1px solid var(--fo-field-line); border-radius: var(--fo-radius-md); padding: 3px 9px; }
+.fo-wc-actions button.fo-primary { background: var(--fo-accent); color: var(--fo-accent-ink); border-color: var(--fo-accent); }
+.fo-wc-settings { display: flex; flex-direction: column; gap: 6px; padding: 8px; background: var(--fo-sunken); border-radius: var(--fo-radius-md); }
+.fo-wc-settings select { font: inherit; padding: 3px 6px; border: 1px solid var(--fo-field-line); border-radius: var(--fo-radius-md); background: var(--fo-paper); color: var(--fo-ink); }
+.fo-wc-rules { border: 0; margin: 0; padding: 0; max-height: 240px; overflow: auto; }
+.fo-wc-rule { display: flex; gap: 6px; align-items: flex-start; padding: 2px 0; }
+.fo-wc-words { list-style: none; margin: 0; padding: 0; }
+.fo-wc-legend ul { list-style: none; margin: 6px 0; padding: 0; }
+.fo-wc-legend summary { cursor: pointer; color: var(--fo-ink-soft); }
+
+/* Writing summary in Project insights. */
+.fo-ws { display: flex; flex-direction: column; gap: 8px; }
+.fo-ws table { border-collapse: collapse; width: 100%; }
+.fo-ws th, .fo-ws td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--fo-line-faint); color: var(--fo-ink); }
+.fo-ws th { color: var(--fo-ink-soft); font-weight: 600; }
+.fo-ws-bar { display: inline-block; height: 8px; background: var(--fo-accent); border-radius: var(--fo-radius-sm); vertical-align: middle; margin-right: 6px; }

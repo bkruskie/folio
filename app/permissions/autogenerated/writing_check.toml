@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-writing-check"
+description = "Enables the writing_check command without any pre-configured scope."
+commands.allow = ["writing_check"]
+
+[[permission]]
+identifier = "deny-writing-check"
+description = "Denies the writing_check command without any pre-configured scope."
+commands.deny = ["writing_check"]

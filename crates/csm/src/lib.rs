@@ -17,8 +17,10 @@ pub mod envelope;
 pub mod error;
 pub mod fileintel;
 pub mod id;
+pub mod layout;
 pub mod maps;
 pub mod model;
+pub mod originality;
 pub mod package;
 pub mod project;
 pub mod provenance;
@@ -28,10 +30,11 @@ pub mod search;
 pub mod settings;
 pub mod task;
 pub mod vision;
+pub mod writing;
 
 pub use annotations::{
-    AddHighlight, AddSourceNote, HighlightColour, HighlightToEvidence, HighlightView, RecolourHighlight,
-    RemoveAnnotation, SourceAnnotations, SourceNoteView,
+    AddHighlight, AddSourceNote, EditSourceNote, HighlightColour, HighlightToEvidence, HighlightView,
+    NoteEarlier, RecolourHighlight, RemoveAnnotation, SourceAnnotations, SourceNoteView,
 };
 pub use asset::{AssetSummary, AssetText, ExtractionState, Retention, TextLocator, TextSegment};
 pub use assistant::{
@@ -66,6 +69,10 @@ pub use model::{
     ModelListing, ModelPlacement, ModelSummary, RegisterModel, RuntimeBuild, RuntimeState, RuntimeStatus,
     SetModelAppearance,
 };
+pub use originality::{
+    Arrival, CategoryCount, CorpusSummary, MarkedPiece, MatchJudgement, MatchKind, MatchPlace, MeaningMatch,
+    MeaningReport, OriginalityFlag, OriginalityMatch, OriginalityReport, Similarity, SourceTally, WordMark,
+};
 pub use package::{BackupEntry, BackupSettings, NetworkStatus, PackageInfo, SetBackupSettings, SetNetwork};
 pub use project::{
     ActivityEntry, CreateProject, DeleteProject, DeletedProjectBackup, ProjectActivity, ProjectStatus,
@@ -80,10 +87,11 @@ pub use provenance::{
 };
 pub use research::{
     AddObservation, Author, Basis, CaptureEvidence, ClaimKind, ClaimLinkView, ClaimRelation, ClaimStanding,
-    ClaimView, CreateClaim, CreateSource, DecideEvidence, DecideLink, DetectedFields, DetectedValue,
-    EvidenceAuthor, EvidenceKind, EvidenceState, EvidenceView, FieldOrigin, FieldState, FileDetection,
-    LinkClaim, LinkTarget, ProposeEvidence, QuoteCheck, ReferencePreview, SetKind, SourceFields, SourceKind,
-    SourceView, SuggestKind, UpdateSource, VerifyFields,
+    ClaimView, CreateClaim, CreateSource, DecideEvidence, DecideLink, DetectConfidence, DetectConflict,
+    DetectedFields, DetectedReference, DetectedValue, EvidenceAuthor, EvidenceKind, EvidenceState,
+    EvidenceView, FieldChange, FieldOrigin, FieldState, FileDetection, FromReference, LinkClaim, LinkTarget,
+    ProposeEvidence, QuoteCheck, ReferencePreview, SetKind, SourceChange, SourceFields, SourceKind,
+    SourceView, SuggestKind, UpdateSource, VerifyFields, WithdrawLink, WithdrawnLinkView,
 };
 pub use search::{SearchHit, SearchResults, MATCH_END, MATCH_START};
 pub use settings::{AppearanceSettings, MotionPreference, SetAppearance, ThemePreference};
@@ -91,6 +99,12 @@ pub use task::{ResourceClass, TaskState, TaskSummary};
 pub use vision::{
     AssetVisual, CaptureFigure, ConfirmNumber, DescribeFigure, FigureArea, FigureView, ImageFacts,
     ModelReading, ReadFigure, TextOrigin, VisibleText,
+};
+pub use writing::{
+    IgnoreWritingIssue, ParagraphStats, RecordWritingCheck, SetWritingDialect, SetWritingRule,
+    WritingBlockKind, WritingCategory, WritingCategoryCount, WritingCheckPoint, WritingCheckRequest,
+    WritingDialect, WritingIssue, WritingReport, WritingRuleCount, WritingRuleInfo, WritingRuleOff,
+    WritingSegment, WritingSettingsView, WritingSeverity, WritingSummary, WritingWord,
 };
 
 /// Milliseconds since the Unix epoch. Used for every timestamp crossing the boundary.

@@ -9,6 +9,7 @@
 import { Extension, Node, mergeAttributes, type Editor } from "@tiptap/core";
 import { Fragment, Slice, type Node as PMNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, type EditorState, type Transaction } from "@tiptap/pm/state";
+import { AddMarkStep, AttrStep, RemoveMarkStep } from "@tiptap/pm/transform";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import type { ChangeOrigin } from "../../contracts/ChangeOrigin";
 import type { SegmentOriginReport } from "../../contracts/SegmentOriginReport";
@@ -18,6 +19,9 @@ import { newId } from "../../data/ids.ts";
 export const BLOCK_TYPES = [
   "paragraph", "heading", "bulletList", "orderedList", "listItem", "blockquote",
   "table", "tableRow", "tableHeader", "tableCell", "pageBreak", "image", "caption",
+  // Layout (ADR-0047).
+  "horizontalRule", "sectionBreak", "tableOfContents",
+  // Equations, code and computed outputs (ADR-0049).
   "mathBlock", "codeBlock", "computedOutput",
 ];
 const IDS_META = "folioIds";
@@ -116,7 +120,7 @@ export function touchedSegments(tr: Transaction, doc: PMNode): string[] {
       const from = Math.min(rest.map(ns, -1), doc.content.size);
       const to = Math.min(Math.max(rest.map(ne, 1), from + 1), doc.content.size);
       doc.nodesBetween(from, to, (n) => {
-        // Display equations and computed outputs are followed like text (ADR-0045).
+        // Display equations and computed outputs are followed like text (ADR-0049).
         if ((n.isTextblock || n.type.name === "mathBlock" || n.type.name === "computedOutput") && n.attrs.segmentId) {
           out.add(n.attrs.segmentId as string);
         }
@@ -145,6 +149,9 @@ export const OriginTracker = Extension.create<object, TrackerStorage>({
     })];
   },
   onTransaction({ transaction: tr }) {
+    // Formatting is not authorship: a change of marks or settings only is not reported (the core
+    // records it as formatting).
+    if (isFormatting(tr)) return;
     if (!tr.docChanged || tr.getMeta(IDS_META) || tr.getMeta("history$") || tr.getMeta(UNREPORTED_META)) return;
     const ui = tr.getMeta("uiEvent") as string | undefined;
     let origin: ChangeOrigin | null = (tr.getMeta(ORIGIN_META) as ChangeOrigin | undefined) ?? null;
@@ -155,6 +162,11 @@ export const OriginTracker = Extension.create<object, TrackerStorage>({
     for (const seg of touchedSegments(tr, this.editor.state.doc)) recordOrigin(this.storage.pending, seg, origin);
   },
 });
+
+/** A transaction that only changes how text looks (marks, attributes), not the words. */
+export function isFormatting(tr: Transaction): boolean {
+  return tr.steps.length > 0 && tr.steps.every((s) => s instanceof AddMarkStep || s instanceof RemoveMarkStep || s instanceof AttrStep);
+}
 
 export function recordOrigin(pending: Map<string, ChangeOrigin[]>, seg: string, o: ChangeOrigin) {
   const list = pending.get(seg) ?? [];

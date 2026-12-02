@@ -106,6 +106,10 @@ pub struct Extracted {
     /// A PDF's document properties (title, author) as the file states them.
     #[serde(default)]
     pub doc_meta: Option<crate::sourcedetails::DocMeta>,
+    /// Source details read from the file (with clues from its first page), when the extractor
+    /// detects them. `None` leaves the file to be looked at later.
+    #[serde(default)]
+    pub details: Option<crate::sourcedetails::FileDetails>,
 }
 
 /// How text is extracted from a stored blob. The app runs a sandboxed child process; tests may
@@ -421,7 +425,7 @@ fn import_job(ctx: &JobCtx<'_>, input: &Value) -> Result<Value, JobFailure> {
         return Err(fail("This file is larger than 256 MB, the import limit."));
     }
     let media_type = media_type_for(&path).ok_or_else(|| {
-        fail("Only .txt, .md, .json, .pdf, .png, .jpg and .webp files can be imported for now.")
+        fail("Only .txt, .md, .json, .pdf, .png, .jpg, .webp, .html, .docx, .pptx, .xlsx, .epub, .bib and .ris files can be imported for now.")
     })?;
     if crate::vision::is_image(media_type) && meta.len() > crate::vision::MAX_IMAGE_BYTES {
         return Err(fail("This picture is larger than 64 MB, the limit for pictures."));
@@ -640,6 +644,13 @@ fn store_text(
         crate::vision::store_visual(conn, id, x.text_origin, x.image.as_ref(), &x.figures, x.pages)?;
         crate::annotations::store_ocr_pages(conn, id, &x.ocr_pages)?;
         crate::sourcedetails::store_doc_meta(conn, id, x.doc_meta.as_ref())?;
+        match (&x.details, &x.doc_meta) {
+            (Some(d), _) => crate::sourcedetails::store_details(conn, id, d)?,
+            (None, Some(m)) => {
+                crate::sourcedetails::store_values(conn, id, &crate::sourcedetails::details_from_doc_meta(m))?
+            }
+            (None, None) => {}
+        }
         set_extraction(conn, &Actor::System, corr, id, ExtractionState::Extracted, None)?;
         Ok::<_, AssetError>(())
     })();
@@ -740,6 +751,13 @@ pub fn media_type_for(path: &Path) -> Option<&'static str> {
         "png" => Some("image/png"),
         "jpg" | "jpeg" => Some("image/jpeg"),
         "webp" => Some("image/webp"),
+        "html" | "htm" | "xhtml" => Some("text/html"),
+        "bib" | "bibtex" => Some("application/x-bibtex"),
+        "ris" => Some("application/x-research-info-systems"),
+        "docx" => Some("application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+        "pptx" => Some("application/vnd.openxmlformats-officedocument.presentationml.presentation"),
+        "xlsx" => Some("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+        "epub" => Some("application/epub+zip"),
         _ => None,
     }
 }
@@ -779,6 +797,16 @@ impl Check {
                 len: 12,
                 ok: |h| &h[..4] == b"RIFF" && &h[8..12] == b"WEBP",
                 msg: "This file is named .webp but is not a WebP picture.",
+            },
+            // Word, PowerPoint, Excel and EPUB are ZIP containers; their parts are read only in
+            // the limited extractor child.
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            | "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+            | "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            | "application/epub+zip" => Check::Magic {
+                len: 4,
+                ok: |h| h == b"PK\x03\x04",
+                msg: "This file's name says it is a Word, PowerPoint, Excel or EPUB file, but it is not one.",
             },
             _ => Check::Utf8,
         }

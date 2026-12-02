@@ -12,3 +12,11 @@
 .fo-role-test dl { display: grid; grid-template-columns: max-content 1fr; gap: 2px 10px; margin: 0; }
 .fo-role-test dt { color: var(--fo-muted); }
 .fo-role-test dd { margin: 0; color: var(--fo-ink); }
+
+/* Model readiness (models.doctor). */
+.fo-doctor { margin-bottom: 8px; }
+.fo-doctor-summary { margin: 4px 0; color: var(--fo-ink); font-weight: 600; }
+.fo-doctor ul { margin: 2px 0 6px; padding-left: 18px; }
+.fo-doctor-checks { margin: 4px 0; }
+.fo-doctor-checks dt { margin-top: 4px; color: var(--fo-ink); }
+.fo-doctor-checks dd { margin: 0 0 0 4px; color: var(--fo-ink-soft); }

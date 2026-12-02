@@ -42,6 +42,7 @@ fn main() {
             "test_model_role",
             "code_run",
             "choose_lake_project",
+            "writing_check",
         ]),
     ))
     .expect("tauri build script");
