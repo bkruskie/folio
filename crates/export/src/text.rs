@@ -35,7 +35,7 @@ pub fn plain(doc: &Doc) -> String {
                     .iter()
                     .map(|r| {
                         r.iter()
-                            .map(|c| plain_runs(c).replace('\n', " "))
+                            .map(|c| plain_runs(&c.runs).replace('\n', " "))
                             .collect::<Vec<_>>()
                             .join("\t")
                     })
@@ -47,6 +47,20 @@ pub fn plain(doc: &Doc) -> String {
                 if alt.is_empty() { "no description" } else { alt }
             )),
             Block::PageBreak => out.push("\u{000C}".into()),
+            Block::Rule => out.push("* * *".into()),
+            Block::SectionBreak(_) => {}
+            Block::Toc(t) => {
+                let mut l: Vec<String> = t.title.iter().cloned().collect();
+                for e in &t.entries {
+                    l.push(format!(
+                        "{}{}  {}",
+                        "    ".repeat(e.level.saturating_sub(1) as usize),
+                        e.text,
+                        e.page
+                    ));
+                }
+                out.push(l.join("\n"));
+            }
         }
     }
     if !doc.notes.is_empty() {
@@ -94,6 +108,10 @@ fn md_runs(runs: &[Run]) -> String {
             s.push_str(&core);
             continue;
         }
+        if let Some(a) = &r.anchor {
+            s.push_str(&format!("[{}](#{a})", md_escape(&r.text)));
+            continue;
+        }
         // Keep surrounding spaces outside the markers.
         let t = md_escape(&r.text);
         let lead = t.len() - t.trim_start().len();
@@ -109,6 +127,14 @@ fn md_runs(runs: &[Run]) -> String {
             }
             if r.underline {
                 m = format!("<u>{m}</u>");
+            }
+            if r.strike {
+                m = format!("~~{m}~~");
+            }
+            match r.vert {
+                crate::model::Vert::Super => m = format!("<sup>{m}</sup>"),
+                crate::model::Vert::Sub => m = format!("<sub>{m}</sub>"),
+                crate::model::Vert::Base => {}
             }
         }
         s.push_str(&t[..lead]);
@@ -128,12 +154,14 @@ pub fn markdown(doc: &Doc) -> String {
                 let pad = "    ".repeat(p.indent.saturating_sub(1) as usize);
                 out.push(match &p.kind {
                     PKind::Heading(l) => {
-                        format!("{} {}", "#".repeat(*l as usize + 1), md_runs(&strip(&p.runs)))
+                        format!(
+                            "{} {}",
+                            "#".repeat((*l as usize + 1).min(6)),
+                            md_runs(&strip(&p.runs))
+                        )
                     }
                     PKind::RefHeading => format!("## {}", md_runs(&strip(&p.runs))),
-                    PKind::Front
-                        if p.runs.iter().any(|r| r.bold) && out.iter().all(|s| s.trim().is_empty()) =>
-                    {
+                    PKind::Front if p.style == "title" && out.iter().all(|s| s.trim().is_empty()) => {
                         format!("# {}", md_runs(&strip(&p.runs)))
                     }
                     PKind::ListItem(m) if !m.ordered => format!("{pad}- {t}"),
@@ -147,11 +175,12 @@ pub fn markdown(doc: &Doc) -> String {
             }
             Block::Table(t) => {
                 let cols = t.rows.iter().map(Vec::len).max().unwrap_or(0);
+                // (Spanning cells are written once; Markdown tables have no spans.)
                 let mut lines = Vec::new();
                 for (i, r) in t.rows.iter().enumerate() {
                     let mut cells: Vec<String> = r
                         .iter()
-                        .map(|c| md_runs(c).replace("  \n", " ").replace('|', "\\|"))
+                        .map(|c| md_runs(&c.runs).replace("  \n", " ").replace('|', "\\|"))
                         .collect();
                     cells.resize(cols, String::new());
                     lines.push(format!("| {} |", cells.join(" | ")));
@@ -162,7 +191,24 @@ pub fn markdown(doc: &Doc) -> String {
                 out.push(lines.join("\n"));
             }
             Block::Image { asset_id, alt } => out.push(format!("![{}](assets/{asset_id})", md_escape(alt))),
-            Block::PageBreak => {}
+            Block::PageBreak | Block::SectionBreak(_) => {}
+            Block::Rule => out.push("---".into()),
+            Block::Toc(t) => {
+                let mut l: Vec<String> = t
+                    .title
+                    .iter()
+                    .map(|x| format!("**{}**\n", md_escape(x)))
+                    .collect();
+                for e in &t.entries {
+                    l.push(format!(
+                        "{}- [{}](#{})",
+                        "  ".repeat(e.level.saturating_sub(1) as usize),
+                        md_escape(&e.text),
+                        e.target
+                    ));
+                }
+                out.push(l.join("\n"));
+            }
         }
     }
     // Drop empty paragraphs (title-page spacing).

@@ -124,7 +124,7 @@ fn out(fmt: Format, style: &str) -> Vec<u8> {
     render(&body(), &settings(style), &[source(), book()], &assets(), fmt).expect("render")
 }
 
-fn pdfium() -> PathBuf {
+pub(crate) fn pdfium() -> PathBuf {
     if let Some(p) = std::env::var_os("FOLIO_PDFIUM") {
         return PathBuf::from(p);
     }
@@ -245,7 +245,7 @@ fn docx_unzips_to_valid_parts_with_apa_layout() {
 }
 
 /// Tags open and close in order (a light well-formedness check without an XML crate).
-fn assert_balanced(name: &str, xml: &str) {
+pub(crate) fn assert_balanced(name: &str, xml: &str) {
     let mut stack: Vec<String> = Vec::new();
     let mut rest = xml;
     while let Some(i) = rest.find('<') {
@@ -267,7 +267,7 @@ fn assert_balanced(name: &str, xml: &str) {
 }
 
 /// PDFium, bound once for the test process (pdfium-render allows one binding per process).
-fn pdfium_lib() -> std::sync::MutexGuard<'static, Pdfium> {
+pub(crate) fn pdfium_lib() -> std::sync::MutexGuard<'static, Pdfium> {
     static P: std::sync::OnceLock<std::sync::Mutex<Pdfium>> = std::sync::OnceLock::new();
     P.get_or_init(|| {
         let lib = pdfium();
@@ -279,7 +279,7 @@ fn pdfium_lib() -> std::sync::MutexGuard<'static, Pdfium> {
 }
 
 /// A rectangle in PDF points: left, bottom, right, top.
-type Rect = (f32, f32, f32, f32);
+pub(crate) type Rect = (f32, f32, f32, f32);
 
 fn rect(r: &PdfRect) -> Rect {
     (r.left().value, r.bottom().value, r.right().value, r.top().value)
@@ -287,17 +287,17 @@ fn rect(r: &PdfRect) -> Rect {
 
 /// One page as PDFium reads it.
 #[derive(Debug, Default)]
-struct ReadPage {
-    text: String,
+pub(crate) struct ReadPage {
+    pub(crate) text: String,
     /// Text segments (runs of characters on one line) with their bounds.
-    segments: Vec<(String, Rect)>,
+    pub(crate) segments: Vec<(String, Rect)>,
     /// Link annotations: address and rectangle.
-    links: Vec<(String, Rect)>,
+    pub(crate) links: Vec<(String, Rect)>,
     /// Image objects' bounds.
-    images: Vec<Rect>,
+    pub(crate) images: Vec<Rect>,
 }
 
-fn read_pdf(bytes: &[u8]) -> Vec<ReadPage> {
+pub(crate) fn read_pdf(bytes: &[u8]) -> Vec<ReadPage> {
     let p = pdfium_lib();
     let doc = p.load_pdf_from_byte_slice(bytes, None).expect("PDFium opens it");
     let mut out = Vec::new();
@@ -345,7 +345,7 @@ fn render_page(bytes: &[u8], page: i32) -> (u32, u32, Vec<u8>) {
 }
 
 /// The 1-based page and the bounds of the first segment containing `w`.
-fn find(pages: &[ReadPage], w: &str) -> (usize, Rect) {
+pub(crate) fn find(pages: &[ReadPage], w: &str) -> (usize, Rect) {
     for (i, p) in pages.iter().enumerate() {
         if let Some((_, r)) = p.segments.iter().find(|(t, _)| t.contains(w)) {
             return (i + 1, *r);
@@ -357,7 +357,7 @@ fn find(pages: &[ReadPage], w: &str) -> (usize, Rect) {
     );
 }
 
-fn all_text(pages: &[ReadPage]) -> String {
+pub(crate) fn all_text(pages: &[ReadPage]) -> String {
     pages
         .iter()
         .map(|p| p.text.as_str())
@@ -433,7 +433,7 @@ fn pdf_reads_back_with_pdfium_words_and_page_numbers() {
     // Fonts are embedded (subsetted TrueType with a Unicode map), never the standard 14.
     let raw = String::from_utf8_lossy(&bytes);
     assert!(raw.contains("/CIDFontType2") && raw.contains("/FontFile2") && raw.contains("/ToUnicode"));
-    assert!(raw.contains("+SourceSerif4-Regular") && raw.contains("+SourceSerif4-Bold"));
+    assert!(raw.contains("+LiberationSerif-Regular") && raw.contains("+LiberationSerif-Bold"));
     assert!(!raw.contains("/Times-Roman") && !raw.contains("/Type1"));
     assert_eq!(bytes, out(Format::Pdf, "apa7"), "reproducible");
 }
@@ -478,13 +478,18 @@ fn html_markdown_and_text_carry_the_same_paper() {
     let html = String::from_utf8(out(Format::Html, "apa7")).expect("utf8");
     assert!(html.starts_with("<!DOCTYPE html>"));
     assert!(
-        html.contains("<p class=\"ref\">Abbott, B. (2019). <em>Machines and blame</em>. Harbor Press.</p>"),
+        html.contains(
+            "<p class=\"s-references\">Abbott, B. (2019). <em>Machines and blame</em>. Harbor Press.</p>"
+        ),
         "{html}"
     );
     assert!(html.contains("data:image/png;base64,"));
     assert!(html.contains("<th>Year</th>"));
     assert!(html.contains("<sup><a href=\"#note-1\""));
-    assert!(html.contains("line-height:2"));
+    assert!(
+        html.contains("line-height:2.3"),
+        "double spacing (Word's single is 1.15)"
+    );
 
     let md = String::from_utf8(out(Format::Markdown, "apa7")).expect("utf8");
     assert!(
@@ -780,8 +785,8 @@ fn pdf_embeds_fonts_so_unicode_prints_and_extracts() {
     assert!(!text.contains('\u{FFFD}'), "no replacement characters");
     // Bold and italic faces are embedded too, as subsets (far smaller than the four faces).
     let raw = String::from_utf8_lossy(&bytes);
-    for f in ["Regular", "Bold", "It"] {
-        assert!(raw.contains(&format!("+SourceSerif4-{f} ")), "{f}");
+    for f in ["Regular", "Bold", "Italic"] {
+        assert!(raw.contains(&format!("+LiberationSerif-{f} ")), "{f}");
     }
     assert!(
         bytes.len() < 200_000,
@@ -979,7 +984,7 @@ fn running_heads_and_page_numbers_follow_the_style() {
     assert!(!docx_part(&apa, "word/document.xml").contains("<w:titlePg/>"));
 }
 
-fn docx_part(parts: &[(String, Vec<u8>)], name: &str) -> String {
+pub(crate) fn docx_part(parts: &[(String, Vec<u8>)], name: &str) -> String {
     String::from_utf8(
         parts
             .iter()
@@ -1033,7 +1038,7 @@ fn docx_lists_use_word_numbering_nested_and_restarting() {
     assert!(!doc.contains(">\u{2022}<"));
     // The nested numbered list starts at 3; the second numbered list starts again at 1.
     assert!(num.contains("<w:num w:numId=\"2\"><w:abstractNumId w:val=\"2\"/><w:lvlOverride w:ilvl=\"1\"><w:startOverride w:val=\"3\"/>"));
-    assert!(num.contains("<w:num w:numId=\"4\"><w:abstractNumId w:val=\"2\"/><w:lvlOverride w:ilvl=\"0\"><w:startOverride w:val=\"1\"/>"));
+    assert!(num.contains("<w:num w:numId=\"4\"><w:abstractNumId w:val=\"4\"/><w:lvlOverride w:ilvl=\"0\"><w:startOverride w:val=\"1\"/>"));
     assert!(num.contains("<w:num w:numId=\"1\"><w:abstractNumId w:val=\"1\"/>"));
     for (name, b) in &parts {
         if name.ends_with(".xml") || name.ends_with(".rels") {
@@ -1265,8 +1270,13 @@ fn the_instructor_report_is_one_pdf_with_the_record_fingerprint_on_every_page() 
     }
     let text = all_text(&pages);
     assert!(pages[0].text.contains("Instructor report") && pages[0].text.contains("Who Decides?"));
-    assert!(pages[0].text.contains("is not a verdict on who wrote the paper"));
-    assert!(pages[0].text.contains("checked out"));
+    // (Words as read, whatever the line breaks.)
+    let cover = pages[0].text.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        cover.contains("is not a verdict on who wrote the paper"),
+        "{cover}"
+    );
+    assert!(cover.contains("checked out"));
     // The paper as exported (its own title page, text, picture and references) …
     let (paper_page, _) = find(&pages, "Introduction");
     assert!(paper_page > 1);
@@ -1287,5 +1297,10 @@ fn the_instructor_report_is_one_pdf_with_the_record_fingerprint_on_every_page() 
         ..facts
     };
     let bytes = instructor_pdf(&body(), &settings("apa7"), &[source()], &assets(), &broken, &[]).expect("r");
-    assert!(read_pdf(&bytes)[0].text.contains("did NOT check out"));
+    let cover = read_pdf(&bytes)[0]
+        .text
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(cover.contains("did NOT check out"), "{cover}");
 }

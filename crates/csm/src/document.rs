@@ -25,7 +25,7 @@ pub enum DocumentStyle {
 }
 
 /// Document settings: style and title-page fields. Empty fields stay empty (never invented).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 #[ts(export)]
 pub struct DocumentSettings {
@@ -43,6 +43,10 @@ pub struct DocumentSettings {
     pub date: String,
     #[serde(default)]
     pub running_head: Option<String>,
+    /// Page setup and named styles (ADR-0047); absent on papers that never changed them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub layout: Option<crate::layout::PaperLayout>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -81,7 +85,7 @@ pub struct DocumentView {
 }
 
 /// `document.create` (student).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 #[ts(export)]
 pub struct CreateDocument {
@@ -99,7 +103,7 @@ pub struct RenameDocument {
 }
 
 /// `document.settings.set` (student; target: the document and the revision you saw).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 #[ts(export)]
 pub struct SetDocumentSettings {

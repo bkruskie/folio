@@ -30,6 +30,7 @@ pub mod comments;
 pub mod compare;
 pub mod documents;
 pub mod fileintel;
+pub mod layout;
 pub mod learning;
 pub mod maps;
 pub mod migrations;

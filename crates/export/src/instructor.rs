@@ -7,7 +7,7 @@
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::model::{self, Align, Block, ListMark, PKind, Para, Run, Table};
+use crate::model::{self, Block, Borders, Cell, ListMark, PKind, Para, Run, Table, TextAlign, VAlign};
 use crate::{pdf, Assets, ExportError, Settings, Source};
 
 /// One block of a report section (the shape `domain::provreport::blocks_json` writes).
@@ -44,61 +44,80 @@ pub struct ReportFacts {
 }
 
 fn plain(text: &str) -> Block {
-    Block::P(Para {
-        kind: PKind::Plain,
-        align: Align::Left,
-        indent: 0,
-        runs: vec![Run::plain(text)],
-    })
+    let mut p = Para::new(PKind::Plain, "normal", vec![Run::plain(text)]);
+    p.fmt.first = Some(0);
+    Block::P(p)
 }
 
 fn front(text: &str, bold: bool) -> Block {
-    Block::P(Para {
-        kind: PKind::Front,
-        align: Align::Center,
-        indent: 0,
-        runs: vec![Run {
+    let mut p = Para::new(
+        PKind::Front,
+        "normal",
+        vec![Run {
             text: text.into(),
             bold,
             ..Default::default()
         }],
-    })
+    );
+    p.fmt.first = Some(0);
+    p.fmt.align = Some(TextAlign::Center);
+    Block::P(p)
 }
 
 /// Report blocks to layout blocks; `list` numbers each bullet list apart.
 fn layout(blocks: &[ReportBlock], list: &mut u32, out: &mut Vec<Block>) {
     for b in blocks {
         match b {
-            ReportBlock::Heading { level, text } => out.push(Block::P(Para {
-                kind: PKind::Heading((*level).clamp(1, 3)),
-                align: if *level == 1 { Align::Center } else { Align::Left },
-                indent: 0,
-                runs: vec![Run {
-                    text: text.clone(),
-                    bold: true,
-                    ..Default::default()
-                }],
-            })),
+            ReportBlock::Heading { level, text } => {
+                let level = (*level).clamp(1, 3);
+                let mut p = Para::new(
+                    PKind::Heading(level),
+                    &format!("heading{level}"),
+                    vec![Run {
+                        text: text.clone(),
+                        bold: true,
+                        ..Default::default()
+                    }],
+                );
+                p.fmt.align = Some(if level == 1 {
+                    TextAlign::Center
+                } else {
+                    TextAlign::Left
+                });
+                out.push(Block::P(p));
+            }
             ReportBlock::Paragraph { text } => out.push(plain(text)),
             ReportBlock::Bullets { items } => {
                 *list += 1;
                 for it in items {
-                    out.push(Block::P(Para {
-                        kind: PKind::ListItem(ListMark {
+                    let mut p = Para::new(
+                        PKind::ListItem(ListMark {
                             marker: "\u{2022}".into(),
                             list: *list,
                             ordered: false,
                             level: 0,
                             start: 1,
+                            style: "disc".into(),
                         }),
-                        align: Align::Left,
-                        indent: 1,
-                        runs: vec![Run::plain(it)],
-                    }));
+                        "normal",
+                        vec![Run::plain(it)],
+                    );
+                    p.indent = 1;
+                    p.fmt.left = Some(720);
+                    p.fmt.first = Some(-360);
+                    out.push(Block::P(p));
                 }
             }
             ReportBlock::Table { header, rows } => {
-                let cell = |t: &String| vec![Run::plain(t)];
+                let cell = |t: &String| Cell {
+                    runs: vec![Run::plain(t)],
+                    colspan: 1,
+                    rowspan: 1,
+                    align: TextAlign::Left,
+                    valign: VAlign::Top,
+                    shade: None,
+                    header: false,
+                };
                 let mut all = vec![header.iter().map(cell).collect::<Vec<_>>()];
                 all.extend(rows.iter().map(|r| r.iter().map(cell).collect()));
                 let mut head = vec![false; all.len()];
@@ -106,6 +125,11 @@ fn layout(blocks: &[ReportBlock], list: &mut u32, out: &mut Vec<Block>) {
                 out.push(Block::Table(Table {
                     rows: all,
                     header: head,
+                    widths: Vec::new(),
+                    borders: Borders::Academic,
+                    border_color: [0, 0, 0],
+                    repeat_header: true,
+                    seg: None,
                 }));
             }
         }
@@ -130,12 +154,7 @@ pub fn instructor_pdf(
         front(&facts.paper, false),
         front(&facts.project, false),
         front(&format!("Made by Folio on {}", facts.made), false),
-        Block::P(Para {
-            kind: PKind::Front,
-            align: Align::Center,
-            indent: 0,
-            runs: vec![],
-        }),
+        front("", false),
     ];
     let contents = [
         "1. The paper, as exported".to_string(),

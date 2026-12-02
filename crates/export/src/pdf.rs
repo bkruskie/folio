@@ -1,63 +1,75 @@
-//! PDF written by hand: Letter pages, one-inch margins, double-spaced text with real line
-//! breaking, page numbers in the header, tables with rules and images.
+//! PDF written by hand: each section's page size, margins (mirrored if asked) and columns;
+//! every paragraph laid out in its style (typeface, size, colour, alignment including
+//! justification, spacing, indents, tab stops); widows and orphans, keep-with-next and
+//! keep-lines-together honoured; headers and footers per section (first page, odd and even
+//! pages) with page numbers in the section's format; line numbers; tables with spans, widths,
+//! shading, borders and repeated header rows; contents lists with leaders and page numbers;
+//! internal links and cross-references.
 //!
-//! * **Fonts:** Source Serif 4 (regular, bold, italic, bold italic) embedded as subsetted
-//!   `CIDFontType2` fonts with Identity-H encoding and a `ToUnicode` map, so any character the
-//!   face has prints, and every character — even one it lacks — can be searched and copied.
+//! * **Layout:** every block becomes measured items (a line, a table row, a picture); the items
+//!   are then placed in columns and pages. An item that may not end a page (keep-with-next,
+//!   widow and orphan control, keep-lines-together) takes the items it must stay with to the
+//!   next column; a multi-column section ended by a continuous break is balanced.
+//! * **Fonts:** Liberation Serif, Sans and Mono (the metrics of Times New Roman, Arial and
+//!   Courier New) and Source Serif 4, each embedded as a subsetted `CIDFontType2` font with
+//!   Identity-H encoding and a `ToUnicode` map, so any character the face has prints, and every
+//!   character — even one it lacks — can be searched and copied.
 //! * **Notes** sit at the foot of the page that refers to them, under a short rule; a note too
 //!   long for the space left continues at the foot of the next page.
-//! * **Links:** web addresses and DOIs are link annotations (`/URI` actions) over their text.
+//! * **Links:** web addresses and DOIs are link annotations (`/URI` actions) over their text;
+//!   links to places in the paper go to named destinations.
 //! * **Images:** pictures arrive decoded (in the limited extractor child) as 8-bit RGBA and are
 //!   embedded with Flate as grey or RGB, their alpha as a soft mask. A picture that could not be
 //!   decoded gets a labelled placeholder; nothing here parses a picture file.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use miniz_oxide::deflate::compress_to_vec_zlib;
 
-use crate::font::{self, Face};
+use crate::font::{self, Face, FACES};
 use crate::img;
-use crate::model::{Align, Block, Doc, PKind, Para, Run};
+use crate::model::{
+    fill_fields, format_number, Block, Borders, Doc, FontFamily, LineNumberRestart, PKind, Para, Run,
+    Section, Start, Style, Table, TextAlign, Toc, VAlign, Vert,
+};
 use crate::{placeholder, Asset, Assets, Picture};
 
-const PAGE_W: f64 = 612.0;
-const PAGE_H: f64 = 792.0;
-const MARGIN: f64 = 72.0;
-const TEXT_W: f64 = PAGE_W - 2.0 * MARGIN;
-const SIZE: f64 = 12.0;
-const LEAD: f64 = 24.0; // double spacing
-const SINGLE: f64 = 14.0;
-const TOP: f64 = PAGE_H - MARGIN - SIZE; // first baseline
-const BOTTOM: f64 = MARGIN;
-/// The header's baseline: half an inch from the top edge, as Word places it.
-const HEADER_Y: f64 = PAGE_H - 36.0 - SIZE * 0.8;
 const NOTE_SIZE: f64 = 10.0;
-/// The footer line: below the text and its notes, half an inch from the bottom edge.
-const FOOTER_SIZE: f64 = 8.0;
-const FOOTER_Y: f64 = 34.0;
-/// Single spacing for report sections.
-const REPORT_LEAD: f64 = 17.0;
 const NOTE_LEAD: f64 = 12.0;
 /// Space between two notes.
 const NOTE_GAP: f64 = 4.0;
 /// Space kept between the last line of text and the notes' rule, and below the rule.
 const NOTE_SEP: f64 = 8.0;
+/// Single spacing as a multiple of the font size (Word's single line for these faces).
+const SINGLE: f64 = 1.15;
+/// Headers and footers sit half an inch from the edge of the page, as Word places them.
+const HF_EDGE: f64 = 36.0;
+/// The footer line (an instructor report's record fingerprint): 8 pt, near the bottom edge.
+const FOOTER_SIZE: f64 = 8.0;
+const FOOTER_Y: f64 = 34.0;
+/// Line spacing of single-spaced report sections, in 240ths (about 17 pt at 12 pt).
+const REPORT_LINE: u32 = 296;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 struct Font {
+    family: FontFamily,
     bold: bool,
     italic: bool,
 }
-const ROMAN: Font = Font {
-    bold: false,
-    italic: false,
-};
+
 impl Font {
     fn idx(self) -> usize {
-        (self.bold as usize) | ((self.italic as usize) << 1)
+        font::index(self.family, self.bold, self.italic)
     }
     fn face(self) -> &'static Face {
-        font::face(self.bold, self.italic)
+        font::face(self.family, self.bold, self.italic)
+    }
+    fn roman(family: FontFamily) -> Font {
+        Font {
+            family,
+            bold: false,
+            italic: false,
+        }
     }
 }
 
@@ -79,7 +91,8 @@ fn width(text: &str, f: Font, size: f64) -> f64 {
         / 1000.0
 }
 
-/// A piece of a line: text in one font and size, possibly raised (a note number) or linked.
+/// A piece of a line: text in one font and size, possibly raised, coloured, highlighted,
+/// struck, underlined or linked.
 #[derive(Clone, Debug)]
 struct Piece {
     text: String,
@@ -87,120 +100,212 @@ struct Piece {
     size: f64,
     rise: f64,
     underline: bool,
+    strike: bool,
+    color: [u8; 3],
+    highlight: Option<[u8; 3]>,
     link: Option<String>,
+    anchor: Option<String>,
     /// The note this superscript number refers to.
     note: Option<u32>,
+    /// The width of a tab (the piece has no text).
+    tab: f64,
+    /// The piece ends a word with a space: a gap justification may widen.
+    gap: bool,
 }
 
 impl Piece {
     fn width(&self) -> f64 {
-        width(&self.text, self.font, self.size)
+        width(&self.text, self.font, self.size) + self.tab
     }
     fn trimmed_width(&self) -> f64 {
-        width(self.text.trim_end(), self.font, self.size)
+        width(self.text.trim_end(), self.font, self.size) + self.tab
     }
 }
 
-/// Break runs into lines no wider than the widths given (first line, then the rest), at
-/// `size` points. Web addresses may also break after a slash.
-fn lines(runs: &[Run], first_w: f64, rest_w: f64, size: f64) -> Vec<Vec<Piece>> {
-    // Tokens: words with their trailing space, so spaces stay with the word before them.
-    let mut tokens: Vec<Option<Piece>> = Vec::new(); // None = forced line break
-    for r in runs {
-        if r.line_break {
-            tokens.push(None);
-            continue;
-        }
-        let font = Font {
-            bold: r.bold,
-            italic: r.italic,
-        };
-        if let Some(n) = r.note {
-            // Two note numbers side by side are told apart with a comma ("3,4", not "34").
-            let after_note = matches!(tokens.last(), Some(Some(p)) if p.note.is_some());
-            tokens.push(Some(Piece {
-                text: if after_note {
-                    format!(",{n}")
-                } else {
-                    n.to_string()
-                },
-                font: ROMAN,
-                size: size * 2.0 / 3.0,
-                rise: size * 0.4,
-                underline: false,
-                link: None,
-                note: Some(n),
-            }));
-            continue;
-        }
-        let piece = |text: String| Piece {
-            text,
-            font,
-            size,
-            rise: 0.0,
-            underline: r.underline,
-            link: r.link.clone(),
-            note: None,
-        };
-        let mut cur = String::new();
-        let mut chars = r.text.chars().peekable();
-        while let Some(c) = chars.next() {
-            cur.push(c);
-            // An address may break after a single slash ("…org/ | data"), never inside "//".
-            let slash_break = r.link.is_some()
-                && c == '/'
-                && !cur.ends_with("//")
-                && chars.peek().is_some_and(|n| *n != '/');
-            if c == ' ' || slash_break {
-                tokens.push(Some(piece(std::mem::take(&mut cur))));
-            }
-        }
-        if !cur.is_empty() {
-            tokens.push(Some(piece(cur)));
+/// The character formatting a paragraph's style gives its text.
+#[derive(Clone, Copy)]
+struct Base {
+    family: FontFamily,
+    size: f64,
+    bold: bool,
+    italic: bool,
+    underline: bool,
+    small_caps: bool,
+    color: [u8; 3],
+}
+
+impl Base {
+    fn of(s: &Style) -> Base {
+        Base {
+            family: s.font,
+            size: s.size as f64 / 2.0,
+            bold: s.bold,
+            italic: s.italic,
+            underline: s.underline,
+            small_caps: s.small_caps,
+            color: s.color,
         }
     }
-    let mut out: Vec<Vec<Piece>> = vec![Vec::new()];
-    let mut used = 0.0;
-    for t in tokens {
-        let Some(mut t) = t else {
-            out.push(Vec::new());
-            used = 0.0;
-            continue;
+}
+
+/// Words: pieces that stay on one line together; a line may break after each.
+#[derive(Default)]
+struct Word {
+    pieces: Vec<Piece>,
+    /// A forced line break follows.
+    brk: bool,
+    /// A tab (its width depends on where it falls).
+    tab: bool,
+}
+
+impl Word {
+    fn width(&self) -> f64 {
+        self.pieces.iter().map(Piece::width).sum()
+    }
+    fn trimmed_width(&self) -> f64 {
+        let w = self.width();
+        w - self
+            .pieces
+            .last()
+            .map(|p| p.width() - p.trimmed_width())
+            .unwrap_or(0.0)
+    }
+}
+
+/// Small capitals: lower-case letters set as capitals at 80 per cent.
+fn small_caps(text: &str, p: &Piece) -> Vec<Piece> {
+    let mut out: Vec<Piece> = Vec::new();
+    for c in text.chars() {
+        let lower = c.is_lowercase();
+        let t: String = if lower {
+            c.to_uppercase().collect()
+        } else {
+            c.to_string()
         };
-        let limit = if out.len() == 1 { first_w } else { rest_w };
-        if used + t.trimmed_width() > limit && used > 0.0 {
-            out.push(Vec::new());
-            used = 0.0;
-        }
-        // A single word longer than the line is cut where it must be.
-        let limit = if out.len() == 1 { first_w } else { rest_w };
-        while t.width() > limit && t.text.chars().count() > 1 && used == 0.0 {
-            let mut head = String::new();
-            for c in t.text.chars() {
-                if width(&format!("{head}{c}"), t.font, t.size) > limit {
-                    break;
-                }
-                head.push(c);
-            }
-            if head.is_empty() {
-                break;
-            }
-            let rest: String = t.text.chars().skip(head.chars().count()).collect();
-            if let Some(l) = out.last_mut() {
-                l.push(Piece {
-                    text: head,
-                    ..t.clone()
-                });
-            }
-            out.push(Vec::new());
-            t.text = rest;
-        }
-        used += t.width();
-        if let Some(l) = out.last_mut() {
-            l.push(t);
+        let size = if lower { p.size * 0.8 } else { p.size };
+        match out.last_mut() {
+            Some(l) if (l.size - size).abs() < 0.01 => l.text.push_str(&t),
+            _ => out.push(Piece {
+                text: t,
+                size,
+                ..p.clone()
+            }),
         }
     }
     out
+}
+
+/// Runs to words in the paragraph's character formatting.
+fn words(runs: &[Run], base: &Base) -> Vec<Word> {
+    let mut out: Vec<Word> = Vec::new();
+    let mut cur = Word::default();
+    let finish = |cur: &mut Word, out: &mut Vec<Word>| {
+        if !cur.pieces.is_empty() || cur.brk || cur.tab {
+            out.push(std::mem::take(cur));
+        }
+    };
+    let mut last_note = false;
+    for r in runs {
+        if r.line_break {
+            cur.brk = true;
+            finish(&mut cur, &mut out);
+            last_note = false;
+            continue;
+        }
+        let size = r.size.map(|s| s as f64 / 2.0).unwrap_or(base.size);
+        if let Some(n) = r.note {
+            // Two note numbers side by side are told apart with a comma ("3,4", not "34").
+            cur.pieces.push(Piece {
+                text: if last_note { format!(",{n}") } else { n.to_string() },
+                font: Font::roman(base.family),
+                size: size * 2.0 / 3.0,
+                rise: size * 0.4,
+                underline: false,
+                strike: false,
+                color: base.color,
+                highlight: None,
+                link: None,
+                anchor: None,
+                note: Some(n),
+                tab: 0.0,
+                gap: false,
+            });
+            last_note = true;
+            continue;
+        }
+        last_note = false;
+        let (psize, rise) = match r.vert {
+            Vert::Base => (size, 0.0),
+            Vert::Super => (size * 0.65, size * 0.35),
+            Vert::Sub => (size * 0.65, -size * 0.15),
+        };
+        let tmpl = Piece {
+            text: String::new(),
+            font: Font {
+                family: r.font.unwrap_or(base.family),
+                bold: base.bold || r.bold,
+                italic: base.italic || r.italic,
+            },
+            size: psize,
+            rise,
+            underline: base.underline || r.underline,
+            strike: r.strike,
+            color: r.color.unwrap_or(base.color),
+            highlight: r.highlight,
+            link: r.link.clone(),
+            anchor: r.anchor.clone(),
+            note: None,
+            tab: 0.0,
+            gap: false,
+        };
+        let caps = base.small_caps || r.small_caps;
+        let push = |text: String, cur: &mut Word| {
+            if text.is_empty() {
+                return;
+            }
+            if caps {
+                cur.pieces.extend(small_caps(&text, &tmpl));
+            } else {
+                cur.pieces.push(Piece { text, ..tmpl.clone() });
+            }
+        };
+        let mut s = String::new();
+        let mut chars = r.text.chars().peekable();
+        while let Some(c) = chars.next() {
+            if c == '\t' {
+                push(std::mem::take(&mut s), &mut cur);
+                finish(&mut cur, &mut out);
+                out.push(Word {
+                    pieces: vec![Piece { ..tmpl.clone() }],
+                    brk: false,
+                    tab: true,
+                });
+                continue;
+            }
+            s.push(c);
+            // An address may break after a single slash ("…org/ | data"), never inside "//".
+            let slash_break =
+                r.link.is_some() && c == '/' && !s.ends_with("//") && chars.peek().is_some_and(|n| *n != '/');
+            if c == ' ' || slash_break {
+                push(std::mem::take(&mut s), &mut cur);
+                if c == ' ' {
+                    if let Some(l) = cur.pieces.last_mut() {
+                        l.gap = true;
+                    }
+                }
+                finish(&mut cur, &mut out);
+            }
+        }
+        push(s, &mut cur);
+    }
+    finish(&mut cur, &mut out);
+    out
+}
+
+struct Line {
+    pieces: Vec<Piece>,
+    /// Ends with a forced break (or is the paragraph's last): not justified.
+    forced: bool,
 }
 
 fn line_width(l: &[Piece]) -> f64 {
@@ -208,46 +313,244 @@ fn line_width(l: &[Piece]) -> f64 {
     w - l.last().map(|t| t.width() - t.trimmed_width()).unwrap_or(0.0)
 }
 
-fn deflate(data: &[u8]) -> Vec<u8> {
+/// Break words into lines no wider than the widths given (first line, then the rest). Tab
+/// stops are measured from `origin` (the column's left edge, relative to where each line
+/// starts: `first_x` for the first line and `rest_x` after).
+fn lines(words: Vec<Word>, widths: (f64, f64), starts: (f64, f64), tabs: &[f64]) -> Vec<Line> {
+    let mut out: Vec<Line> = vec![Line {
+        pieces: Vec::new(),
+        forced: false,
+    }];
+    let mut used = 0.0;
+    for mut w in words {
+        let first = out.len() == 1;
+        let limit = if first { widths.0 } else { widths.1 };
+        if w.tab {
+            let at = if first { starts.0 } else { starts.1 } + used;
+            let stop = tabs
+                .iter()
+                .copied()
+                .find(|t| *t > at + 0.5)
+                .unwrap_or_else(|| ((at / 36.0).floor() + 1.0) * 36.0);
+            if let Some(p) = w.pieces.first_mut() {
+                p.tab = (stop - at).max(0.0);
+            }
+        }
+        let tw = w.trimmed_width();
+        if used + tw > limit + 0.01 && used > 0.0 {
+            out.push(Line {
+                pieces: Vec::new(),
+                forced: false,
+            });
+            used = 0.0;
+        }
+        let limit = if out.len() == 1 { widths.0 } else { widths.1 };
+        // A word longer than the line is cut where it must be.
+        if w.trimmed_width() > limit
+            && used == 0.0
+            && w.pieces.iter().map(|p| p.text.chars().count()).sum::<usize>() > 1
+        {
+            let mut room = limit;
+            for p in w.pieces.drain(..) {
+                let mut rest = p.text.clone();
+                while !rest.is_empty() {
+                    let mut head = String::new();
+                    for c in rest.chars() {
+                        if width(&format!("{head}{c}"), p.font, p.size) > room
+                            && !(head.is_empty() && room == limit)
+                        {
+                            break;
+                        }
+                        head.push(c);
+                    }
+                    let taken = head.chars().count();
+                    if taken > 0 {
+                        let piece = Piece {
+                            text: head,
+                            ..p.clone()
+                        };
+                        room -= piece.width();
+                        used += piece.width();
+                        if let Some(l) = out.last_mut() {
+                            l.pieces.push(piece);
+                        }
+                    }
+                    rest = rest.chars().skip(taken).collect();
+                    if !rest.is_empty() || taken == 0 {
+                        out.push(Line {
+                            pieces: Vec::new(),
+                            forced: false,
+                        });
+                        used = 0.0;
+                        room = widths.1;
+                    }
+                }
+            }
+        } else {
+            used += w.width();
+            if let Some(l) = out.last_mut() {
+                l.pieces.append(&mut w.pieces);
+            }
+        }
+        if w.brk {
+            if let Some(l) = out.last_mut() {
+                l.forced = true;
+            }
+            out.push(Line {
+                pieces: Vec::new(),
+                forced: false,
+            });
+            used = 0.0;
+        }
+    }
+    // A trailing forced break leaves an empty last line only when it is all there is.
+    if out.len() > 1 && out.last().is_some_and(|l| l.pieces.is_empty()) && out[out.len() - 2].forced {
+        out.pop();
+    }
+    if let Some(l) = out.last_mut() {
+        l.forced = true;
+    }
+    out
+}
+
+fn deflate_bytes(data: &[u8]) -> Vec<u8> {
     compress_to_vec_zlib(data, 6)
 }
 
-struct Image {
-    dict: String,
-    data: Vec<u8>,
-    /// The alpha channel: a DeviceGray image used as the soft mask.
-    smask: Option<(u32, u32, Vec<u8>)>,
+/// What an item draws, relative to the item's top-left corner in its column (y measured down
+/// from the item's top).
+#[derive(Clone, Debug)]
+enum Draw {
+    /// A line of text with its baseline `base` below the top; `extra` widens each gap.
+    Line {
+        pieces: Vec<Piece>,
+        x: f64,
+        base: f64,
+        extra: f64,
+    },
+    /// A rule from `x0` to `x1` at `dy`; `top` rules are drawn only where the item starts its
+    /// table on this page or column, or is the table's first row.
+    Rule {
+        x0: f64,
+        x1: f64,
+        dy: f64,
+        w: f64,
+        color: [u8; 3],
+        top: bool,
+    },
+    /// A vertical rule.
+    VRule {
+        x: f64,
+        dy0: f64,
+        dy1: f64,
+        w: f64,
+        color: [u8; 3],
+    },
+    Rect {
+        x: f64,
+        dy: f64,
+        w: f64,
+        h: f64,
+        color: [u8; 3],
+    },
+    Image {
+        n: usize,
+        x: f64,
+        w: f64,
+        h: f64,
+    },
+    /// A place links and contents point at.
+    Anchor(String),
 }
 
-/// An image XObject from samples decoded in the extractor child: grey or RGB, alpha as a mask.
-fn image_object(p: &Picture) -> (Image, u32, u32) {
-    let (w, h) = (p.width(), p.height());
-    let pl = img::planes(p);
-    let cs = if pl.colors == 1 {
-        "/DeviceGray"
-    } else {
-        "/DeviceRGB"
-    };
-    let dict = format!(
-        "/Type /XObject /Subtype /Image /Width {w} /Height {h} /ColorSpace {cs} /BitsPerComponent 8 /Filter /FlateDecode"
-    );
-    (
-        Image {
-            dict,
-            data: deflate(&pl.color),
-            smask: pl.alpha.map(|a| (w, h, deflate(&a))),
-        },
-        w,
-        h,
-    )
+#[derive(Clone, Debug, Default)]
+struct Item {
+    h: f64,
+    /// How far below the top must lie within the page (a line's baseline; a box's bottom).
+    fit: f64,
+    /// Space above (not at the top of a column) and below.
+    before: f64,
+    after: f64,
+    /// This item may not end a column.
+    keep_next: bool,
+    page_break_before: bool,
+    notes: Vec<u32>,
+    draws: Vec<Draw>,
+    /// A line of a paragraph (counted by line numbers), with its baseline and size.
+    numbered: Option<(f64, f64)>,
+    /// The table this row belongs to (an index of the paper's tables), and whether it is a
+    /// header row; `first` for its first row.
+    table: Option<(usize, bool, bool)>,
+}
+
+struct NoteLine {
+    pieces: Vec<Piece>,
+    x: f64,
+    /// Space above this line (between notes).
+    gap: f64,
+}
+
+impl Clone for NoteLine {
+    fn clone(&self) -> Self {
+        NoteLine {
+            pieces: self.pieces.clone(),
+            x: self.x,
+            gap: self.gap,
+        }
+    }
+}
+
+struct PageOut {
+    sec: usize,
+    number: u64,
+    first_of_section: bool,
+    notes: Vec<NoteLine>,
+    /// Whether anything of the paper has been placed on this page.
+    body: bool,
+    /// The lowest point (from the top) any column's content reaches.
+    low: f64,
+}
+
+#[derive(Clone)]
+struct Placement {
+    item: usize,
+    page: usize,
+    sec: usize,
+    col: usize,
+    top: f64,
+    at_top: bool,
+    band: usize,
+}
+
+/// The layout state before an item was placed, to go back to.
+#[derive(Clone)]
+struct Snapshot {
+    placements: usize,
+    page: usize,
+    col: usize,
+    cursor: f64,
+    col_empty: bool,
+    notes: usize,
+    carry: Vec<NoteLine>,
+    placed: HashSet<u32>,
+    body: bool,
+    low: f64,
 }
 
 /// Character codes per face: each character the paper uses gets its own CID (from 1), in the
 /// order first used, so the ToUnicode map is exact even for characters the face lacks.
-#[derive(Default)]
 struct FontUse {
-    cids: [BTreeMap<char, u16>; 4],
-    order: [Vec<char>; 4],
+    cids: Vec<BTreeMap<char, u16>>,
+    order: Vec<Vec<char>>,
+}
+
+impl Default for FontUse {
+    fn default() -> Self {
+        FontUse {
+            cids: vec![BTreeMap::new(); FACES],
+            order: vec![Vec::new(); FACES],
+        }
+    }
 }
 
 impl FontUse {
@@ -268,138 +571,204 @@ impl FontUse {
     }
 }
 
-struct NoteLine {
-    pieces: Vec<Piece>,
-    x: f64,
-    /// Space above this line (between notes).
-    gap: f64,
+struct Image {
+    dict: String,
+    data: Vec<u8>,
+    /// The alpha channel: a DeviceGray image used as the soft mask.
+    smask: Option<(u32, u32, Vec<u8>)>,
 }
 
+/// A page as drawn.
 #[derive(Default)]
-struct Page {
+struct Drawn {
     content: String,
-    /// Link rectangles: x0, y0, x1, y1, address.
-    annots: Vec<(f64, f64, f64, f64, String)>,
-    notes: Vec<NoteLine>,
-    /// Whether anything of the paper has been placed on this page.
-    body: bool,
+    /// Link rectangles: x0, y0, x1, y1, external address or internal destination.
+    annots: Vec<(f64, f64, f64, f64, Target)>,
+    w: f64,
+    h: f64,
 }
 
-impl Page {
-    fn notes_h(&self) -> f64 {
-        self.notes.iter().map(|l| NOTE_LEAD + l.gap).sum()
-    }
+#[derive(Clone, Debug, PartialEq)]
+enum Target {
+    Uri(String),
+    Dest(String),
 }
 
 struct Writer<'a> {
     doc: &'a Doc,
     assets: &'a Assets,
-    pages: Vec<Page>,
+    items: Vec<Item>,
+    snaps: Vec<Option<Snapshot>>,
+    placed_at: Vec<Option<usize>>,
+    placements: Vec<Placement>,
+    pages: Vec<PageOut>,
     images: Vec<Image>,
-    fonts: FontUse,
-    y: f64,
-    /// Note lines that did not fit at the foot of their page.
+    /// Header rows of each table, to repeat.
+    headers: HashMap<usize, Vec<usize>>,
+    tables: usize,
+    sec: usize,
+    col: usize,
+    cursor: f64,
+    band_top: f64,
+    band: usize,
+    col_empty: bool,
+    /// Items before this one cannot be moved (a page or section break came after them).
+    floor: usize,
     carry: Vec<NoteLine>,
     placed: HashSet<u32>,
 }
 
-fn notes_in(l: &[Piece]) -> impl Iterator<Item = u32> + '_ {
-    l.iter().filter_map(|p| p.note)
+fn pt(tw: impl Into<f64>) -> f64 {
+    tw.into() / 20.0
 }
 
-impl Writer<'_> {
-    fn text_at(&mut self, x: f64, y: f64, text: &str, f: Font, size: f64) -> String {
-        if text.is_empty() {
-            return String::new();
-        }
-        format!(
-            "BT /F{} {size} Tf {x:.2} {y:.2} Td {} Tj ET\n",
-            f.idx(),
-            self.fonts.encode(text, f)
+impl Section {
+    fn w(&self) -> f64 {
+        pt(self.width)
+    }
+    fn h(&self) -> f64 {
+        pt(self.height)
+    }
+    fn col_w(&self) -> f64 {
+        let n = self.columns.max(1) as f64;
+        (pt(self.text_width()) - pt(self.gap) * (n - 1.0)) / n
+    }
+    fn same_page(&self, o: &Section) -> bool {
+        (
+            self.width,
+            self.height,
+            self.top,
+            self.bottom,
+            self.left,
+            self.right,
+            self.gutter,
+            self.mirror,
+        ) == (
+            o.width, o.height, o.top, o.bottom, o.left, o.right, o.gutter, o.mirror,
         )
     }
+}
 
-    fn page(&mut self) -> &mut Page {
+impl<'a> Writer<'a> {
+    fn new(doc: &'a Doc, assets: &'a Assets) -> Self {
+        Writer {
+            doc,
+            assets,
+            items: Vec::new(),
+            snaps: Vec::new(),
+            placed_at: Vec::new(),
+            placements: Vec::new(),
+            pages: Vec::new(),
+            images: Vec::new(),
+            headers: HashMap::new(),
+            tables: 0,
+            sec: 0,
+            col: 0,
+            cursor: 0.0,
+            band_top: 0.0,
+            band: 0,
+            col_empty: true,
+            floor: 0,
+            carry: Vec::new(),
+            placed: HashSet::new(),
+        }
+    }
+
+    fn section(&self) -> &'a Section {
+        &self.doc.sections[self.sec.min(self.doc.sections.len() - 1)]
+    }
+
+    fn normal(&self) -> Base {
+        self.doc.styles.get("normal").map(Base::of).unwrap_or(Base {
+            family: FontFamily::Times,
+            size: 12.0,
+            bold: false,
+            italic: false,
+            underline: false,
+            small_caps: false,
+            color: [0, 0, 0],
+        })
+    }
+
+    // ---- pages, columns, notes ------------------------------------------------------------
+
+    fn page(&mut self) -> &mut PageOut {
         if self.pages.is_empty() {
             self.new_page();
         }
         self.pages.last_mut().expect("page")
     }
 
-    /// Draw the current page's notes at its foot.
-    fn finish_page(&mut self) {
-        let Some(page) = self.pages.last_mut() else {
-            return;
-        };
-        if page.notes.is_empty() {
-            return;
-        }
-        let notes = std::mem::take(&mut page.notes);
-        let total: f64 = notes.iter().map(|l| NOTE_LEAD + l.gap).sum();
-        let mut y = BOTTOM - 2.0 + total - NOTE_LEAD;
-        let rule_y = y + NOTE_SEP + NOTE_SIZE * 0.4;
-        self.page().content.push_str(&format!(
-            "0.5 w {MARGIN:.2} {rule_y:.2} m {:.2} {rule_y:.2} l S\n",
-            MARGIN + 144.0
-        ));
-        for (i, l) in notes.iter().enumerate() {
-            if i > 0 {
-                y -= NOTE_LEAD + l.gap;
-            }
-            self.draw_line(&l.pieces, l.x, y);
+    fn notes_h(&self) -> f64 {
+        self.pages
+            .last()
+            .map(|p| p.notes.iter().map(|l| NOTE_LEAD + l.gap).sum())
+            .unwrap_or(0.0)
+    }
+
+    /// The lowest point (from the top) content may reach, with the notes on the page and
+    /// `extra` more.
+    fn limit(&self, extra: f64) -> f64 {
+        let s = self.section();
+        let h = self.notes_h() + extra;
+        let bottom = s.h() - pt(s.bottom);
+        if h == 0.0 {
+            bottom + self.normal().size * 0.3
+        } else {
+            bottom - h - 2.0 * NOTE_SEP
         }
     }
 
     fn new_page(&mut self) {
-        self.finish_page();
-        let n = self.pages.len() + 1;
-        self.pages.push(Page::default());
-        self.y = TOP;
-        // Header: page number flush right; APA running head flush left, MLA surname before the number.
-        let show_number = n > 1 || !self.doc.title_page || self.doc.number_title_page;
-        let num = if show_number { n.to_string() } else { String::new() };
-        let right = |t: &str| PAGE_W - MARGIN - width(t, ROMAN, SIZE);
-        let c = match (self.doc.header.clone(), self.doc.style) {
-            (Some(h), cite::CitationStyle::Mla9) => {
-                let t = format!("{h} {num}");
-                self.text_at(right(&t), HEADER_Y, &t, ROMAN, SIZE)
-            }
-            (Some(h), _) => {
-                let mut c = self.text_at(MARGIN, HEADER_Y, &h, ROMAN, SIZE);
-                c.push_str(&self.text_at(right(&num), HEADER_Y, &num, ROMAN, SIZE));
-                c
-            }
-            (None, _) => self.text_at(right(&num), HEADER_Y, &num, ROMAN, SIZE),
+        let number = match self.pages.last() {
+            None => self.section().number_start.unwrap_or(1) as u64,
+            Some(p) => p.number + 1,
         };
-        self.page().content.push_str(&c);
-        // The footer line (an instructor report's record fingerprint), centred half an inch up.
-        if let Some(f) = self.doc.footer.clone() {
-            let x = (PAGE_W - width(&f, ROMAN, FOOTER_SIZE)) / 2.0;
-            let t = self.text_at(x.max(MARGIN / 2.0), FOOTER_Y, &f, ROMAN, FOOTER_SIZE);
-            self.page().content.push_str(&t);
-        }
+        self.pages.push(PageOut {
+            sec: self.sec,
+            number,
+            first_of_section: self.pages.is_empty(),
+            notes: Vec::new(),
+            body: false,
+            low: 0.0,
+        });
+        self.start_band(pt(self.section().top));
         // Notes carried over from the page before come first, in at most the lower half of
         // the page so the text goes on above them.
         let carry = std::mem::take(&mut self.carry);
-        self.add_notes(carry, (TOP + BOTTOM) / 2.0);
+        let s = self.section();
+        let half = (pt(s.top) + s.h() - pt(s.bottom)) / 2.0;
+        self.add_notes(carry, half);
     }
 
-    /// The lowest baseline text may use, given the notes already at the foot of the page and
-    /// `extra` more.
-    fn limit(&self, extra: f64) -> f64 {
-        let h = self.pages.last().map(Page::notes_h).unwrap_or(0.0) + extra;
-        if h == 0.0 {
-            BOTTOM - SIZE * 0.3
+    fn start_band(&mut self, top: f64) {
+        self.band += 1;
+        self.band_top = top;
+        self.cursor = top;
+        self.col = 0;
+        self.col_empty = true;
+    }
+
+    fn next_column(&mut self) {
+        if self.col + 1 < self.section().columns as usize {
+            self.col += 1;
+            self.cursor = self.band_top;
+            self.col_empty = true;
         } else {
-            BOTTOM + h + 2.0 * NOTE_SEP
+            self.new_page();
         }
     }
 
     /// Lay out notes for the foot of the page.
-    fn note_lines(&mut self, ids: &[u32]) -> Vec<NoteLine> {
+    fn note_lines(&self, ids: &[u32]) -> Vec<NoteLine> {
+        let base = Base {
+            size: NOTE_SIZE,
+            ..self.normal()
+        };
+        let text_w = pt(self.section().text_width());
         let mut out = Vec::new();
         for &id in ids {
-            if !self.placed.insert(id) {
+            if self.placed.contains(&id) {
                 continue;
             }
             let Some(note) = self.doc.notes.get(id as usize - 1) else {
@@ -413,17 +782,17 @@ impl Writer<'_> {
                 Run::plain(" "),
             ];
             runs.extend(note.iter().cloned());
-            for (i, mut l) in lines(&runs, TEXT_W - 36.0, TEXT_W, NOTE_SIZE)
+            for (i, mut l) in lines(words(&runs, &base), (text_w - 36.0, text_w), (36.0, 0.0), &[])
                 .into_iter()
                 .enumerate()
             {
                 // The number in the note is not a reference to place again.
-                for p in &mut l {
+                for p in &mut l.pieces {
                     p.note = None;
                 }
                 out.push(NoteLine {
-                    pieces: l,
-                    x: if i == 0 { MARGIN + 36.0 } else { MARGIN },
+                    pieces: l.pieces,
+                    x: if i == 0 { 36.0 } else { 0.0 },
                     gap: if i == 0 { NOTE_GAP } else { 0.0 },
                 });
             }
@@ -431,18 +800,21 @@ impl Writer<'_> {
         out
     }
 
-    /// Put note lines at the foot of the current page, above a text line at baseline `y`;
-    /// what does not fit waits for the next page.
-    fn add_notes(&mut self, lines: Vec<NoteLine>, y: f64) {
+    /// Put note lines at the foot of the current page, below content reaching `low` (from the
+    /// top); what does not fit waits for the next page.
+    fn add_notes(&mut self, lines: Vec<NoteLine>, low: f64) {
+        let s = self.section();
+        let bottom = s.h() - pt(s.bottom);
         let mut rest = lines.into_iter();
         for mut l in rest.by_ref() {
             let page = self.page();
             if page.notes.is_empty() {
                 l.gap = 0.0;
             }
-            let h = page.notes_h() + NOTE_LEAD + l.gap;
+            let h: f64 = page.notes.iter().map(|x| NOTE_LEAD + x.gap).sum::<f64>() + NOTE_LEAD + l.gap;
+            let low = low.max(page.low);
             // At least one line goes on every page, so a long note always moves forward.
-            if !page.notes.is_empty() && BOTTOM + h + 2.0 * NOTE_SEP > y {
+            if !page.notes.is_empty() && bottom - h - 2.0 * NOTE_SEP < low {
                 l.gap = NOTE_GAP;
                 self.carry.push(l);
                 break;
@@ -452,255 +824,1215 @@ impl Writer<'_> {
         self.carry.extend(rest);
     }
 
-    /// Make room for something `h` points tall at the current position, together with the
-    /// notes it refers to; start a new page when it does not fit.
-    fn reserve(&mut self, h: f64, notes: &[u32]) {
-        let lines = self.note_lines(notes);
-        let extra: f64 = lines.iter().map(|l| NOTE_LEAD + l.gap).sum();
-        let body = self.page().body;
-        // When the notes do not all fit, the line still stays on this page if it and the first
-        // lines of its notes do (the rest of a long note continues on the next page, as Word
-        // does); otherwise it moves on. On a page with nothing else yet, what fits is placed
-        // and the rest carried.
-        let first: f64 = lines.iter().take(2).map(|l| NOTE_LEAD + l.gap).sum();
-        if body && self.y - h < self.limit(extra) && self.y - h < self.limit(first) {
-            self.new_page();
+    fn snapshot(&self) -> Snapshot {
+        let p = self.pages.last();
+        Snapshot {
+            placements: self.placements.len(),
+            page: self.pages.len(),
+            col: self.col,
+            cursor: self.cursor,
+            col_empty: self.col_empty,
+            notes: p.map(|p| p.notes.len()).unwrap_or(0),
+            carry: self.carry.clone(),
+            placed: self.placed.clone(),
+            body: p.is_some_and(|p| p.body),
+            low: p.map(|p| p.low).unwrap_or(0.0),
         }
-        self.page().body = true;
-        let y = self.y - h;
-        self.add_notes(lines, y);
     }
 
-    fn ensure(&mut self, h: f64) {
-        if self.y - h < self.limit(0.0) && self.page().body {
-            self.new_page();
+    fn restore(&mut self, s: &Snapshot) {
+        for p in self.placements.drain(s.placements..) {
+            self.placed_at[p.item] = None;
         }
-        self.page().body = true;
+        self.pages.truncate(s.page);
+        self.col = s.col;
+        self.cursor = s.cursor;
+        self.col_empty = s.col_empty;
+        self.carry = s.carry.clone();
+        self.placed = s.placed.clone();
+        if let Some(p) = self.pages.last_mut() {
+            p.notes.truncate(s.notes);
+            p.body = s.body;
+            p.low = s.low;
+        }
     }
 
-    fn draw_line(&mut self, pieces: &[Piece], x0: f64, y: f64) {
-        let mut x = x0;
-        let mut s = String::new();
-        let mut annots: Vec<(f64, f64, f64, f64, String)> = Vec::new();
-        // Neighbouring pieces in the same font, size and height are shown as one string (the
-        // advances are the font's own, so the positions are the same).
-        let mut group: Option<(f64, Font, f64, f64, String)> = None;
-        for p in pieces {
-            let same = group
-                .as_ref()
-                .is_some_and(|g| g.1 == p.font && g.2 == p.size && g.3 == p.rise);
-            if !same {
-                if let Some((gx, f, size, rise, text)) = group.take() {
-                    s.push_str(&self.text_at(gx, y + rise, &text, f, size));
+    // ---- placing items --------------------------------------------------------------------
+
+    fn push(&mut self, mut items: Vec<Item>) {
+        for it in items.drain(..) {
+            let i = self.items.len();
+            // Header rows of a table are kept to repeat on the pages it continues on.
+            if let Some((t, true, _)) = it.table {
+                self.headers.entry(t).or_default().push(i);
+            }
+            self.items.push(it);
+            self.snaps.push(None);
+            self.placed_at.push(None);
+            self.place(i);
+        }
+    }
+
+    fn place(&mut self, i: usize) {
+        if self.pages.is_empty() {
+            self.new_page();
+        }
+        if self.items[i].page_break_before && self.page().body {
+            self.new_page();
+            self.floor = i;
+        }
+        loop {
+            // A table row starting a column mid-table: its header rows come first.
+            if self.col_empty {
+                if let Some((t, false, false)) = self.items[i].table {
+                    let prev_same = self
+                        .placements
+                        .last()
+                        .is_some_and(|p| self.items[p.item].table.map(|x| x.0) == Some(t));
+                    if prev_same {
+                        let heads = self.headers.get(&t).cloned().unwrap_or_default();
+                        for h in heads {
+                            let copy = self.items[h].clone();
+                            let k = self.items.len();
+                            self.items.push(Item {
+                                keep_next: false,
+                                ..copy
+                            });
+                            self.snaps.push(None);
+                            self.placed_at.push(None);
+                            self.commit(k);
+                        }
+                    }
                 }
-                group = Some((x, p.font, p.size, p.rise, String::new()));
+            }
+            let it = &self.items[i];
+            let space = if self.col_empty { 0.0 } else { it.before };
+            let lines = self.note_lines(&it.notes);
+            let all: f64 = lines.iter().map(|l| NOTE_LEAD + l.gap).sum();
+            let first: f64 = lines.iter().take(2).map(|l| NOTE_LEAD + l.gap).sum();
+            let bottom = self.cursor + space + it.fit;
+            // When the notes do not all fit, the line still stays if it and the first lines of
+            // its notes do (the rest of a long note continues on the next page, as Word does).
+            let fits = bottom <= self.limit(all) || (!lines.is_empty() && bottom <= self.limit(first));
+            if fits || self.col_empty {
+                self.snaps[i] = Some(self.snapshot());
+                self.commit(i);
+                return;
+            }
+            // It does not fit: the items it must stay with go to the next column together.
+            let mut j = i;
+            while j > self.floor
+                && self.items[j - 1].keep_next
+                && self.placed_at[j - 1].is_some_and(|p| {
+                    let p = &self.placements[p];
+                    p.page + 1 == self.pages.len() && p.col == self.col && p.band == self.band
+                })
+            {
+                j -= 1;
+            }
+            if j < i {
+                let at_top = self.placed_at[j]
+                    .map(|p| self.placements[p].at_top)
+                    .unwrap_or(true);
+                if !at_top {
+                    if let Some(s) = self.snaps[j].clone() {
+                        self.restore(&s);
+                        self.next_column();
+                        for k in j..=i {
+                            self.place(k);
+                        }
+                        return;
+                    }
+                }
+            }
+            self.next_column();
+        }
+    }
+
+    fn commit(&mut self, i: usize) {
+        let space = if self.col_empty { 0.0 } else { self.items[i].before };
+        let top = self.cursor + space;
+        let at_top = self.col_empty;
+        let notes = self.items[i].notes.clone();
+        let lines = self.note_lines(&notes);
+        self.placements.push(Placement {
+            item: i,
+            page: self.pages.len() - 1,
+            sec: self.sec,
+            col: self.col,
+            top,
+            at_top,
+            band: self.band,
+        });
+        self.placed_at[i] = Some(self.placements.len() - 1);
+        let it = &self.items[i];
+        let (h, after, fit) = (it.h, it.after, it.fit);
+        self.cursor = top + h + after;
+        self.col_empty = false;
+        let low = top + fit;
+        {
+            let p = self.page();
+            p.body = true;
+            p.low = p.low.max(low);
+        }
+        for n in &notes {
+            self.placed.insert(*n);
+        }
+        self.add_notes(lines, low);
+    }
+
+    /// A page or section break: nothing before it moves after it.
+    fn barrier(&mut self) {
+        self.floor = self.items.len();
+    }
+
+    fn page_break(&mut self) {
+        if self.page().body {
+            self.new_page();
+        }
+        self.barrier();
+    }
+
+    /// End a multi-column band by balancing its columns; returns where the next band starts.
+    fn balance(&mut self) -> f64 {
+        let cols = self.section().columns as usize;
+        let ps: Vec<usize> = (0..self.placements.len())
+            .filter(|&k| {
+                let p = &self.placements[k];
+                p.band == self.band && p.page + 1 == self.pages.len()
+            })
+            .collect();
+        if ps.is_empty() {
+            return self.band_top;
+        }
+        if cols <= 1 {
+            return self.cursor;
+        }
+        let ext = |k: usize, first: bool| {
+            let it = &self.items[self.placements[k].item];
+            (if first { 0.0 } else { it.before }) + it.h + it.after
+        };
+        let total: f64 = ps.iter().enumerate().map(|(n, &k)| ext(k, n == 0)).sum();
+        let tallest = ps.iter().map(|&k| ext(k, true)).fold(0.0, f64::max);
+        let assign = |hgt: f64| -> Option<Vec<(usize, f64)>> {
+            let mut out = Vec::new();
+            let (mut col, mut y) = (0usize, 0.0);
+            for &k in &ps {
+                let e = ext(k, y == 0.0);
+                if y > 0.0 && y + e > hgt + 0.01 {
+                    col += 1;
+                    y = 0.0;
+                    if col >= cols {
+                        return None;
+                    }
+                }
+                let it = &self.items[self.placements[k].item];
+                let before = if y == 0.0 { 0.0 } else { it.before };
+                out.push((col, y + before));
+                y += ext(k, y == 0.0);
+            }
+            Some(out)
+        };
+        let (mut lo, mut hi) = (tallest.max(total / cols as f64), total.max(tallest));
+        for _ in 0..40 {
+            let mid = (lo + hi) / 2.0;
+            if assign(mid).is_some() {
+                hi = mid;
+            } else {
+                lo = mid;
+            }
+        }
+        let Some(layout) = assign(hi) else {
+            return self.cursor;
+        };
+        let mut low: f64 = 0.0;
+        for (&k, (col, y)) in ps.iter().zip(layout) {
+            let it = &self.items[self.placements[k].item];
+            let p = &mut self.placements[k];
+            p.col = col;
+            p.top = self.band_top + y;
+            p.at_top = y == 0.0;
+            low = low.max(p.top + it.h + it.after);
+        }
+        low
+    }
+
+    fn section_break(&mut self, n: usize) {
+        let next = &self.doc.sections[n];
+        let continuous =
+            next.start == Start::Continuous && next.same_page(self.section()) && !self.pages.is_empty();
+        if continuous {
+            let top = self.balance();
+            self.sec = n;
+            self.start_band(top);
+        } else {
+            let blank = !self.pages.last().is_some_and(|p| p.body);
+            self.sec = n;
+            if blank && !self.pages.is_empty() {
+                // Nothing on this page yet: the new section starts here.
+                let start = next.number_start;
+                if let Some(p) = self.pages.last_mut() {
+                    p.sec = n;
+                    p.first_of_section = true;
+                    if let Some(s) = start {
+                        p.number = s as u64;
+                    }
+                }
+                let top = pt(next.top);
+                self.start_band(top);
+            } else {
+                self.new_page();
+                if let Some(p) = self.pages.last_mut() {
+                    p.first_of_section = true;
+                    if let Some(s) = next.number_start {
+                        p.number = s as u64;
+                    }
+                }
+            }
+            // Odd or even page: a blank page goes in between when needed.
+            let parity = |p: u64| match next.start {
+                Start::OddPage => !p.is_multiple_of(2),
+                Start::EvenPage => p.is_multiple_of(2),
+                _ => true,
+            };
+            if self.pages.last().is_some_and(|p| !parity(p.number)) {
+                if let Some(p) = self.pages.last_mut() {
+                    p.body = true;
+                }
+                self.new_page();
+                if let Some(p) = self.pages.last_mut() {
+                    p.first_of_section = true;
+                }
+            }
+        }
+        self.barrier();
+    }
+
+    // ---- building items -------------------------------------------------------------------
+
+    fn para_items(&self, p: &Para, col_w: f64) -> Vec<Item> {
+        let r = p.resolve(&self.doc.styles);
+        let st = &r.style;
+        let base = Base::of(st);
+        let left = pt(st.left);
+        let right = pt(st.right);
+        let first = pt(st.first);
+        let list = matches!(p.kind, PKind::ListItem(_));
+        // A list item's marker hangs before its text; the text starts at the indent.
+        let first_x = if list { left } else { left + first };
+        let rest_x = left;
+        let tabs: Vec<f64> = r.tabs.iter().map(|t| pt(*t)).collect();
+        let ls = lines(
+            words(&p.runs, &base),
+            (col_w - right - first_x, col_w - right - rest_x),
+            (first_x, rest_x),
+            &tabs,
+        );
+        let n = ls.len();
+        let mut items = Vec::with_capacity(n);
+        for (i, l) in ls.into_iter().enumerate() {
+            let size = l
+                .pieces
+                .iter()
+                .filter(|p| p.note.is_none())
+                .map(|p| p.size)
+                .fold(0.0, f64::max);
+            let size = if size == 0.0 { base.size } else { size };
+            let lead = size * SINGLE * st.line as f64 / 240.0;
+            let x0 = if i == 0 { first_x } else { rest_x };
+            let avail = col_w - right - x0;
+            let w = line_width(&l.pieces);
+            let gaps = l
+                .pieces
+                .iter()
+                .take(l.pieces.len().saturating_sub(1))
+                .filter(|p| p.gap)
+                .count();
+            let (x, extra) = match st.align {
+                TextAlign::Center => (x0 + (avail - w) / 2.0, 0.0),
+                TextAlign::Right => (x0 + avail - w, 0.0),
+                TextAlign::Justify if !l.forced && gaps > 0 => (x0, ((avail - w) / gaps as f64).max(0.0)),
+                _ => (x0, 0.0),
+            };
+            let mut draws = Vec::new();
+            if i == 0 {
+                for a in p.seg.iter().chain(p.bookmark.iter()) {
+                    draws.push(Draw::Anchor(a.clone()));
+                }
+                if let PKind::ListItem(m) = &p.kind {
+                    let mp = Piece {
+                        text: m.marker.clone(),
+                        font: Font::roman(base.family),
+                        size: base.size,
+                        rise: 0.0,
+                        underline: false,
+                        strike: false,
+                        color: base.color,
+                        highlight: None,
+                        link: None,
+                        anchor: None,
+                        note: None,
+                        tab: 0.0,
+                        gap: false,
+                    };
+                    draws.push(Draw::Line {
+                        pieces: vec![mp],
+                        x: left + first,
+                        base: size,
+                        extra: 0.0,
+                    });
+                }
+            }
+            let notes: Vec<u32> = l.pieces.iter().filter_map(|p| p.note).collect();
+            draws.push(Draw::Line {
+                pieces: l.pieces,
+                x,
+                base: size,
+                extra,
+            });
+            let mut keep = st.keep_lines && i + 1 < n;
+            if st.widow && n >= 2 && (i == 0 || i + 2 == n) {
+                keep = true;
+            }
+            if i + 1 == n && st.keep_next {
+                keep = true;
+            }
+            items.push(Item {
+                h: lead,
+                fit: size,
+                before: if i == 0 { pt(st.before) } else { 0.0 },
+                after: if i + 1 == n { pt(st.after) } else { 0.0 },
+                keep_next: keep,
+                page_break_before: i == 0 && st.page_break_before,
+                notes,
+                draws,
+                numbered: Some((size, size)),
+                table: None,
+            });
+        }
+        items
+    }
+
+    fn rule_item(&self, col_w: f64) -> Item {
+        let b = self.normal();
+        let h = b.size * SINGLE;
+        Item {
+            h,
+            fit: h,
+            draws: vec![Draw::Rule {
+                x0: 0.0,
+                x1: col_w,
+                dy: h / 2.0,
+                w: 0.75,
+                color: [0x55, 0x55, 0x55],
+                top: false,
+            }],
+            ..Default::default()
+        }
+    }
+
+    fn toc_items(&self, t: &Toc, col_w: f64) -> Vec<Item> {
+        let mut out = Vec::new();
+        if let Some(title) = &t.title {
+            let mut p = Para::new(PKind::Front, "title", vec![Run::plain(title)]);
+            p.fmt.keep_next = Some(true);
+            out.extend(self.para_items(&p, col_w));
+        }
+        let st = self.doc.styles.get("toc").cloned();
+        let base = st.as_ref().map(Base::of).unwrap_or_else(|| self.normal());
+        let line = st.as_ref().map(|s| s.line).unwrap_or(480) as f64 / 240.0;
+        let lead = base.size * SINGLE * line;
+        if t.entries.is_empty() {
+            let what = match t.kind.as_str() {
+                "figures" => "No figures yet.",
+                "tables" => "No tables yet.",
+                _ => "No headings yet.",
+            };
+            let p = Para::new(PKind::Body, "toc", vec![Run::plain(what)]);
+            out.extend(self.para_items(&p, col_w));
+            return out;
+        }
+        for e in &t.entries {
+            let indent = 18.0 * (e.level.saturating_sub(1)) as f64;
+            let run = Run {
+                text: e.text.clone(),
+                anchor: Some(e.target.clone()),
+                ..Default::default()
+            };
+            let num = Piece {
+                text: e.page.clone(),
+                font: Font {
+                    family: base.family,
+                    bold: base.bold,
+                    italic: base.italic,
+                },
+                size: base.size,
+                rise: 0.0,
+                underline: false,
+                strike: false,
+                color: base.color,
+                highlight: None,
+                link: None,
+                anchor: Some(e.target.clone()),
+                note: None,
+                tab: 0.0,
+                gap: false,
+            };
+            let nw = num.width();
+            let ls = lines(
+                words(&[run], &base),
+                (col_w - indent - nw - 24.0, col_w - indent - nw - 24.0),
+                (indent, indent),
+                &[],
+            );
+            let k = ls.len();
+            for (i, l) in ls.into_iter().enumerate() {
+                let mut draws = vec![];
+                let w = line_width(&l.pieces);
+                draws.push(Draw::Line {
+                    pieces: l.pieces,
+                    x: indent,
+                    base: base.size,
+                    extra: 0.0,
+                });
+                if i + 1 == k {
+                    // Leaders, then the page flush right.
+                    let dot = Piece {
+                        text: ".".into(),
+                        anchor: None,
+                        ..num.clone()
+                    };
+                    let dw = dot.width().max(0.1) * 2.0;
+                    let from = indent + w + 6.0;
+                    let to = col_w - nw - 6.0;
+                    let count = ((to - from) / dw).floor().max(0.0) as usize;
+                    if count > 0 {
+                        draws.push(Draw::Line {
+                            pieces: vec![Piece {
+                                text: ". ".repeat(count).trim_end().to_string(),
+                                ..dot
+                            }],
+                            x: to - count as f64 * dw + dw / 2.0,
+                            base: base.size,
+                            extra: 0.0,
+                        });
+                    }
+                    draws.push(Draw::Line {
+                        pieces: vec![num.clone()],
+                        x: col_w - nw,
+                        base: base.size,
+                        extra: 0.0,
+                    });
+                }
+                out.push(Item {
+                    h: lead,
+                    fit: base.size,
+                    keep_next: i + 1 < k,
+                    draws,
+                    ..Default::default()
+                });
+            }
+        }
+        out
+    }
+
+    fn table_items(&mut self, t: &Table, col_w: f64) -> Vec<Item> {
+        self.tables += 1;
+        let tid = self.tables;
+        let cols = t.columns();
+        let total: f64 = t.widths.iter().map(|w| *w as f64).sum();
+        let widths: Vec<f64> = if t.widths.len() == cols && total > 0.0 {
+            t.widths.iter().map(|w| col_w * *w as f64 / total).collect()
+        } else {
+            vec![col_w / cols as f64; cols]
+        };
+        let xs: Vec<f64> = std::iter::once(0.0)
+            .chain(widths.iter().scan(0.0, |a, w| {
+                *a += w;
+                Some(*a)
+            }))
+            .collect();
+        let grid = t.grid();
+        let base = self.normal();
+        let lead = base.size * SINGLE;
+        let pad = 4.0;
+        // Each cell's lines.
+        let cell_lines: Vec<Vec<Vec<Line>>> = t
+            .rows
+            .iter()
+            .enumerate()
+            .map(|(ri, row)| {
+                row.iter()
+                    .enumerate()
+                    .map(|(ci, c)| {
+                        let (_, gc) = grid[ri][ci];
+                        let end = (gc + c.colspan.max(1) as usize).min(cols);
+                        let w = xs[end] - xs[gc] - 2.0 * pad;
+                        let cb = Base {
+                            bold: base.bold || c.header || t.header.get(ri).copied().unwrap_or(false),
+                            ..base
+                        };
+                        lines(words(&c.runs, &cb), (w, w), (0.0, 0.0), &[])
+                    })
+                    .collect()
+            })
+            .collect();
+        // Rows are grouped where a cell spans down into the next rows.
+        let n = t.rows.len();
+        let mut groups: Vec<(usize, usize)> = Vec::new();
+        let mut r = 0;
+        while r < n {
+            let mut end = r + 1;
+            let mut k = r;
+            while k < end {
+                for c in &t.rows[k] {
+                    end = end.max((k + c.rowspan.max(1) as usize).min(n));
+                }
+                k += 1;
+            }
+            groups.push((r, end));
+            r = end;
+        }
+        // Row heights: each row as tall as its tallest single-row cell; a spanning cell's
+        // extra height goes on the group's last row.
+        let mut heights = vec![lead + 2.0 * pad; n];
+        for (ri, row) in t.rows.iter().enumerate() {
+            for (ci, c) in row.iter().enumerate() {
+                if c.rowspan.max(1) == 1 {
+                    let h = cell_lines[ri][ci].len().max(1) as f64 * lead + 2.0 * pad;
+                    heights[ri] = heights[ri].max(h);
+                }
+            }
+        }
+        for (ri, row) in t.rows.iter().enumerate() {
+            for (ci, c) in row.iter().enumerate() {
+                let span = c.rowspan.max(1) as usize;
+                if span > 1 {
+                    let end = (ri + span).min(n);
+                    let have: f64 = heights[ri..end].iter().sum();
+                    let need = cell_lines[ri][ci].len().max(1) as f64 * lead + 2.0 * pad;
+                    if need > have {
+                        heights[end - 1] += need - have;
+                    }
+                }
+            }
+        }
+        let thick = 1.0;
+        let thin = 0.4;
+        let color = t.border_color;
+        let mut items = Vec::new();
+        for (gi, &(r0, r1)) in groups.iter().enumerate() {
+            let gh: f64 = heights[r0..r1].iter().sum();
+            let mut draws = Vec::new();
+            let mut notes = Vec::new();
+            if gi == 0 {
+                if let Some(s) = &t.seg {
+                    draws.push(Draw::Anchor(s.clone()));
+                }
+            }
+            let row_top = |r: usize| heights[r0..r].iter().sum::<f64>();
+            for ri in r0..r1 {
+                for (ci, c) in t.rows[ri].iter().enumerate() {
+                    let (_, gc) = grid[ri][ci];
+                    let end = (gc + c.colspan.max(1) as usize).min(cols);
+                    let rend = (ri + c.rowspan.max(1) as usize).min(r1);
+                    let (x0, x1) = (xs[gc], xs[end]);
+                    let (y0, y1) = (row_top(ri), row_top(rend));
+                    if let Some(shade) = c.shade {
+                        draws.push(Draw::Rect {
+                            x: x0,
+                            dy: y0,
+                            w: x1 - x0,
+                            h: y1 - y0,
+                            color: shade,
+                        });
+                    }
+                    let ls = &cell_lines[ri][ci];
+                    let text_h = ls.len().max(1) as f64 * lead;
+                    let off = match c.valign {
+                        VAlign::Top => pad,
+                        VAlign::Middle => ((y1 - y0) - text_h) / 2.0,
+                        VAlign::Bottom => (y1 - y0) - pad - text_h,
+                    };
+                    for (li, l) in ls.iter().enumerate() {
+                        let w = line_width(&l.pieces);
+                        let inner = x1 - x0 - 2.0 * pad;
+                        let x = x0
+                            + pad
+                            + match c.align {
+                                TextAlign::Center => (inner - w) / 2.0,
+                                TextAlign::Right => inner - w,
+                                _ => 0.0,
+                            };
+                        notes.extend(l.pieces.iter().filter_map(|p| p.note));
+                        draws.push(Draw::Line {
+                            pieces: l.pieces.clone(),
+                            x,
+                            base: y0 + off + li as f64 * lead + base.size * 0.85,
+                            extra: 0.0,
+                        });
+                    }
+                    if t.borders == Borders::All {
+                        for (a, b, d) in [(x0, x1, y0), (x0, x1, y1)] {
+                            draws.push(Draw::Rule {
+                                x0: a,
+                                x1: b,
+                                dy: d,
+                                w: 0.5,
+                                color,
+                                top: false,
+                            });
+                        }
+                        for x in [x0, x1] {
+                            draws.push(Draw::VRule {
+                                x,
+                                dy0: y0,
+                                dy1: y1,
+                                w: 0.5,
+                                color,
+                            });
+                        }
+                    }
+                }
+            }
+            let head = t.header.get(r0).copied().unwrap_or(false);
+            let last = r1 == n;
+            let next_is_body = !t.header.get(r1).copied().unwrap_or(false);
+            match t.borders {
+                Borders::Academic => {
+                    draws.push(Draw::Rule {
+                        x0: 0.0,
+                        x1: col_w,
+                        dy: 0.0,
+                        w: thick,
+                        color,
+                        top: true,
+                    });
+                    let w = if (head && next_is_body) || last {
+                        thick
+                    } else {
+                        thin
+                    };
+                    draws.push(Draw::Rule {
+                        x0: 0.0,
+                        x1: col_w,
+                        dy: gh,
+                        w,
+                        color,
+                        top: false,
+                    });
+                }
+                Borders::Horizontal => {
+                    draws.push(Draw::Rule {
+                        x0: 0.0,
+                        x1: col_w,
+                        dy: 0.0,
+                        w: 0.5,
+                        color,
+                        top: true,
+                    });
+                    draws.push(Draw::Rule {
+                        x0: 0.0,
+                        x1: col_w,
+                        dy: gh,
+                        w: 0.5,
+                        color,
+                        top: false,
+                    });
+                }
+                Borders::Outer => {
+                    draws.push(Draw::Rule {
+                        x0: 0.0,
+                        x1: col_w,
+                        dy: 0.0,
+                        w: 0.75,
+                        color,
+                        top: true,
+                    });
+                    if last {
+                        draws.push(Draw::Rule {
+                            x0: 0.0,
+                            x1: col_w,
+                            dy: gh,
+                            w: 0.75,
+                            color,
+                            top: false,
+                        });
+                    }
+                    draws.push(Draw::VRule {
+                        x: 0.0,
+                        dy0: 0.0,
+                        dy1: gh,
+                        w: 0.75,
+                        color,
+                    });
+                    draws.push(Draw::VRule {
+                        x: col_w,
+                        dy0: 0.0,
+                        dy1: gh,
+                        w: 0.75,
+                        color,
+                    });
+                }
+                Borders::All | Borders::None => {}
+            }
+            items.push(Item {
+                h: gh,
+                fit: gh,
+                before: 0.0,
+                after: if last { 10.0 } else { 0.0 },
+                keep_next: head && t.repeat_header,
+                notes,
+                draws,
+                table: Some((tid, head && t.repeat_header, gi == 0)),
+                ..Default::default()
+            });
+        }
+        items
+    }
+
+    fn image_item(&mut self, asset_id: &str, alt: &str, col_w: f64) -> Vec<Item> {
+        let obj = self
+            .assets
+            .get(asset_id)
+            .and_then(Asset::picture)
+            .map(image_object);
+        let s = self.section();
+        let lead = self.normal().size * SINGLE * 2.0;
+        match obj {
+            Some((im, pw, ph)) => {
+                let room = s.h() - pt(s.top) - pt(s.bottom) - lead;
+                let (w, h) = img::fit_points(pw, ph, col_w, room);
+                self.images.push(im);
+                let n = self.images.len();
+                vec![Item {
+                    h: h + (lead - self.normal().size),
+                    fit: h,
+                    draws: vec![Draw::Image {
+                        n,
+                        x: (col_w - w) / 2.0,
+                        w,
+                        h,
+                    }],
+                    ..Default::default()
+                }]
+            }
+            None => {
+                let label = placeholder(self.assets, asset_id, alt);
+                let mut p = Para::new(PKind::Front, "normal", vec![Run::plain(&label)]);
+                p.fmt.align = Some(TextAlign::Center);
+                p.fmt.first = Some(0);
+                self.para_items(&p, col_w)
+            }
+        }
+    }
+
+    fn run(&mut self) {
+        self.new_page();
+        for (i, b) in self.doc.blocks.iter().enumerate() {
+            let col_w = self.section().col_w();
+            let single = self.doc.single_spaced.iter().any(|r| r.contains(&i));
+            match b {
+                Block::PageBreak => self.page_break(),
+                Block::SectionBreak(n) => self.section_break(*n),
+                Block::P(p) if single && p.fmt.line.is_none() => {
+                    // Report sections: about 17 pt between 12 pt lines.
+                    let mut q = p.clone();
+                    q.fmt.line = Some(REPORT_LINE);
+                    let items = self.para_items(&q, col_w);
+                    self.push(items);
+                }
+                Block::P(p) => {
+                    let items = self.para_items(p, col_w);
+                    self.push(items);
+                }
+                Block::Table(t) => {
+                    let items = self.table_items(t, col_w);
+                    self.push(items);
+                }
+                Block::Image { asset_id, alt } => {
+                    let items = self.image_item(asset_id, alt, col_w);
+                    self.push(items);
+                }
+                Block::Rule => {
+                    let it = self.rule_item(col_w);
+                    self.push(vec![it]);
+                }
+                Block::Toc(t) => {
+                    let items = self.toc_items(t, col_w);
+                    self.push(items);
+                }
+            }
+        }
+        // Notes whose reference was never placed (none in practice) and notes still waiting go
+        // on pages of their own rather than being lost.
+        let rest: Vec<u32> = (1..=self.doc.notes.len() as u32)
+            .filter(|n| !self.placed.contains(n))
+            .collect();
+        let lines = self.note_lines(&rest);
+        self.carry.extend(lines);
+        while !self.carry.is_empty() {
+            if let Some(p) = self.pages.last_mut() {
+                p.body = true;
+            }
+            self.new_page();
+        }
+    }
+
+    /// The page each anchored place is on, as printed.
+    fn anchors(&self) -> HashMap<String, String> {
+        let mut out = HashMap::new();
+        for p in &self.placements {
+            for d in &self.items[p.item].draws {
+                if let Draw::Anchor(a) = d {
+                    let page = &self.pages[p.page];
+                    let f = self.doc.sections[p.sec].number_format;
+                    out.entry(a.clone())
+                        .or_insert_with(|| format_number(page.number, f));
+                }
+            }
+        }
+        out
+    }
+}
+
+// ---- drawing ----------------------------------------------------------------------------------
+
+fn colour_op(c: [u8; 3], stroke: bool) -> String {
+    format!(
+        "{:.3} {:.3} {:.3} {}",
+        c[0] as f64 / 255.0,
+        c[1] as f64 / 255.0,
+        c[2] as f64 / 255.0,
+        if stroke { "RG" } else { "rg" }
+    )
+}
+
+struct Painter {
+    fonts: FontUse,
+    pages: Vec<Drawn>,
+    dests: Vec<(String, usize, f64)>,
+}
+
+impl Painter {
+    fn text_at(&mut self, x: f64, y: f64, text: &str, f: Font, size: f64, color: [u8; 3]) -> String {
+        if text.is_empty() {
+            return String::new();
+        }
+        format!(
+            "BT {} /F{} {size} Tf {x:.2} {y:.2} Td {} Tj ET\n",
+            colour_op(color, false),
+            f.idx(),
+            self.fonts.encode(text, f)
+        )
+    }
+
+    /// Draw a line of pieces with its baseline at `y` (PDF coordinates); `extra` widens gaps.
+    fn line(&mut self, page: usize, pieces: &[Piece], x0: f64, y: f64, extra: f64) {
+        let mut x = x0;
+        let mut back = String::new();
+        let mut s = String::new();
+        let mut fore = String::new();
+        let mut annots: Vec<(f64, f64, f64, f64, Target)> = Vec::new();
+        // Neighbouring pieces in the same font, size, height and colour are shown as one
+        // string (the advances are the font's own, so the positions are the same).
+        let mut group: Option<(f64, Font, f64, f64, [u8; 3], String)> = None;
+        let n = pieces.len();
+        for (k, p) in pieces.iter().enumerate() {
+            let same = extra == 0.0
+                && p.tab == 0.0
+                && (k == 0 || pieces[k - 1].tab == 0.0)
+                && group
+                    .as_ref()
+                    .is_some_and(|g| g.1 == p.font && g.2 == p.size && g.3 == p.rise && g.4 == p.color);
+            if !same {
+                if let Some((gx, f, size, rise, c, text)) = group.take() {
+                    s.push_str(&self.text_at(gx, y + rise, &text, f, size, c));
+                }
+                group = Some((x, p.font, p.size, p.rise, p.color, String::new()));
             }
             if let Some(g) = group.as_mut() {
-                g.4.push_str(&p.text);
+                g.5.push_str(&p.text);
             }
             let w = p.width();
             let tw = p.trimmed_width();
+            if let Some(h) = p.highlight {
+                back.push_str(&format!(
+                    "{} {:.2} {:.2} {:.2} {:.2} re f\n",
+                    colour_op(h, false),
+                    x,
+                    y - p.size * 0.25 + p.rise,
+                    if k + 1 < n { w } else { tw },
+                    p.size * 1.1
+                ));
+            }
             if p.underline {
-                s.push_str(&format!(
-                    "0.6 w {:.2} {:.2} m {:.2} {:.2} l S\n",
+                fore.push_str(&format!(
+                    "{} 0.6 w {:.2} {:.2} m {:.2} {:.2} l S\n",
+                    colour_op(p.color, true),
                     x,
                     y - 2.0,
                     x + tw,
                     y - 2.0
                 ));
             }
-            if let Some(href) = &p.link {
+            if p.strike {
+                let sy = y + p.rise + p.size * 0.28;
+                fore.push_str(&format!(
+                    "{} 0.6 w {:.2} {sy:.2} m {:.2} {sy:.2} l S\n",
+                    colour_op(p.color, true),
+                    x,
+                    x + tw
+                ));
+            }
+            let target = p
+                .link
+                .clone()
+                .map(Target::Uri)
+                .or_else(|| p.anchor.clone().map(Target::Dest));
+            if let Some(t) = target {
                 let (y0, y1) = (y - p.size * 0.25, y + p.size * 0.85);
                 match annots.last_mut() {
-                    Some(a) if a.4 == *href && (a.2 - x).abs() < 3.0 => a.2 = x + tw,
-                    _ => annots.push((x, y0, x + tw, y1, href.clone())),
+                    Some(a) if a.4 == t && (a.2 - x).abs() < 3.0 + extra => a.2 = x + tw,
+                    _ => annots.push((x, y0, x + tw, y1, t)),
                 }
             }
             x += w;
-        }
-        if let Some((gx, f, size, rise, text)) = group.take() {
-            s.push_str(&self.text_at(gx, y + rise, &text, f, size));
-        }
-        let page = self.page();
-        page.content.push_str(&s);
-        page.annots.extend(annots);
-    }
-
-    fn para(&mut self, p: &Para, lead: f64) {
-        let left = MARGIN + p.indent as f64 * 36.0;
-        let (first_x, rest_x) = match &p.kind {
-            PKind::Body => (left + 36.0, left),
-            PKind::Reference => (left, left + 36.0),
-            PKind::ListItem(_) => (left - 18.0, left),
-            _ => (left, left),
-        };
-        // A list item's first line starts at the text, after its hanging marker.
-        let first_text_x = if let PKind::ListItem(_) = p.kind {
-            rest_x
-        } else {
-            first_x
-        };
-        let lines = lines(
-            &p.runs,
-            MARGIN + TEXT_W - first_text_x,
-            MARGIN + TEXT_W - rest_x,
-            SIZE,
-        );
-        if p.runs.is_empty() {
-            self.ensure(lead);
-            self.y -= lead;
-            return;
-        }
-        // Headings stay with the line after them.
-        if matches!(p.kind, PKind::Heading(_) | PKind::RefHeading) {
-            self.ensure(lead * 2.0);
-        }
-        for (i, l) in lines.iter().enumerate() {
-            let notes: Vec<u32> = notes_in(l).collect();
-            self.reserve(0.0, &notes);
-            let mut x = if i == 0 { first_x } else { rest_x };
-            if let PKind::ListItem(m) = &p.kind {
-                if i == 0 {
-                    // The marker hangs in the half inch before the text.
-                    let y = self.y;
-                    let t = self.text_at(first_x, y, &m.marker, ROMAN, SIZE);
-                    self.page().content.push_str(&t);
-                    x = rest_x;
-                }
-            }
-            if p.align == Align::Center {
-                x = MARGIN + (TEXT_W - line_width(l)) / 2.0;
-            }
-            let y = self.y;
-            self.draw_line(l, x, y);
-            self.y -= lead;
-        }
-    }
-
-    fn table(&mut self, t: &crate::model::Table) {
-        let cols = t.rows.iter().map(Vec::len).max().unwrap_or(1).max(1);
-        let cw = TEXT_W / cols as f64;
-        self.ensure(SINGLE * 2.0);
-        let rule = |w: &mut Self, width: f64| {
-            let y = w.y + SIZE;
-            w.page().content.push_str(&format!(
-                "{width} w {MARGIN:.2} {y:.2} m {:.2} {y:.2} l S\n",
-                MARGIN + TEXT_W
-            ));
-        };
-        rule(self, 1.0);
-        for (ri, row) in t.rows.iter().enumerate() {
-            let head = t.header.get(ri).copied().unwrap_or(false);
-            let cells: Vec<Vec<Vec<Piece>>> = (0..cols)
-                .map(|k| {
-                    let runs: Vec<Run> = row
-                        .get(k)
-                        .cloned()
-                        .unwrap_or_default()
-                        .into_iter()
-                        .map(|r| Run {
-                            bold: r.bold || head,
-                            ..r
-                        })
-                        .collect();
-                    lines(&runs, cw - 8.0, cw - 8.0, SIZE)
-                })
-                .collect();
-            let n = cells.iter().map(Vec::len).max().unwrap_or(1).max(1);
-            let notes: Vec<u32> = cells.iter().flatten().flat_map(|l| notes_in(l)).collect();
-            let before = self.pages.len();
-            self.reserve((n - 1) as f64 * SINGLE, &notes);
-            if self.pages.len() != before {
-                rule(self, 1.0);
-            }
-            let top = self.y;
-            for (k, c) in cells.iter().enumerate() {
-                let mut y = top;
-                for l in c {
-                    self.draw_line(l, MARGIN + k as f64 * cw + 4.0, y);
-                    y -= SINGLE;
-                }
-            }
-            self.y = top - n as f64 * SINGLE - 4.0;
-            rule(self, if head || ri + 1 == t.rows.len() { 1.0 } else { 0.4 });
-        }
-        self.y -= LEAD - SINGLE;
-    }
-
-    fn image(&mut self, asset_id: &str, alt: &str) {
-        let obj = self
-            .assets
-            .get(asset_id)
-            .and_then(Asset::picture)
-            .map(image_object);
-        match obj {
-            Some((im, pw, ph)) => {
-                let (w, h) = img::fit_points(pw, ph, TEXT_W, PAGE_H - 2.0 * MARGIN - LEAD);
-                self.ensure(h);
-                let n = self.images.len() + 1;
-                self.images.push(im);
-                let x = MARGIN + (TEXT_W - w) / 2.0;
-                let y = self.y + SIZE - h;
-                self.page()
-                    .content
-                    .push_str(&format!("q {w:.2} 0 0 {h:.2} {x:.2} {y:.2} cm /Im{n} Do Q\n"));
-                self.y -= h + (LEAD - SIZE);
-            }
-            None => {
-                let label = placeholder(self.assets, asset_id, alt);
-                let p = Para {
-                    kind: PKind::Front,
-                    align: Align::Center,
-                    indent: 0,
-                    runs: vec![Run::plain(&label)],
-                };
-                self.para(&p, LEAD);
+            if p.gap {
+                x += extra;
             }
         }
+        if let Some((gx, f, size, rise, c, text)) = group.take() {
+            s.push_str(&self.text_at(gx, y + rise, &text, f, size, c));
+        }
+        let pg = &mut self.pages[page];
+        pg.content.push_str(&back);
+        pg.content.push_str(&s);
+        pg.content.push_str(&fore);
+        pg.content.push_str("0 0 0 rg 0 0 0 RG\n");
+        pg.annots.extend(annots);
     }
 }
 
-pub fn write(doc: &Doc, assets: &Assets) -> Vec<u8> {
-    let mut w = Writer {
-        doc,
-        assets,
-        pages: Vec::new(),
-        images: Vec::new(),
+fn paint(w: &Writer) -> Painter {
+    let doc = w.doc;
+    let mut pt_ = Painter {
         fonts: FontUse::default(),
-        y: TOP,
-        carry: Vec::new(),
-        placed: HashSet::new(),
-    };
-    w.new_page();
-    for (i, b) in doc.blocks.iter().enumerate() {
-        let lead = if doc.single_spaced.iter().any(|r| r.contains(&i)) {
-            REPORT_LEAD
-        } else {
-            LEAD
-        };
-        match b {
-            Block::PageBreak => {
-                if w.page().body {
-                    w.new_page();
+        pages: w
+            .pages
+            .iter()
+            .map(|p| {
+                let s = &doc.sections[p.sec];
+                Drawn {
+                    w: s.w(),
+                    h: s.h(),
+                    ..Default::default()
                 }
-            }
-            Block::P(p) => w.para(p, lead),
-            Block::Table(t) => w.table(t),
-            Block::Image { asset_id, alt } => w.image(asset_id, alt),
+            })
+            .collect(),
+        dests: Vec::new(),
+    };
+    let normal = w.normal();
+    // The document's footer line (an instructor report's fingerprint), centred on every page.
+    if let Some(f) = &doc.footer {
+        for pg in pt_.pages.iter_mut() {
+            let fw = Font::roman(normal.family);
+            let x = ((pg.w - width(f, fw, FOOTER_SIZE)) / 2.0).max(36.0);
+            pg.content.push_str(&format!(
+                "BT 0 0 0 rg /F{} {FOOTER_SIZE} Tf {x:.2} {FOOTER_Y:.2} Td {} Tj ET\n",
+                fw.idx(),
+                pt_.fonts.encode(f, fw)
+            ));
         }
     }
-    // Notes whose reference was never placed (none in practice) and notes still waiting go on
-    // pages of their own rather than being lost.
-    let rest: Vec<u32> = (1..=doc.notes.len() as u32)
-        .filter(|n| !w.placed.contains(n))
-        .collect();
-    let lines = w.note_lines(&rest);
-    w.carry.extend(lines);
-    while !w.carry.is_empty() {
-        w.new_page();
+    // Headers and footers first (read first by assistive technology and text extraction), with the page number in the section's format.
+    let total = w.pages.len().to_string();
+    for (k, page) in w.pages.iter().enumerate() {
+        let s = &doc.sections[page.sec];
+        let (hdr, ftr) = s.header_footer(page.first_of_section, page.number.is_multiple_of(2));
+        let num = format_number(page.number, s.number_format);
+        let (ml, mr) = s.margins(page.number as usize);
+        let (left, right) = (pt(ml), s.w() - pt(mr));
+        let f = Font::roman(normal.family);
+        let size = normal.size;
+        for (hf, y) in [(hdr, s.h() - HF_EDGE - size * 0.8), (ftr, HF_EDGE + size * 0.25)] {
+            for (slot, which) in [(&hf.left, 0), (&hf.center, 1), (&hf.right, 2)] {
+                let t = fill_fields(slot, doc, &num, &total);
+                if t.is_empty() {
+                    continue;
+                }
+                let tw = width(&t, f, size);
+                let x = match which {
+                    0 => left,
+                    1 => (left + right - tw) / 2.0,
+                    _ => right - tw,
+                };
+                let c = pt_.text_at(x, y, &t, f, size, normal.color);
+                pt_.pages[k].content.push_str(&c);
+            }
+        }
     }
-    w.finish_page();
-    assemble(&w, &doc.title)
+    // Line numbers, counted in reading order.
+    let mut line_no: u64 = 0;
+    let mut last: Option<(usize, usize)> = None; // (page, section)
+    for p in &w.placements {
+        let it = &w.items[p.item];
+        let page = &w.pages[p.page];
+        let s = &doc.sections[p.sec];
+        let ph = s.h();
+        let (ml, _) = s.margins(page.number as usize);
+        let x0 = pt(ml) + p.col as f64 * (s.col_w() + pt(s.gap));
+        let top = ph - p.top;
+        if let (true, Some((size, base))) = (s.line_numbers, it.numbered) {
+            let restart = match (s.line_restart, last) {
+                (_, None) => true,
+                (LineNumberRestart::Page, Some((pg, _))) => pg != p.page,
+                (LineNumberRestart::Section, Some((_, sec))) => sec != p.sec,
+                (LineNumberRestart::Continuous, _) => false,
+            };
+            if restart {
+                line_no = 0;
+            }
+            line_no += 1;
+            last = Some((p.page, p.sec));
+            let t = line_no.to_string();
+            let f = Font::roman(normal.family);
+            let sz = (size * 0.8).min(10.0);
+            let tw = width(&t, f, sz);
+            let c = pt_.text_at(x0 - 9.0 - tw, top - base, &t, f, sz, [0x55, 0x55, 0x55]);
+            pt_.pages[p.page].content.push_str(&c);
+        }
+        for d in &it.draws {
+            match d {
+                Draw::Line {
+                    pieces,
+                    x,
+                    base,
+                    extra,
+                } => pt_.line(p.page, pieces, x0 + x, top - base, *extra),
+                Draw::Rule {
+                    x0: a,
+                    x1: b,
+                    dy,
+                    w: lw,
+                    color,
+                    top: only_top,
+                } => {
+                    let first_row = it.table.is_some_and(|t| t.2);
+                    if *only_top && !(p.at_top || first_row) {
+                        continue;
+                    }
+                    let y = top - dy;
+                    pt_.pages[p.page].content.push_str(&format!(
+                        "{} {lw} w {:.2} {y:.2} m {:.2} {y:.2} l S 0 0 0 RG\n",
+                        colour_op(*color, true),
+                        x0 + a,
+                        x0 + b
+                    ));
+                }
+                Draw::VRule {
+                    x,
+                    dy0,
+                    dy1,
+                    w: lw,
+                    color,
+                } => {
+                    pt_.pages[p.page].content.push_str(&format!(
+                        "{} {lw} w {:.2} {:.2} m {:.2} {:.2} l S 0 0 0 RG\n",
+                        colour_op(*color, true),
+                        x0 + x,
+                        top - dy0,
+                        x0 + x,
+                        top - dy1
+                    ));
+                }
+                Draw::Rect {
+                    x,
+                    dy,
+                    w: rw,
+                    h,
+                    color,
+                } => {
+                    pt_.pages[p.page].content.push_str(&format!(
+                        "{} {:.2} {:.2} {rw:.2} {h:.2} re f 0 0 0 rg\n",
+                        colour_op(*color, false),
+                        x0 + x,
+                        top - dy - h
+                    ));
+                }
+                Draw::Image { n, x, w: iw, h } => {
+                    let y = top - h;
+                    pt_.pages[p.page].content.push_str(&format!(
+                        "q {iw:.2} 0 0 {h:.2} {:.2} {y:.2} cm /Im{n} Do Q\n",
+                        x0 + x
+                    ));
+                }
+                Draw::Anchor(a) => pt_.dests.push((a.clone(), p.page, top + 2.0)),
+            }
+        }
+    }
+    // Notes at the foot of each page, under a short rule.
+    for (k, page) in w.pages.iter().enumerate() {
+        if page.notes.is_empty() {
+            continue;
+        }
+        let s = &doc.sections[page.sec];
+        let (ml, _) = s.margins(page.number as usize);
+        let left = pt(ml);
+        let bottom = pt(s.bottom);
+        let total: f64 = page.notes.iter().map(|l| NOTE_LEAD + l.gap).sum();
+        let mut y = bottom - 2.0 + total - NOTE_LEAD;
+        let rule_y = y + NOTE_SEP + NOTE_SIZE * 0.4;
+        pt_.pages[k].content.push_str(&format!(
+            "0.5 w {left:.2} {rule_y:.2} m {:.2} {rule_y:.2} l S\n",
+            left + 144.0
+        ));
+        for (i, l) in page.notes.iter().enumerate() {
+            if i > 0 {
+                y -= NOTE_LEAD + l.gap;
+            }
+            pt_.line(k, &l.pieces, left + l.x, y, 0.0);
+        }
+    }
+    pt_
+}
+
+/// Lay the paper out and return the page (as printed) of every anchored place: segment ids of
+/// headings, figures, tables and passages, and bookmark names.
+pub fn page_map(doc: &Doc, assets: &Assets) -> HashMap<String, String> {
+    let mut w = Writer::new(doc, assets);
+    w.run();
+    w.anchors()
+}
+
+pub fn write(doc: &Doc, assets: &Assets) -> Vec<u8> {
+    let mut w = Writer::new(doc, assets);
+    w.run();
+    let painted = paint(&w);
+    assemble(&w, painted, &doc.title)
+}
+
+/// An image XObject from samples decoded in the extractor child: grey or RGB, alpha as a mask.
+fn image_object(p: &Picture) -> (Image, u32, u32) {
+    let (w, h) = (p.width(), p.height());
+    let pl = img::planes(p);
+    let cs = if pl.colors == 1 {
+        "/DeviceGray"
+    } else {
+        "/DeviceRGB"
+    };
+    let dict = format!(
+        "/Type /XObject /Subtype /Image /Width {w} /Height {h} /ColorSpace {cs} /BitsPerComponent 8 /Filter /FlateDecode"
+    );
+    (
+        Image {
+            dict,
+            data: deflate_bytes(&pl.color),
+            smask: pl.alpha.map(|a| (w, h, deflate_bytes(&a))),
+        },
+        w,
+        h,
+    )
 }
 
 /// A literal PDF string (for the document title and link addresses): ASCII as it is,
@@ -800,7 +2132,8 @@ impl Objs {
     }
 }
 
-fn assemble(w: &Writer, title: &str) -> Vec<u8> {
+fn assemble(w: &Writer, painted: Painter, title: &str) -> Vec<u8> {
+    let Painter { fonts, pages, dests } = painted;
     let mut objs = Objs::default();
     let catalog = objs.reserve();
     let pages_id = objs.reserve();
@@ -808,7 +2141,7 @@ fn assemble(w: &Writer, title: &str) -> Vec<u8> {
 
     // Fonts: only the faces the paper uses.
     let mut font_refs = String::new();
-    for (i, chars) in w.fonts.order.iter().enumerate() {
+    for (i, chars) in fonts.order.iter().enumerate() {
         if chars.is_empty() {
             continue;
         }
@@ -819,15 +2152,24 @@ fn assemble(w: &Writer, title: &str) -> Vec<u8> {
         let sub = face.subset(&used);
         let file = objs.stream(
             &format!("/Length1 {} /Filter /FlateDecode", sub.len()),
-            &deflate(&sub),
+            &deflate_bytes(&sub),
         );
         let mut map = vec![0u8, 0u8]; // CID 0 → glyph 0
         for g in &gids {
             map.extend_from_slice(&g.to_be_bytes());
         }
-        let cid_to_gid = objs.stream("/Filter /FlateDecode", &deflate(&map));
-        let tu = objs.stream("/Filter /FlateDecode", &deflate(to_unicode(chars).as_bytes()));
-        let flags = 2 | 32 | if face.italic { 64 } else { 0 };
+        let cid_to_gid = objs.stream("/Filter /FlateDecode", &deflate_bytes(&map));
+        let tu = objs.stream(
+            "/Filter /FlateDecode",
+            &deflate_bytes(to_unicode(chars).as_bytes()),
+        );
+        let fixed = if face.name.contains("Mono") { 1 } else { 0 };
+        let serif = if face.name.contains("Sans") || face.name.contains("Mono") {
+            0
+        } else {
+            2
+        };
+        let flags = fixed | serif | 32 | if face.italic { 64 } else { 0 };
         let b = face.bbox;
         let desc = objs.add(
             format!(
@@ -886,18 +2228,28 @@ fn assemble(w: &Writer, title: &str) -> Vec<u8> {
         xobjects.push_str(&format!("/Im{} {id} 0 R ", i + 1));
     }
 
-    let mut kids = Vec::new();
-    for p in &w.pages {
-        let content = objs.stream("/Filter /FlateDecode", &deflate(p.content.as_bytes()));
+    // Page objects are numbered first so destinations can name them.
+    let page_ids: Vec<usize> = pages.iter().map(|_| objs.reserve()).collect();
+    // Named destinations: the first place each name was drawn.
+    let mut seen = HashSet::new();
+    let mut names: Vec<(String, usize, f64)> =
+        dests.into_iter().filter(|d| seen.insert(d.0.clone())).collect();
+    names.sort_by(|a, b| a.0.cmp(&b.0));
+    let known: HashSet<&str> = names.iter().map(|d| d.0.as_str()).collect();
+    for (k, p) in pages.iter().enumerate() {
+        let content = objs.stream("/Filter /FlateDecode", &deflate_bytes(p.content.as_bytes()));
         let annots: Vec<String> = p
             .annots
             .iter()
-            .map(|(x0, y0, x1, y1, href)| {
+            .filter(|a| !matches!(&a.4, Target::Dest(d) if !known.contains(d.as_str())))
+            .map(|(x0, y0, x1, y1, t)| {
+                let action = match t {
+                    Target::Uri(href) => format!("/A << /Type /Action /S /URI /URI {} >>", uri_string(href)),
+                    Target::Dest(d) => format!("/Dest {}", pdf_text_string(d)),
+                };
                 let id = objs.add(
                     format!(
-                        "<< /Type /Annot /Subtype /Link /Rect [{x0:.2} {y0:.2} {x1:.2} {y1:.2}] /Border [0 0 0] \
-                         /A << /Type /Action /S /URI /URI {} >> >>",
-                        uri_string(href)
+                        "<< /Type /Annot /Subtype /Link /Rect [{x0:.2} {y0:.2} {x1:.2} {y1:.2}] /Border [0 0 0] {action} >>"
                     )
                     .into_bytes(),
                 );
@@ -909,18 +2261,36 @@ fn assemble(w: &Writer, title: &str) -> Vec<u8> {
         } else {
             format!(" /Annots [{}]", annots.join(" "))
         };
-        let page = objs.add(
+        objs.set(
+            page_ids[k],
             format!(
-                "<< /Type /Page /Parent {pages_id} 0 R /MediaBox [0 0 {PAGE_W} {PAGE_H}] /Contents {content} 0 R \
-                 /Resources << /Font << {font_refs}>> /XObject << {xobjects}>> >>{annots} >>"
+                "<< /Type /Page /Parent {pages_id} 0 R /MediaBox [0 0 {:.2} {:.2}] /Contents {content} 0 R \
+                 /Resources << /Font << {font_refs}>> /XObject << {xobjects}>> >>{annots} >>",
+                p.w, p.h
             )
             .into_bytes(),
         );
-        kids.push(format!("{page} 0 R"));
     }
+    let kids: Vec<String> = page_ids.iter().map(|id| format!("{id} 0 R")).collect();
+    let dests_obj = if names.is_empty() {
+        String::new()
+    } else {
+        let list: Vec<String> = names
+            .iter()
+            .map(|(n, page, y)| {
+                format!(
+                    "{} [{} 0 R /XYZ null {y:.2} null]",
+                    pdf_text_string(n),
+                    page_ids[*page]
+                )
+            })
+            .collect();
+        let id = objs.add(format!("<< /Names [{}] >>", list.join(" ")).into_bytes());
+        format!(" /Names << /Dests {id} 0 R >>")
+    };
     objs.set(
         catalog,
-        format!("<< /Type /Catalog /Pages {pages_id} 0 R /Lang (en-US) >>").into_bytes(),
+        format!("<< /Type /Catalog /Pages {pages_id} 0 R /Lang (en-US){dests_obj} >>").into_bytes(),
     );
     objs.set(
         pages_id,
@@ -964,9 +2334,10 @@ mod tests {
         assert_eq!(pdf_text_string("Łó"), "<FEFF014100F3>");
         assert_eq!(uri_string("https://x.org/a b"), "(https://x.org/a%20b)");
         let mut f = FontUse::default();
-        assert_eq!(f.encode("abca", ROMAN), "<0001000200030001>");
+        let roman = Font::roman(FontFamily::Times);
+        assert_eq!(f.encode("abca", roman), "<0001000200030001>");
         assert_eq!(
-            f.encode("中", ROMAN),
+            f.encode("中", roman),
             "<0004>",
             "a character the face lacks still gets a code"
         );
@@ -974,8 +2345,16 @@ mod tests {
     #[test]
     fn lines_fit_their_width() {
         let r = vec![Run::plain(&"word ".repeat(200))];
-        for l in lines(&r, 400.0, 468.0, SIZE).iter().skip(1) {
-            assert!(line_width(l) <= 468.0 + 0.01, "{}", line_width(l));
+        let base = Base::of(
+            &crate::model::Para::new(PKind::Body, "normal", vec![])
+                .resolve(&Default::default())
+                .style,
+        );
+        for l in lines(words(&r, &base), (400.0, 468.0), (0.0, 0.0), &[])
+            .iter()
+            .skip(1)
+        {
+            assert!(line_width(&l.pieces) <= 468.0 + 0.01, "{}", line_width(&l.pieces));
         }
     }
     #[test]

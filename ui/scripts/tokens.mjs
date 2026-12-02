@@ -55,6 +55,9 @@ function checkContrast() {
     for (const fg of k.islandText) test(`${theme} island: ${fg} on sheet`, light[fg], islandBg("sheet"), k.minimum);
     for (const [fg, bg] of k.islandPairs) test(`${theme} island: ${fg} on ${bg}`, light[fg], islandBg(bg), k.minimum);
   }
+  // The paper's palette: text colours on white, black text on highlights.
+  for (const [n, c] of Object.entries(t.documentPalette.text)) test(`paper text ${n} on white`, c, "#FFFFFF", k.minimum);
+  for (const [n, c] of Object.entries(t.documentPalette.highlight)) test(`black on paper highlight ${n}`, "#000000", c, k.minimum);
   return { failures, checked: rows.length, rows };
 }
 
@@ -129,6 +132,9 @@ export const motionDurations = ${JSON.stringify(t.motion.duration)} as const;
 export type MotionDuration = keyof typeof motionDurations;
 export const easings = ${JSON.stringify(t.motion.easing)} as const;
 export type Easing = keyof typeof easings;
+/** Colours for text and highlights in the paper (document content, stored as #rrggbb). */
+export const documentText = ${JSON.stringify(t.documentPalette.text)} as const;
+export const documentHighlight = ${JSON.stringify(t.documentPalette.highlight)} as const;
 `;
 }
 

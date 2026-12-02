@@ -10,3 +10,6 @@ export const motionDurations = {"instant":[0,0],"micro":[80,60],"quick":[140,100
 export type MotionDuration = keyof typeof motionDurations;
 export const easings = {"enter":"cubic-bezier(0.2, 0.8, 0.2, 1)","exit":"cubic-bezier(0.4, 0, 1, 1)","move":"cubic-bezier(0.4, 0, 0.2, 1)","draft":"cubic-bezier(0.65, 0, 0.35, 1)","linear":"linear"} as const;
 export type Easing = keyof typeof easings;
+/** Colours for text and highlights in the paper (document content, stored as #rrggbb). */
+export const documentText = {"Black":"#000000","Charcoal":"#3D3A36","Ink blue":"#2E5A88","Navy":"#1F3A68","Teal":"#0E5E5A","Green":"#24501F","Olive":"#55581A","Brown":"#6B3E12","Rust":"#9A3412","Red":"#B42318","Wine":"#7A2418","Plum":"#5B2A6E"} as const;
+export const documentHighlight = {"Gold":"#F5DF9E","Sage":"#CFE5C3","Sky":"#CDE0F3","Rose":"#F3D2DC","Sand":"#EDE6DA","Lilac":"#E2D9F3","Peach":"#FBDDC5","Mint":"#CDEEE5"} as const;
