@@ -32,7 +32,10 @@ impl Node {
         self.name.rsplit(':').next().unwrap_or(&self.name)
     }
     pub fn attr(&self, name: &str) -> Option<&str> {
-        self.attrs.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str())
+        self.attrs
+            .iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.as_str())
     }
     /// An attribute by its local name, whatever its prefix.
     pub fn attr_local(&self, local: &str) -> Option<&str> {
@@ -81,8 +84,14 @@ impl Node {
 const KNOWN: &[(&str, &str)] = &[
     ("http://purl.org/dc/elements/1.1/", "dc"),
     ("http://purl.org/dc/terms/", "dcterms"),
-    ("http://schemas.openxmlformats.org/package/2006/metadata/core-properties", "cp"),
-    ("http://schemas.openxmlformats.org/officeDocument/2006/extended-properties", "ep"),
+    (
+        "http://schemas.openxmlformats.org/package/2006/metadata/core-properties",
+        "cp",
+    ),
+    (
+        "http://schemas.openxmlformats.org/officeDocument/2006/extended-properties",
+        "ep",
+    ),
     ("http://prismstandard.org/namespaces/basic/2.0/", "prism"),
     ("http://prismstandard.org/namespaces/basic/2.1/", "prism"),
     ("http://prismstandard.org/namespaces/basic/3.0/", "prism"),
@@ -98,11 +107,17 @@ const KNOWN: &[(&str, &str)] = &[
     ("http://www.idpf.org/2007/opf", "opf"),
     ("urn:oasis:names:tc:opendocument:xmlns:container", "ctr"),
     ("http://www.w3.org/1999/xhtml", "xhtml"),
-    ("http://schemas.openxmlformats.org/wordprocessingml/2006/main", "w"),
+    (
+        "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
+        "w",
+    ),
     ("http://schemas.openxmlformats.org/drawingml/2006/main", "a"),
     ("http://schemas.openxmlformats.org/presentationml/2006/main", "p"),
     ("http://schemas.openxmlformats.org/spreadsheetml/2006/main", "s"),
-    ("http://schemas.openxmlformats.org/officeDocument/2006/relationships", "r"),
+    (
+        "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
+        "r",
+    ),
     ("http://www.w3.org/XML/1998/namespace", "xml"),
 ];
 
@@ -239,7 +254,11 @@ pub fn parse(src: &str) -> Result<Node, String> {
                     None if is_attr => return q.to_string(),
                     None => ("", q),
                 };
-                let uri = scope.iter().rev().find(|(p, _)| p == prefix).map(|(_, u)| u.as_str());
+                let uri = scope
+                    .iter()
+                    .rev()
+                    .find(|(p, _)| p == prefix)
+                    .map(|(_, u)| u.as_str());
                 match uri.and_then(canonical) {
                     Some(c) => format!("{c}:{local}"),
                     None => q.to_string(),

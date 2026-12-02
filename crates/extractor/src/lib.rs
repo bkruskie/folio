@@ -274,13 +274,17 @@ pub fn extract_full(
 
 /// Source details only, without reading the text again (for files imported before detection
 /// existed, or "Look again"). PDFs need PDFium for their document properties.
-pub fn detect_only(media_type: &str, bytes: &[u8], pdfium: Option<&std::path::Path>) -> Result<FileDetails, String> {
+pub fn detect_only(
+    media_type: &str,
+    bytes: &[u8],
+    pdfium: Option<&std::path::Path>,
+) -> Result<FileDetails, String> {
     if media_type == "application/pdf" {
         let lib = pdfium.ok_or("PDF support files are missing from this installation.")?;
         let p = bind(lib).map_err(|r| r.reason)?;
-        let doc = p
-            .load_pdf_from_byte_slice(bytes, None)
-            .map_err(|_| "This PDF could not be read. It may be damaged or password-protected.".to_string())?;
+        let doc = p.load_pdf_from_byte_slice(bytes, None).map_err(|_| {
+            "This PDF could not be read. It may be damaged or password-protected.".to_string()
+        })?;
         let info = pdf_info(&doc);
         let refs: Vec<(&str, String)> = info.iter().map(|(k, v)| (*k, v.clone())).collect();
         return Ok(details::detect(media_type, bytes, &refs));
@@ -396,7 +400,8 @@ fn pdf_info(doc: &pdfium_render::prelude::PdfDocument<'_>) -> Vec<(&'static str,
     .into_iter()
     .filter_map(|(t, name)| {
         let v = m.get(t)?.value().trim().to_string();
-        (!v.is_empty() && v.chars().count() <= 2 * MAX_META && !v.chars().any(char::is_control)).then_some((name, v))
+        (!v.is_empty() && v.chars().count() <= 2 * MAX_META && !v.chars().any(char::is_control))
+            .then_some((name, v))
     })
     .collect()
 }

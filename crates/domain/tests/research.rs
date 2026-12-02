@@ -347,13 +347,19 @@ fn detected_details_fill_gaps_only_and_only_the_student_verifies() {
     assert_eq!(volume.origin, FieldOrigin::File);
     // The history shows every step, from the record.
     let h = research::history(fx.conn(), s.id).expect("history");
-    let steps: Vec<(&str, Option<&str>, Option<&str>, bool, bool)> = h
+    type Step<'a> = (&'a str, Option<&'a str>, Option<&'a str>, bool, bool);
+    let steps: Vec<Step<'_>> = h
         .iter()
         .flat_map(|c| {
-            c.changes
-                .iter()
-                .filter(|f| f.field == "issued")
-                .map(move |f| (c.event.as_str(), f.before.as_deref(), f.after.as_deref(), f.verified_before, f.verified_after))
+            c.changes.iter().filter(|f| f.field == "issued").map(move |f| {
+                (
+                    c.event.as_str(),
+                    f.before.as_deref(),
+                    f.after.as_deref(),
+                    f.verified_before,
+                    f.verified_after,
+                )
+            })
         })
         .collect();
     assert_eq!(

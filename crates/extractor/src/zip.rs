@@ -115,7 +115,9 @@ impl<'a> Zip<'a> {
         let n = u16_at(b, e.offset + 26).ok_or(BAD)? as usize;
         let x = u16_at(b, e.offset + 28).ok_or(BAD)? as usize;
         let start = e.offset + 30 + n + x;
-        let data = b.get(start..start.checked_add(e.compressed).ok_or(BAD)?).ok_or(BAD)?;
+        let data = b
+            .get(start..start.checked_add(e.compressed).ok_or(BAD)?)
+            .ok_or(BAD)?;
         let room = MAX_PART_BYTES.min(MAX_TOTAL_BYTES.saturating_sub(self.spent.get()));
         let out = match e.method {
             0 => {
@@ -124,8 +126,9 @@ impl<'a> Zip<'a> {
                 }
                 data.to_vec()
             }
-            8 => miniz_oxide::inflate::decompress_to_vec_with_limit(data, room)
-                .map_err(|_| "This file inflates to more than Folio reads, or a part is damaged.".to_string())?,
+            8 => miniz_oxide::inflate::decompress_to_vec_with_limit(data, room).map_err(|_| {
+                "This file inflates to more than Folio reads, or a part is damaged.".to_string()
+            })?,
             _ => return Err("This file uses a compression method Folio does not read.".into()),
         };
         self.spent.set(self.spent.get() + out.len());
@@ -137,7 +140,8 @@ impl<'a> Zip<'a> {
         match self.read(name)? {
             None => Ok(None),
             Some(b) => {
-                let s = String::from_utf8(b).map_err(|_| "A part of this file is not UTF-8 text.".to_string())?;
+                let s =
+                    String::from_utf8(b).map_err(|_| "A part of this file is not UTF-8 text.".to_string())?;
                 Ok(Some(s.strip_prefix('\u{feff}').map(str::to_string).unwrap_or(s)))
             }
         }
@@ -206,7 +210,11 @@ pub fn crc32(data: &[u8]) -> u32 {
     for &b in data {
         crc ^= u32::from(b);
         for _ in 0..8 {
-            crc = if crc & 1 != 0 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
+            crc = if crc & 1 != 0 {
+                (crc >> 1) ^ 0xEDB8_8320
+            } else {
+                crc >> 1
+            };
         }
     }
     !crc

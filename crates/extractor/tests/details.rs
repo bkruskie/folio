@@ -39,7 +39,13 @@ fn pdf_with_metadata(info: &str, xmp: &str, compress: bool) -> Vec<u8> {
     let content = "BT /F1 12 Tf 72 720 Td (Designing responsibility) Tj ET";
     let (xmp_dict, xmp_body) = if compress {
         let z = miniz_zlib(xmp.as_bytes());
-        (format!("<< /Type /Metadata /Subtype /XML /Filter /FlateDecode /Length {} >>", z.len()), z)
+        (
+            format!(
+                "<< /Type /Metadata /Subtype /XML /Filter /FlateDecode /Length {} >>",
+                z.len()
+            ),
+            z,
+        )
     } else {
         (
             format!("<< /Type /Metadata /Subtype /XML /Length {} >>", xmp.len()),
@@ -97,7 +103,11 @@ fn miniz_zlib(b: &[u8]) -> Vec<u8> {
 fn raw_deflate(b: &[u8]) -> Vec<u8> {
     // Stored deflate blocks: valid deflate without a compressor.
     let mut out = Vec::new();
-    let chunks: Vec<&[u8]> = if b.is_empty() { vec![&[][..]] } else { b.chunks(65_535).collect() };
+    let chunks: Vec<&[u8]> = if b.is_empty() {
+        vec![&[][..]]
+    } else {
+        b.chunks(65_535).collect()
+    };
     for (i, ch) in chunks.iter().enumerate() {
         out.push(u8::from(i + 1 == chunks.len()));
         out.extend_from_slice(&(ch.len() as u16).to_le_bytes());
@@ -122,7 +132,11 @@ const XMP: &str = r#"<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?>
 #[test]
 fn a_pdf_gives_its_properties_and_xmp_with_where_each_was_found() {
     let lib = pdfium();
-    assert!(lib.is_file(), "PDFium missing at {}: run `python3 tools/fetch_pdfium.py`", lib.display());
+    assert!(
+        lib.is_file(),
+        "PDFium missing at {}: run `python3 tools/fetch_pdfium.py`",
+        lib.display()
+    );
     let info = "<< /Title (Microsoft Word - draft7.docx) /Author (A. Lindqvist) /Subject (J Strat Stud 47\\(2\\), doi:10.1080/01402390.2024.1234567) /CreationDate (D:20240301120000Z) >>";
     for compress in [false, true] {
         let pdf = pdf_with_metadata(info, XMP, compress);
@@ -131,12 +145,19 @@ fn a_pdf_gives_its_properties_and_xmp_with_where_each_was_found() {
         // Two titles, from two places, both kept: the properties' and the XMP's.
         let titles = values(d, "title");
         assert_eq!(titles.len(), 2, "{titles:#?}");
-        assert!(titles.iter().any(|t| t.value == "Microsoft Word - draft7.docx" && t.found_in.contains("document properties (Title)")));
-        assert!(titles.iter().any(|t| t.value == "Designing responsibility" && t.found_in.contains("XMP")));
+        assert!(titles.iter().any(|t| t.value == "Microsoft Word - draft7.docx"
+            && t.found_in.contains("document properties (Title)")));
+        assert!(titles
+            .iter()
+            .any(|t| t.value == "Designing responsibility" && t.found_in.contains("XMP")));
         assert_eq!(one(d, "authors").value, "A. Lindqvist");
-        assert!(values(d, "authors").iter().any(|a| a.value == "Anna Lindqvist; Morgan Hale"));
+        assert!(values(d, "authors")
+            .iter()
+            .any(|a| a.value == "Anna Lindqvist; Morgan Hale"));
         let doi = values(d, "doi");
-        assert!(doi.iter().any(|v| v.found_in.contains("prism:doi") && v.confidence == Confidence::High));
+        assert!(doi
+            .iter()
+            .any(|v| v.found_in.contains("prism:doi") && v.confidence == Confidence::High));
         assert!(doi.iter().any(|v| v.found_in.contains("(Subject)")));
         assert_eq!(one(d, "container_title").value, "Journal of Strategic Studies");
         assert_eq!(one(d, "volume").value, "47");
@@ -175,7 +196,10 @@ fn word_files_give_text_and_their_properties() {
 <w:tbl><w:tr><w:tc><w:p><w:r><w:t>Cell A</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:body></w:document>"#;
     let file = docx(CORE, APP, body);
     let x = extract_full(office::DOCX, &file, None).expect("extract");
-    assert_eq!(x.text, "Field notes\n\nSamples were taken at dawn.\tCold.\n\nCell A");
+    assert_eq!(
+        x.text,
+        "Field notes\n\nSamples were taken at dawn.\tCold.\n\nCell A"
+    );
     extractor::verify(&x.text, &x.segments).expect("locators");
     let d = &x.details;
     assert_eq!(one(d, "title").value, "Field notes on the Elbe");
@@ -190,7 +214,9 @@ fn word_files_give_text_and_their_properties() {
 #[test]
 fn slides_and_sheets_are_pages_and_their_properties_are_read() {
     let slide = |t: &str| {
-        format!(r#"<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>{t}</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>"#)
+        format!(
+            r#"<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>{t}</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>"#
+        )
     };
     let (s1, s2, s10) = (slide("First slide"), slide("Second slide"), slide("Tenth slide"));
     let pptx = write_zip(&[
@@ -201,14 +227,26 @@ fn slides_and_sheets_are_pages_and_their_properties_are_read() {
     ]);
     let x = extract_full(office::PPTX, &pptx, None).expect("pptx");
     assert_eq!(x.pages, Some(3));
-    let page_of = |w: &str| x.segments.iter().find(|s| s.text.contains(w)).and_then(|s| s.locator.page);
+    let page_of = |w: &str| {
+        x.segments
+            .iter()
+            .find(|s| s.text.contains(w))
+            .and_then(|s| s.locator.page)
+    };
     assert_eq!(page_of("First"), Some(1));
-    assert_eq!(page_of("Tenth"), Some(3), "slides in number order, not name order");
+    assert_eq!(
+        page_of("Tenth"),
+        Some(3),
+        "slides in number order, not name order"
+    );
     assert!(one(&x.details, "title").found_in.contains("PowerPoint"));
 
     let ns = r#"xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main""#;
-    let shared = format!(r#"<sst {ns}><si><t>Station</t></si><si><r><t>Elbe </t></r><r><t>North</t></r></si></sst>"#);
-    let sheet = format!(r#"<worksheet {ns}><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="inlineStr"><is><t>pH</t></is></c></row><row r="2"><c t="s"><v>1</v></c><c><v>7.4</v></c></row></sheetData></worksheet>"#);
+    let shared =
+        format!(r#"<sst {ns}><si><t>Station</t></si><si><r><t>Elbe </t></r><r><t>North</t></r></si></sst>"#);
+    let sheet = format!(
+        r#"<worksheet {ns}><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="inlineStr"><is><t>pH</t></is></c></row><row r="2"><c t="s"><v>1</v></c><c><v>7.4</v></c></row></sheetData></worksheet>"#
+    );
     let xlsx = write_zip(&[
         ("docProps/core.xml", CORE.as_bytes(), false),
         ("xl/sharedStrings.xml", shared.as_bytes(), true),
@@ -231,7 +269,9 @@ fn an_epub_gives_its_chapters_in_reading_order_and_its_package_metadata() {
 <dc:identifier id="pub-id">urn:isbn:9780306406157</dc:identifier><dc:language>en</dc:language></metadata>
 <manifest><item id="ch2" href="text/ch2.xhtml" media-type="application/xhtml+xml"/><item id="ch1" href="text/ch1.xhtml" media-type="application/xhtml+xml"/></manifest>
 <spine><itemref idref="ch1"/><itemref idref="ch2"/></spine></package>"##;
-    let ch = |t: &str| format!("<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>x</title></head><body><h1>{t}</h1><p>Text of {t}&nbsp;here.</p></body></html>");
+    let ch = |t: &str| {
+        format!("<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>x</title></head><body><h1>{t}</h1><p>Text of {t}&nbsp;here.</p></body></html>")
+    };
     let (c1, c2) = (ch("One"), ch("Two"));
     let epub = write_zip(&[
         ("mimetype", b"application/epub+zip", false),
@@ -244,7 +284,11 @@ fn an_epub_gives_its_chapters_in_reading_order_and_its_package_metadata() {
     assert_eq!(x.text, "One\n\nText of One here.\n\nTwo\n\nText of Two here.");
     let d = &x.details;
     assert_eq!(one(d, "title").value, "Rivers of Europe");
-    assert_eq!(one(d, "authors").value, "Lindqvist, Anna", "the editor is not an author");
+    assert_eq!(
+        one(d, "authors").value,
+        "Lindqvist, Anna",
+        "the editor is not an author"
+    );
     assert_eq!(one(d, "publisher").value, "Northbank Press");
     assert_eq!(one(d, "issued").value, "2019-06");
     assert_eq!(one(d, "isbn").value, "9780306406157");
@@ -275,24 +319,60 @@ fn a_page_gives_every_scheme_it_declares_and_disagreements_stay_visible() {
     let x = extract_full("text/html", PAGE.as_bytes(), None).expect("html");
     assert_eq!(x.text, "By Anna Lindqvist and Morgan Hale\n\nBody text.");
     let d = &x.details;
-    let titles: Vec<(&str, &str)> = values(d, "title").iter().map(|t| (t.value.as_str(), t.found_in.as_str())).collect();
-    assert!(titles.iter().any(|(v, w)| *v == "Designing responsibility" && w.contains("citation_title")));
-    assert!(titles.iter().any(|(v, _)| *v == "Designing Responsibility (accepted version)"), "Dublin Core's title is kept beside it");
-    assert!(titles.iter().any(|(v, w)| v.contains("| Journal") && w.contains("<title>")));
-    assert!(!titles.iter().any(|(v, _)| *v == "injected"), "scripts are never run or read");
-    assert_eq!(values(d, "title").iter().find(|t| t.found_in.contains("<title>")).map(|t| t.confidence), Some(Confidence::Low));
-    let hw = values(d, "authors").into_iter().find(|a| a.found_in.contains("citation_author")).expect("hw");
+    let titles: Vec<(&str, &str)> = values(d, "title")
+        .iter()
+        .map(|t| (t.value.as_str(), t.found_in.as_str()))
+        .collect();
+    assert!(titles
+        .iter()
+        .any(|(v, w)| *v == "Designing responsibility" && w.contains("citation_title")));
+    assert!(
+        titles
+            .iter()
+            .any(|(v, _)| *v == "Designing Responsibility (accepted version)"),
+        "Dublin Core's title is kept beside it"
+    );
+    assert!(titles
+        .iter()
+        .any(|(v, w)| v.contains("| Journal") && w.contains("<title>")));
+    assert!(
+        !titles.iter().any(|(v, _)| *v == "injected"),
+        "scripts are never run or read"
+    );
+    assert_eq!(
+        values(d, "title")
+            .iter()
+            .find(|t| t.found_in.contains("<title>"))
+            .map(|t| t.confidence),
+        Some(Confidence::Low)
+    );
+    let hw = values(d, "authors")
+        .into_iter()
+        .find(|a| a.found_in.contains("citation_author"))
+        .expect("hw");
     assert_eq!(hw.value, "Lindqvist, Anna; Hale, Morgan");
-    assert!(values(d, "authors").iter().any(|a| a.found_in.contains("byline") && a.value == "Anna Lindqvist and Morgan Hale"));
-    assert!(values(d, "authors").iter().any(|a| a.found_in.contains("schema.org")));
+    assert!(values(d, "authors")
+        .iter()
+        .any(|a| a.found_in.contains("byline") && a.value == "Anna Lindqvist and Morgan Hale"));
+    assert!(values(d, "authors")
+        .iter()
+        .any(|a| a.found_in.contains("schema.org")));
     let issued: Vec<&str> = values(d, "issued").iter().map(|v| v.value.as_str()).collect();
-    assert!(issued.contains(&"2024-03-07") && issued.contains(&"2024-03-08"), "{issued:?}");
-    let containers: Vec<&str> = values(d, "container_title").iter().map(|v| v.value.as_str()).collect();
+    assert!(
+        issued.contains(&"2024-03-07") && issued.contains(&"2024-03-08"),
+        "{issued:?}"
+    );
+    let containers: Vec<&str> = values(d, "container_title")
+        .iter()
+        .map(|v| v.value.as_str())
+        .collect();
     assert!(containers.contains(&"Journal of Strategic Studies"));
     assert!(containers.contains(&"J. Strateg. Stud."));
     assert!(containers.contains(&"Taylor & Francis Online"));
     assert!(values(d, "pages").iter().all(|p| p.value == "112-138"));
-    assert!(values(d, "volume").iter().any(|p| p.found_in.contains("volumeNumber")));
+    assert!(values(d, "volume")
+        .iter()
+        .any(|p| p.found_in.contains("volumeNumber")));
     assert!(values(d, "url").iter().any(|u| u.found_in.contains("canonical")));
     assert!(values(d, "doi").len() >= 2);
 }
@@ -317,7 +397,10 @@ fn front_matter_json_and_reference_files() {
     assert_eq!(d.references[0].fields.issued.as_deref(), Some("2024-03-07"));
     assert_eq!(d.references[0].fields.pages.as_deref(), Some("112-138"));
     assert_eq!(d.references[1].fields.retrieved.as_deref(), Some("2025-01-02"));
-    assert!(d.details.is_empty(), "entries are listed, not mixed into the file's own details");
+    assert!(
+        d.details.is_empty(),
+        "entries are listed, not mixed into the file's own details"
+    );
 
     let bib = b"@article{k, title={T}, author={Hale, Morgan}, year={2020}}";
     let x = extract_full("application/x-bibtex", bib, None).expect("bib");
@@ -332,7 +415,9 @@ fn front_matter_json_and_reference_files() {
 fn jpeg_with_metadata() -> Vec<u8> {
     let img = image::RgbImage::from_pixel(4, 4, image::Rgb([200, 30, 30]));
     let mut buf = std::io::Cursor::new(Vec::new());
-    image::DynamicImage::ImageRgb8(img).write_to(&mut buf, image::ImageFormat::Jpeg).expect("jpeg");
+    image::DynamicImage::ImageRgb8(img)
+        .write_to(&mut buf, image::ImageFormat::Jpeg)
+        .expect("jpeg");
     let base = buf.into_inner();
     // EXIF (little endian): IFD0 with Artist and Copyright, and an EXIF IFD with DateTimeOriginal.
     let artist = b"Morgan Hale\0";
@@ -353,7 +438,13 @@ fn jpeg_with_metadata() -> Vec<u8> {
         t.extend_from_slice(&val.to_le_bytes());
     };
     entry(&mut t, 0x013B, 2, artist.len() as u32, data_at as u32);
-    entry(&mut t, 0x8298, 2, copy.len() as u32, (data_at + artist.len()) as u32);
+    entry(
+        &mut t,
+        0x8298,
+        2,
+        copy.len() as u32,
+        (data_at + artist.len()) as u32,
+    );
     entry(&mut t, 0x8769, 4, 1, exif_ifd_at as u32);
     t.extend_from_slice(&0u32.to_le_bytes());
     t.extend_from_slice(artist);
@@ -367,7 +458,7 @@ fn jpeg_with_metadata() -> Vec<u8> {
     let xmp = br#"http://ns.adobe.com/xap/1.0/ <x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:photoshop="http://ns.adobe.com/photoshop/1.0/" photoshop:Credit="Elbe Survey"><dc:title><rdf:Alt><rdf:li xml:lang="x-default">Sediment core 4</rdf:li></rdf:Alt></dc:title></rdf:Description></rdf:RDF></x:xmpmeta>"#;
     let mut xmp = xmp.to_vec();
     xmp[28] = 0; // the namespace string ends with NUL
-    // IPTC By-line (2:80) and Object Name (2:05) in a Photoshop 8BIM 0x0404 block.
+                 // IPTC By-line (2:80) and Object Name (2:05) in a Photoshop 8BIM 0x0404 block.
     let mut iim = Vec::new();
     for (ds, v) in [(80u8, &b"Hale, Morgan"[..]), (5u8, &b"Core four"[..])] {
         iim.extend_from_slice(&[0x1C, 2, ds]);
@@ -409,17 +500,25 @@ fn pictures_give_exif_xmp_iptc_and_png_text() {
     let j = jpeg_with_metadata();
     let x = extract_full("image/jpeg", &j, None).expect("a picture with metadata still decodes");
     let d = &x.details;
-    assert!(values(d, "authors").iter().any(|a| a.value == "Morgan Hale" && a.found_in.contains("EXIF (Artist)")));
-    assert!(values(d, "authors").iter().any(|a| a.value == "Hale, Morgan" && a.found_in.contains("IPTC")));
+    assert!(values(d, "authors")
+        .iter()
+        .any(|a| a.value == "Morgan Hale" && a.found_in.contains("EXIF (Artist)")));
+    assert!(values(d, "authors")
+        .iter()
+        .any(|a| a.value == "Hale, Morgan" && a.found_in.contains("IPTC")));
     assert_eq!(one(d, "rights").value, "(c) 2021 Morgan Hale");
-    assert!(values(d, "created").iter().any(|c| c.value == "2021-06-01" && c.found_in.contains("taken")));
+    assert!(values(d, "created")
+        .iter()
+        .any(|c| c.value == "2021-06-01" && c.found_in.contains("taken")));
     assert!(values(d, "title").iter().any(|t| t.value == "Sediment core 4"));
     assert!(values(d, "title").iter().any(|t| t.value == "Core four"));
     assert_eq!(one(d, "credit").value, "Elbe Survey");
 
     let img = image::RgbImage::from_pixel(2, 2, image::Rgb([1, 2, 3]));
     let mut buf = std::io::Cursor::new(Vec::new());
-    image::DynamicImage::ImageRgb8(img).write_to(&mut buf, image::ImageFormat::Png).expect("png");
+    image::DynamicImage::ImageRgb8(img)
+        .write_to(&mut buf, image::ImageFormat::Png)
+        .expect("png");
     let base = buf.into_inner();
     let ihdr_end = 8 + 25;
     let mut png = base[..ihdr_end].to_vec();
@@ -448,7 +547,10 @@ fn pictures_give_exif_xmp_iptc_and_png_text() {
 fn hostile_files_are_read_within_limits_and_never_crash() {
     // A Word file whose document part is a ZIP bomb: refused, not inflated without limit.
     let zeros = vec![b' '; 40 * 1024 * 1024];
-    let bomb = write_zip(&[("docProps/core.xml", CORE.as_bytes(), false), ("word/document.xml", &zeros, true)]);
+    let bomb = write_zip(&[
+        ("docProps/core.xml", CORE.as_bytes(), false),
+        ("word/document.xml", &zeros, true),
+    ]);
     let r = extract_full(office::DOCX, &bomb, None);
     assert!(r.is_err(), "the bomb is refused");
     // Its properties can still be read on their own.
@@ -456,21 +558,32 @@ fn hostile_files_are_read_within_limits_and_never_crash() {
     assert_eq!(one(&d, "title").value, "Field notes on the Elbe");
 
     // Deeply nested XML and a billion-laughs DOCTYPE in the properties: noted, not expanded.
-    let deep = format!("<cp:coreProperties xmlns:cp=\"x\">{}</cp:coreProperties>", "<a>".repeat(10_000));
+    let deep = format!(
+        "<cp:coreProperties xmlns:cp=\"x\">{}</cp:coreProperties>",
+        "<a>".repeat(10_000)
+    );
     let d = detect(office::DOCX, &docx(&deep, APP, "<w:document/>"), &[]);
     assert!(d.notes.iter().any(|n| n.contains("nested")), "{:?}", d.notes);
     let laughs = r#"<?xml version="1.0"?><!DOCTYPE lolz [<!ENTITY lol "lol"><!ENTITY lol2 "&lol;&lol;&lol;&lol;&lol;&lol;&lol;&lol;"><!ENTITY xxe SYSTEM "file:///etc/passwd">]>
 <cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>&lol2;&xxe;</dc:title></cp:coreProperties>"#;
     let d = detect(office::DOCX, &docx(laughs, APP, "<w:document/>"), &[]);
-    assert_eq!(one(&d, "title").value, "&lol2;&xxe;", "entities are kept as written, never expanded or fetched");
+    assert_eq!(
+        one(&d, "title").value,
+        "&lol2;&xxe;",
+        "entities are kept as written, never expanded or fetched"
+    );
 
     // Huge meta values are left out, not cut; thousands of meta tags stop at the detail limit.
     let huge = format!("<meta name=\"citation_title\" content=\"{}\">", "x".repeat(5_000));
     let many = "<meta name=\"citation_author\" content=\"A B\">".repeat(50_000);
-    let many_titles: String = (0..1_000).map(|i| format!("<meta name=\"DC.title\" content=\"T{i}\">")).collect();
+    let many_titles: String = (0..1_000)
+        .map(|i| format!("<meta name=\"DC.title\" content=\"T{i}\">"))
+        .collect();
     let page = format!("<html><head>{huge}{many}{many_titles}</head><body>x</body></html>");
     let d = detect("text/html", page.as_bytes(), &[]);
-    assert!(values(&d, "title").iter().all(|t| t.value.chars().count() <= 1_000));
+    assert!(values(&d, "title")
+        .iter()
+        .all(|t| t.value.chars().count() <= 1_000));
     assert!(d.details.len() <= extractor::details::MAX_DETAILS);
 
     // Pictures with lying lengths and looping IFDs.
@@ -497,7 +610,15 @@ fn hostile_files_are_read_within_limits_and_never_crash() {
     png.extend(png_chunk(b"iTXt", &itxt));
     let _ = detect("image/png", &png, &[]);
     // Junk in every format.
-    for m in ["application/pdf", "text/html", office::DOCX, office::EPUB, "image/png", "application/json", "application/x-bibtex"] {
+    for m in [
+        "application/pdf",
+        "text/html",
+        office::DOCX,
+        office::EPUB,
+        "image/png",
+        "application/json",
+        "application/x-bibtex",
+    ] {
         let _ = detect(m, b"\0\xff<<<{{{@@@", &[]);
     }
 }
@@ -511,7 +632,8 @@ fn the_child_answers_detect_requests_and_extractions_carry_details() {
         wall_time: std::time::Duration::from_secs(60),
         max_output_bytes: 8 * 1024 * 1024,
     };
-    let out = runtime::run_limited(&exe, &[], &request_bytes("text/html", PAGE.as_bytes()), &limits).expect("run");
+    let out =
+        runtime::run_limited(&exe, &[], &request_bytes("text/html", PAGE.as_bytes()), &limits).expect("run");
     match parse_response(&out).expect("parse") {
         Response::Extracted { details: Some(d), .. } => assert!(!d.details.is_empty()),
         other => panic!("{other:?}"),

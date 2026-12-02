@@ -36,9 +36,10 @@ fn settle(h: &CoreHost) {
     let deadline = Instant::now() + Duration::from_secs(90);
     loop {
         let tasks = h.query("tasks.list", &Value::Null).expect("tasks");
-        let busy = tasks
-            .as_array()
-            .is_some_and(|t| t.iter().any(|t| t["state"] == "queued" || t["state"] == "running"));
+        let busy = tasks.as_array().is_some_and(|t| {
+            t.iter()
+                .any(|t| t["state"] == "queued" || t["state"] == "running")
+        });
         if !busy || Instant::now() > deadline {
             break;
         }
@@ -56,7 +57,10 @@ const PAGE: &str = r#"<html><head><title>Designing responsibility | JSS</title>
 
 #[test]
 fn every_kind_of_file_is_asked_what_it_says_in_the_child() {
-    assert_eq!(extractor::details::DETECTOR_VERSION, domain::sourcedetails::DETECTOR_VERSION);
+    assert_eq!(
+        extractor::details::DETECTOR_VERSION,
+        domain::sourcedetails::DETECTOR_VERSION
+    );
     let dir = tempfile::tempdir().expect("tmp");
     let h = CoreHost::open(&DataDirs::under(&dir.path().join("data"))).expect("open");
     h.start_background_with(
@@ -65,9 +69,12 @@ fn every_kind_of_file_is_asked_what_it_says_in_the_child() {
         Some(detector_with(child, locate_pdfium(None))),
     )
     .expect("background");
-    let (p, _) = h.execute(cmd("", "project.create", json!({ "name": "Paper" }), None)).expect("create");
+    let (p, _) = h
+        .execute(cmd("", "project.create", json!({ "name": "Paper" }), None))
+        .expect("create");
     let project = p["id"].as_str().expect("id").to_string();
-    h.execute(cmd("", "project.open", json!({}), Some((&project, None)))).expect("open");
+    h.execute(cmd("", "project.open", json!({}), Some((&project, None))))
+        .expect("open");
 
     let inbox = dir.path().join("inbox");
     std::fs::create_dir_all(&inbox).expect("mkdir");
@@ -84,32 +91,66 @@ fn every_kind_of_file_is_asked_what_it_says_in_the_child() {
         "@article{a, title={Designing responsibility}, author={Lindqvist, Anna}, year={2024}, journal={JSS}, volume={47}}\n@book{b, title={Rivers}, year={2019}}\n",
     )
     .expect("bib");
-    h.import_paths(vec![inbox.join("notes.docx"), inbox.join("page.html"), inbox.join("refs.bib")])
-        .expect("import");
+    h.import_paths(vec![
+        inbox.join("notes.docx"),
+        inbox.join("page.html"),
+        inbox.join("refs.bib"),
+    ])
+    .expect("import");
     settle(&h);
     let assets = h.query("assets.list", &Value::Null).expect("assets");
     let id_of = |name: &str| {
-        let a = assets.as_array().expect("list").iter().find(|a| a["name"] == name).expect("asset").clone();
+        let a = assets
+            .as_array()
+            .expect("list")
+            .iter()
+            .find(|a| a["name"] == name)
+            .expect("asset")
+            .clone();
         assert_eq!(a["extraction"], "extracted", "{a}");
         a["id"].as_str().expect("id").to_string()
     };
-    let detect = |id: &str| h.query("source.detect", &json!({ "asset_id": id })).expect("detect");
+    let detect = |id: &str| {
+        h.query("source.detect", &json!({ "asset_id": id }))
+            .expect("detect")
+    };
 
     let d = detect(&id_of("notes.docx"));
     let vals = d["values"].as_array().expect("values");
-    assert!(vals.iter().any(|v| v["field"] == "title" && v["value"] == "Field notes"));
-    assert!(vals.iter().any(|v| v["field"] == "issn" && v["found_in"] == "line 1 of the file's text"), "{vals:?}");
+    assert!(vals
+        .iter()
+        .any(|v| v["field"] == "title" && v["value"] == "Field notes"));
+    assert!(
+        vals.iter()
+            .any(|v| v["field"] == "issn" && v["found_in"] == "line 1 of the file's text"),
+        "{vals:?}"
+    );
 
     let d = detect(&id_of("page.html"));
     let vals = d["values"].as_array().expect("values");
-    assert!(vals.iter().any(|v| v["field"] == "doi" && v["confidence"] == "high"));
-    assert!(vals.iter().any(|v| v["field"] == "received" && v["value"] == "2023-03-12"));
-    assert!(d["conflicts"].as_array().expect("c").iter().any(|c| c["field"] == "title"));
+    assert!(vals
+        .iter()
+        .any(|v| v["field"] == "doi" && v["confidence"] == "high"));
+    assert!(vals
+        .iter()
+        .any(|v| v["field"] == "received" && v["value"] == "2023-03-12"));
+    assert!(d["conflicts"]
+        .as_array()
+        .expect("c")
+        .iter()
+        .any(|c| c["field"] == "title"));
 
     let bib = id_of("refs.bib");
     let d = detect(&bib);
     assert_eq!(d["references"].as_array().expect("refs").len(), 2);
-    assert!(d["values"].as_array().expect("v").iter().all(|v| v["field"] != "doi"), "no clues from reference files");
+    assert!(
+        d["values"]
+            .as_array()
+            .expect("v")
+            .iter()
+            .all(|v| v["field"] != "doi"),
+        "no clues from reference files"
+    );
 
     // Add the first entry as a source; its history is read from the record.
     let (s, _) = h
@@ -122,16 +163,23 @@ fn every_kind_of_file_is_asked_what_it_says_in_the_child() {
             None,
         ))
         .expect("added");
-    assert!(s["field_states"].as_array().expect("states").iter().all(|f| f["origin"] == "file"));
+    assert!(s["field_states"]
+        .as_array()
+        .expect("states")
+        .iter()
+        .all(|f| f["origin"] == "file"));
     let sid = s["id"].as_str().expect("id");
-    let hist = h.query("source.history", &json!({ "source_id": sid })).expect("history");
+    let hist = h
+        .query("source.history", &json!({ "source_id": sid }))
+        .expect("history");
     assert_eq!(hist[0]["event"], "source.created");
 
     // "Look again" queues a fresh look in the background.
     let page = id_of("page.html");
     let before = detect(&page)["detected_at"].as_i64().expect("at");
     std::thread::sleep(Duration::from_millis(5));
-    h.execute(cmd(&project, "source.look_again", json!({}), Some((&page, None)))).expect("asked");
+    h.execute(cmd(&project, "source.look_again", json!({}), Some((&page, None))))
+        .expect("asked");
     settle(&h);
     let after = detect(&page);
     assert!(after["detected_at"].as_i64().expect("at") > before);

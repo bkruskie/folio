@@ -20,6 +20,8 @@ export interface AnnotationsApi {
   toEvidence(projectId: string, h: HighlightView, kind: EvidenceKind): Promise<{ highlight: HighlightView; evidence: EvidenceView }>;
   addNote(projectId: string, assetId: string, on: { highlightId?: string; page?: number }, text: string): Promise<SourceNoteView>;
   removeNote(projectId: string, n: SourceNoteView): Promise<SourceNoteView>;
+  /** Reword a note (rare): the earlier wording is kept in the note's history. */
+  editNote(projectId: string, n: SourceNoteView, text: string): Promise<SourceNoteView>;
   /** Called when highlights or notes may have changed. */
   watch(onChanged: () => void): Subscription;
 }
@@ -48,6 +50,7 @@ export function annotationsFrom(t: CoreTransport): AnnotationsApi {
       run("source_note.add", p, where.highlightId ? { asset_id, highlight_id: where.highlightId, text }
         : where.page != null ? { asset_id, page: where.page, text } : { asset_id, text }),
     removeNote: (p, n) => run("source_note.remove", p, {}, on(n)),
+    editNote: (p, n, text) => run("source_note.edit", p, { text }, on(n)),
     watch: (onChanged) => {
       if (!t.subscribe) return subscription(() => {});
       const client = new EventClient({

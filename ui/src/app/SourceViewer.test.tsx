@@ -90,9 +90,15 @@ function fakeCore() {
           const h = highlights.find((x) => x.id === p.highlight_id);
           const note: SourceNoteView = {
             id: id("nte"), asset_id: p.asset_id as string, highlight_id: (p.highlight_id as string) ?? null,
-            page: h ? h.page : (p.page as number) ?? null, text: p.text as string, removed: false, revision: 1, created_at: n,
+            page: h ? h.page : (p.page as number) ?? null, text: p.text as string, removed: false, revision: 1, created_at: n, earlier: [],
           };
           notes.push(note);
+          return note;
+        }
+        case "source_note.edit": {
+          const note = notes.find((x) => x.id === target)!;
+          note.earlier = [...note.earlier, { text: note.text, replaced_at: n }];
+          note.text = p.text as string; note.revision += 1;
           return note;
         }
         case "evidence.capture": return evidence(p.asset_id as string, p.char_start as number, p.char_end as number, p.kind as string);
@@ -250,6 +256,23 @@ describe("Source viewer", () => {
     const pageNote = sent.filter((c) => c.command_type === "source_note.add")[1]!;
     expect(pageNote.payload).toEqual({ asset_id: A1, page: 1, text: "Sets up the argument." });
     expect(await screen.findByText("Page 1: Sets up the argument.")).toBeInTheDocument();
+
+    // Rewording a note is rare and tucked away; the earlier wording is kept and can be shown.
+    const pageNoteItem = screen.getByText("Page 1: Sets up the argument.").closest("li") as HTMLElement;
+    await user.click(within(pageNoteItem).getByRole("button", { name: "More for this note" }));
+    await user.click(within(pageNoteItem).getByRole("button", { name: "Change the wording…" }));
+    const wording = within(pageNoteItem).getByLabelText("New wording");
+    await user.clear(wording);
+    await user.type(wording, "Sets up the main argument.");
+    await user.click(within(pageNoteItem).getByRole("button", { name: "Save wording" }));
+    const edit = sent.find((c) => c.command_type === "source_note.edit")!;
+    expect(edit.payload).toEqual({ text: "Sets up the main argument." });
+    expect(edit.target).toMatchObject({ expected_revision: 1 });
+    const changed = (await screen.findByText(/Sets up the main argument\./)).closest("li") as HTMLElement;
+    expect(within(changed).getByText("(changed)")).toBeInTheDocument();
+    await user.click(within(changed).getByRole("button", { name: "More for this note" }));
+    await user.click(within(changed).getByRole("button", { name: "Show earlier wordings (1)" }));
+    expect(within(changed).getByRole("list", { name: "Earlier wordings" })).toHaveTextContent("Sets up the argument.");
 
     // Remove: hidden, the core keeps it.
     await user.click(within(screen.getByRole("toolbar", { name: "Chosen highlight" })).getByRole("button", { name: "Remove highlight" }));

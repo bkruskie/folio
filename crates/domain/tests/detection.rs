@@ -27,9 +27,10 @@ fn extractor() -> Extractor {
     Arc::new(|path: &Path, _media: &str| {
         let raw = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
         let (details, text) = match raw.split_once('\n') {
-            Some((first, rest)) if first.starts_with('{') => {
-                (Some(serde_json::from_str::<FileDetails>(first).map_err(|e| e.to_string())?), rest.to_string())
-            }
+            Some((first, rest)) if first.starts_with('{') => (
+                Some(serde_json::from_str::<FileDetails>(first).map_err(|e| e.to_string())?),
+                rest.to_string(),
+            ),
             _ => (None, raw),
         };
         let mut segments = Vec::new();
@@ -70,6 +71,9 @@ fn detail(field: &str, value: &str, found_in: &str, confidence: DetectConfidence
     }
 }
 
+/// A first page's text and page, as handed to the detector.
+type FirstPage = (String, Option<u32>);
+
 struct Fx {
     dir: tempfile::TempDir,
     core: Core,
@@ -77,20 +81,23 @@ struct Fx {
     project: Id<kinds::Project>,
     /// What the background detector answers, and the first-page text it was given.
     answer: Arc<Mutex<FileDetails>>,
-    seen: Arc<Mutex<Vec<(String, Option<u32>)>>>,
+    seen: Arc<Mutex<Vec<FirstPage>>>,
 }
 
 fn user() -> Session {
     Session::new(Actor::User)
 }
 fn assistant() -> Session {
-    Session::new(Actor::Assistant { session_id: Id::new() })
+    Session::new(Actor::Assistant {
+        session_id: Id::new(),
+    })
 }
 
 impl Fx {
     fn new() -> Self {
         let dir = tempfile::tempdir().expect("tmp");
-        let db = Database::open(&dir.path().join("app.sqlite"), APP, &dir.path().join("backups")).expect("db");
+        let db =
+            Database::open(&dir.path().join("app.sqlite"), APP, &dir.path().join("backups")).expect("db");
         let mut policy = Policy::new();
         project::grant(&mut policy);
         assets::grant(&mut policy);
@@ -108,7 +115,10 @@ impl Fx {
         ann::register(&mut core);
         sd::register(&mut core);
         let r = core
-            .execute(&user(), &CommandEnvelope::new(project::CREATE, None, json!({ "name": "Paper" })))
+            .execute(
+                &user(),
+                &CommandEnvelope::new(project::CREATE, None, json!({ "name": "Paper" })),
+            )
             .expect("create");
         let id: Id<kinds::Project> = r.result["id"].as_str().expect("id").parse().expect("id");
         let mut open = CommandEnvelope::new(project::OPEN, None, json!({}));
@@ -130,12 +140,14 @@ impl Fx {
         let answer = Arc::new(Mutex::new(FileDetails::default()));
         let seen = Arc::new(Mutex::new(Vec::new()));
         let (a, s) = (answer.clone(), seen.clone());
-        let detector: Detector = Arc::new(move |_path: &Path, _media: &str, first: Option<(&str, Option<u32>)>| {
-            if let Some((t, p)) = first {
-                s.lock().expect("lock").push((t.to_string(), p));
-            }
-            Ok(a.lock().expect("lock").clone())
-        });
+        let detector: Detector = Arc::new(
+            move |_path: &Path, _media: &str, first: Option<(&str, Option<u32>)>| {
+                if let Some((t, p)) = first {
+                    s.lock().expect("lock").push((t.to_string(), p));
+                }
+                Ok(a.lock().expect("lock").clone())
+            },
+        );
         for (kind, job) in sd::jobs(detector) {
             sched.register(kind, job);
         }
@@ -161,13 +173,21 @@ impl Fx {
             .into_iter()
             .find(|a| a.name == name)
             .expect("imported");
-        assert_eq!(a.extraction, csm::ExtractionState::Extracted, "{:?}", a.extraction_error);
+        assert_eq!(
+            a.extraction,
+            csm::ExtractionState::Extracted,
+            "{:?}",
+            a.extraction_error
+        );
         a.id
     }
 
     fn settle(&self) {
         self.sched.poke();
-        assert!(self.sched.wait_idle(Duration::from_secs(15)), "background work finished");
+        assert!(
+            self.sched.wait_idle(Duration::from_secs(15)),
+            "background work finished"
+        );
     }
 
     fn run(
@@ -201,35 +221,91 @@ fn source_of(v: &Value) -> SourceView {
 #[test]
 fn detected_values_keep_their_place_and_disagreements_are_all_shown() {
     let mut fx = Fx::new();
-    let mut found = FileDetails::default();
-    found.details = vec![
-        detail("title", "Microsoft Word - draft7.docx", "the PDF's document properties (Title)", DetectConfidence::Medium),
-        detail("title", "Designing responsibility", "the PDF's XMP metadata (dc:title)", DetectConfidence::Medium),
-        detail("doi", "10.1080/01402390.2024.1234567", "the PDF's XMP metadata (prism:doi)", DetectConfidence::High),
-        detail("issn", "0140-2390", "the PDF's XMP metadata (prism:issn)", DetectConfidence::High),
-        Detail {
-            raw: Some("Received 12 March 2023".into()),
-            page: Some(1),
-            ..detail("received", "2023-03-12", "page 1 of the file's text", DetectConfidence::Low)
-        },
-        detail("issued", "last spring", "the front matter (date)", DetectConfidence::Medium),
-    ];
-    let body = format!("{}\nDesigning responsibility\nBody.\n", serde_json::to_string(&found).expect("json"));
+    let found = FileDetails {
+        details: vec![
+            detail(
+                "title",
+                "Microsoft Word - draft7.docx",
+                "the PDF's document properties (Title)",
+                DetectConfidence::Medium,
+            ),
+            detail(
+                "title",
+                "Designing responsibility",
+                "the PDF's XMP metadata (dc:title)",
+                DetectConfidence::Medium,
+            ),
+            detail(
+                "doi",
+                "10.1080/01402390.2024.1234567",
+                "the PDF's XMP metadata (prism:doi)",
+                DetectConfidence::High,
+            ),
+            detail(
+                "issn",
+                "0140-2390",
+                "the PDF's XMP metadata (prism:issn)",
+                DetectConfidence::High,
+            ),
+            Detail {
+                raw: Some("Received 12 March 2023".into()),
+                page: Some(1),
+                ..detail(
+                    "received",
+                    "2023-03-12",
+                    "page 1 of the file's text",
+                    DetectConfidence::Low,
+                )
+            },
+            detail(
+                "issued",
+                "last spring",
+                "the front matter (date)",
+                DetectConfidence::Medium,
+            ),
+        ],
+        ..Default::default()
+    };
+    let body = format!(
+        "{}\nDesigning responsibility\nBody.\n",
+        serde_json::to_string(&found).expect("json")
+    );
     let a = fx.import("article.txt", &body);
     let d = sd::detect(fx.conn(), a).expect("read").expect("file");
     assert!(d.detected_at.is_some());
     assert_eq!(d.values.len(), 6, "every value kept");
-    let titles: Vec<&str> = d.values.iter().filter(|v| v.field == "title").map(|v| v.value.as_str()).collect();
-    assert_eq!(titles, vec!["Microsoft Word - draft7.docx", "Designing responsibility"]);
-    let c = d.conflicts.iter().find(|c| c.field == "title").expect("titles disagree");
+    let titles: Vec<&str> = d
+        .values
+        .iter()
+        .filter(|v| v.field == "title")
+        .map(|v| v.value.as_str())
+        .collect();
+    assert_eq!(
+        titles,
+        vec!["Microsoft Word - draft7.docx", "Designing responsibility"]
+    );
+    let c = d
+        .conflicts
+        .iter()
+        .find(|c| c.field == "title")
+        .expect("titles disagree");
     assert_eq!(c.values.len(), 2, "both shown, none picked");
     let issn = d.values.iter().find(|v| v.field == "issn").expect("issn");
     assert!(!issn.usable, "Folio has no ISSN field: shown for information");
     let rec = d.values.iter().find(|v| v.field == "received").expect("received");
-    assert_eq!((rec.page, rec.raw.as_deref()), (Some(1), Some("Received 12 March 2023")));
+    assert_eq!(
+        (rec.page, rec.raw.as_deref()),
+        (Some(1), Some("Received 12 March 2023"))
+    );
     let bad = d.values.iter().find(|v| v.field == "issued").expect("issued");
-    assert!(!bad.usable, "a value that would be refused as typed is shown but cannot be used");
-    assert!(research::sources(fx.conn()).expect("list").is_empty(), "detecting writes nothing");
+    assert!(
+        !bad.usable,
+        "a value that would be refused as typed is shown but cannot be used"
+    );
+    assert!(
+        research::sources(fx.conn()).expect("list").is_empty(),
+        "detecting writes nothing"
+    );
 
     // Either detected title can be used as from the file; anything else cannot.
     for t in ["Designing responsibility", "Microsoft Word - draft7.docx"] {
@@ -243,7 +319,10 @@ fn detected_values_keep_their_place_and_disagreements_are_all_shown() {
             )
             .expect("created");
         let s = source_of(&v);
-        assert!(s.field_states.iter().all(|f| f.origin == FieldOrigin::File && !f.verified));
+        assert!(s
+            .field_states
+            .iter()
+            .all(|f| f.origin == FieldOrigin::File && !f.verified));
     }
     let e = fx
         .run(
@@ -263,7 +342,10 @@ fn reference_file_entries_become_sources_only_when_added() {
         kind: SourceKind::Book,
         fields: csm::SourceFields {
             title: Some(title.into()),
-            authors: vec![csm::Author { family: "Hale".into(), given: Some("Morgan".into()) }],
+            authors: vec![csm::Author {
+                family: "Hale".into(),
+                given: Some("Morgan".into()),
+            }],
             issued: Some("2019".into()),
             isbn: isbn.map(str::to_string),
             ..Default::default()
@@ -273,15 +355,28 @@ fn reference_file_entries_become_sources_only_when_added() {
         skipped: Vec::new(),
     };
     let found = FileDetails {
-        references: vec![entry("Rivers of Europe", Some("9780306406157")), entry("Second book", Some("9780306406158"))],
+        references: vec![
+            entry("Rivers of Europe", Some("9780306406157")),
+            entry("Second book", Some("9780306406158")),
+        ],
         ..Default::default()
     };
-    let body = format!("{}\n@book{{hale, title={{Rivers of Europe}}}}\n", serde_json::to_string(&found).expect("json"));
+    let body = format!(
+        "{}\n@book{{hale, title={{Rivers of Europe}}}}\n",
+        serde_json::to_string(&found).expect("json")
+    );
     let a = fx.import("refs.bib", &body);
     let d = sd::detect(fx.conn(), a).expect("read").expect("file");
     assert_eq!(d.references.len(), 2);
-    assert!(d.references[1].fields.isbn.is_none(), "a value that would be refused is left out");
-    assert!(d.references[1].skipped.iter().any(|s| s.contains("ISBN")), "{:?}", d.references[1].skipped);
+    assert!(
+        d.references[1].fields.isbn.is_none(),
+        "a value that would be refused is left out"
+    );
+    assert!(
+        d.references[1].skipped.iter().any(|s| s.contains("ISBN")),
+        "{:?}",
+        d.references[1].skipped
+    );
     assert!(research::sources(fx.conn()).expect("list").is_empty());
 
     // Added with the title changed: the changed title is typed, the rest from the file.
@@ -296,12 +391,21 @@ fn reference_file_entries_become_sources_only_when_added() {
         )
         .expect("added");
     let s = source_of(&v);
-    let origin = |n: &str| s.field_states.iter().find(|f| f.field == n).map(|f| (f.origin, f.verified));
+    let origin = |n: &str| {
+        s.field_states
+            .iter()
+            .find(|f| f.field == n)
+            .map(|f| (f.origin, f.verified))
+    };
     assert_eq!(origin("title"), Some((FieldOrigin::Typed, false)));
     assert_eq!(origin("authors"), Some((FieldOrigin::File, false)));
     assert_eq!(origin("isbn"), Some((FieldOrigin::File, false)));
     let d = sd::detect(fx.conn(), a).expect("read").expect("file");
-    assert_eq!(d.references[0].already, Some(s.id), "the entry says it is in the project now");
+    assert_eq!(
+        d.references[0].already,
+        Some(s.id),
+        "the entry says it is in the project now"
+    );
     let e = fx
         .run(
             &user(),
@@ -322,7 +426,10 @@ fn older_files_are_looked_at_again_and_nothing_typed_or_verified_changes() {
     let d = sd::detect(fx.conn(), a).expect("read").expect("file");
     assert!(d.detected_at.is_none());
     assert!(d.notes.iter().any(|n| n.contains("Look again")), "{:?}", d.notes);
-    assert!(d.values.iter().any(|v| v.field == "doi" && v.page == Some(2)), "the text's DOI is still offered");
+    assert!(
+        d.values.iter().any(|v| v.field == "doi" && v.page == Some(2)),
+        "the text's DOI is still offered"
+    );
 
     // The student types and verifies a title.
     let s = source_of(
@@ -346,7 +453,12 @@ fn older_files_are_looked_at_again_and_nothing_typed_or_verified_changes() {
 
     // Opening the project queues a look at the stored original; it runs in the background.
     *fx.answer.lock().expect("lock") = FileDetails {
-        details: vec![detail("title", "Designing responsibility", "the file's properties", DetectConfidence::Medium)],
+        details: vec![detail(
+            "title",
+            "Designing responsibility",
+            "the file's properties",
+            DetectConfidence::Medium,
+        )],
         ..Default::default()
     };
     assert_eq!(fx.resume_detection(), 1);
@@ -356,34 +468,64 @@ fn older_files_are_looked_at_again_and_nothing_typed_or_verified_changes() {
     let d = sd::detect(fx.conn(), a).expect("read").expect("file");
     assert!(d.detected_at.is_some());
     assert_eq!(d.values.iter().filter(|v| v.field == "title").count(), 1);
-    assert_eq!(fx.seen.lock().expect("lock")[0], ("Designing responsibility".to_string(), Some(1)), "first page handed over");
+    assert_eq!(
+        fx.seen.lock().expect("lock")[0],
+        ("Designing responsibility".to_string(), Some(1)),
+        "first page handed over"
+    );
     let after = research::source(fx.conn(), s.id).expect("read").expect("source");
-    assert_eq!(after, s, "the source is untouched: typed and verified stay as they were");
+    assert_eq!(
+        after, s,
+        "the source is untouched: typed and verified stay as they were"
+    );
     assert_eq!(fx.resume_detection(), 0, "looked at by the current detection");
 
     // "Look again" asks for a fresh look; only the student can ask.
     let e = fx
-        .run(&assistant(), sd::LOOK_AGAIN, json!({}), Some((a.to_string(), None)))
+        .run(
+            &assistant(),
+            sd::LOOK_AGAIN,
+            json!({}),
+            Some((a.to_string(), None)),
+        )
         .expect_err("assistant");
     assert_eq!(e.code, ErrorCode::AuthDenied);
-    fx.run(&user(), sd::LOOK_AGAIN, json!({}), Some((a.to_string(), None))).expect("asked");
-    fx.answer.lock().expect("lock").details.push(detail("issued", "2024", "the file's properties", DetectConfidence::Medium));
+    fx.run(&user(), sd::LOOK_AGAIN, json!({}), Some((a.to_string(), None)))
+        .expect("asked");
+    fx.answer.lock().expect("lock").details.push(detail(
+        "issued",
+        "2024",
+        "the file's properties",
+        DetectConfidence::Medium,
+    ));
     assert_eq!(fx.resume_detection(), 1);
     fx.settle();
     let d = sd::detect(fx.conn(), a).expect("read").expect("file");
     assert!(d.values.iter().any(|v| v.field == "issued"));
     let n: i64 = fx
         .conn()
-        .query_row("SELECT COUNT(*) FROM audit WHERE event_type = 'source.details_detected'", [], |r| r.get(0))
+        .query_row(
+            "SELECT COUNT(*) FROM audit WHERE event_type = 'source.details_detected'",
+            [],
+            |r| r.get(0),
+        )
         .expect("audit");
     assert_eq!(n, 2, "each look is in the record");
-    assert_eq!(research::source(fx.conn(), s.id).expect("read").expect("source"), s);
+    assert_eq!(
+        research::source(fx.conn(), s.id).expect("read").expect("source"),
+        s
+    );
 }
 
 fn claim(fx: &mut Fx, text: &str, kind: &str, evidence: &[&str]) -> ClaimView {
     serde_json::from_value(
-        fx.run(&user(), claims::CREATE, json!({ "text": text, "kind": kind, "evidence": evidence }), None)
-            .expect("claim"),
+        fx.run(
+            &user(),
+            claims::CREATE,
+            json!({ "text": text, "kind": kind, "evidence": evidence }),
+            None,
+        )
+        .expect("claim"),
     )
     .expect("view")
 }
@@ -416,14 +558,29 @@ fn a_claim_link_is_withdrawn_with_a_reason_and_kept_in_its_history() {
     )
     .expect("view");
     assert!(linked.standing.contested);
-    let link = linked.links.iter().find(|l| l.relation == csm::ClaimRelation::Challenges).expect("link").id;
+    let link = linked
+        .links
+        .iter()
+        .find(|l| l.relation == csm::ClaimRelation::Challenges)
+        .expect("link")
+        .id;
 
     let e = fx
-        .run(&user(), claims::WITHDRAW_LINK, json!({ "reason": "  " }), Some((link.to_string(), None)))
+        .run(
+            &user(),
+            claims::WITHDRAW_LINK,
+            json!({ "reason": "  " }),
+            Some((link.to_string(), None)),
+        )
         .expect_err("reason needed");
     assert!(e.summary.contains("why"), "{}", e.summary);
     let e = fx
-        .run(&assistant(), claims::WITHDRAW_LINK, json!({ "reason": "x" }), Some((link.to_string(), None)))
+        .run(
+            &assistant(),
+            claims::WITHDRAW_LINK,
+            json!({ "reason": "x" }),
+            Some((link.to_string(), None)),
+        )
         .expect_err("assistant");
     assert_eq!(e.code, ErrorCode::AuthDenied);
     let v: ClaimView = serde_json::from_value(
@@ -442,14 +599,33 @@ fn a_claim_link_is_withdrawn_with_a_reason_and_kept_in_its_history() {
     assert_eq!(v.withdrawn_links[0].link.id, link);
     assert!(v.withdrawn_links[0].withdraw_reason.contains("misread"));
     assert!(fx
-        .run(&user(), claims::WITHDRAW_LINK, json!({ "reason": "again" }), Some((link.to_string(), None)))
+        .run(
+            &user(),
+            claims::WITHDRAW_LINK,
+            json!({ "reason": "again" }),
+            Some((link.to_string(), None))
+        )
         .is_err());
     // The database itself keeps a withdrawn link as it was.
-    assert!(fx.conn().execute("UPDATE claim_links SET reason = 'x' WHERE id = ?1", [link.to_string()]).is_err());
-    assert!(fx.conn().execute("DELETE FROM claim_links WHERE id = ?1", [link.to_string()]).is_err());
+    assert!(fx
+        .conn()
+        .execute(
+            "UPDATE claim_links SET reason = 'x' WHERE id = ?1",
+            [link.to_string()]
+        )
+        .is_err());
+    assert!(fx
+        .conn()
+        .execute("DELETE FROM claim_links WHERE id = ?1", [link.to_string()])
+        .is_err());
 
     // Changing how evidence bears = withdraw + a new link, both kept.
-    let sup = v.links.iter().find(|l| l.relation == csm::ClaimRelation::Supports).expect("supports").id;
+    let sup = v
+        .links
+        .iter()
+        .find(|l| l.relation == csm::ClaimRelation::Supports)
+        .expect("supports")
+        .id;
     let v: ClaimView = serde_json::from_value(
         fx.run(
             &user(),
@@ -460,13 +636,25 @@ fn a_claim_link_is_withdrawn_with_a_reason_and_kept_in_its_history() {
         .expect("changed"),
     )
     .expect("view");
-    let new = v.links.iter().find(|l| l.relation == csm::ClaimRelation::Qualifies).expect("new link");
-    let old = v.withdrawn_links.iter().find(|w| w.link.id == sup).expect("old kept");
+    let new = v
+        .links
+        .iter()
+        .find(|l| l.relation == csm::ClaimRelation::Qualifies)
+        .expect("new link");
+    let old = v
+        .withdrawn_links
+        .iter()
+        .find(|w| w.link.id == sup)
+        .expect("old kept");
     assert_eq!(old.replaced_by, Some(new.id));
     assert_eq!(v.standing.evidence, 0, "it no longer supports");
     let n: i64 = fx
         .conn()
-        .query_row("SELECT COUNT(*) FROM audit WHERE event_type = 'claim.link_withdrawn'", [], |r| r.get(0))
+        .query_row(
+            "SELECT COUNT(*) FROM audit WHERE event_type = 'claim.link_withdrawn'",
+            [],
+            |r| r.get(0),
+        )
         .expect("audit");
     assert_eq!(n, 2);
     // The same link can be made again later; the withdrawn one stays in history.
@@ -484,29 +672,66 @@ fn a_note_is_edited_rarely_and_every_earlier_wording_is_kept() {
     let mut fx = Fx::new();
     let a = fx.import("n.txt", "Line one.\nLine two.\n");
     let n: csm::SourceNoteView = serde_json::from_value(
-        fx.run(&user(), ann::NOTE_ADD, json!({ "asset_id": a, "page": 2, "text": "Check the date." }), None)
-            .expect("note"),
+        fx.run(
+            &user(),
+            ann::NOTE_ADD,
+            json!({ "asset_id": a, "page": 2, "text": "Check the date." }),
+            None,
+        )
+        .expect("note"),
     )
     .expect("view");
     let edit = |fx: &mut Fx, text: &str, rev: u64| {
-        fx.run(&user(), ann::NOTE_EDIT, json!({ "text": text }), Some((n.id.to_string(), Some(rev))))
+        fx.run(
+            &user(),
+            ann::NOTE_EDIT,
+            json!({ "text": text }),
+            Some((n.id.to_string(), Some(rev))),
+        )
     };
-    let v: csm::SourceNoteView = serde_json::from_value(edit(&mut fx, "Check the date: it is 2019.", 1).expect("edited")).expect("view");
+    let v: csm::SourceNoteView =
+        serde_json::from_value(edit(&mut fx, "Check the date: it is 2019.", 1).expect("edited"))
+            .expect("view");
     assert_eq!(v.text, "Check the date: it is 2019.");
     assert_eq!(v.earlier.len(), 1);
     assert_eq!(v.earlier[0].text, "Check the date.");
-    assert_eq!(edit(&mut fx, "stale", 1).expect_err("stale").code, ErrorCode::ConflictStaleRevision);
-    assert!(edit(&mut fx, "Check the date: it is 2019.", 2).is_err(), "unchanged");
-    let v: csm::SourceNoteView = serde_json::from_value(edit(&mut fx, "Date confirmed: 2019.", 2).expect("edited")).expect("view");
-    assert_eq!(v.earlier.iter().map(|e| e.text.as_str()).collect::<Vec<_>>(), vec!["Check the date.", "Check the date: it is 2019."]);
+    assert_eq!(
+        edit(&mut fx, "stale", 1).expect_err("stale").code,
+        ErrorCode::ConflictStaleRevision
+    );
+    assert!(
+        edit(&mut fx, "Check the date: it is 2019.", 2).is_err(),
+        "unchanged"
+    );
+    let v: csm::SourceNoteView =
+        serde_json::from_value(edit(&mut fx, "Date confirmed: 2019.", 2).expect("edited")).expect("view");
+    assert_eq!(
+        v.earlier.iter().map(|e| e.text.as_str()).collect::<Vec<_>>(),
+        vec!["Check the date.", "Check the date: it is 2019."]
+    );
     let listed = ann::annotations(fx.conn(), a).expect("list");
     assert_eq!(listed.notes[0].earlier.len(), 2);
     // The database refuses a new wording whose predecessor was not kept, and keeps versions fixed.
-    assert!(fx.conn().execute("UPDATE source_notes SET text = 'sneaky' WHERE id = ?1", [n.id.to_string()]).is_err());
-    assert!(fx.conn().execute("UPDATE source_note_versions SET text = 'x'", []).is_err());
+    assert!(fx
+        .conn()
+        .execute(
+            "UPDATE source_notes SET text = 'sneaky' WHERE id = ?1",
+            [n.id.to_string()]
+        )
+        .is_err());
+    assert!(fx
+        .conn()
+        .execute("UPDATE source_note_versions SET text = 'x'", [])
+        .is_err());
     assert!(fx.conn().execute("DELETE FROM source_note_versions", []).is_err());
     // A removed note stays as it was.
-    fx.run(&user(), ann::NOTE_REMOVE, json!({}), Some((n.id.to_string(), Some(3)))).expect("removed");
+    fx.run(
+        &user(),
+        ann::NOTE_REMOVE,
+        json!({}),
+        Some((n.id.to_string(), Some(3))),
+    )
+    .expect("removed");
     assert!(edit(&mut fx, "after removal", 4).is_err());
 }
 
@@ -529,7 +754,9 @@ fn a_project_from_before_detection_keeps_its_files_and_its_pdf_properties() {
     let db = Database::open(&path, all, &dir.path().join("b")).expect("migrated");
     let origin: String = db
         .conn()
-        .query_row("SELECT text_origin FROM assets WHERE id = 'ast_x'", [], |r| r.get(0))
+        .query_row("SELECT text_origin FROM assets WHERE id = 'ast_x'", [], |r| {
+            r.get(0)
+        })
         .expect("kept");
     assert_eq!(origin, "ocr");
     let rows: Vec<(String, String)> = db
@@ -540,7 +767,13 @@ fn a_project_from_before_detection_keeps_its_files_and_its_pdf_properties() {
         .expect("rows")
         .collect::<Result<_, _>>()
         .expect("read");
-    assert_eq!(rows, vec![("title".into(), "Old title".into()), ("authors".into(), "A. Writer".into())]);
+    assert_eq!(
+        rows,
+        vec![
+            ("title".into(), "Old title".into()),
+            ("authors".into(), "A. Writer".into())
+        ]
+    );
     let looked: i64 = db
         .conn()
         .query_row("SELECT COUNT(*) FROM asset_detection", [], |r| r.get(0))
@@ -571,14 +804,26 @@ fn word_epub_and_reference_files_are_imported_by_their_content() {
     let c = CommandEnvelope::new(assets::IMPORT, None, json!({ "paths": [fake.to_string_lossy()] }));
     fx.core.execute(&user(), &c).expect("queued");
     fx.settle();
-    assert!(assets::list(fx.conn()).expect("list").iter().all(|a| a.name != "not-really.docx"), "refused by content");
+    assert!(
+        assets::list(fx.conn())
+            .expect("list")
+            .iter()
+            .all(|a| a.name != "not-really.docx"),
+        "refused by content"
+    );
     for (name, media) in [
         ("x.bib", "application/x-bibtex"),
         ("x.ris", "application/x-research-info-systems"),
         ("x.html", "text/html"),
         ("x.epub", "application/epub+zip"),
-        ("x.pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation"),
-        ("x.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+        (
+            "x.pptx",
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        ),
+        (
+            "x.xlsx",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        ),
     ] {
         assert_eq!(assets::media_type_for(Path::new(name)), Some(media));
     }

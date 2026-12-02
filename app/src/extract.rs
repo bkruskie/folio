@@ -105,14 +105,22 @@ impl Child {
     }
 
     /// Read a file's own source details in the child, under limits (no text is extracted).
-    pub fn detect(&self, media_type: &str, bytes: &[u8], pdfium: Option<&Path>) -> Result<FileDetails, String> {
+    pub fn detect(
+        &self,
+        media_type: &str,
+        bytes: &[u8],
+        pdfium: Option<&Path>,
+    ) -> Result<FileDetails, String> {
         let limits = Limits {
             memory_bytes: 1024 * 1024 * 1024,
             cpu_time: Duration::from_secs(60),
             wall_time: Duration::from_secs(90),
             max_output_bytes: 16 * 1024 * 1024,
         };
-        match self.ask(&extractor::detect_request_bytes(media_type, bytes, pdfium), &limits)? {
+        match self.ask(
+            &extractor::detect_request_bytes(media_type, bytes, pdfium),
+            &limits,
+        )? {
             extractor::Response::Detected { details, .. } => Ok(own_details(&details)),
             extractor::Response::Refused { reason, .. } => Err(reason),
             _ => Err("The extractor answered the wrong question.".into()),
@@ -363,8 +371,15 @@ fn add_clues(found: &mut FileDetails, media_type: &str, x: &Extracted) {
                 .segments
                 .iter()
                 .filter(|(_, l)| l.page == Some(p))
-                .fold((u32::MAX, 0), |(a, b), (_, l)| (a.min(l.char_start), b.max(l.char_end)));
-            let t: String = x.text.chars().skip(a as usize).take(b.saturating_sub(a) as usize).collect();
+                .fold((u32::MAX, 0), |(a, b), (_, l)| {
+                    (a.min(l.char_start), b.max(l.char_end))
+                });
+            let t: String = x
+                .text
+                .chars()
+                .skip(a as usize)
+                .take(b.saturating_sub(a) as usize)
+                .collect();
             (t, Some(p))
         }
         None => (x.text.chars().take(8_000).collect(), None),
@@ -393,19 +408,21 @@ pub fn detector_with(
     child: impl Fn() -> Result<Child, String> + Send + Sync + 'static,
     pdfium: Result<PathBuf, String>,
 ) -> Detector {
-    Arc::new(move |path: &Path, media_type: &str, first: Option<(&str, Option<u32>)>| {
-        let lib = if media_type == "application/pdf" {
-            Some(pdfium.clone()?)
-        } else {
-            None
-        };
-        let bytes = std::fs::read(path).map_err(|_| "The stored copy could not be read.".to_string())?;
-        let mut found = child()?.detect(media_type, &bytes, lib.as_deref())?;
-        if let (Some((text, page)), true) = (first, clue_worthy(media_type)) {
-            push_clues(&mut found, text, page);
-        }
-        Ok(found)
-    })
+    Arc::new(
+        move |path: &Path, media_type: &str, first: Option<(&str, Option<u32>)>| {
+            let lib = if media_type == "application/pdf" {
+                Some(pdfium.clone()?)
+            } else {
+                None
+            };
+            let bytes = std::fs::read(path).map_err(|_| "The stored copy could not be read.".to_string())?;
+            let mut found = child()?.detect(media_type, &bytes, lib.as_deref())?;
+            if let (Some((text, page)), true) = (first, clue_worthy(media_type)) {
+                push_clues(&mut found, text, page);
+            }
+            Ok(found)
+        },
+    )
 }
 
 /// Text, segments and the pages read by OCR.

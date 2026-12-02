@@ -83,7 +83,12 @@ fn paragraphs(n: &Node, name: &str, text: &mut impl FnMut(&Node) -> String, out:
 fn docx(z: &Zip<'_>) -> Result<String, String> {
     let root = part(z, "word/document.xml")?;
     let mut paras = Vec::new();
-    paragraphs(&root, "w:p", &mut |p| para_text(p, "w:t", "w:tab", &["w:br", "w:cr"]), &mut paras);
+    paragraphs(
+        &root,
+        "w:p",
+        &mut |p| para_text(p, "w:t", "w:tab", &["w:br", "w:cr"]),
+        &mut paras,
+    );
     Ok(paras.join("\n\n"))
 }
 
@@ -110,7 +115,12 @@ fn pptx(z: &Zip<'_>) -> Result<Vec<String>, String> {
     for s in slides {
         let root = part(z, &s)?;
         let mut paras = Vec::new();
-        paragraphs(&root, "a:p", &mut |p| para_text(p, "a:t", "a:tab", &["a:br"]), &mut paras);
+        paragraphs(
+            &root,
+            "a:p",
+            &mut |p| para_text(p, "a:t", "a:tab", &["a:br"]),
+            &mut paras,
+        );
         pages.push(paras.join("\n"));
     }
     Ok(pages)
@@ -161,7 +171,10 @@ fn xlsx(z: &Zip<'_>) -> Result<Vec<String>, String> {
                         .and_then(|i| shared.get(i).cloned())
                         .unwrap_or_default(),
                     Some("inlineStr") => c.first("s:is").map(Node::all_text).unwrap_or_default(),
-                    _ => c.first("s:v").map(|v| v.text.trim().to_string()).unwrap_or_default(),
+                    _ => c
+                        .first("s:v")
+                        .map(|v| v.text.trim().to_string())
+                        .unwrap_or_default(),
                 };
                 vals.push(v.replace(['\n', '\t'], " "));
             }
@@ -201,7 +214,10 @@ pub fn epub_package(z: &Zip<'_>) -> Result<(String, Node), String> {
 /// A path relative to the package document's folder, `..` resolved; never above the root.
 fn join(base: &str, href: &str) -> Option<String> {
     let href = href.split('#').next()?;
-    let mut parts: Vec<&str> = base.rsplit_once('/').map(|(d, _)| d.split('/').collect()).unwrap_or_default();
+    let mut parts: Vec<&str> = base
+        .rsplit_once('/')
+        .map(|(d, _)| d.split('/').collect())
+        .unwrap_or_default();
     for seg in href.split('/') {
         match seg {
             "" | "." => {}
@@ -235,8 +251,12 @@ fn epub(z: &Zip<'_>) -> Result<String, String> {
         .unwrap_or_default();
     let mut chapters = Vec::new();
     for id in spine.into_iter().take(MAX_PARTS) {
-        let Some((_, href)) = manifest.iter().find(|(i, _)| *i == id) else { continue };
-        let Some(path) = join(&opf, &crate::html::decode_entities(href).replace("%20", " ")) else { continue };
+        let Some((_, href)) = manifest.iter().find(|(i, _)| *i == id) else {
+            continue;
+        };
+        let Some(path) = join(&opf, &crate::html::decode_entities(href).replace("%20", " ")) else {
+            continue;
+        };
         let Some(t) = z.text(&path)? else { continue };
         let toks = crate::html::tokens(&t)?;
         let body = crate::html::text(&toks);

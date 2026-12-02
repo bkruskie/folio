@@ -664,7 +664,9 @@ impl CoreHost {
             }
             _ => {
                 let r = core.execute(&self.session, cmd)?.result;
-                if cmd.command_type == assets::EXTRACT || cmd.command_type == domain::sourcedetails::LOOK_AGAIN {
+                if cmd.command_type == assets::EXTRACT
+                    || cmd.command_type == domain::sourcedetails::LOOK_AGAIN
+                {
                     self.resume_extraction(&core);
                 }
                 r
@@ -1300,8 +1302,13 @@ impl CoreHost {
                 let id: Id<kinds::Source> = args["source_id"]
                     .as_str()
                     .and_then(|s| s.parse().ok())
-                    .ok_or_else(|| ErrorEnvelope::new(ErrorCode::ValidationPayload, "Which source?", "query"))?;
-                encode(research::history(db.conn(), id).map_err(|_| internal("Could not read the source's history."))?)
+                    .ok_or_else(|| {
+                        ErrorEnvelope::new(ErrorCode::ValidationPayload, "Which source?", "query")
+                    })?;
+                encode(
+                    research::history(db.conn(), id)
+                        .map_err(|_| internal("Could not read the source's history."))?,
+                )
             }
             // How a source would read in a reference list, as typed; nothing is stored.
             "reference.preview" => {

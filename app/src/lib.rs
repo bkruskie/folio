@@ -220,8 +220,8 @@ fn import_dialog(app: tauri::AppHandle) {
         .add_filter(
             "Papers, pages, pictures and reference files",
             &[
-                "pdf", "docx", "pptx", "xlsx", "epub", "html", "htm", "xhtml", "txt", "md", "markdown", "json", "png",
-                "jpg", "jpeg", "webp", "bib", "bibtex", "ris",
+                "pdf", "docx", "pptx", "xlsx", "epub", "html", "htm", "xhtml", "txt", "md", "markdown",
+                "json", "png", "jpg", "jpeg", "webp", "bib", "bibtex", "ris",
             ],
         )
         .pick_files(move |picked| {
@@ -1035,14 +1035,11 @@ pub fn run() {
             if let Err(why) = &pdfium {
                 tracing::warn!(reason = %why, "PDF text extraction is unavailable");
             }
-            match app
-                .state::<CoreHost>()
-                .start_background_with(
-                    notify,
-                    extract::process_extractor(pdfium.clone()),
-                    Some(extract::process_detector(pdfium)),
-                )
-            {
+            match app.state::<CoreHost>().start_background_with(
+                notify,
+                extract::process_extractor(pdfium.clone()),
+                Some(extract::process_detector(pdfium)),
+            ) {
                 Ok(0) => {}
                 Ok(n) => tracing::warn!(
                     interrupted = n,

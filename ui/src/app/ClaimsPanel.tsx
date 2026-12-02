@@ -14,6 +14,7 @@ import type { ClaimView } from "../contracts/ClaimView";
 import type { EvidenceView } from "../contracts/EvidenceView";
 import type { LinkTarget } from "../contracts/LinkTarget";
 import { CLAIM_KINDS, claimLabel, placeOf, type ResearchApi } from "../data/research.ts";
+import { MoreMenu } from "./MoreMenu.tsx";
 import "./claims.css";
 
 const clip = (s: string, n = 70) => (s.length > n ? s.slice(0, n - 1).trimEnd() + "…" : s);
@@ -50,7 +51,7 @@ export function linkSentence(on: ClaimView, relation: ClaimRelation, target: Lin
   }
 }
 
-type Api = Pick<ResearchApi, "linkClaim" | "decideLink" | "setClaimKind" | "withdrawClaim">;
+type Api = Pick<ResearchApi, "linkClaim" | "decideLink" | "setClaimKind" | "withdrawClaim"> & Partial<Pick<ResearchApi, "withdrawLink">>;
 
 export function ClaimsPanel({ claims, evidence, onCreate, api, projectId, onProblem, onChanged }: {
   claims: ClaimView[]; evidence: EvidenceView[];
@@ -144,6 +145,19 @@ function ClaimItem({ c, claims, evidence, act }: { c: ClaimView; claims: ClaimVi
           {shownLinks.map((l) => <LinkItem key={l.id} c={c} l={l} claims={claims} evidence={evidence} act={act} />)}
         </ul>
       ) : null}
+      {c.withdrawn_links?.length ? (
+        <details className="fo-claim-small">
+          <summary>{c.withdrawn_links.length === 1 ? "1 link withdrawn" : `${c.withdrawn_links.length} links withdrawn`} (kept in the record)</summary>
+          <ul className="fo-history" aria-label="Withdrawn links">
+            {c.withdrawn_links.map((w) => (
+              <li key={w.link.id}>
+                <del>{linkSentence(c, w.link.relation, w.link.target, claims, evidence)}</del> · withdrawn {new Date(Number(w.withdrawn_at)).toLocaleDateString()}: {w.withdraw_reason}
+                {w.replaced_by ? " · replaced by the link above" : ""}
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
       {rejected.length ? <div className="fo-muted fo-claim-small">{rejected.length === 1 ? "1 suggested link rejected" : `${rejected.length} suggested links rejected`} (kept in the record)</div> : null}
       {act ? (
         <div className="fo-claim-actions">
@@ -188,6 +202,10 @@ function ClaimItem({ c, claims, evidence, act }: { c: ClaimView; claims: ClaimVi
 function LinkItem({ c, l, claims, evidence, act }: { c: ClaimView; l: ClaimLinkView; claims: ClaimView[]; evidence: EvidenceView[]; act: Act }) {
   const [rejecting, setRejecting] = useState(false);
   const [why, setWhy] = useState("");
+  /** The rare change: withdraw this link (`same`) or change how it bears (another relation). */
+  const [changing, setChanging] = useState<null | "withdraw" | "relation">(null);
+  const [newRelation, setNewRelation] = useState<ClaimRelation>(l.relation === "supports" ? "qualifies" : "supports");
+  const [reason, setReason] = useState("");
   const sentence = linkSentence(c, l.relation, l.target, claims, evidence);
   const proposed = l.state === "proposed";
   return (
@@ -198,7 +216,37 @@ function LinkItem({ c, l, claims, evidence, act }: { c: ClaimView; l: ClaimLinkV
           : l.suggested_by ? <span className="fo-tag">Suggested by the assistant, accepted by you</span>
           : <span className="fo-tag">Yours</span>}
         {l.reason ? <span className="fo-muted"> {proposed ? "Why: " : ""}{l.reason}</span> : null}
+        {!proposed && l.state === "accepted" && act && !c.withdrawn ? (
+          <MoreMenu label="More for this link" items={[
+            { label: "Withdraw this link…", onSelect: () => setChanging("withdraw") },
+            { label: "Change how it bears…", onSelect: () => setChanging("relation") },
+          ]} />
+        ) : null}
       </span>
+      {changing && act ? (
+        <form className="fo-claim-inline" aria-label={changing === "withdraw" ? "Withdraw this link" : "Change how it bears"} onSubmit={(e) => {
+          e.preventDefault();
+          if (!reason.trim()) return;
+          void act((a, p) => a.withdrawLink ? a.withdrawLink(p, l.id, reason.trim(), changing === "relation" ? newRelation : undefined) : Promise.reject(new Error("unavailable")))
+            .then((ok) => { if (ok) { setChanging(null); setReason(""); } });
+        }}>
+          {changing === "relation" ? (
+            <label className="fo-field"><span>How it bears on this claim now</span>
+              <select value={newRelation} onChange={(e) => setNewRelation(e.target.value as ClaimRelation)}>
+                {RELATIONS.filter((r) => r.relation !== l.relation).map((r) => <option key={r.relation} value={r.relation}>It {r.label}</option>)}
+              </select>
+            </label>
+          ) : null}
+          {changing === "relation" ? <p className="fo-claim-reads">Reads: {linkSentence(c, newRelation, l.target, claims, evidence)}</p> : null}
+          <label className="fo-field"><span>Why (kept in the record)</span>
+            <input value={reason} maxLength={1000} onChange={(e) => setReason(e.target.value)} autoFocus /></label>
+          <p className="fo-muted">The link stays in the claim's history, marked withdrawn{changing === "relation" ? ", and a new link is made in its place" : ""}.</p>
+          <div className="fo-dialog-actions">
+            <button type="button" className="fo-link" onClick={() => setChanging(null)}>Cancel</button>
+            <button type="submit" className="fo-primary" disabled={!reason.trim()}>{changing === "withdraw" ? "Withdraw link" : "Change link"}</button>
+          </div>
+        </form>
+      ) : null}
       {proposed && act ? (
         rejecting ? (
           <form className="fo-claim-inline" onSubmit={(e) => { e.preventDefault(); if (why.trim()) void act((a, p) => a.decideLink(p, l.id, false, why.trim())); }}>

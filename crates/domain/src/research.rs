@@ -529,7 +529,12 @@ pub fn history(conn: &Connection, id: Id<kinds::Source>) -> rusqlite::Result<Vec
     )?;
     let rows = st
         .query_map([id.to_string()], |r| {
-            Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?))
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+            ))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let mut out = Vec::new();
@@ -542,7 +547,9 @@ pub fn history(conn: &Connection, id: Id<kinds::Source>) -> rusqlite::Result<Vec
             .ok()
             .and_then(|a| a.get("type").and_then(|t| t.as_str()).map(str::to_string))
             .unwrap_or_else(|| "unknown".into());
-        let state = |v: Option<&SourceView>, n: &str| v.and_then(|v| v.field_states.iter().find(|s| s.field == n).cloned());
+        let state = |v: Option<&SourceView>, n: &str| {
+            v.and_then(|v| v.field_states.iter().find(|s| s.field == n).cloned())
+        };
         let changes = FIELD_NAMES
             .iter()
             .filter_map(|n| {

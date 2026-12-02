@@ -169,7 +169,10 @@ fn basis_of(s: &str) -> Basis {
 }
 
 /// A claim's live links and, apart, the ones the student withdrew.
-fn links_of(conn: &Connection, claim: &str) -> rusqlite::Result<(Vec<ClaimLinkView>, Vec<WithdrawnLinkView>)> {
+fn links_of(
+    conn: &Connection,
+    claim: &str,
+) -> rusqlite::Result<(Vec<ClaimLinkView>, Vec<WithdrawnLinkView>)> {
     let all = all_links_of(conn, claim)?;
     let mut live = Vec::new();
     let mut gone = Vec::new();
@@ -189,7 +192,10 @@ fn links_of(conn: &Connection, claim: &str) -> rusqlite::Result<(Vec<ClaimLinkVi
 
 type Withdrawal = (i64, String, Option<Id<kinds::Relationship>>);
 
-fn all_links_of(conn: &Connection, claim: &str) -> rusqlite::Result<Vec<(ClaimLinkView, Option<Withdrawal>)>> {
+fn all_links_of(
+    conn: &Connection,
+    claim: &str,
+) -> rusqlite::Result<Vec<(ClaimLinkView, Option<Withdrawal>)>> {
     let mut st = conn.prepare(
         "SELECT id, relation, target_type, target_id, basis, suggested_by, state, reason, created_at,
                 withdrawn_at, withdraw_reason, replaced_by
@@ -892,11 +898,16 @@ fn withdraw_link(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, Err
         .map_err(|_| ctx.error(ErrorCode::StorageCorrupt, "claim id"))?;
     let live: Option<i64> = ctx
         .tx()
-        .query_row("SELECT withdrawn FROM claims WHERE id = ?1", [&claim], |r| r.get(0))
+        .query_row("SELECT withdrawn FROM claims WHERE id = ?1", [&claim], |r| {
+            r.get(0)
+        })
         .optional()
         .map_err(|e| storage(ctx, e))?;
     if live != Some(0) {
-        return Err(invalid(ctx, "This claim was withdrawn; its links are kept as they were."));
+        return Err(invalid(
+            ctx,
+            "This claim was withdrawn; its links are kept as they were.",
+        ));
     }
     let now = csm::now_ms();
     // The replacement (a different relation to the same thing) is made first, then the old link
@@ -904,20 +915,29 @@ fn withdraw_link(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, Err
     let mut replaced: Option<Id<kinds::Relationship>> = None;
     if let Some(rel) = p.replace_with {
         if rel.as_str() == relation {
-            return Err(invalid(ctx, "That is how it bears already; choose a different relation."));
+            return Err(invalid(
+                ctx,
+                "That is how it bears already; choose a different relation.",
+            ));
         }
         let to = if ty == "evidence" {
             LinkTarget::Evidence {
-                id: target.parse().map_err(|_| ctx.error(ErrorCode::StorageCorrupt, "target"))?,
+                id: target
+                    .parse()
+                    .map_err(|_| ctx.error(ErrorCode::StorageCorrupt, "target"))?,
             }
         } else {
             LinkTarget::Claim {
-                id: target.parse().map_err(|_| ctx.error(ErrorCode::StorageCorrupt, "target"))?,
+                id: target
+                    .parse()
+                    .map_err(|_| ctx.error(ErrorCode::StorageCorrupt, "target"))?,
             }
         };
         let (kind, text): (String, String) = ctx
             .tx()
-            .query_row("SELECT kind, text FROM claims WHERE id = ?1", [&claim], |r| Ok((r.get(0)?, r.get(1)?)))
+            .query_row("SELECT kind, text FROM claims WHERE id = ?1", [&claim], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
             .map_err(|e| storage(ctx, e))?;
         if let Some(k) = ClaimKind::parse(&kind) {
             figure_guard(ctx, k, &text, rel, &to)?;

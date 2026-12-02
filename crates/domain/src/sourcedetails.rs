@@ -256,7 +256,16 @@ pub fn store_values(conn: &Connection, id: Id<kinds::SourceAsset>, d: &FileDetai
         conn.execute(
             "INSERT INTO asset_details (asset_id, seq, field, value, raw, found_in, page, confidence)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-            params![a, seq, x.field, x.value, x.raw, x.found_in, x.page.filter(|p| *p > 0), conf_str(x.confidence)],
+            params![
+                a,
+                seq,
+                x.field,
+                x.value,
+                x.raw,
+                x.found_in,
+                x.page.filter(|p| *p > 0),
+                conf_str(x.confidence)
+            ],
         )?;
     }
     for (i, r) in d.references.iter().take(MAX_STORED_REFERENCES).enumerate() {
@@ -285,7 +294,12 @@ fn mark_detected(conn: &Connection, id: Id<kinds::SourceAsset>, notes: &[String]
     conn.execute(
         "INSERT INTO asset_detection (asset_id, detector, detected_at, notes) VALUES (?1, ?2, ?3, ?4)
          ON CONFLICT (asset_id) DO UPDATE SET detector = ?2, detected_at = ?3, notes = ?4",
-        params![a, DETECTOR_VERSION, csm::now_ms(), serde_json::to_string(&notes).unwrap_or_else(|_| "[]".into())],
+        params![
+            a,
+            DETECTOR_VERSION,
+            csm::now_ms(),
+            serde_json::to_string(&notes).unwrap_or_else(|_| "[]".into())
+        ],
     )?;
     Ok(())
 }
@@ -462,7 +476,11 @@ fn key_of(f: &SourceFields, field: &str) -> String {
 fn value_of(r: &rusqlite::Row<'_>) -> rusqlite::Result<DetectedValue> {
     let field: String = r.get(0)?;
     let value: String = r.get(1)?;
-    let authors = if field == "authors" { read_authors(&value) } else { Vec::new() };
+    let authors = if field == "authors" {
+        read_authors(&value)
+    } else {
+        Vec::new()
+    };
     let usable = SOURCE_FIELDS.contains(&field.as_str())
         && (field != "authors" || !authors.is_empty())
         && crate::research::clean(&fields_of(&field, &value, &authors)).is_ok();
@@ -586,7 +604,9 @@ pub fn references(conn: &Connection, id: Id<kinds::SourceAsset>) -> rusqlite::Re
             let already = sources
                 .iter()
                 .find(|s| {
-                    (fields.doi.is_some() && s.fields.doi.as_deref().map(str::to_lowercase) == fields.doi.as_deref().map(str::to_lowercase))
+                    (fields.doi.is_some()
+                        && s.fields.doi.as_deref().map(str::to_lowercase)
+                            == fields.doi.as_deref().map(str::to_lowercase))
                         || (fields.isbn.is_some() && s.fields.isbn == fields.isbn)
                         || (fields.title.is_some()
                             && s.fields.title.as_deref().map(squash) == fields.title.as_deref().map(squash))
@@ -645,7 +665,9 @@ pub fn detect(conn: &Connection, id: Id<kinds::SourceAsset>) -> rusqlite::Result
                 .into(),
         );
         let text: Option<String> = conn
-            .query_row("SELECT text FROM assets WHERE id = ?1", [id.to_string()], |r| r.get(0))
+            .query_row("SELECT text FROM assets WHERE id = ?1", [id.to_string()], |r| {
+                r.get(0)
+            })
             .optional()?
             .flatten();
         if let Some(text) = text {
@@ -681,7 +703,8 @@ pub fn detect(conn: &Connection, id: Id<kinds::SourceAsset>) -> rusqlite::Result
     }
     let references = references(conn, id)?;
     if values.is_empty() && references.is_empty() && run.is_some() {
-        notes.push("This file declares no source details Folio can read. Type what the original says.".into());
+        notes
+            .push("This file declares no source details Folio can read. Type what the original says.".into());
     }
     Ok(Some(FileDetection {
         asset_id: id,
@@ -701,11 +724,15 @@ pub fn matches_detected(found: &FileDetection, field: &str, fields: &SourceField
     if have.is_empty() || (field == "authors" && fields.authors.is_empty()) {
         return false;
     }
-    found.values.iter().filter(|v| v.field == field && v.usable).any(|v| {
-        crate::research::clean(&fields_of(&v.field, &v.value, &v.authors))
-            .map(|want| key_of(&want, field) == have)
-            .unwrap_or(false)
-    })
+    found
+        .values
+        .iter()
+        .filter(|v| v.field == field && v.usable)
+        .any(|v| {
+            crate::research::clean(&fields_of(&v.field, &v.value, &v.authors))
+                .map(|want| key_of(&want, field) == have)
+                .unwrap_or(false)
+        })
 }
 
 /// The fields of `fields` that equal the entry's own values (both cleaned).
@@ -715,16 +742,25 @@ pub fn matching_reference_fields(entry: &DetectedReference, fields: &SourceField
         .copied()
         .filter(|n| {
             let have = key_of(fields, n);
-            let empty = if *n == "authors" { fields.authors.is_empty() } else { have.is_empty() };
+            let empty = if *n == "authors" {
+                fields.authors.is_empty()
+            } else {
+                have.is_empty()
+            };
             !empty && key_of(&entry.fields, n) == have
         })
         .collect()
 }
 
 /// The stored text of a file's first page (or its opening, when it has no pages), for clues.
-pub fn first_page_text(conn: &Connection, id: Id<kinds::SourceAsset>) -> rusqlite::Result<Option<(String, Option<u32>)>> {
+pub fn first_page_text(
+    conn: &Connection,
+    id: Id<kinds::SourceAsset>,
+) -> rusqlite::Result<Option<(String, Option<u32>)>> {
     let text: Option<String> = conn
-        .query_row("SELECT text FROM assets WHERE id = ?1", [id.to_string()], |r| r.get(0))
+        .query_row("SELECT text FROM assets WHERE id = ?1", [id.to_string()], |r| {
+            r.get(0)
+        })
         .optional()?
         .flatten();
     let Some(text) = text else { return Ok(None) };
@@ -733,7 +769,13 @@ pub fn first_page_text(conn: &Connection, id: Id<kinds::SourceAsset>) -> rusqlit
             "SELECT MIN(char_start), MAX(char_end), page FROM asset_segments
              WHERE asset_id = ?1 AND page = (SELECT MIN(page) FROM asset_segments WHERE asset_id = ?1)",
             [id.to_string()],
-            |r| Ok((r.get::<_, Option<i64>>(0)?.unwrap_or(0), r.get::<_, Option<i64>>(1)?.unwrap_or(0), r.get(2)?)),
+            |r| {
+                Ok((
+                    r.get::<_, Option<i64>>(0)?.unwrap_or(0),
+                    r.get::<_, Option<i64>>(1)?.unwrap_or(0),
+                    r.get(2)?,
+                ))
+            },
         )
         .optional()?;
     Ok(Some(match first {
@@ -785,8 +827,16 @@ fn look_again(ctx: &mut HandlerCtx<'_>, _payload: &Value) -> Result<Value, Error
         ));
     }
     ctx.tx()
-        .execute("DELETE FROM asset_detection WHERE asset_id = ?1", [id.to_string()])
-        .map_err(|_| ctx.error(ErrorCode::StorageIo, "Could not ask for another look. Nothing was changed."))?;
+        .execute(
+            "DELETE FROM asset_detection WHERE asset_id = ?1",
+            [id.to_string()],
+        )
+        .map_err(|_| {
+            ctx.error(
+                ErrorCode::StorageIo,
+                "Could not ask for another look. Nothing was changed.",
+            )
+        })?;
     ctx.emit(
         "source.look_again_requested",
         Some(id.to_string()),
@@ -808,7 +858,9 @@ pub fn resume(
             "SELECT json_extract(input, '$.asset_id') FROM tasks
              WHERE kind = ?1 AND state IN ('queued', 'running') AND json_extract(input, '$.project_id') = ?2",
         )?;
-        let rows = st.query_map(params![DETECT_TASK, project.to_string()], |r| r.get::<_, Option<String>>(0))?;
+        let rows = st.query_map(params![DETECT_TASK, project.to_string()], |r| {
+            r.get::<_, Option<String>>(0)
+        })?;
         rows.filter_map(|r| r.ok().flatten()).collect()
     };
     let due: Vec<(String, String)> = {
@@ -863,24 +915,35 @@ fn detect_job(ctx: &JobCtx<'_>, input: &Value, detector: &Detector) -> Result<Va
         .and_then(|s| s.parse().ok())
         .ok_or_else(|| fail("Incomplete request."))?;
     let dir = crate::project::project_dir(ctx.data_root(), project);
-    let conn = storage::connect(&dir.join(crate::project::DB_FILE), crate::migrations::PROJECT_DB_VERSION)
-        .map_err(|_| fail("The project could not be opened."))?;
+    let conn = storage::connect(
+        &dir.join(crate::project::DB_FILE),
+        crate::migrations::PROJECT_DB_VERSION,
+    )
+    .map_err(|_| fail("The project could not be opened."))?;
     let asset = crate::assets::get(&conn, id)
         .map_err(|_| fail("Could not read the file."))?
         .ok_or_else(|| fail("The file is no longer in the project."))?;
-    let blobs = BlobStore::open(&dir.join("blobs")).map_err(|_| fail("The project's storage could not be opened."))?;
+    let blobs = BlobStore::open(&dir.join("blobs"))
+        .map_err(|_| fail("The project's storage could not be opened."))?;
     // Reading verifies the hash: a changed or missing original is never read.
     blobs
         .read(&asset.sha256)
         .map_err(|_| fail("The stored copy of this file is missing or was changed outside Folio."))?;
-    let path = blobs.path_for(&asset.sha256).map_err(|_| fail("Bad stored file."))?;
+    let path = blobs
+        .path_for(&asset.sha256)
+        .map_err(|_| fail("Bad stored file."))?;
     let first = first_page_text(&conn, id).map_err(|_| fail("Could not read the file's text."))?;
     if ctx.cancel_requested() {
         return Err(JobFailure::Cancelled);
     }
-    let found = detector(&path, &asset.media_type, first.as_ref().map(|(t, p)| (t.as_str(), *p)))
-        .map_err(JobFailure::Failed)?;
-    conn.execute_batch("BEGIN IMMEDIATE").map_err(|_| fail("The project could not be updated."))?;
+    let found = detector(
+        &path,
+        &asset.media_type,
+        first.as_ref().map(|(t, p)| (t.as_str(), *p)),
+    )
+    .map_err(JobFailure::Failed)?;
+    conn.execute_batch("BEGIN IMMEDIATE")
+        .map_err(|_| fail("The project could not be updated."))?;
     let ev = csm::EventEnvelope {
         event_id: Id::new(),
         event_type: "source.details_detected".into(),

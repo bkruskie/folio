@@ -186,7 +186,11 @@ pub fn isbn_of(s: &str) -> Option<String> {
         10 => {
             let mut sum = 0;
             for (i, ch) in c.iter().enumerate() {
-                let v = if i == 9 && matches!(ch, 'X' | 'x') { 10 } else { ch.to_digit(10)? };
+                let v = if i == 9 && matches!(ch, 'X' | 'x') {
+                    10
+                } else {
+                    ch.to_digit(10)?
+                };
                 sum += v * (10 - i as u32);
             }
             (sum % 11 == 0).then(|| c.iter().collect::<String>().to_uppercase())
@@ -214,8 +218,18 @@ fn month_of(w: &str) -> Option<u32> {
     let pos = MONTHS.iter().position(|m| w.starts_with(m))?;
     // "March", "Mar", "Sept"; not words that merely start like a month ("mayor").
     let full = [
-        "january", "february", "march", "april", "may", "june", "july", "august", "september",
-        "october", "november", "december",
+        "january",
+        "february",
+        "march",
+        "april",
+        "may",
+        "june",
+        "july",
+        "august",
+        "september",
+        "october",
+        "november",
+        "december",
     ][pos];
     (full.starts_with(&w) || w == "sept").then_some(pos as u32 + 1)
 }
@@ -244,16 +258,30 @@ pub fn iso_date(raw: &str) -> Option<String> {
     let num = |t: &str| t.parse::<u32>().ok();
     // Compact digits: YYYYMMDD[...] (PDF, IPTC) or YYYY.
     let digits: String = s.chars().take_while(char::is_ascii_digit).collect();
-    if digits.len() >= 8 && (s.len() == digits.len() || !s[digits.len()..].starts_with(['-', '/', ':', '.'])) {
-        return ymd(num(&digits[..4])?, Some(num(&digits[4..6])?), Some(num(&digits[6..8])?));
+    if digits.len() >= 8 && (s.len() == digits.len() || !s[digits.len()..].starts_with(['-', '/', ':', '.']))
+    {
+        return ymd(
+            num(&digits[..4])?,
+            Some(num(&digits[4..6])?),
+            Some(num(&digits[6..8])?),
+        );
     }
     if digits.len() == 4 && s.len() > 4 && s[4..].starts_with(['-', '/', ':', '.']) {
         // YYYY-MM[-DD][Thh…]
-        let head: String = s.chars().take_while(|c| !c.is_whitespace() && *c != 'T').collect();
+        let head: String = s
+            .chars()
+            .take_while(|c| !c.is_whitespace() && *c != 'T')
+            .collect();
         let parts: Vec<&str> = head.split(['-', '/', ':', '.']).collect();
         let y = num(parts[0])?;
-        let m = parts.get(1).filter(|p| p.len() <= 2 && !p.is_empty()).and_then(|p| num(p));
-        let d = parts.get(2).filter(|p| p.len() <= 2 && !p.is_empty()).and_then(|p| num(p));
+        let m = parts
+            .get(1)
+            .filter(|p| p.len() <= 2 && !p.is_empty())
+            .and_then(|p| num(p));
+        let d = parts
+            .get(2)
+            .filter(|p| p.len() <= 2 && !p.is_empty())
+            .and_then(|p| num(p));
         if parts.get(1).is_some() && m.is_none() {
             return None;
         }
@@ -275,7 +303,11 @@ pub fn iso_date(raw: &str) -> Option<String> {
     let mut m = None;
     let mut d = None;
     for w in &words {
-        let wl = w.trim_end_matches("st").trim_end_matches("nd").trim_end_matches("rd").trim_end_matches("th");
+        let wl = w
+            .trim_end_matches("st")
+            .trim_end_matches("nd")
+            .trim_end_matches("rd")
+            .trim_end_matches("th");
         if let Some(mm) = month_of(w) {
             if m.replace(mm).is_some() {
                 return None;
@@ -395,8 +427,12 @@ fn xmp_packets(bytes: &[u8]) -> Vec<String> {
     };
     let mut from = 0;
     while out.len() < 4 {
-        let Some(s) = find(bytes, b"<x:xmpmeta", from) else { break };
-        let Some(e) = find(bytes, b"</x:xmpmeta>", s) else { break };
+        let Some(s) = find(bytes, b"<x:xmpmeta", from) else {
+            break;
+        };
+        let Some(e) = find(bytes, b"</x:xmpmeta>", s) else {
+            break;
+        };
         let end = e + b"</x:xmpmeta>".len();
         if end - s <= MAX_XMP {
             out.push(String::from_utf8_lossy(&bytes[s..end]).into_owned());
@@ -410,10 +446,14 @@ fn xmp_packets(bytes: &[u8]) -> Vec<String> {
     let mut from = 0;
     let mut tried = 0;
     while tried < 8 {
-        let Some(at) = find(bytes, b"/Metadata", from) else { break };
+        let Some(at) = find(bytes, b"/Metadata", from) else {
+            break;
+        };
         from = at + 9;
         let dict_start = bytes[..at].iter().rposition(|&b| b == b'<').unwrap_or(0);
-        let Some(stream) = find(bytes, b"stream", at) else { break };
+        let Some(stream) = find(bytes, b"stream", at) else {
+            break;
+        };
         if stream - at > 512 {
             continue;
         }
@@ -426,7 +466,9 @@ fn xmp_packets(bytes: &[u8]) -> Vec<String> {
         while data_start < bytes.len() && (bytes[data_start] == b'\r' || bytes[data_start] == b'\n') {
             data_start += 1;
         }
-        let Some(end) = find(bytes, b"endstream", data_start) else { break };
+        let Some(end) = find(bytes, b"endstream", data_start) else {
+            break;
+        };
         let data = &bytes[data_start..end];
         let text = if dict.windows(11).any(|w| w == b"FlateDecode") {
             miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(data, MAX_XMP).ok()
@@ -469,7 +511,11 @@ fn xmp_props(root: &Node) -> Vec<(String, Vec<String>)> {
                 }
                 None => vec![p.all_text()],
             };
-            let values: Vec<String> = values.into_iter().map(|v| squash(&v)).filter(|v| !v.is_empty()).collect();
+            let values: Vec<String> = values
+                .into_iter()
+                .map(|v| squash(&v))
+                .filter(|v| !v.is_empty())
+                .collect();
             if !values.is_empty() {
                 props.push((p.name.clone(), values));
             }
@@ -528,7 +574,12 @@ fn xmp(out: &mut FileDetails, root: &Node, whose: &str) {
             Some(e) if e != s => format!("{s}-{e}"),
             _ => s,
         };
-        out.add("pages", &pages, format!("{whose} (prism:startingPage/endingPage)"), High);
+        out.add(
+            "pages",
+            &pages,
+            format!("{whose} (prism:startingPage/endingPage)"),
+            High,
+        );
     }
     let _ = get;
 }
@@ -589,7 +640,11 @@ fn epub(out: &mut FileDetails, z: &crate::zip::Zip<'_>) -> Result<(), String> {
         let id = id?;
         meta.children
             .iter()
-            .find(|m| m.local() == "meta" && m.attr("refines") == Some(&format!("#{id}")) && m.attr("property") == Some("role"))
+            .find(|m| {
+                m.local() == "meta"
+                    && m.attr("refines") == Some(&format!("#{id}"))
+                    && m.attr("property") == Some("role")
+            })
             .map(|m| m.all_text().trim().to_string())
     };
     let mut authors = Vec::new();
@@ -599,10 +654,16 @@ fn epub(out: &mut FileDetails, z: &crate::zip::Zip<'_>) -> Result<(), String> {
         match c.name.as_str() {
             "dc:title" => out.add("title", &v, at, High),
             "dc:creator" => {
-                let role = c.attr_local("role").map(str::to_string).or_else(|| role_of(c.attr("id")));
+                let role = c
+                    .attr_local("role")
+                    .map(str::to_string)
+                    .or_else(|| role_of(c.attr("id")));
                 if role.as_deref().is_none_or(|r| r == "aut") {
                     // `file-as` is the sorting form, "Family, Given": the name as the book files it.
-                    let name = c.attr_local("file-as").map(str::to_string).unwrap_or_else(|| squash(&v));
+                    let name = c
+                        .attr_local("file-as")
+                        .map(str::to_string)
+                        .unwrap_or_else(|| squash(&v));
                     if !name.is_empty() {
                         authors.push(name);
                     }
@@ -665,11 +726,13 @@ fn html(out: &mut FileDetails, src: &str, whose: &str) -> Result<(), String> {
                             out.add_date("issued", &v, at, High)
                         }
                         "citation_online_date" => out.add_date("issued", &v, at, Medium),
-                        "citation_journal_title" | "citation_conference_title" | "citation_book_title"
+                        "citation_journal_title"
+                        | "citation_conference_title"
+                        | "citation_book_title"
                         | "citation_inbook_title" => out.add("container_title", &v, at, High),
-                        "citation_publisher" | "citation_technical_report_institution" | "citation_dissertation_institution" => {
-                            out.add("publisher", &v, at, High)
-                        }
+                        "citation_publisher"
+                        | "citation_technical_report_institution"
+                        | "citation_dissertation_institution" => out.add("publisher", &v, at, High),
                         "citation_volume" => out.add("volume", &v, at, High),
                         "citation_issue" => out.add("issue", &v, at, High),
                         "citation_firstpage" => first_last.0 = Some(squash(&v)),
@@ -679,12 +742,14 @@ fn html(out: &mut FileDetails, src: &str, whose: &str) -> Result<(), String> {
                         "citation_issn" | "citation_eissn" => out.add("issn", &v, at, High),
                         "citation_pmid" => out.add("pmid", &v, at, High),
                         "citation_arxiv_id" => out.add("arxiv", &v, at, High),
-                        "citation_abstract_html_url" | "citation_fulltext_html_url" | "citation_public_url" => {
-                            out.add("url", &v, at, Medium)
-                        }
+                        "citation_abstract_html_url"
+                        | "citation_fulltext_html_url"
+                        | "citation_public_url" => out.add("url", &v, at, Medium),
                         "citation_language" => out.add("language", &v, at, Low),
                         "dc.title" | "dcterms.title" => out.add("title", &v, at, Medium),
-                        "dc.creator" | "dcterms.creator" | "dc.creator.personalname" => out.add("authors", &v, at, Medium),
+                        "dc.creator" | "dcterms.creator" | "dc.creator.personalname" => {
+                            out.add("authors", &v, at, Medium)
+                        }
                         "dc.date" | "dcterms.issued" | "dc.date.issued" | "dcterms.date" => {
                             out.add_date("issued", &v, at, Medium)
                         }
@@ -726,7 +791,10 @@ fn html(out: &mut FileDetails, src: &str, whose: &str) -> Result<(), String> {
                 }
             }
             Token::Open { name, attrs } if name == "link" => {
-                let rel = attrs.iter().find(|(k, _)| k == "rel").map(|(_, v)| v.to_ascii_lowercase());
+                let rel = attrs
+                    .iter()
+                    .find(|(k, _)| k == "rel")
+                    .map(|(_, v)| v.to_ascii_lowercase());
                 let href = attrs.iter().find(|(k, _)| k == "href").map(|(_, v)| v.clone());
                 if let (Some(rel), Some(h)) = (rel, href) {
                     if rel.split_whitespace().any(|r| r == "canonical") {
@@ -739,7 +807,10 @@ fn html(out: &mut FileDetails, src: &str, whose: &str) -> Result<(), String> {
             Token::Text(s) if in_title && title_tag.is_none() => title_tag = Some(squash(s)),
             Token::Open { name, attrs } => {
                 let is_byline = attrs.iter().any(|(k, v)| {
-                    (k == "class" && v.to_ascii_lowercase().split_whitespace().any(|c| c.contains("byline")))
+                    (k == "class"
+                        && v.to_ascii_lowercase()
+                            .split_whitespace()
+                            .any(|c| c.contains("byline")))
                         || (k == "rel" && v.eq_ignore_ascii_case("author"))
                         || (k == "itemprop" && v.eq_ignore_ascii_case("author"))
                 });
@@ -767,17 +838,32 @@ fn html(out: &mut FileDetails, src: &str, whose: &str) -> Result<(), String> {
         }
     }
     if !authors_hw.is_empty() {
-        out.add("authors", &authors_hw.join("; "), format!("{whose}'s citation_author tags"), High);
+        out.add(
+            "authors",
+            &authors_hw.join("; "),
+            format!("{whose}'s citation_author tags"),
+            High,
+        );
     }
     if let (Some(f), l) = first_last {
         let pages = match l {
             Some(l) if l != f => format!("{f}-{l}"),
             _ => f,
         };
-        out.add("pages", &pages, format!("{whose}'s first and last page tags"), High);
+        out.add(
+            "pages",
+            &pages,
+            format!("{whose}'s first and last page tags"),
+            High,
+        );
     }
     if let Some(t) = title_tag {
-        out.add("title", &t, format!("{whose}'s <title> (it often adds the site's name)"), Low);
+        out.add(
+            "title",
+            &t,
+            format!("{whose}'s <title> (it often adds the site's name)"),
+            Low,
+        );
     }
     if let Some(b) = byline {
         let b = squash(&b);
@@ -796,7 +882,9 @@ fn html(out: &mut FileDetails, src: &str, whose: &str) -> Result<(), String> {
 /// schema.org JSON-LD: articles, books, chapters, reports and web pages.
 fn jsonld(out: &mut FileDetails, src: &str, whose: &str) {
     let Ok(v) = serde_json::from_str::<serde_json::Value>(src) else {
-        out.notes.push(format!("A schema.org block in {whose} could not be read as JSON."));
+        out.notes.push(format!(
+            "A schema.org block in {whose} could not be read as JSON."
+        ));
         return;
     };
     let mut items = Vec::new();
@@ -807,9 +895,22 @@ fn jsonld(out: &mut FileDetails, src: &str, whose: &str) {
 }
 
 const LD_TYPES: &[&str] = &[
-    "ScholarlyArticle", "MedicalScholarlyArticle", "Article", "NewsArticle", "BlogPosting", "TechArticle",
-    "Report", "Book", "Chapter", "WebPage", "Thesis", "Dataset", "CreativeWork", "AnalysisNewsArticle",
-    "ReportageNewsArticle", "Periodical",
+    "ScholarlyArticle",
+    "MedicalScholarlyArticle",
+    "Article",
+    "NewsArticle",
+    "BlogPosting",
+    "TechArticle",
+    "Report",
+    "Book",
+    "Chapter",
+    "WebPage",
+    "Thesis",
+    "Dataset",
+    "CreativeWork",
+    "AnalysisNewsArticle",
+    "ReportageNewsArticle",
+    "Periodical",
 ];
 
 fn ld_types(v: &serde_json::Value) -> Vec<String> {
@@ -855,7 +956,10 @@ fn ld_people(v: &serde_json::Value) -> Vec<String> {
     let one = |p: &serde_json::Value| -> Option<String> {
         match p {
             serde_json::Value::String(s) => Some(s.clone()),
-            serde_json::Value::Object(o) => match (o.get("familyName").and_then(ld_str), o.get("givenName").and_then(ld_str)) {
+            serde_json::Value::Object(o) => match (
+                o.get("familyName").and_then(ld_str),
+                o.get("givenName").and_then(ld_str),
+            ) {
                 (Some(f), Some(g)) => Some(format!("{f}, {g}")),
                 (Some(f), None) => Some(f),
                 _ => o.get("name").and_then(ld_str),
@@ -874,25 +978,43 @@ fn ld_item(out: &mut FileDetails, v: &serde_json::Value, whose: &str) {
     let types = ld_types(v);
     let ty = types.first().cloned().unwrap_or_default();
     let scholarly = types.iter().any(|t| {
-        matches!(t.as_str(), "ScholarlyArticle" | "MedicalScholarlyArticle" | "Book" | "Chapter" | "Report" | "Thesis")
+        matches!(
+            t.as_str(),
+            "ScholarlyArticle" | "MedicalScholarlyArticle" | "Book" | "Chapter" | "Report" | "Thesis"
+        )
     });
     let conf = if scholarly { High } else { Medium };
     let at = |p: &str| format!("{whose}'s schema.org data ({ty} {p})");
     if let Some(t) = v.get("headline").or_else(|| v.get("name")).and_then(ld_str) {
         out.add("title", &t, at("headline"), conf);
     }
-    let people = v.get("author").or_else(|| v.get("creator")).map(ld_people).unwrap_or_default();
+    let people = v
+        .get("author")
+        .or_else(|| v.get("creator"))
+        .map(ld_people)
+        .unwrap_or_default();
     let people: Vec<String> = people.into_iter().filter(|p| !p.starts_with("http")).collect();
     if !people.is_empty() {
         out.add("authors", &people.join("; "), at("author"), conf);
     }
-    if let Some(d) = v.get("datePublished").or_else(|| v.get("dateCreated")).and_then(ld_str) {
+    if let Some(d) = v
+        .get("datePublished")
+        .or_else(|| v.get("dateCreated"))
+        .and_then(ld_str)
+    {
         out.add_date("issued", &d, at("datePublished"), conf);
     }
     if let Some(p) = v.get("publisher").and_then(ld_str) {
         // A news article's or page's publisher is the site or paper it appeared in.
-        let news = types.iter().any(|t| t.contains("News") || t == "WebPage" || t == "BlogPosting");
-        out.add(if news { "container_title" } else { "publisher" }, &p, at("publisher"), Medium);
+        let news = types
+            .iter()
+            .any(|t| t.contains("News") || t == "WebPage" || t == "BlogPosting");
+        out.add(
+            if news { "container_title" } else { "publisher" },
+            &p,
+            at("publisher"),
+            Medium,
+        );
     }
     // isPartOf: Periodical / PublicationVolume / PublicationIssue, nested.
     let mut part = v.get("isPartOf");
@@ -909,14 +1031,21 @@ fn ld_item(out: &mut FileDetails, v: &serde_json::Value, whose: &str) {
         if let Some(n) = p.get("volumeNumber").and_then(ld_str) {
             out.add("volume", &n, at("isPartOf volumeNumber"), conf);
         }
-        if pt.iter().any(|t| t == "Periodical" || t == "Book" || t == "WebSite") || p.is_string() {
+        if pt
+            .iter()
+            .any(|t| t == "Periodical" || t == "Book" || t == "WebSite")
+            || p.is_string()
+        {
             if let Some(n) = ld_str(p) {
                 out.add("container_title", &n, at("isPartOf name"), conf);
             }
         }
         part = p.get("isPartOf");
     }
-    match (v.get("pageStart").and_then(ld_str), v.get("pageEnd").and_then(ld_str)) {
+    match (
+        v.get("pageStart").and_then(ld_str),
+        v.get("pageEnd").and_then(ld_str),
+    ) {
         (Some(s), Some(e)) => out.add("pages", &format!("{s}-{e}"), at("pageStart/pageEnd"), conf),
         (Some(s), None) => out.add("pages", &s, at("pageStart"), conf),
         _ => {
@@ -1011,14 +1140,15 @@ fn front_matter(out: &mut FileDetails, src: &str) {
         let first = values[0].as_str();
         match k.as_str() {
             "title" => out.add("title", first, at, Medium),
-            "author" | "authors" | "creator" | "creators" => out.add("authors", &values.join("; "), at, Medium),
+            "author" | "authors" | "creator" | "creators" => {
+                out.add("authors", &values.join("; "), at, Medium)
+            }
             "date" | "issued" | "published" | "year" => out.add_date("issued", first, at, Medium),
             "doi" => out.add("doi", first, at, High),
             "isbn" => out.add("isbn", first, at, High),
             "url" | "link" | "source_url" | "canonical_url" => out.add("url", first, at, Medium),
-            "journal" | "container-title" | "container_title" | "publication" | "booktitle" | "site" | "website" => {
-                out.add("container_title", first, at, Medium)
-            }
+            "journal" | "container-title" | "container_title" | "publication" | "booktitle" | "site"
+            | "website" => out.add("container_title", first, at, Medium),
             "publisher" => out.add("publisher", first, at, Medium),
             "volume" => out.add("volume", first, at, Medium),
             "issue" | "number" => out.add("issue", first, at, Medium),
@@ -1034,10 +1164,12 @@ fn front_matter(out: &mut FileDetails, src: &str) {
 
 fn json(out: &mut FileDetails, src: &str) -> Result<(), String> {
     use Confidence::*;
-    let v: serde_json::Value = serde_json::from_str(src).map_err(|_| "This file is not valid JSON.".to_string())?;
+    let v: serde_json::Value =
+        serde_json::from_str(src).map_err(|_| "This file is not valid JSON.".to_string())?;
     // CSL-JSON: an array of items (or one item) with a type and a title or author.
     let looks_csl = |o: &serde_json::Value| {
-        o.get("type").and_then(|t| t.as_str()).is_some() && (o.get("title").is_some() || o.get("author").is_some())
+        o.get("type").and_then(|t| t.as_str()).is_some()
+            && (o.get("title").is_some() || o.get("author").is_some())
     };
     match &v {
         serde_json::Value::Array(a) if !a.is_empty() && a.iter().take(5).all(looks_csl) => {
@@ -1079,11 +1211,15 @@ fn json(out: &mut FileDetails, src: &str) -> Result<(), String> {
         match lk.as_str() {
             "title" => out.add("title", &s, at(k), Medium),
             "author" | "authors" | "creator" => out.add("authors", &s, at(k), Medium),
-            "date" | "issued" | "published" | "year" | "publication_date" => out.add_date("issued", &s, at(k), Medium),
+            "date" | "issued" | "published" | "year" | "publication_date" => {
+                out.add_date("issued", &s, at(k), Medium)
+            }
             "doi" => out.add("doi", &s, at(k), High),
             "isbn" => out.add("isbn", &s, at(k), High),
             "url" => out.add("url", &s, at(k), Medium),
-            "journal" | "container-title" | "container_title" | "publication" => out.add("container_title", &s, at(k), Medium),
+            "journal" | "container-title" | "container_title" | "publication" => {
+                out.add("container_title", &s, at(k), Medium)
+            }
             "publisher" => out.add("publisher", &s, at(k), Medium),
             "volume" => out.add("volume", &s, at(k), Medium),
             "issue" | "number" => out.add("issue", &s, at(k), Medium),
@@ -1110,16 +1246,33 @@ fn csl_kind(t: &str) -> SourceKind {
 }
 
 fn csl_date(v: &serde_json::Value) -> Option<String> {
-    if let Some(parts) = v.get("date-parts").and_then(|p| p.get(0)).and_then(|p| p.as_array()) {
-        let n = |i: usize| parts.get(i).and_then(|x| x.as_u64().or_else(|| x.as_str()?.parse().ok())).map(|x| x as u32);
+    if let Some(parts) = v
+        .get("date-parts")
+        .and_then(|p| p.get(0))
+        .and_then(|p| p.as_array())
+    {
+        let n = |i: usize| {
+            parts
+                .get(i)
+                .and_then(|x| x.as_u64().or_else(|| x.as_str()?.parse().ok()))
+                .map(|x| x as u32)
+        };
         return ymd(n(0)?, n(1), n(1).and(n(2)));
     }
-    v.get("raw").or_else(|| v.get("literal")).and_then(|r| r.as_str()).and_then(iso_date)
+    v.get("raw")
+        .or_else(|| v.get("literal"))
+        .and_then(|r| r.as_str())
+        .and_then(iso_date)
 }
 
 fn csl_entry(o: &serde_json::Value, n: usize) -> Option<RefEntry> {
     let t = o.get("type")?.as_str().unwrap_or("");
-    let s = |k: &str| o.get(k).and_then(ld_str).map(|x| squash(&x)).filter(|x| !x.is_empty());
+    let s = |k: &str| {
+        o.get(k)
+            .and_then(ld_str)
+            .map(|x| squash(&x))
+            .filter(|x| !x.is_empty())
+    };
     let mut f = SourceFields {
         title: s("title"),
         container_title: s("container-title"),
@@ -1136,11 +1289,18 @@ fn csl_entry(o: &serde_json::Value, n: usize) -> Option<RefEntry> {
     };
     if let Some(a) = o.get("author").and_then(|a| a.as_array()) {
         for p in a.iter().take(100) {
-            let family = p.get("family").and_then(ld_str).or_else(|| p.get("literal").and_then(ld_str));
+            let family = p
+                .get("family")
+                .and_then(ld_str)
+                .or_else(|| p.get("literal").and_then(ld_str));
             if let Some(family) = family {
                 f.authors.push(Author {
                     family: squash(&family),
-                    given: p.get("given").and_then(ld_str).map(|g| squash(&g)).filter(|g| !g.is_empty()),
+                    given: p
+                        .get("given")
+                        .and_then(ld_str)
+                        .map(|g| squash(&g))
+                        .filter(|g| !g.is_empty()),
                 });
             }
         }
@@ -1159,7 +1319,11 @@ fn csl_entry(o: &serde_json::Value, n: usize) -> Option<RefEntry> {
     Some(RefEntry {
         kind: csl_kind(t),
         fields: f,
-        label: if id.is_empty() { t.to_string() } else { format!("{t} {id}") },
+        label: if id.is_empty() {
+            t.to_string()
+        } else {
+            format!("{t} {id}")
+        },
         found_in: format!("item {n} of the CSL-JSON"),
         skipped,
     })
@@ -1265,7 +1429,10 @@ fn bib_people(raw: &str) -> Vec<Author> {
                 return None;
             }
             if p.starts_with('{') && p.ends_with('}') && p.matches('{').count() == 1 {
-                return Some(Author { family: delatex(p), given: None });
+                return Some(Author {
+                    family: delatex(p),
+                    given: None,
+                });
             }
             if let Some((f, g)) = p.split_once(',') {
                 let g = delatex(g);
@@ -1364,7 +1531,11 @@ fn bib_value(c: &[char], mut i: usize) -> (String, usize) {
 }
 
 fn bib_month(m: &str) -> Option<u32> {
-    m.trim().parse::<u32>().ok().filter(|n| (1..=12).contains(n)).or_else(|| month_of(m.trim()))
+    m.trim()
+        .parse::<u32>()
+        .ok()
+        .filter(|n| (1..=12).contains(n))
+        .or_else(|| month_of(m.trim()))
 }
 
 /// Every `@type{key, field = value, …}` entry; `@string`, `@comment` and `@preamble` are skipped.
@@ -1453,7 +1624,10 @@ fn bibtex(out: &mut FileDetails, src: &str) {
                 .or_else(|| plain("journaltitle"))
                 .or_else(|| plain("booktitle"))
                 .or_else(|| plain("maintitle")),
-            publisher: plain("publisher").or_else(|| plain("institution")).or_else(|| plain("organization")).or_else(|| plain("school")),
+            publisher: plain("publisher")
+                .or_else(|| plain("institution"))
+                .or_else(|| plain("organization"))
+                .or_else(|| plain("school")),
             volume: plain("volume"),
             issue: plain("number").or_else(|| plain("issue")),
             pages: plain("pages").map(|p| p.replace(['–', '—'], "-")),
@@ -1483,7 +1657,9 @@ fn bibtex(out: &mut FileDetails, src: &str) {
         if (get("date").is_some() || get("year").is_some()) && f.issued.is_none() {
             skipped.push("date (not readable)".into());
         }
-        f.retrieved = plain("urldate").and_then(|d| iso_date(&d)).filter(|d| d.len() == 10);
+        f.retrieved = plain("urldate")
+            .and_then(|d| iso_date(&d))
+            .filter(|d| d.len() == 10);
         if let Some(a) = get("author") {
             f.authors = bib_people(&a);
         }
@@ -1521,8 +1697,18 @@ fn ris(out: &mut FileDetails, src: &str) {
     let mut cur: Option<RisRecord> = None;
     let mut n = 0usize;
     let finish = |out: &mut FileDetails, ty: String, line: usize, tags: Vec<(String, String)>, n: usize| {
-        let all = |k: &str| tags.iter().filter(|(t, _)| t == k).map(|(_, v)| v.clone()).collect::<Vec<_>>();
-        let one = |ks: &[&str]| ks.iter().find_map(|k| all(k).into_iter().next()).map(|v| squash(&v)).filter(|v| !v.is_empty());
+        let all = |k: &str| {
+            tags.iter()
+                .filter(|(t, _)| t == k)
+                .map(|(_, v)| v.clone())
+                .collect::<Vec<_>>()
+        };
+        let one = |ks: &[&str]| {
+            ks.iter()
+                .find_map(|k| all(k).into_iter().next())
+                .map(|v| squash(&v))
+                .filter(|v| !v.is_empty())
+        };
         let mut skipped = Vec::new();
         let sp = one(&["SP"]);
         let ep = one(&["EP"]);
@@ -1560,7 +1746,10 @@ fn ris(out: &mut FileDetails, src: &str) {
                         given: (!g.is_empty()).then_some(g),
                     });
                 } else if !a.is_empty() {
-                    authors.push(Author { family: a, given: None });
+                    authors.push(Author {
+                        family: a,
+                        given: None,
+                    });
                 }
             }
         }
@@ -1576,7 +1765,9 @@ fn ris(out: &mut FileDetails, src: &str) {
             doi,
             isbn: sn.as_deref().and_then(isbn_of),
             url: one(&["UR"]),
-            retrieved: one(&["Y2"]).and_then(|d| iso_date(&d.replace('/', "-"))).filter(|d| d.len() == 10),
+            retrieved: one(&["Y2"])
+                .and_then(|d| iso_date(&d.replace('/', "-")))
+                .filter(|d| d.len() == 10),
         };
         out.references.push(RefEntry {
             kind: ris_kind(&ty),
@@ -1691,7 +1882,9 @@ fn png_meta(out: &mut FileDetails, b: &[u8]) {
         seen += 1;
         let len = u32::from_be_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]) as usize;
         let ty = &b[i + 4..i + 8];
-        let Some(data) = b.get(i + 8..(i + 8).saturating_add(len)) else { return };
+        let Some(data) = b.get(i + 8..(i + 8).saturating_add(len)) else {
+            return;
+        };
         match ty {
             b"eXIf" => tiff(out, data, "the picture's EXIF"),
             b"tEXt" if len <= MAX_TEXT_CHUNK => {
@@ -1761,9 +1954,15 @@ fn webp_meta(out: &mut FileDetails, b: &[u8]) {
         seen += 1;
         let ty = &b[i..i + 4];
         let len = u32::from_le_bytes([b[i + 4], b[i + 5], b[i + 6], b[i + 7]]) as usize;
-        let Some(data) = b.get(i + 8..(i + 8).saturating_add(len)) else { return };
+        let Some(data) = b.get(i + 8..(i + 8).saturating_add(len)) else {
+            return;
+        };
         match ty {
-            b"EXIF" => tiff(out, data.strip_prefix(b"Exif\0\0").unwrap_or(data), "the picture's EXIF"),
+            b"EXIF" => tiff(
+                out,
+                data.strip_prefix(b"Exif\0\0").unwrap_or(data),
+                "the picture's EXIF",
+            ),
             b"XMP " => {
                 if let Ok(root) = crate::xml::parse(&String::from_utf8_lossy(data)) {
                     xmp(out, &root, "the picture's XMP metadata");
@@ -1788,12 +1987,20 @@ fn tiff(out: &mut FileDetails, t: &[u8], whose: &str) {
     };
     let u16_at = |i: usize| -> Option<u16> {
         let s = t.get(i..i + 2)?;
-        Some(if le { u16::from_le_bytes([s[0], s[1]]) } else { u16::from_be_bytes([s[0], s[1]]) })
+        Some(if le {
+            u16::from_le_bytes([s[0], s[1]])
+        } else {
+            u16::from_be_bytes([s[0], s[1]])
+        })
     };
     let u32_at = |i: usize| -> Option<u32> {
         let s = t.get(i..i + 4)?;
         let a = [s[0], s[1], s[2], s[3]];
-        Some(if le { u32::from_le_bytes(a) } else { u32::from_be_bytes(a) })
+        Some(if le {
+            u32::from_le_bytes(a)
+        } else {
+            u32::from_be_bytes(a)
+        })
     };
     // (tag, type, count, value-or-offset position)
     let read_ifd = |off: usize| -> Vec<(u16, u16, u32, usize)> {
@@ -1826,7 +2033,11 @@ fn tiff(out: &mut FileDetails, t: &[u8], whose: &str) {
     };
     let utf16 = |ty: u16, count: u32, at: usize| -> Option<String> {
         let b = bytes_of(ty, count, at)?;
-        let units: Vec<u16> = b.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&u| u != 0).collect();
+        let units: Vec<u16> = b
+            .chunks_exact(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .take_while(|&u| u != 0)
+            .collect();
         Some(String::from_utf16_lossy(&units).trim().to_string())
     };
     let Some(ifd0) = u32_at(4) else { return };
@@ -1867,7 +2078,12 @@ fn tiff(out: &mut FileDetails, t: &[u8], whose: &str) {
         for (tag, ty, count, at) in read_ifd(off as usize) {
             if tag == 0x9003 {
                 if let Some(v) = ascii(ty, count, at) {
-                    out.add_date("created", &v, format!("{whose} (DateTimeOriginal: when the picture was taken)"), Medium);
+                    out.add_date(
+                        "created",
+                        &v,
+                        format!("{whose} (DateTimeOriginal: when the picture was taken)"),
+                        Medium,
+                    );
                 }
             }
         }
@@ -1890,8 +2106,15 @@ fn photoshop_iptc(out: &mut FileDetails, b: &[u8]) {
         if (name_len + 1) % 2 == 1 {
             p += 1;
         }
-        let Some(size) = b.get(p..p + 4).map(|s| u32::from_be_bytes([s[0], s[1], s[2], s[3]]) as usize) else { return };
-        let Some(data) = b.get(p + 4..(p + 4).saturating_add(size)) else { return };
+        let Some(size) = b
+            .get(p..p + 4)
+            .map(|s| u32::from_be_bytes([s[0], s[1], s[2], s[3]]) as usize)
+        else {
+            return;
+        };
+        let Some(data) = b.get(p + 4..(p + 4).saturating_add(size)) else {
+            return;
+        };
         if id == 0x0404 {
             let mut j = 0;
             let mut by_line = Vec::new();
@@ -1901,7 +2124,9 @@ fn photoshop_iptc(out: &mut FileDetails, b: &[u8]) {
                 }
                 let (rec, ds) = (data[j + 1], data[j + 2]);
                 let len = u16::from_be_bytes([data[j + 3], data[j + 4]]) as usize;
-                let Some(v) = data.get(j + 5..j + 5 + len) else { break };
+                let Some(v) = data.get(j + 5..j + 5 + len) else {
+                    break;
+                };
                 let v = String::from_utf8_lossy(v).into_owned();
                 let at = |n: &str| format!("the picture's IPTC ({n})");
                 if rec == 2 {
@@ -1919,7 +2144,12 @@ fn photoshop_iptc(out: &mut FileDetails, b: &[u8]) {
                 j += 5 + len;
             }
             if !by_line.is_empty() {
-                out.add("authors", &by_line.join("; "), "the picture's IPTC (By-line)", Medium);
+                out.add(
+                    "authors",
+                    &by_line.join("; "),
+                    "the picture's IPTC (By-line)",
+                    Medium,
+                );
             }
         }
         i = p + 4 + size + (size & 1);
@@ -1944,9 +2174,10 @@ pub fn text_clues(text: &str, page: Option<u32>) -> Vec<Detail> {
         Some(p) => format!("page {p} of the file's text"),
         None => format!("line {line} of the file's text"),
     };
-    let mut add = |out: &mut FileDetails, field: &str, value: &str, raw: Option<String>, line: usize, c: Confidence| {
-        out.add_full(field, value, raw, place(line), page, c);
-    };
+    let mut add =
+        |out: &mut FileDetails, field: &str, value: &str, raw: Option<String>, line: usize, c: Confidence| {
+            out.add_full(field, value, raw, place(line), page, c);
+        };
     let mut first_doi = false;
     for (n, line) in text.lines().enumerate() {
         let ln = n + 1;
@@ -1958,19 +2189,30 @@ pub fn text_clues(text: &str, page: Option<u32>) -> Vec<Detail> {
             }
         }
         if let Some(i) = lower.find("arxiv:") {
-            let id: String = line[i + 6..].trim_start().chars().take_while(|c| !c.is_whitespace() && *c != ',' && *c != ']').collect();
+            let id: String = line[i + 6..]
+                .trim_start()
+                .chars()
+                .take_while(|c| !c.is_whitespace() && *c != ',' && *c != ']')
+                .collect();
             let new_style = id.is_ascii()
                 && id.len() >= 9
                 && id[..4].chars().all(|c| c.is_ascii_digit())
                 && id[4..].starts_with('.')
                 && id[5..].chars().take_while(char::is_ascii_digit).count() >= 4;
-            let old_style = id.contains('/') && id.rsplit('/').next().is_some_and(|t| t.len() == 7 && t.chars().all(|c| c.is_ascii_digit()));
+            let old_style = id.contains('/')
+                && id
+                    .rsplit('/')
+                    .next()
+                    .is_some_and(|t| t.len() == 7 && t.chars().all(|c| c.is_ascii_digit()));
             if new_style || old_style {
                 add(&mut out, "arxiv", &id, None, ln, Confidence::Medium);
             }
         }
         for (label, field) in [("pmid", "pmid"), ("pmcid", "pmcid")] {
-            if let Some(i) = lower.find(&format!("{label}:")).or_else(|| lower.find(&format!("{label} "))) {
+            if let Some(i) = lower
+                .find(&format!("{label}:"))
+                .or_else(|| lower.find(&format!("{label} ")))
+            {
                 let rest = line[i + label.len() + 1..].trim_start();
                 let v: String = rest.chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
                 let ok = match field {
@@ -1983,14 +2225,24 @@ pub fn text_clues(text: &str, page: Option<u32>) -> Vec<Detail> {
             }
         }
         if let Some(i) = line.find("PMC").filter(|_| !lower.contains("pmcid")) {
-            let v: String = line[i..].chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
-            if (8..=12).contains(&v.len()) && v[3..].chars().all(|c| c.is_ascii_digit()) && (i == 0 || !line.as_bytes()[i - 1].is_ascii_alphanumeric()) {
+            let v: String = line[i..]
+                .chars()
+                .take_while(|c| c.is_ascii_alphanumeric())
+                .collect();
+            if (8..=12).contains(&v.len())
+                && v[3..].chars().all(|c| c.is_ascii_digit())
+                && (i == 0 || !line.as_bytes()[i - 1].is_ascii_alphanumeric())
+            {
                 add(&mut out, "pmcid", &v, None, ln, Confidence::Low);
             }
         }
         if let Some(i) = line.find("ISSN") {
             let rest = &line[i + 4..];
-            for cand in rest.split(|c: char| !(c.is_ascii_digit() || c == '-' || c == 'X' || c == 'x')).filter(|t| t.len() == 9).take(2) {
+            for cand in rest
+                .split(|c: char| !(c.is_ascii_digit() || c == '-' || c == 'X' || c == 'x'))
+                .filter(|t| t.len() == 9)
+                .take(2)
+            {
                 if issn_ok(cand) {
                     add(&mut out, "issn", &cand.to_uppercase(), None, ln, Confidence::High);
                 }
@@ -2005,7 +2257,7 @@ pub fn text_clues(text: &str, page: Option<u32>) -> Vec<Detail> {
                 .collect();
             // "ISBN-13:" prefixes: try the text after the label as written too.
             let after_label: String = rest[4..]
-                .trim_start_matches(|c: char| c == '-' || c == ':' || c == ' ')
+                .trim_start_matches(['-', ':', ' '])
                 .trim_start_matches("13")
                 .trim_start_matches("10")
                 .trim_start_matches([':', ' '])
@@ -2036,7 +2288,11 @@ fn issn_ok(s: &str) -> bool {
     }
     let check = (11 - sum % 11) % 11;
     let last = c[7];
-    if check == 10 { matches!(last, 'X' | 'x') } else { last.to_digit(10) == Some(check) }
+    if check == 10 {
+        matches!(last, 'X' | 'x')
+    } else {
+        last.to_digit(10) == Some(check)
+    }
 }
 
 /// The number (or `12-34` range) right after a label such as "Vol." in a line.
@@ -2055,7 +2311,11 @@ fn after_label(line: &str, labels: &[&str], range: bool) -> Option<String> {
                 .chars()
                 .take_while(|c| c.is_ascii_digit() || (range && matches!(c, '-' | '–' | '—' | ' ')))
                 .collect();
-            let v = v.trim().trim_end_matches(['-', '–', '—']).replace(['–', '—'], "-").replace(' ', "");
+            let v = v
+                .trim()
+                .trim_end_matches(['-', '–', '—'])
+                .replace(['–', '—'], "-")
+                .replace(' ', "");
             if !v.is_empty() && v.chars().next().is_some_and(|c| c.is_ascii_digit()) && v.len() <= 15 {
                 return Some(v);
             }
@@ -2081,8 +2341,18 @@ fn journal_line(out: &mut FileDetails, line: &str, ln: usize, add: &mut Add<'_>)
         if let Some(cut) = lower.find(", vol") {
             let name = squash(&line[..cut]);
             let words = name.split_whitespace().count();
-            if (2..=14).contains(&words) && name.starts_with(|c: char| c.is_uppercase()) && !name.contains("http") {
-                add(out, "container_title", &name, Some(squash(line)), ln, Confidence::Low);
+            if (2..=14).contains(&words)
+                && name.starts_with(|c: char| c.is_uppercase())
+                && !name.contains("http")
+            {
+                add(
+                    out,
+                    "container_title",
+                    &name,
+                    Some(squash(line)),
+                    ln,
+                    Confidence::Low,
+                );
             }
         }
     }
@@ -2112,12 +2382,22 @@ fn journal_line(out: &mut FileDetails, line: &str, ln: usize, add: &mut Add<'_>)
                         let iss: String = b[is..j].iter().collect();
                         let rest: String = b[j + 1..].iter().collect();
                         let rest = rest.trim_start_matches([',', ':', ' ']);
-                        let p: String = rest.chars().take_while(|c| c.is_ascii_digit() || matches!(c, '-' | '–' | '—')).collect();
+                        let p: String = rest
+                            .chars()
+                            .take_while(|c| c.is_ascii_digit() || matches!(c, '-' | '–' | '—'))
+                            .collect();
                         if p.contains(['-', '–', '—']) && v.len() <= 4 && iss.len() <= 4 {
                             let raw = Some(squash(line));
                             add(out, "volume", &v, raw.clone(), ln, Confidence::Low);
                             add(out, "issue", &iss, raw.clone(), ln, Confidence::Low);
-                            add(out, "pages", &p.replace(['–', '—'], "-"), raw, ln, Confidence::Low);
+                            add(
+                                out,
+                                "pages",
+                                &p.replace(['–', '—'], "-"),
+                                raw,
+                                ln,
+                                Confidence::Low,
+                            );
                             return;
                         }
                     }
@@ -2140,13 +2420,20 @@ fn dated_line(out: &mut FileDetails, line: &str, ln: usize, add: &mut Add<'_>) {
         ("published", "issued"),
     ] {
         let Some(i) = lower.find(label) else { continue };
-        if field == "issued" && label == "published" && (lower.contains("published online") || lower.contains("first published")) {
+        if field == "issued"
+            && label == "published"
+            && (lower.contains("published online") || lower.contains("first published"))
+        {
             continue;
         }
         let rest = &line[i + label.len()..];
-        let rest = rest.trim_start_matches(|c: char| c == ':' || c == ' ' || c == 'o' || c == 'n').trim_start();
+        let rest = rest.trim_start_matches([':', ' ']).trim_start();
+        let rest = rest.strip_prefix("on ").unwrap_or(rest).trim_start();
         // The date runs to the next separator.
-        let seg: String = rest.chars().take_while(|c| !matches!(c, ';' | '|' | '(' | ')')).collect();
+        let seg: String = rest
+            .chars()
+            .take_while(|c| !matches!(c, ';' | '|' | '(' | ')'))
+            .collect();
         let words: Vec<&str> = seg.split_whitespace().take(4).collect();
         for n in (1..=words.len()).rev() {
             let cand = words[..n].join(" ");
@@ -2205,14 +2492,21 @@ mod tests {
         assert_eq!(d.references.len(), 2);
         let a = &d.references[0];
         assert_eq!(a.kind, SourceKind::JournalArticle);
-        assert_eq!(a.fields.title.as_deref(), Some("Designing Responsibility: Études in AI"));
+        assert_eq!(
+            a.fields.title.as_deref(),
+            Some("Designing Responsibility: Études in AI")
+        );
         assert_eq!(a.fields.authors.len(), 3);
         assert_eq!(a.fields.authors[1].family, "Hale");
         assert_eq!(a.fields.authors[2].family, "World Health Organization");
         assert_eq!(a.fields.issued.as_deref(), Some("2024-03"));
         assert_eq!(a.fields.pages.as_deref(), Some("112-138"));
         assert_eq!(a.fields.doi.as_deref(), Some("10.1080/01402390.2024.1234567"));
-        assert_eq!(a.fields.container_title.as_deref(), Some("jsj Online"), "macros are not expanded");
+        assert_eq!(
+            a.fields.container_title.as_deref(),
+            Some("jsj Online"),
+            "macros are not expanded"
+        );
         let b = &d.references[1];
         assert!(b.fields.isbn.is_none());
         assert!(b.skipped.iter().any(|s| s.contains("check digit")));
@@ -2239,8 +2533,17 @@ mod tests {
             ISSN 0140-2390 (print) · ISBN-13: 978-0-306-40615-7\n\
             Cited: doi 10.9999/other.1\n";
         let c = text_clues(page, Some(1));
-        let v = |f: &str| c.iter().filter(|d| d.field == f).map(|d| d.value.as_str()).collect::<Vec<_>>();
-        assert_eq!(v("doi"), vec!["10.1080/01402390.2024.1234567"], "only the first DOI on the page");
+        let v = |f: &str| {
+            c.iter()
+                .filter(|d| d.field == f)
+                .map(|d| d.value.as_str())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            v("doi"),
+            vec!["10.1080/01402390.2024.1234567"],
+            "only the first DOI on the page"
+        );
         assert_eq!(v("volume"), vec!["47"]);
         assert_eq!(v("issue"), vec!["2"]);
         assert_eq!(v("pages"), vec!["112-138"]);
@@ -2253,17 +2556,25 @@ mod tests {
         assert_eq!(v("pmcid"), vec!["PMC1234567"]);
         assert_eq!(v("issn"), vec!["0140-2390"]);
         assert_eq!(v("isbn"), vec!["9780306406157"]);
-        assert!(c.iter().all(|d| d.page == Some(1) && d.found_in == "page 1 of the file's text"));
+        assert!(c
+            .iter()
+            .all(|d| d.page == Some(1) && d.found_in == "page 1 of the file's text"));
         let compact = text_clues("Ethics 47(2): 112-138 (2024)", None);
-        assert!(compact.iter().any(|d| d.field == "issue" && d.value == "2" && d.found_in == "line 1 of the file's text"));
+        assert!(compact
+            .iter()
+            .any(|d| d.field == "issue" && d.value == "2" && d.found_in == "line 1 of the file's text"));
         assert!(text_clues("ISSN 0140-2391", None).is_empty(), "wrong check digit");
         // Any text, however odd, is read without a panic.
-        let alphabet: Vec<char> = "aZ09 .,:;()-–—/é漢🧭\nVol.No.pp.ISSNISBNarXiv:PMIDPMCReceivedPublished10.".chars().collect();
+        let alphabet: Vec<char> = "aZ09 .,:;()-–—/é漢🧭\nVol.No.pp.ISSNISBNarXiv:PMIDPMCReceivedPublished10."
+            .chars()
+            .collect();
         let mut x: u64 = 7;
         for _ in 0..300 {
             let s: String = (0..200)
                 .map(|_| {
-                    x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                    x = x
+                        .wrapping_mul(6364136223846793005)
+                        .wrapping_add(1442695040888963407);
                     alphabet[(x >> 33) as usize % alphabet.len()]
                 })
                 .collect();

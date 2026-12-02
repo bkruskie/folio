@@ -45,7 +45,7 @@ function fakeCore() {
         const p = cmd.payload as { text: string; kind: ClaimView["kind"]; evidence: string[] };
         const c: ClaimView = {
           id: "clm_01a232ba910774afa1d223b5757c9fff", text: p.text, kind: p.kind, kind_basis: "declared", suggested_kind: null,
-          withdrawn: false, links: [], revision: 1, created_at: 0,
+          withdrawn: false, links: [], withdrawn_links: [], revision: 1, created_at: 0,
           standing: { evidence: p.evidence.length, found_word_for_word: 1, sources: 1, contested: false, unanswered_challenges: 0, tentative: false, gaps: [] },
         };
         claims.push(c);

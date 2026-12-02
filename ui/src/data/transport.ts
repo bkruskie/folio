@@ -135,6 +135,7 @@ export interface Queries {
   "annotations.list": import("../contracts/SourceAnnotations").SourceAnnotations;
   // Source details: what a file says about its source, and a reference previewed as typed.
   "source.detect": import("../contracts/FileDetection").FileDetection;
+  "source.history": import("../contracts/SourceChange").SourceChange[];
   "reference.preview": import("../contracts/ReferencePreview").ReferencePreview;
 }
 
@@ -173,6 +174,7 @@ export interface QueryArgs {
   "maps.timeline": { writing_limit?: number };
   "annotations.list": { asset_id: string };
   "source.detect": { asset_id: string };
+  "source.history": { source_id: string };
   "reference.preview": { style: CitationStyle; kind: import("../contracts/SourceKind").SourceKind; fields: import("../contracts/SourceFields").SourceFields };
 }
 type ArgsFor<Q extends keyof Queries> = Q extends keyof QueryArgs ? [args: QueryArgs[Q]] : [];

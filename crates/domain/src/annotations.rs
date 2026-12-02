@@ -17,9 +17,9 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 
 use csm::{
-    kinds, AddHighlight, AddSourceNote, EditSourceNote, ErrorCode, ErrorEnvelope, HighlightColour, HighlightToEvidence,
-    HighlightView, Id, NoteEarlier, RecolourHighlight, RemoveAnnotation, Revision, SourceAnnotations, SourceNoteView,
-    TextLocator,
+    kinds, AddHighlight, AddSourceNote, EditSourceNote, ErrorCode, ErrorEnvelope, HighlightColour,
+    HighlightToEvidence, HighlightView, Id, NoteEarlier, RecolourHighlight, RemoveAnnotation, Revision,
+    SourceAnnotations, SourceNoteView, TextLocator,
 };
 use storage::Migration;
 
@@ -244,7 +244,8 @@ fn note_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<SourceNoteView> {
 
 /// A note's earlier wordings, oldest first.
 fn earlier(conn: &Connection, id: &str) -> rusqlite::Result<Vec<NoteEarlier>> {
-    let mut st = conn.prepare("SELECT text, replaced_at FROM source_note_versions WHERE note_id = ?1 ORDER BY seq")?;
+    let mut st =
+        conn.prepare("SELECT text, replaced_at FROM source_note_versions WHERE note_id = ?1 ORDER BY seq")?;
     let rows = st.query_map([id], |r| {
         Ok(NoteEarlier {
             text: r.get(0)?,

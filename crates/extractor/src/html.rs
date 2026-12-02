@@ -15,8 +15,13 @@ const MAX_JSONLD_BYTES: usize = 512 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Token {
-    Open { name: String, attrs: Vec<(String, String)> },
-    Close { name: String },
+    Open {
+        name: String,
+        attrs: Vec<(String, String)>,
+    },
+    Close {
+        name: String,
+    },
     Text(String),
     /// The content of `<script type="application/ld+json">`.
     JsonLd(String),
@@ -149,7 +154,10 @@ pub fn tokens(src: &str) -> Result<Vec<Token>, String> {
             continue;
         }
         // Raw-text elements: their content is never parsed as markup.
-        if matches!(name.as_str(), "script" | "style" | "noscript" | "template" | "textarea" | "title") {
+        if matches!(
+            name.as_str(),
+            "script" | "style" | "noscript" | "template" | "textarea" | "title"
+        ) {
             let close = format!("</{name}");
             let end = find_ci(&src[i..], &close).map_or(src.len(), |n| i + n);
             let inner = &src[i..end];
@@ -159,7 +167,10 @@ pub fn tokens(src: &str) -> Result<Vec<Token>, String> {
                     .any(|(k, v)| k == "type" && v.trim().eq_ignore_ascii_case("application/ld+json"));
             match name.as_str() {
                 "title" | "textarea" => {
-                    out.push(Token::Open { name: name.clone(), attrs });
+                    out.push(Token::Open {
+                        name: name.clone(),
+                        attrs,
+                    });
                     out.push(Token::Text(decode_entities(inner)));
                     out.push(Token::Close { name: name.clone() });
                 }
@@ -236,9 +247,39 @@ fn attributes(s: &str) -> (Vec<(String, String)>, usize) {
 }
 
 const BLOCKS: &[&str] = &[
-    "p", "div", "br", "li", "ul", "ol", "h1", "h2", "h3", "h4", "h5", "h6", "tr", "table", "section",
-    "article", "header", "footer", "blockquote", "pre", "dt", "dd", "dl", "figcaption", "figure", "hr",
-    "main", "nav", "aside", "address", "caption", "td", "th",
+    "p",
+    "div",
+    "br",
+    "li",
+    "ul",
+    "ol",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "tr",
+    "table",
+    "section",
+    "article",
+    "header",
+    "footer",
+    "blockquote",
+    "pre",
+    "dt",
+    "dd",
+    "dl",
+    "figcaption",
+    "figure",
+    "hr",
+    "main",
+    "nav",
+    "aside",
+    "address",
+    "caption",
+    "td",
+    "th",
 ];
 const SKIP: &[&str] = &["head", "svg", "math", "nav", "button", "select", "form"];
 

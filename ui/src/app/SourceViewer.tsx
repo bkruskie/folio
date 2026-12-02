@@ -11,6 +11,7 @@ import type { HighlightColour } from "../contracts/HighlightColour";
 import type { HighlightView } from "../contracts/HighlightView";
 import type { SourceAnnotations } from "../contracts/SourceAnnotations";
 import type { SourceNoteView } from "../contracts/SourceNoteView";
+import { MoreMenu } from "./MoreMenu.tsx";
 import { COLOURS, PageDwell, piecesOf, type AnnotationsApi } from "../data/annotations.ts";
 import type { ProvenanceApi } from "../data/provenance.ts";
 import { placeOf, type ResearchApi } from "../data/research.ts";
@@ -272,13 +273,15 @@ function SourcePane({ projectId, text, research, provenance, annotations, vision
           onColour={(c) => void act(() => annotations.recolour(projectId, selected, c))}
           onRemove={() => void act(() => annotations.remove(projectId, selected), "Highlight removed (kept in the record).").then(() => setChosen(null))}
           onNote={(t) => act(() => annotations.addNote(projectId, assetId, { highlightId: selected.id }, t), "Note added.")}
-          onRemoveNote={(n) => void act(() => annotations.removeNote(projectId, n), "Note removed (kept in the record).")} />
+          onRemoveNote={(n) => void act(() => annotations.removeNote(projectId, n), "Note removed (kept in the record).")}
+          onEditNote={(n, t) => act(() => annotations.editNote(projectId, n, t), "Note changed. Its earlier wording is kept.")} />
       ) : null}
       {annotations && marks ? (
         <MarksList marks={marks} visible={visible} removedCount={removedCount} pages={pages.map((p) => p.page).filter((p): p is number => p != null)}
           onShow={show}
           onNote={(where, t) => act(() => annotations.addNote(projectId, assetId, where, t), "Note added.")}
-          onRemoveNote={(n) => void act(() => annotations.removeNote(projectId, n), "Note removed (kept in the record).")} />
+          onRemoveNote={(n) => void act(() => annotations.removeNote(projectId, n), "Note removed (kept in the record).")}
+          onEditNote={(n, t) => act(() => annotations.editNote(projectId, n, t), "Note changed. Its earlier wording is kept.")} />
       ) : null}
       <div className="fo-page" ref={box} onMouseUp={onSelect} onKeyUp={onSelect}>
         {pages.map((p, i) => (
@@ -304,10 +307,10 @@ function SourcePane({ projectId, text, research, provenance, annotations, vision
 }
 
 /** The chosen highlight: save it as evidence, change its colour, note it, or remove it. */
-function HighlightBar({ h, notes, onClose, onEvidence, onColour, onRemove, onNote, onRemoveNote }: {
+function HighlightBar({ h, notes, onClose, onEvidence, onColour, onRemove, onNote, onRemoveNote, onEditNote }: {
   h: HighlightView; notes: SourceNoteView[]; onClose: () => void; onEvidence: (k: EvidenceKind) => void;
   onColour: (c: HighlightColour) => void; onRemove: () => void; onNote: (text: string) => Promise<void>;
-  onRemoveNote: (n: SourceNoteView) => void;
+  onRemoveNote: (n: SourceNoteView) => void; onEditNote: (n: SourceNoteView, text: string) => Promise<void>;
 }) {
   const [note, setNote] = useState("");
   return (
@@ -333,7 +336,7 @@ function HighlightBar({ h, notes, onClose, onEvidence, onColour, onRemove, onNot
         ))}
         <button className="fo-link" onClick={onRemove}>Remove highlight</button>
       </div>
-      {notes.length ? <ul className="fo-notes">{notes.map((n) => <NoteItem key={n.id} n={n} onRemove={onRemoveNote} />)}</ul> : null}
+      {notes.length ? <ul className="fo-notes">{notes.map((n) => <NoteItem key={n.id} n={n} onRemove={onRemoveNote} onEdit={onEditNote} />)}</ul> : null}
       <form className="fo-note-form" onSubmit={(e) => { e.preventDefault(); if (note.trim()) void onNote(note.trim()).then(() => setNote("")); }}>
         <label className="fo-visually-hidden" htmlFor={`fo-hlnote-${h.id}`}>Note on this highlight</label>
         <textarea id={`fo-hlnote-${h.id}`} rows={2} maxLength={4000} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note on this highlight" />
@@ -343,20 +346,50 @@ function HighlightBar({ h, notes, onClose, onEvidence, onColour, onRemove, onNot
   );
 }
 
-function NoteItem({ n, onRemove }: { n: SourceNoteView; onRemove: (n: SourceNoteView) => void }) {
+/** A note: removing hides it (kept); rewording is rare, tucked in ⋯, and keeps every earlier
+ *  wording, shown under the note. */
+function NoteItem({ n, prefix = "", onRemove, onEdit }: {
+  n: SourceNoteView; prefix?: string; onRemove: (n: SourceNoteView) => void; onEdit: (n: SourceNoteView, text: string) => Promise<void>;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState(n.text);
+  const [showEarlier, setShowEarlier] = useState(false);
+  const earlier = n.earlier ?? [];
   return (
     <li className="fo-note">
-      <span>{n.text}</span>
+      {editing ? (
+        <form className="fo-note-form" aria-label="Change the note's wording" onSubmit={(e) => {
+          e.preventDefault();
+          if (text.trim() && text.trim() !== n.text) void onEdit(n, text.trim()).then(() => setEditing(false));
+        }}>
+          <label className="fo-visually-hidden" htmlFor={`fo-note-edit-${n.id}`}>New wording</label>
+          <textarea id={`fo-note-edit-${n.id}`} rows={2} maxLength={4000} value={text} onChange={(e) => setText(e.target.value)} />
+          <span className="fo-muted">The earlier wording is kept in the note's history.</span>
+          <button type="button" className="fo-link" onClick={() => { setEditing(false); setText(n.text); }}>Cancel</button>
+          <button type="submit" className="fo-chip" disabled={!text.trim() || text.trim() === n.text}>Save wording</button>
+        </form>
+      ) : (
+        <span>{prefix}{n.text}{earlier.length ? <span className="fo-muted"> (changed)</span> : null}</span>
+      )}
       <button className="fo-link" aria-label={`Remove note: ${clip(n.text, 30)}`} onClick={() => onRemove(n)}>Remove</button>
+      <MoreMenu label="More for this note" items={[
+        { label: "Change the wording…", onSelect: () => { setText(n.text); setEditing(true); } },
+        ...(earlier.length ? [{ label: showEarlier ? "Hide earlier wordings" : `Show earlier wordings (${earlier.length})`, onSelect: () => setShowEarlier((v) => !v) }] : []),
+      ]} />
+      {showEarlier && earlier.length ? (
+        <ul className="fo-history" aria-label="Earlier wordings">
+          {earlier.map((e, i) => <li key={i}><del>{e.text}</del> · replaced {new Date(Number(e.replaced_at)).toLocaleString()}</li>)}
+        </ul>
+      ) : null}
     </li>
   );
 }
 
 /** Every highlight and note in this source, in reading order, and a form for page notes. */
-function MarksList({ marks, visible, removedCount, pages, onShow, onNote, onRemoveNote }: {
+function MarksList({ marks, visible, removedCount, pages, onShow, onNote, onRemoveNote, onEditNote }: {
   marks: SourceAnnotations; visible: HighlightView[]; removedCount: number; pages: number[];
   onShow: (h: HighlightView) => void; onNote: (where: { page?: number }, text: string) => Promise<void>;
-  onRemoveNote: (n: SourceNoteView) => void;
+  onRemoveNote: (n: SourceNoteView) => void; onEditNote: (n: SourceNoteView, text: string) => Promise<void>;
 }) {
   const [where, setWhere] = useState("");
   const [text, setText] = useState("");
@@ -379,7 +412,7 @@ function MarksList({ marks, visible, removedCount, pages, onShow, onNote, onRemo
             </button>
             {h.evidence_id ? <span className="fo-tag" data-tone="ok">Evidence</span> : null}
             {live.some((n) => n.highlight_id === h.id) ? (
-              <ul className="fo-notes">{live.filter((n) => n.highlight_id === h.id).map((n) => <NoteItem key={n.id} n={n} onRemove={onRemoveNote} />)}</ul>
+              <ul className="fo-notes">{live.filter((n) => n.highlight_id === h.id).map((n) => <NoteItem key={n.id} n={n} onRemove={onRemoveNote} onEdit={onEditNote} />)}</ul>
             ) : null}
           </li>
         ))}
@@ -387,7 +420,7 @@ function MarksList({ marks, visible, removedCount, pages, onShow, onNote, onRemo
       {pageNotes.length ? (
         <ul className="fo-notes" aria-label="Notes on pages">
           {pageNotes.map((n) => (
-            <NoteItem key={n.id} n={{ ...n, text: `${n.page != null ? `Page ${n.page}: ` : "Whole source: "}${n.text}` }} onRemove={() => onRemoveNote(n)} />
+            <NoteItem key={n.id} n={n} prefix={n.page != null ? `Page ${n.page}: ` : "Whole source: "} onRemove={() => onRemoveNote(n)} onEdit={onEditNote} />
           ))}
         </ul>
       ) : null}
