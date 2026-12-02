@@ -1,75 +1,90 @@
-//! Just enough image reading to place pictures: sizes of JPEG and PNG files, and base64 for
-//! HTML. (PNGs for PDF are decoded in `pdf`.)
+//! Placing pictures that were decoded elsewhere. Folio decodes pictures only in the limited
+//! extractor child (ADR-0034, ADR-0037); this crate receives 8-bit RGBA samples and never parses
+//! a picture file. It splits samples into colour and alpha for PDF, and writes a plain PNG of the
+//! same samples for Word and the web page.
 
-/// Pixel width and height.
-pub fn size(bytes: &[u8]) -> Option<(u32, u32)> {
-    png_header(bytes)
-        .map(|h| (h.width, h.height))
-        .or_else(|| jpeg_info(bytes).map(|j| (j.width, j.height)))
+use miniz_oxide::deflate::compress_to_vec_zlib;
+
+use crate::zip::crc32;
+use crate::Picture;
+
+/// A picture's samples as PDF wants them: colours per pixel (1 grey or 3 RGB), the colour samples,
+/// and the alpha samples when any pixel is not fully opaque.
+pub struct Planes {
+    pub colors: u8,
+    pub color: Vec<u8>,
+    pub alpha: Option<Vec<u8>>,
 }
 
-pub struct JpegInfo {
-    pub width: u32,
-    pub height: u32,
-    pub components: u8,
-}
-
-/// Width, height and colour components from a JPEG's start-of-frame marker.
-pub fn jpeg_info(b: &[u8]) -> Option<JpegInfo> {
-    if b.len() < 4 || b[0] != 0xFF || b[1] != 0xD8 {
-        return None;
+pub fn planes(p: &Picture) -> Planes {
+    let px = p.rgba().chunks_exact(4);
+    let grey = px.clone().all(|c| c[0] == c[1] && c[1] == c[2]);
+    let opaque = px.clone().all(|c| c[3] == 255);
+    let colors: u8 = if grey { 1 } else { 3 };
+    let n = (p.width() as usize) * (p.height() as usize);
+    let mut color = Vec::with_capacity(n * colors as usize);
+    let mut alpha = (!opaque).then(|| Vec::with_capacity(n));
+    for c in px {
+        if grey {
+            color.push(c[0]);
+        } else {
+            color.extend_from_slice(&c[..3]);
+        }
+        if let Some(a) = alpha.as_mut() {
+            a.push(c[3]);
+        }
     }
-    let mut i = 2;
-    while i + 4 <= b.len() {
-        if b[i] != 0xFF {
-            i += 1;
-            continue;
-        }
-        let m = b[i + 1];
-        if m == 0xFF {
-            i += 1;
-            continue;
-        }
-        if m == 0xD8 || m == 0x01 || (0xD0..=0xD7).contains(&m) {
-            i += 2;
-            continue;
-        }
-        let len = u16::from_be_bytes([b[i + 2], b[i + 3]]) as usize;
-        // SOF0–SOF15 except DHT (C4), JPG (C8) and DAC (CC).
-        if (0xC0..=0xCF).contains(&m) && m != 0xC4 && m != 0xC8 && m != 0xCC {
-            let s = i + 4;
-            if s + 6 > b.len() {
-                return None;
+    Planes { colors, color, alpha }
+}
+
+/// A PNG of the picture's samples (grey or RGB, with alpha only when it is used), written here
+/// from pixels already decoded in the child: the original file is never copied into the paper.
+pub fn encode_png(p: &Picture) -> Vec<u8> {
+    let pl = planes(p);
+    let per = pl.colors as usize + pl.alpha.is_some() as usize;
+    let color_type: u8 = match (pl.colors, pl.alpha.is_some()) {
+        (1, false) => 0,
+        (1, true) => 4,
+        (_, false) => 2,
+        (_, true) => 6,
+    };
+    let (w, h) = (p.width() as usize, p.height() as usize);
+    let stride = w * per;
+    // Filter type 2 ("up") on every row: simple and compresses drawings and charts well.
+    let mut raw = Vec::with_capacity(h * (stride + 1));
+    let mut prev = vec![0u8; stride];
+    let mut row = vec![0u8; stride];
+    for y in 0..h {
+        for x in 0..w {
+            let i = y * w + x;
+            let c = pl.colors as usize;
+            row[x * per..x * per + c].copy_from_slice(&pl.color[i * c..i * c + c]);
+            if let Some(a) = &pl.alpha {
+                row[x * per + c] = a[i];
             }
-            let height = u16::from_be_bytes([b[s + 1], b[s + 2]]) as u32;
-            let width = u16::from_be_bytes([b[s + 3], b[s + 4]]) as u32;
-            return Some(JpegInfo {
-                width,
-                height,
-                components: b[s + 5],
-            });
         }
-        i += 2 + len;
+        raw.push(2);
+        raw.extend(row.iter().zip(&prev).map(|(v, u)| v.wrapping_sub(*u)));
+        std::mem::swap(&mut prev, &mut row);
     }
-    None
+    let mut out = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+    let mut ihdr = Vec::with_capacity(13);
+    ihdr.extend_from_slice(&p.width().to_be_bytes());
+    ihdr.extend_from_slice(&p.height().to_be_bytes());
+    ihdr.extend_from_slice(&[8, color_type, 0, 0, 0]);
+    chunk(&mut out, b"IHDR", &ihdr);
+    chunk(&mut out, b"IDAT", &compress_to_vec_zlib(&raw, 6));
+    chunk(&mut out, b"IEND", &[]);
+    out
 }
 
-pub struct PngHeader {
-    pub width: u32,
-    pub height: u32,
-}
-
-const PNG_SIG: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
-
-pub fn png_header(b: &[u8]) -> Option<PngHeader> {
-    if b.len() < 33 || b[..8] != PNG_SIG || &b[12..16] != b"IHDR" {
-        return None;
-    }
-    let u = |o: usize| u32::from_be_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]);
-    Some(PngHeader {
-        width: u(16),
-        height: u(20),
-    })
+fn chunk(out: &mut Vec<u8>, ty: &[u8; 4], data: &[u8]) {
+    out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+    let start = out.len();
+    out.extend_from_slice(ty);
+    out.extend_from_slice(data);
+    let crc = crc32(&out[start..]);
+    out.extend_from_slice(&crc.to_be_bytes());
 }
 
 pub fn base64(data: &[u8]) -> String {
@@ -111,5 +126,19 @@ mod tests {
         assert_eq!(base64(b"fo"), "Zm8=");
         assert_eq!(base64(b"foo"), "Zm9v");
         assert_eq!(base64(b"foobar"), "Zm9vYmFy");
+    }
+
+    #[test]
+    fn planes_keep_grey_colour_and_alpha_only_when_used() {
+        let grey = Picture::new(2, 1, vec![10, 10, 10, 255, 20, 20, 20, 255]).expect("p");
+        let g = planes(&grey);
+        assert_eq!((g.colors, g.color, g.alpha), (1, vec![10, 20], None));
+        let rgba = Picture::new(1, 1, vec![1, 2, 3, 4]).expect("p");
+        let c = planes(&rgba);
+        assert_eq!((c.colors, c.color, c.alpha), (3, vec![1, 2, 3], Some(vec![4])));
+        assert!(Picture::new(2, 2, vec![0; 15]).is_none(), "wrong length refused");
+        let png = encode_png(&rgba);
+        assert_eq!(&png[1..4], b"PNG");
+        assert_eq!(png[25], 6, "RGBA colour type");
     }
 }

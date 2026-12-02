@@ -10,7 +10,7 @@ use csm::{Author, SourceFields, SourceKind};
 use serde_json::{json, Value};
 
 use super::*;
-use crate::zip::{crc32, read_stored};
+use crate::zip::read_stored;
 
 fn source() -> Source {
     Source {
@@ -57,35 +57,21 @@ fn cite(ids: &[&str], loc: Option<&str>) -> Value {
     json!({ "type": "citation", "attrs": { "citationId": "c", "claimId": null, "evidenceIds": [], "sourceIds": ids, "locator": loc } })
 }
 
-/// A 2×2 RGB PNG, written with a stored (uncompressed) zlib stream.
+/// A 2×2 RGB picture, as the extractor child hands it over (RGBA samples).
+fn pic() -> Picture {
+    Picture::new(
+        2,
+        2,
+        vec![
+            200, 30, 30, 255, 30, 30, 200, 255, 30, 200, 30, 255, 240, 230, 210, 255,
+        ],
+    )
+    .expect("picture")
+}
+
+/// The PNG the export writes for [`pic`].
 fn png() -> Vec<u8> {
-    fn chunk(out: &mut Vec<u8>, ty: &[u8], data: &[u8]) {
-        out.extend_from_slice(&(data.len() as u32).to_be_bytes());
-        let mut c = ty.to_vec();
-        c.extend_from_slice(data);
-        out.extend_from_slice(&c);
-        out.extend_from_slice(&crc32(&c).to_be_bytes());
-    }
-    let raw: Vec<u8> = vec![0, 200, 30, 30, 30, 30, 200, 0, 30, 200, 30, 240, 230, 210];
-    let (mut a, mut b) = (1u32, 0u32);
-    for &x in &raw {
-        a = (a + x as u32) % 65521;
-        b = (b + a) % 65521;
-    }
-    let mut z = vec![0x78, 0x01, 0x01];
-    z.extend_from_slice(&(raw.len() as u16).to_le_bytes());
-    z.extend_from_slice(&(!(raw.len() as u16)).to_le_bytes());
-    z.extend_from_slice(&raw);
-    z.extend_from_slice(&((b << 16) | a).to_be_bytes());
-    let mut out = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
-    let mut ihdr = Vec::new();
-    ihdr.extend_from_slice(&2u32.to_be_bytes());
-    ihdr.extend_from_slice(&2u32.to_be_bytes());
-    ihdr.extend_from_slice(&[8, 2, 0, 0, 0]);
-    chunk(&mut out, b"IHDR", &ihdr);
-    chunk(&mut out, b"IDAT", &z);
-    chunk(&mut out, b"IEND", &[]);
-    out
+    pic().to_png()
 }
 
 fn body() -> Value {
@@ -130,13 +116,7 @@ fn settings(style: &str) -> Settings {
 
 fn assets() -> Assets {
     let mut a = Assets::new();
-    a.insert(
-        "img1".into(),
-        Asset {
-            media_type: "image/png".into(),
-            bytes: png(),
-        },
-    );
+    a.insert("img1".into(), Asset::Picture(pic()));
     a
 }
 
@@ -464,17 +444,33 @@ fn pdf_places_png_images_and_labels_what_it_cannot() {
     let pages = read_pdf(&bytes);
     assert_eq!(pages.iter().map(|p| p.images.len()).sum::<usize>(), 1);
     assert!(!all_text(&pages).contains("[Image"));
+    // A picture the child could not decode: that picture alone becomes a labelled placeholder,
+    // in every format, and the rest of the paper is written.
     let mut a = Assets::new();
     a.insert(
         "img1".into(),
-        Asset {
-            media_type: "image/webp".into(),
-            bytes: vec![1, 2, 3],
-        },
+        Asset::Unreadable("This picture could not be read. It may be damaged.".into()),
     );
     let bytes = render(&body(), &settings("apa7"), &[source()], &a, Format::Pdf).expect("render");
-    let text = all_text(&read_pdf(&bytes));
-    assert!(text.contains("[Image: Incident chart"), "{text}");
+    let pages = read_pdf(&bytes);
+    let text = all_text(&pages);
+    assert!(
+        text.contains(
+            "[Picture not shown: Incident chart. This picture could not be read. It may be damaged.]"
+        ),
+        "{text}"
+    );
+    assert!(text.contains("Introduction") && text.contains("References"));
+    assert_eq!(pages.iter().map(|p| p.images.len()).sum::<usize>(), 0);
+    for f in [Format::Docx, Format::Html] {
+        let out = render(&body(), &settings("apa7"), &[source()], &a, f).expect("render");
+        let s = if f == Format::Docx {
+            docx_part(&read_stored(&out).expect("zip"), "word/document.xml")
+        } else {
+            String::from_utf8(out).expect("utf8")
+        };
+        assert!(s.contains("[Picture not shown: Incident chart."), "{f:?}");
+    }
 }
 
 #[test]
@@ -659,21 +655,8 @@ fn web() -> Source {
     }
 }
 
-/// A PNG made with the `png` encoder: `color` is its colour type, `depth` 8 or 16.
-fn encode_png(w: u32, h: u32, color: png::ColorType, depth: png::BitDepth, data: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    {
-        let mut e = png::Encoder::new(&mut out, w, h);
-        e.set_color(color);
-        e.set_depth(depth);
-        let mut wr = e.write_header().expect("header");
-        wr.write_image_data(data).expect("data");
-    }
-    out
-}
-
 /// 40×20 RGBA: left half fully transparent red, right half opaque blue.
-fn alpha_png() -> Vec<u8> {
+fn alpha_pic() -> Picture {
     let mut d = Vec::new();
     for _y in 0..20 {
         for x in 0..40 {
@@ -684,34 +667,18 @@ fn alpha_png() -> Vec<u8> {
             });
         }
     }
-    encode_png(40, 20, png::ColorType::Rgba, png::BitDepth::Eight, &d)
+    Picture::new(40, 20, d).expect("picture")
 }
 
-/// 40×20 RGB at 16 bits per sample: solid green (0x0000, 0xC000, 0x0000).
-fn png16() -> Vec<u8> {
-    let mut d = Vec::new();
-    for _ in 0..40 * 20 {
-        d.extend_from_slice(&[0, 0, 0xC0, 0, 0, 0]);
-    }
-    encode_png(40, 20, png::ColorType::Rgb, png::BitDepth::Sixteen, &d)
+/// 40×20 solid green (what the child makes of a 16-bit green PNG).
+fn green_pic() -> Picture {
+    Picture::new(40, 20, [0, 0xC0, 0, 255].repeat(40 * 20)).expect("picture")
 }
 
 fn rich_assets() -> Assets {
     let mut a = Assets::new();
-    a.insert(
-        "alpha".into(),
-        Asset {
-            media_type: "image/png".into(),
-            bytes: alpha_png(),
-        },
-    );
-    a.insert(
-        "deep".into(),
-        Asset {
-            media_type: "image/png".into(),
-            bytes: png16(),
-        },
-    );
+    a.insert("alpha".into(), Asset::Picture(alpha_pic()));
+    a.insert("deep".into(), Asset::Picture(green_pic()));
     a
 }
 
@@ -1164,13 +1131,7 @@ fn figure_body(style: &str) -> Value {
 
 fn figure_assets() -> Assets {
     let mut a = Assets::new();
-    a.insert(
-        "evd_fig".into(),
-        Asset {
-            media_type: "image/png".into(),
-            bytes: png(),
-        },
-    );
+    a.insert("evd_fig".into(), Asset::Picture(pic()));
     a
 }
 

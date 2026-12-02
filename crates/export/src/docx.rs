@@ -6,7 +6,7 @@ use crate::html::esc;
 use crate::img;
 use crate::model::{Align, Block, Doc, PKind, Para, Run};
 use crate::zip::Zip;
-use crate::Assets;
+use crate::{placeholder, Asset, Assets};
 
 const NS: &str = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" \
 xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" \
@@ -160,15 +160,6 @@ fn para_xml(p: &Para, page_break_before: bool, links: &mut Links) -> String {
     format!("<w:p><w:pPr>{pr}</w:pPr>{}</w:p>", runs_xml(&p.runs, links))
 }
 
-fn media_ext(t: &str) -> Option<&'static str> {
-    match t {
-        "image/png" => Some("png"),
-        "image/jpeg" | "image/jpg" => Some("jpeg"),
-        "image/gif" => Some("gif"),
-        _ => None,
-    }
-}
-
 pub fn write(doc: &Doc, assets: &Assets) -> Vec<u8> {
     let mut body = String::new();
     let mut rels = String::new();
@@ -247,21 +238,17 @@ pub fn write(doc: &Doc, assets: &Assets) -> Vec<u8> {
                 } else {
                     ""
                 };
-                let placed = assets.get(asset_id).and_then(|a| {
-                    let ext = media_ext(&a.media_type)?;
-                    let (pw, ph) = img::size(&a.bytes)?;
-                    Some((a, ext, pw, ph))
-                });
-                match placed {
-                    Some((a, ext, pw, ph)) => {
+                match assets.get(asset_id).and_then(Asset::picture) {
+                    Some(a) => {
+                        let (pw, ph) = (a.width(), a.height());
                         pic += 1;
                         let (w, h) = img::fit_points(pw, ph, 468.0, 600.0);
                         let (cx, cy) = ((w * 12700.0) as u64, (h * 12700.0) as u64);
-                        let name = format!("image{pic}.{ext}");
+                        let name = format!("image{pic}.png");
                         rels.push_str(&format!(
                             "<Relationship Id=\"rIdImg{pic}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image\" Target=\"media/{name}\"/>"
                         ));
-                        media.push((format!("word/media/{name}"), a.bytes.clone()));
+                        media.push((format!("word/media/{name}"), a.to_png()));
                         let alt = esc(alt);
                         body.push_str(&format!(
                             "<w:p><w:pPr>{brk}<w:jc w:val=\"center\"/></w:pPr><w:r><w:drawing><wp:inline distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\">\
@@ -274,8 +261,8 @@ pub fn write(doc: &Doc, assets: &Assets) -> Vec<u8> {
                         ));
                     }
                     None => body.push_str(&format!(
-                        "<w:p><w:pPr>{brk}<w:jc w:val=\"center\"/></w:pPr><w:r><w:t xml:space=\"preserve\">[Image not available: {}]</w:t></w:r></w:p>",
-                        esc(alt)
+                        "<w:p><w:pPr>{brk}<w:jc w:val=\"center\"/></w:pPr><w:r><w:t xml:space=\"preserve\">{}</w:t></w:r></w:p>",
+                        esc(&placeholder(assets, asset_id, alt))
                     )),
                 }
             }

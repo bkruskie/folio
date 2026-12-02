@@ -30,7 +30,7 @@ pub fn set_child(c: Child) {
     let _ = CHILD.set(c);
 }
 
-fn child() -> Result<Child, String> {
+pub(super) fn child() -> Result<Child, String> {
     CHILD.get().cloned().map_or_else(Child::current, Ok)
 }
 
@@ -105,11 +105,30 @@ impl CoreHost {
             })
     }
 
-    /// A saved figure drawn as PNG for a paper export (up to 2000 px a side).
-    pub(super) fn figure_export_png(&self, evidence_id: &str) -> Result<Vec<u8>, ErrorEnvelope> {
+    /// A saved figure decoded for a paper export: its region cut and decoded in the child, as
+    /// RGBA no larger than 2,000 px a side.
+    pub(super) fn figure_export_picture(&self, evidence_id: &str) -> Result<export::Picture, ErrorEnvelope> {
         let id: Id<kinds::Evidence> = evidence_id.parse().map_err(|_| refuse("That is not a figure."))?;
         let f = self.figure(id)?;
-        self.figure_png(&f, 2000)
+        let (bytes, media) = self.original(f.asset_id)?;
+        let lib = if media == "application/pdf" {
+            Some(pdfium().map_err(|e| refuse(&e))?)
+        } else {
+            None
+        };
+        let a = f.area;
+        child()
+            .and_then(|c| {
+                c.picture(
+                    &media,
+                    &bytes,
+                    lib.as_deref(),
+                    a.page,
+                    Some([a.x, a.y, a.w, a.h]),
+                    extractor::MAX_EXPORT_PX,
+                )
+            })
+            .map_err(|e| refuse(&e))
     }
 
     /// Run a command as Folio itself or as the assistant (never reachable from the window).
@@ -354,7 +373,8 @@ impl CoreHost {
                 let id = args["evidence_id"]
                     .as_str()
                     .ok_or_else(|| refuse("Which figure?"))?;
-                let png = self.figure_export_png(id)?;
+                let id: Id<kinds::Evidence> = id.parse().map_err(|_| refuse("That is not a figure."))?;
+                let png = self.figure_png(&self.figure(id)?, 2000)?;
                 encode(json!({ "data_url": format!("data:image/png;base64,{}", super::base64(&png)) }))
             })(),
             "figures.list" => (|| {

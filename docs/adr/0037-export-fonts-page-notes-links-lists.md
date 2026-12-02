@@ -46,23 +46,28 @@ from two additions to the model (`Run.link`, `PKind::ListItem(ListMark)`) and
    levels: •/– and 1./a./i.); each list in the paper is its own `w:num`, so numbered lists restart,
    with a `startOverride` for lists that begin past 1. Items carry `w:numPr` with their depth.
    The PDF and plain text use the same markers.
-5. **Every PNG in PDF.** PNGs are decoded with the `png` crate (pure safe Rust,
-   `forbid(unsafe_code)`, MIT/Apache-2.0) to 8-bit grey or RGB plus alpha; alpha (and palette
-   transparency) becomes an `/SMask`; 16-bit samples keep their high byte; interlaced files go through the same decoder (not yet
-   tested with a sample).
-   Limits: 40 million pixels and a 320 MB decoder allocation; past that, a labelled placeholder.
-   **Note on ADR-0034:** pictures are otherwise decoded only in the extractor child. Here the
-   decode runs in the exporting process, on images the student placed in their own paper (already
-   checked on import), with a memory-safe decoder and caps. If the owner prefers strict
-   isolation, the host can pre-decode through the extractor child and pass RGBA; the export
-   crate would only need a second `Asset` form.
+5. **Every picture, decoded only in the sandbox.** *(Revised: the owner decided picture
+   decoding must stay in the extractor child.)* The host reads each picture's stored bytes and
+   sends them, one picture per child, to the limited extractor child (`mode: "picture"`); a
+   Glass Screen figure sends its source with the region (and page). The child decodes PNG, JPEG
+   and WebP with the `image` crate under ADR-0034's limits and returns **8-bit RGBA, at most
+   2,000 px a side** (reduced, never enlarged; 16-bit samples scaled to 8 bits; palettes and
+   `tRNS` expanded to alpha). The parent checks only that the answer is the size it says
+   (`export::Picture::new`: exactly width × height × 4 samples, ≤ 40 MP) and never parses a
+   picture file. `crates/export` receives `Asset::Picture` or `Asset::Unreadable(reason)`:
+   PDF writes grey or RGB samples with Flate and alpha as an `/SMask` (only when some pixel is
+   not opaque); DOCX and HTML embed a PNG that Folio writes from those samples (`img::encode_png`,
+   filter "up", zlib) — the original file is never copied into the paper. A picture the child
+   refuses, or whose child crashes or reaches a limit, prints "[Picture not shown: *alt*.
+   *reason*.]" in that place in every format; the rest of the paper is written. The `png` crate
+   is no longer a dependency of `export`.
 6. **Running heads.** APA 7 student paper: the page number alone, flush right, on every page
    including the title page; the running head appears only if the student sets one. MLA: "Surname
    N" flush right on every page, half an inch from the top. Chicago: the title page is counted but
    shows no number (DOCX: `w:titlePg` with an empty first-page header).
 
-New dependencies: `miniz_oxide` 0.8 (MIT/Zlib/Apache-2.0) and `png` 0.18 (MIT/Apache-2.0), both
-already in the lock file through other crates. Tests now read PDFs with `pdfium-render` directly
+New dependency: `miniz_oxide` 0.8 (MIT/Zlib/Apache-2.0), already in the lock file through other
+crates (`png` 0.18 was used at first and removed when decoding moved to the child). Tests now read PDFs with `pdfium-render` directly
 (one binding per test process) instead of through `extractor`.
 
 ## Consequences
@@ -72,8 +77,12 @@ already in the lock file through other crates. Tests now read PDFs with `pdfium-
   reference's page and below it, at the foot, in APA and Chicago notes, and a long note continues
   on the next page below that page's text; link annotations exist for a link mark, a bare URL, a
   reference DOI, a reference URL and a DOI inside a footnote, and lie over their text; a
-  half-transparent RGBA PNG renders white where transparent and blue where opaque, and a 16-bit
-  PNG renders green; MLA headers read "Jensen N"; the Chicago title page has no number; DOCX
+  half-transparent picture renders white where transparent and blue where opaque; an
+  undecodable picture is a labelled placeholder in PDF, DOCX and HTML. Through the child
+  (`app/tests/export_pictures.rs`): a hostile PNG (a 60,000² header over a few bytes) fails only
+  its own picture and the app keeps answering; a half-transparent RGBA PNG and a 16-bit PNG
+  print blue/white and green when the PDF is drawn; `extractor/tests/images.rs` checks alpha,
+  16-bit scaling, palette transparency, JPEG/WebP and the 2,000 px cap; MLA headers read "Jensen N"; the Chicago title page has no number; DOCX
   numbering levels, restarts and start values; DOCX hyperlink relationships in the document and
   footnotes. Samples were rendered to PNG (PDF via Poppler; DOCX through LibreOffice) and checked
   by eye: lists numbered by Word numbering (c., d. for a nested list starting at 3), live links

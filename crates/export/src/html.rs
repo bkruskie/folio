@@ -3,7 +3,7 @@
 
 use crate::img;
 use crate::model::{Align, Block, Doc, PKind, Run};
-use crate::Assets;
+use crate::{placeholder, Asset, Assets};
 
 pub fn esc(s: &str) -> String {
     let mut o = String::with_capacity(s.len());
@@ -129,16 +129,15 @@ pub fn write(doc: &Doc, assets: &Assets) -> String {
                 }
                 cur.push_str("</table>\n");
             }
-            Block::Image { asset_id, alt } => match assets.get(asset_id) {
+            Block::Image { asset_id, alt } => match assets.get(asset_id).and_then(Asset::picture) {
                 Some(a) => cur.push_str(&format!(
-                    "<img src=\"data:{};base64,{}\" alt=\"{}\">\n",
-                    esc(&a.media_type),
-                    img::base64(&a.bytes),
+                    "<img src=\"data:image/png;base64,{}\" alt=\"{}\">\n",
+                    img::base64(&a.to_png()),
                     esc(alt)
                 )),
                 None => cur.push_str(&format!(
-                    "<p class=\"center\">[Image not available: {}]</p>\n",
-                    esc(alt)
+                    "<p class=\"center\">{}</p>\n",
+                    esc(&placeholder(assets, asset_id, alt))
                 )),
             },
             Block::PageBreak => pages.push(String::new()),
