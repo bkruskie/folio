@@ -51,7 +51,16 @@ const fn r(
     explanation: &'static str,
     why: &'static str,
 ) -> Rule {
-    Rule { id, category, severity, title, explanation, why, on: On::Always, in_quotes: false }
+    Rule {
+        id,
+        category,
+        severity,
+        title,
+        explanation,
+        why,
+        on: On::Always,
+        in_quotes: false,
+    }
 }
 
 const fn only(mut rule: Rule, styles: &'static [DocumentStyle]) -> Rule {
@@ -253,8 +262,12 @@ pub fn harper_kind(kind: harper_core::linting::LintKind) -> (C, S) {
 pub fn harper_why(category: C) -> &'static str {
     match category {
         C::Spelling => "Misspellings and typing slips distract a reader from your argument.",
-        C::Grammar => "Grammatical slips make a sentence harder to follow and can change what it seems to claim.",
-        C::Punctuation => "Punctuation tells the reader how the parts of a sentence relate; slips here blur the meaning.",
+        C::Grammar => {
+            "Grammatical slips make a sentence harder to follow and can change what it seems to claim."
+        }
+        C::Punctuation => {
+            "Punctuation tells the reader how the parts of a sentence relate; slips here blur the meaning."
+        }
         C::Consistency => "Academic writing keeps to one convention throughout.",
         C::Style => "Precise, concise wording keeps the reader's attention on your argument.",
         C::Readability => "Clear sentences let the reader follow your reasoning.",

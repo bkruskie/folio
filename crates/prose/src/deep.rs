@@ -15,9 +15,25 @@ use crate::Found;
 /// Harper rules Folio replaces with its own (with academic explanations) or that do not fit a
 /// paper (Markdown or code conventions).
 const OFF: &[&str] = &[
-    "SpellCheck", "AvoidContractions", "RepeatedWords", "AnA", "Spaces", "LongSentences", "BoringWords",
-    "UnclosedQuotes", "SentenceCapitalization", "Dashes", "Ellipsis", "ExpandMinimum", "NumberSuffixCapitalization",
-    "CorrectNumberSuffix", "AvoidCurses", "Hedging", "WeaselWords", "Adverbs", "PassiveVoice",
+    "SpellCheck",
+    "AvoidContractions",
+    "RepeatedWords",
+    "AnA",
+    "Spaces",
+    "LongSentences",
+    "BoringWords",
+    "UnclosedQuotes",
+    "SentenceCapitalization",
+    "Dashes",
+    "Ellipsis",
+    "ExpandMinimum",
+    "NumberSuffixCapitalization",
+    "CorrectNumberSuffix",
+    "AvoidCurses",
+    "Hedging",
+    "WeaselWords",
+    "Adverbs",
+    "PassiveVoice",
 ];
 
 pub struct Deep {
@@ -41,12 +57,19 @@ static DESCRIPTIONS: OnceLock<HashMap<String, String>> = OnceLock::new();
 
 impl Deep {
     pub fn new(dict: Arc<FstDictionary>) -> Deep {
-        Deep { dict, pool: Mutex::new(Vec::new()) }
+        Deep {
+            dict,
+            pool: Mutex::new(Vec::new()),
+        }
     }
 
     fn take(&self, dialect: Dialect) -> LintGroup {
         let code = dialect_code(dialect);
-        let found = self.pool.lock().ok().and_then(|mut p| p.iter().position(|(c, _)| *c == code).map(|i| p.swap_remove(i).1));
+        let found = self
+            .pool
+            .lock()
+            .ok()
+            .and_then(|mut p| p.iter().position(|(c, _)| *c == code).map(|i| p.swap_remove(i).1));
         found.unwrap_or_else(|| new_group(&self.dict, dialect))
     }
 
@@ -60,7 +83,10 @@ impl Deep {
     pub fn description(&self, key: &str) -> Option<String> {
         let map = DESCRIPTIONS.get_or_init(|| {
             let g = new_group(&self.dict, Dialect::American);
-            g.all_descriptions().into_iter().map(|(k, v)| (k.to_string(), plain(v))).collect()
+            g.all_descriptions()
+                .into_iter()
+                .map(|(k, v)| (k.to_string(), plain(v)))
+                .collect()
         });
         map.get(key).cloned()
     }
@@ -70,7 +96,11 @@ impl Deep {
         if texts.is_empty() {
             return Vec::new();
         }
-        let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1).clamp(1, 8).min(texts.len());
+        let threads = std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(1)
+            .clamp(1, 8)
+            .min(texts.len());
         let chunk = texts.len().div_ceil(threads);
         let mut results: Vec<Vec<Found>> = vec![Vec::new(); texts.len()];
         std::thread::scope(|s| {
@@ -80,8 +110,11 @@ impl Deep {
                 .map(|(ci, part)| {
                     s.spawn(move || {
                         let mut g = self.take(dialect);
-                        let out: Vec<(usize, Vec<Found>)> =
-                            part.iter().enumerate().map(|(i, t)| (ci * chunk + i, lint(&mut g, &self.dict, t))).collect();
+                        let out: Vec<(usize, Vec<Found>)> = part
+                            .iter()
+                            .enumerate()
+                            .map(|(i, t)| (ci * chunk + i, lint(&mut g, &self.dict, t)))
+                            .collect();
                         self.give(dialect, g);
                         out
                     })
@@ -101,7 +134,10 @@ impl Deep {
 
 fn lint(g: &mut LintGroup, dict: &Arc<FstDictionary>, text: &[char]) -> Vec<Found> {
     // Citations and footnotes read as a short number so the sentence around them parses.
-    let source: Vec<char> = text.iter().map(|&c| if c == CITE || c == NOTE { '0' } else { c }).collect();
+    let source: Vec<char> = text
+        .iter()
+        .map(|&c| if c == CITE || c == NOTE { '0' } else { c })
+        .collect();
     let s: String = source.iter().collect();
     let doc = Document::new_plain_english(&s, dict);
     let mut out = Vec::new();
@@ -128,7 +164,9 @@ fn lint(g: &mut LintGroup, dict: &Arc<FstDictionary>, text: &[char]) -> Vec<Foun
                 end: b,
                 rule: format!("harper:{rule}"),
                 message: plain(&l.message),
-                suggestions, ..Default::default() });
+                suggestions,
+                ..Default::default()
+            });
             if let Some(last) = out.last_mut() {
                 last.harper_kind = Some(l.lint_kind);
             }

@@ -17,7 +17,9 @@ pub fn run(t: &Text, segment_id: &str, out: &mut Vec<Found>) -> ParagraphStats {
                 end: s.end,
                 rule: "long_sentence".into(),
                 message: format!("This sentence has {} words.", s.words),
-                suggestions: vec![], ..Default::default() });
+                suggestions: vec![],
+                ..Default::default()
+            });
         }
     }
     // Three or more sentences in a row starting with the same word.
@@ -25,7 +27,9 @@ pub fn run(t: &Text, segment_id: &str, out: &mut Vec<Found>) -> ParagraphStats {
         .sentences
         .iter()
         .map(|s| {
-            (s.t0..s.t1).find(|&i| t.toks[i].kind == Tk::Word).map(|i| (t.tok_lower(i), t.toks[i].start, t.toks[i].end))
+            (s.t0..s.t1)
+                .find(|&i| t.toks[i].kind == Tk::Word)
+                .map(|i| (t.tok_lower(i), t.toks[i].start, t.toks[i].end))
         })
         .collect();
     let mut run = 1;
@@ -39,7 +43,9 @@ pub fn run(t: &Text, segment_id: &str, out: &mut Vec<Found>) -> ParagraphStats {
                         end: a.2,
                         rule: "sentence_starts".into(),
                         message: format!("Three sentences in a row start with \"{}\".", t.slice(a.1, a.2)),
-                        suggestions: vec![], ..Default::default() });
+                        suggestions: vec![],
+                        ..Default::default()
+                    });
                 }
             }
             _ => run = 1,
@@ -52,20 +58,35 @@ pub fn run(t: &Text, segment_id: &str, out: &mut Vec<Found>) -> ParagraphStats {
                 end: s.end,
                 rule: "long_paragraph".into(),
                 message: format!("This paragraph has {words} words."),
-                suggestions: vec![], ..Default::default() });
+                suggestions: vec![],
+                ..Default::default()
+            });
         }
     }
-    let passive: Vec<usize> = (0..t.sentences.len()).filter(|&i| is_passive(t, &t.sentences[i])).collect();
+    let passive: Vec<usize> = (0..t.sentences.len())
+        .filter(|&i| is_passive(t, &t.sentences[i]))
+        .collect();
     if passive.len() >= 3 && passive.len() * 2 > t.sentences.len() {
         let s = &t.sentences[passive[0]];
         out.push(Found {
             start: s.start,
             end: s.end,
             rule: "passive_share".into(),
-            message: format!("{} of {} sentences in this paragraph are in the passive voice.", passive.len(), t.sentences.len()),
-            suggestions: vec![], ..Default::default() });
+            message: format!(
+                "{} of {} sentences in this paragraph are in the passive voice.",
+                passive.len(),
+                t.sentences.len()
+            ),
+            suggestions: vec![],
+            ..Default::default()
+        });
     }
-    let syl: usize = t.toks.iter().filter(|k| k.kind == Tk::Word).map(|k| syllables(&t.slice(k.start, k.end))).sum();
+    let syl: usize = t
+        .toks
+        .iter()
+        .filter(|k| k.kind == Tk::Word)
+        .map(|k| syllables(&t.slice(k.start, k.end)))
+        .sum();
     let n_words = t.toks.iter().filter(|k| k.kind == Tk::Word).count();
     let grade = (words >= 30 && !lens.is_empty() && n_words > 0).then(|| {
         let g = 0.39 * (words as f32 / lens.len() as f32) + 11.8 * (syl as f32 / n_words as f32) - 15.59;
@@ -75,7 +96,11 @@ pub fn run(t: &Text, segment_id: &str, out: &mut Vec<Found>) -> ParagraphStats {
         segment_id: segment_id.to_string(),
         sentences: lens.len() as u32,
         words: words as u32,
-        average_sentence_words: if lens.is_empty() { 0.0 } else { ((words as f32 / lens.len() as f32) * 10.0).round() / 10.0 },
+        average_sentence_words: if lens.is_empty() {
+            0.0
+        } else {
+            ((words as f32 / lens.len() as f32) * 10.0).round() / 10.0
+        },
         longest_sentence_words: lens.iter().copied().max().unwrap_or(0) as u32,
         grade_level: grade,
     }

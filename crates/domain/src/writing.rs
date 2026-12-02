@@ -21,9 +21,9 @@ use serde_json::{json, Value};
 use csm::writing::valid_rule_id;
 use csm::{
     kinds, ChangeOrigin, DocumentStyle, ErrorCode, ErrorEnvelope, Id, IgnoreWritingIssue, RecordWritingCheck,
-    SetWritingDialect, SetWritingRule, WritingBlockKind, WritingCategory, WritingCategoryCount, WritingCheckPoint,
-    WritingDialect, WritingReport, WritingRuleCount, WritingRuleOff, WritingSegment, WritingSettingsView,
-    WritingSummary, WritingWord,
+    SetWritingDialect, SetWritingRule, WritingBlockKind, WritingCategory, WritingCategoryCount,
+    WritingCheckPoint, WritingDialect, WritingReport, WritingRuleCount, WritingRuleOff, WritingSegment,
+    WritingSettingsView, WritingSummary, WritingWord,
 };
 use storage::Migration;
 
@@ -40,10 +40,11 @@ pub const RECORD: &str = "writing.check.record";
 const MAX_WORD: usize = 60;
 const MAX_FLAGGED: usize = 2_000;
 
-/// Project-database migration: checker settings, ignores, the project's dictionary and recorded
+/// Project-database migration (22 on this branch; the integrator renumbers it after
+/// `originality`'s 22): checker settings, ignores, the project's dictionary and recorded
 /// checks.
 pub const WRITING_V1: Migration = Migration {
-    version: 23,
+    version: 22,
     name: "writing_checker",
     sql: "
         CREATE TABLE writing_settings (
@@ -98,17 +99,27 @@ pub fn register(core: &mut Core) {
         (WORD_REMOVE, word_remove),
         (RECORD, record),
     ] {
-        core.register(CommandSpec { command_type, scope: Scope::Project, handler });
+        core.register(CommandSpec {
+            command_type,
+            scope: Scope::Project,
+            handler,
+        });
     }
 }
 
 fn invalid(ctx: &HandlerCtx<'_>, why: &str) -> ErrorEnvelope {
-    ctx.error(ErrorCode::ValidationPayload, &format!("{why} Nothing was changed."))
+    ctx.error(
+        ErrorCode::ValidationPayload,
+        &format!("{why} Nothing was changed."),
+    )
 }
 
 fn storage(ctx: &HandlerCtx<'_>, e: rusqlite::Error) -> ErrorEnvelope {
     tracing::error!(error = %e, "writing checker write failed");
-    ctx.error(ErrorCode::StorageIo, "Folio could not save that. Nothing was changed.")
+    ctx.error(
+        ErrorCode::StorageIo,
+        "Folio could not save that. Nothing was changed.",
+    )
 }
 
 fn decode<T: serde::de::DeserializeOwned>(ctx: &HandlerCtx<'_>, payload: &Value) -> Result<T, ErrorEnvelope> {
@@ -123,7 +134,11 @@ fn target_document(ctx: &HandlerCtx<'_>) -> Result<Id<kinds::Document>, ErrorEnv
         .ok_or_else(|| invalid(ctx, "Which paper?"))?;
     let exists: bool = ctx
         .tx()
-        .query_row("SELECT EXISTS (SELECT 1 FROM documents WHERE id = ?1)", [id.to_string()], |r| r.get(0))
+        .query_row(
+            "SELECT EXISTS (SELECT 1 FROM documents WHERE id = ?1)",
+            [id.to_string()],
+            |r| r.get(0),
+        )
         .map_err(|e| storage(ctx, e))?;
     if !exists {
         return Err(ctx.error(ErrorCode::NotFoundRecord, "That paper does not exist."));
@@ -155,9 +170,17 @@ struct Settings {
 
 fn settings_row(conn: &Connection, doc: &str) -> rusqlite::Result<Settings> {
     let row = conn
-        .query_row("SELECT dialect, rules_off, rules_on FROM writing_settings WHERE document_id = ?1", [doc], |r| {
-            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?))
-        })
+        .query_row(
+            "SELECT dialect, rules_off, rules_on FROM writing_settings WHERE document_id = ?1",
+            [doc],
+            |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            },
+        )
         .optional()?;
     Ok(match row {
         Some((d, off, on)) => Settings {
@@ -165,7 +188,11 @@ fn settings_row(conn: &Connection, doc: &str) -> rusqlite::Result<Settings> {
             off: serde_json::from_str(&off).unwrap_or_default(),
             on: serde_json::from_str(&on).unwrap_or_default(),
         },
-        None => Settings { dialect: WritingDialect::Auto, off: Vec::new(), on: Vec::new() },
+        None => Settings {
+            dialect: WritingDialect::Auto,
+            off: Vec::new(),
+            on: Vec::new(),
+        },
     })
 }
 
@@ -202,8 +229,17 @@ fn rule_set(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnv
         s.off.push(p.rule.clone());
     }
     save_settings(ctx, &doc.to_string(), &s)?;
-    let event = if p.on { "writing.rule.turned_on" } else { "writing.rule.turned_off" };
-    ctx.emit(event, Some(doc.to_string()), None, json!({ "document_id": doc.to_string(), "rule": p.rule }));
+    let event = if p.on {
+        "writing.rule.turned_on"
+    } else {
+        "writing.rule.turned_off"
+    };
+    ctx.emit(
+        event,
+        Some(doc.to_string()),
+        None,
+        json!({ "document_id": doc.to_string(), "rule": p.rule }),
+    );
     Ok(json!({ "rule": p.rule, "on": p.on }))
 }
 
@@ -224,7 +260,10 @@ fn dialect_set(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, Error
 
 fn ignore(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvelope> {
     let p: IgnoreWritingIssue = decode(ctx, payload)?;
-    if !valid_rule_id(&p.rule) || p.segment_id.parse::<Id<kinds::Segment>>().is_err() || p.flagged.len() > MAX_FLAGGED {
+    if !valid_rule_id(&p.rule)
+        || p.segment_id.parse::<Id<kinds::Segment>>().is_err()
+        || p.flagged.len() > MAX_FLAGGED
+    {
         return Err(invalid(ctx, "That issue was not understood."));
     }
     let doc = target_document(ctx)?;
@@ -247,10 +286,14 @@ fn clean_word(ctx: &HandlerCtx<'_>, w: &str) -> Result<String, ErrorEnvelope> {
     let w = w.trim();
     let ok = !w.is_empty()
         && w.chars().count() <= MAX_WORD
-        && w.chars().all(|c| c.is_alphabetic() || c == '\'' || c == '\u{2019}' || c == '-')
+        && w.chars()
+            .all(|c| c.is_alphabetic() || c == '\'' || c == '\u{2019}' || c == '-')
         && w.chars().any(char::is_alphabetic);
     if !ok {
-        return Err(invalid(ctx, "A dictionary word is letters (with ' or -), up to 60 characters."));
+        return Err(invalid(
+            ctx,
+            "A dictionary word is letters (with ' or -), up to 60 characters.",
+        ));
     }
     Ok(w.replace('\u{2019}', "'").to_lowercase())
 }
@@ -265,7 +308,12 @@ fn word_add(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnv
             params![w, csm::now_ms()],
         )
         .map_err(|e| storage(ctx, e))?;
-    ctx.emit("writing.word.added", Some("writing_words".into()), None, json!({ "word": w }));
+    ctx.emit(
+        "writing.word.added",
+        Some("writing_words".into()),
+        None,
+        json!({ "word": w }),
+    );
     Ok(json!({ "word": w }))
 }
 
@@ -274,12 +322,23 @@ fn word_remove(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, Error
     let w = clean_word(ctx, &p.word)?;
     let n = ctx
         .tx()
-        .execute("UPDATE writing_words SET removed_at = ?2 WHERE word = ?1 AND removed_at IS NULL", params![w, csm::now_ms()])
+        .execute(
+            "UPDATE writing_words SET removed_at = ?2 WHERE word = ?1 AND removed_at IS NULL",
+            params![w, csm::now_ms()],
+        )
         .map_err(|e| storage(ctx, e))?;
     if n == 0 {
-        return Err(ctx.error(ErrorCode::NotFoundRecord, "That word is not in the project's dictionary."));
+        return Err(ctx.error(
+            ErrorCode::NotFoundRecord,
+            "That word is not in the project's dictionary.",
+        ));
     }
-    ctx.emit("writing.word.removed", Some("writing_words".into()), None, json!({ "word": w }));
+    ctx.emit(
+        "writing.word.removed",
+        Some("writing_words".into()),
+        None,
+        json!({ "word": w }),
+    );
     Ok(json!({ "word": w }))
 }
 
@@ -310,7 +369,10 @@ pub fn source_words(conn: &Connection) -> rusqlite::Result<Arc<HashSet<String>>>
     // Author names and titles from the source details count too.
     let mut st = conn.prepare("SELECT fields FROM sources")?;
     let fields: Vec<String> = st.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
-    let words = Arc::new(prose::source_words(texts.iter().chain(fields.iter()).map(String::as_str), 50_000));
+    let words = Arc::new(prose::source_words(
+        texts.iter().chain(fields.iter()).map(String::as_str),
+        50_000,
+    ));
     if let Ok(mut c) = cache.lock() {
         if c.len() > 16 {
             c.clear();
@@ -334,11 +396,16 @@ pub fn settings(conn: &Connection, doc: Id<kinds::Document>) -> rusqlite::Result
 }
 
 /// Everything the checker needs for one paper.
-pub fn options(conn: &Connection, doc: Id<kinds::Document>, style: DocumentStyle) -> rusqlite::Result<prose::Options> {
+pub fn options(
+    conn: &Connection,
+    doc: Id<kinds::Document>,
+    style: DocumentStyle,
+) -> rusqlite::Result<prose::Options> {
     let s = settings_row(conn, &doc.to_string())?;
     let mut all: HashSet<String> = (*source_words(conn)?).clone();
     all.extend(words(conn)?);
-    let mut st = conn.prepare("SELECT segment_id, rule, flagged FROM writing_ignores WHERE document_id = ?1")?;
+    let mut st =
+        conn.prepare("SELECT segment_id, rule, flagged FROM writing_ignores WHERE document_id = ?1")?;
     let ignored = st
         .query_map([doc.to_string()], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
         .collect::<rusqlite::Result<HashSet<_>>>()?;
@@ -387,7 +454,12 @@ pub fn segments_of(body: &Value) -> Vec<WritingSegment> {
                     _ => ctx.unwrap_or(WritingBlockKind::Paragraph),
                 };
                 let level = (t == "heading").then(|| n["attrs"]["level"].as_u64().unwrap_or(1).min(6) as u8);
-                out.push(WritingSegment { segment_id: id.to_string(), kind, level, text });
+                out.push(WritingSegment {
+                    segment_id: id.to_string(),
+                    kind,
+                    level,
+                    text,
+                });
             }
             return;
         }
@@ -409,8 +481,13 @@ pub fn segments_of(body: &Value) -> Vec<WritingSegment> {
 }
 
 /// Check the saved paper now (the same checker and settings the editor uses).
-pub fn check_saved(conn: &Connection, doc: Id<kinds::Document>) -> rusqlite::Result<Option<(WritingReport, u64, u32)>> {
-    let Some(view) = crate::documents::get(conn, doc)? else { return Ok(None) };
+pub fn check_saved(
+    conn: &Connection,
+    doc: Id<kinds::Document>,
+) -> rusqlite::Result<Option<(WritingReport, u64, u32)>> {
+    let Some(view) = crate::documents::get(conn, doc)? else {
+        return Ok(None);
+    };
     let opts = options(conn, doc, view.settings.style)?;
     let segs = segments_of(&view.body);
     let report = prose::Checker::shared().check(&segs, &opts, true);
@@ -420,7 +497,12 @@ pub fn check_saved(conn: &Connection, doc: Id<kinds::Document>) -> rusqlite::Res
 fn counts(map: &BTreeMap<WritingCategory, u32>) -> Vec<WritingCategoryCount> {
     WritingCategory::ALL
         .iter()
-        .filter_map(|c| map.get(c).map(|&n| WritingCategoryCount { category: *c, count: n }))
+        .filter_map(|c| {
+            map.get(c).map(|&n| WritingCategoryCount {
+                category: *c,
+                count: n,
+            })
+        })
         .filter(|c| c.count > 0)
         .collect()
 }
@@ -483,12 +565,25 @@ pub fn summary(conn: &Connection) -> rusqlite::Result<WritingSummary> {
          FROM writing_checks c JOIN documents d ON d.id = c.document_id ORDER BY c.at, c.rowid",
     )?;
     let rows: Vec<(String, String, i64, i64, u32, String, String)> = st
-        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?)))?
+        .query_map([], |r| {
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                r.get(2)?,
+                r.get(3)?,
+                r.get(4)?,
+                r.get(5)?,
+                r.get(6)?,
+            ))
+        })?
         .collect::<rusqlite::Result<_>>()?;
     let mut last: HashMap<String, HashSet<String>> = HashMap::new();
     let mut points = Vec::new();
     for (doc, name, revision, at, words, open, keys) in rows {
-        let keys: HashSet<String> = serde_json::from_str::<Vec<String>>(&keys).unwrap_or_default().into_iter().collect();
+        let keys: HashSet<String> = serde_json::from_str::<Vec<String>>(&keys)
+            .unwrap_or_default()
+            .into_iter()
+            .collect();
         let prev = last.get(&doc);
         let tally = |set: Vec<&String>| {
             let mut m: BTreeMap<WritingCategory, u32> = BTreeMap::new();
@@ -500,7 +595,10 @@ pub fn summary(conn: &Connection) -> rusqlite::Result<WritingSummary> {
             counts(&m)
         };
         let (new_found, gone) = match prev {
-            Some(p) => (tally(keys.difference(p).collect()), tally(p.difference(&keys).collect())),
+            Some(p) => (
+                tally(keys.difference(p).collect()),
+                tally(p.difference(&keys).collect()),
+            ),
             None => (tally(keys.iter().collect()), Vec::new()),
         };
         points.push(WritingCheckPoint {
@@ -529,13 +627,24 @@ pub fn summary(conn: &Connection) -> rusqlite::Result<WritingSummary> {
     let mut applied: BTreeMap<WritingCategory, u32> = BTreeMap::new();
     for (rule, n) in &by_rule {
         // Harper's rules are grammar rules in the summary (the passage history keeps the rule).
-        let c = prose::RULES.iter().find(|r| r.id == rule).map(|r| r.category).unwrap_or(WritingCategory::Grammar);
+        let c = prose::RULES
+            .iter()
+            .find(|r| r.id == rule)
+            .map(|r| r.category)
+            .unwrap_or(WritingCategory::Grammar);
         *applied.entry(c).or_insert(0) += n;
     }
-    let mut applied_rules: Vec<WritingRuleCount> = by_rule.into_iter().map(|(rule, count)| WritingRuleCount { rule, count }).collect();
+    let mut applied_rules: Vec<WritingRuleCount> = by_rule
+        .into_iter()
+        .map(|(rule, count)| WritingRuleCount { rule, count })
+        .collect();
     applied_rules.sort_by(|a, b| b.count.cmp(&a.count).then(a.rule.cmp(&b.rule)));
     let ignored: u32 = conn.query_row("SELECT COUNT(*) FROM writing_ignores", [], |r| r.get(0))?;
-    let words_added: u32 = conn.query_row("SELECT COUNT(*) FROM writing_words WHERE removed_at IS NULL", [], |r| r.get(0))?;
+    let words_added: u32 = conn.query_row(
+        "SELECT COUNT(*) FROM writing_words WHERE removed_at IS NULL",
+        [],
+        |r| r.get(0),
+    )?;
     let mut st = conn.prepare("SELECT document_id, rules_off FROM writing_settings ORDER BY document_id")?;
     let rules_off = st
         .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
@@ -545,8 +654,18 @@ pub fn summary(conn: &Connection) -> rusqlite::Result<WritingSummary> {
             serde_json::from_str::<Vec<String>>(&off)
                 .unwrap_or_default()
                 .into_iter()
-                .map(move |rule| WritingRuleOff { document_id: d.clone(), rule })
+                .map(move |rule| WritingRuleOff {
+                    document_id: d.clone(),
+                    rule,
+                })
         })
         .collect();
-    Ok(WritingSummary { points, applied: counts(&applied), applied_rules, ignored, words_added, rules_off })
+    Ok(WritingSummary {
+        points,
+        applied: counts(&applied),
+        applied_rules,
+        ignored,
+        words_added,
+        rules_off,
+    })
 }

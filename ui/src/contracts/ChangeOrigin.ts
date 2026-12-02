@@ -13,4 +13,4 @@ ref_id: string | null, } | { "type": "pasted_external", url: string | null,
  * The project source captured from that address, as Folio matched it when the save was
  * recorded (`capture::source_for_url`). Set by the core only; absent when none matches.
  */
-source_id?: string, } | { "type": "ai_inserted", suggestion_id: string, } | { "type": "restored", from_revision: number, };
+source_id?: string, } | { "type": "ai_inserted", suggestion_id: string, } | { "type": "writing_check", rule: string, } | { "type": "restored", from_revision: number, };

@@ -64,10 +64,10 @@ pub struct Text {
 }
 
 const ABBREVIATIONS: &[&str] = &[
-    "e.g", "i.e", "et al", "al", "etc", "dr", "mr", "mrs", "ms", "prof", "vs", "p", "pp", "fig", "figs", "no",
-    "nos", "vol", "vols", "ed", "eds", "ch", "cf", "approx", "ca", "st", "jr", "sr", "inc", "ltd", "co", "jan",
-    "feb", "mar", "apr", "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec", "para", "sec", "n.d", "u.s",
-    "u.k", "a.m", "p.m", "ph.d", "trans", "rev", "est", "dept", "univ",
+    "e.g", "i.e", "et al", "al", "etc", "dr", "mr", "mrs", "ms", "prof", "vs", "p", "pp", "fig", "figs",
+    "no", "nos", "vol", "vols", "ed", "eds", "ch", "cf", "approx", "ca", "st", "jr", "sr", "inc", "ltd",
+    "co", "jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec", "para", "sec",
+    "n.d", "u.s", "u.k", "a.m", "p.m", "ph.d", "trans", "rev", "est", "dept", "univ",
 ];
 
 fn is_word_char(c: char) -> bool {
@@ -96,7 +96,9 @@ impl Text {
     }
 
     pub fn slice(&self, a: usize, b: usize) -> String {
-        self.chars[a.min(self.chars.len())..b.min(self.chars.len())].iter().collect()
+        self.chars[a.min(self.chars.len())..b.min(self.chars.len())]
+            .iter()
+            .collect()
     }
 
     pub fn tok_str(&self, i: usize) -> String {
@@ -153,7 +155,8 @@ impl Text {
                     .all(|(a, b)| a == b || (*a == '\u{2019}' && *b == '\''))
             {
                 let before_ok = i == 0 || !is_word_char(self.chars[i - 1]) && !self.chars[i - 1].is_numeric();
-                let after_ok = i + n == self.chars.len() || !is_word_char(self.chars[i + n]) && self.chars[i + n] != '-';
+                let after_ok =
+                    i + n == self.chars.len() || !is_word_char(self.chars[i + n]) && self.chars[i + n] != '-';
                 if before_ok && after_ok {
                     out.push((i, i + n));
                     i += n;
@@ -171,7 +174,10 @@ impl Text {
             return false;
         };
         (s.t0..i).all(|j| {
-            matches!(self.toks[j].kind, Tk::Space | Tk::Break | Tk::Punct('"' | '\u{201C}' | '(' | '[' | '\u{2018}'))
+            matches!(
+                self.toks[j].kind,
+                Tk::Space | Tk::Break | Tk::Punct('"' | '\u{201C}' | '(' | '[' | '\u{2018}')
+            )
         })
     }
 }
@@ -185,7 +191,11 @@ fn tokenize(c: &[char]) -> Vec<Tok> {
         let start = i;
         // Web addresses, DOIs and e-mail addresses are one token.
         if let Some(end) = link_at(c, i) {
-            out.push(Tok { kind: Tk::Link, start, end });
+            out.push(Tok {
+                kind: Tk::Link,
+                start,
+                end,
+            });
             i = end;
             continue;
         }
@@ -248,7 +258,10 @@ fn link_at(c: &[char], i: usize) -> Option<usize> {
     if i > 0 && !c[i - 1].is_whitespace() && !matches!(c[i - 1], '(' | '<' | '[' | '"' | '\u{201C}') {
         return None;
     }
-    let rest: String = c[i..c.len().min(i + 12)].iter().collect::<String>().to_lowercase();
+    let rest: String = c[i..c.len().min(i + 12)]
+        .iter()
+        .collect::<String>()
+        .to_lowercase();
     let starts = ["http://", "https://", "www.", "doi:", "10."];
     let mut end = i;
     while end < c.len() && !c[end].is_whitespace() && !matches!(c[end], '<' | '>' | '"' | CITE | NOTE) {
@@ -257,7 +270,9 @@ fn link_at(c: &[char], i: usize) -> Option<usize> {
     let token: String = c[i..end].iter().collect();
     let is_link = starts.iter().any(|s| rest.starts_with(s))
         && (!rest.starts_with("10.") || token.contains('/'))
-        || (token.contains('@') && token.contains('.') && token.chars().next().is_some_and(char::is_alphanumeric));
+        || (token.contains('@')
+            && token.contains('.')
+            && token.chars().next().is_some_and(char::is_alphanumeric));
     if !is_link {
         return None;
     }
@@ -277,23 +292,39 @@ fn quotes(c: &[char]) -> (Vec<Quote>, Vec<(usize, char)>) {
     for (i, &ch) in c.iter().enumerate() {
         match ch {
             '"' => match straight.take() {
-                Some(s) => out.push(Quote { start: s, end: i + 1, open_char: '"', close_char: '"' }),
+                Some(s) => out.push(Quote {
+                    start: s,
+                    end: i + 1,
+                    open_char: '"',
+                    close_char: '"',
+                }),
                 None => straight = Some(i),
             },
             '\u{201C}' => curly.push(i),
             '\u{201D}' => match curly.pop() {
-                Some(s) => out.push(Quote { start: s, end: i + 1, open_char: '\u{201C}', close_char: '\u{201D}' }),
+                Some(s) => out.push(Quote {
+                    start: s,
+                    end: i + 1,
+                    open_char: '\u{201C}',
+                    close_char: '\u{201D}',
+                }),
                 None => unmatched.push((i, ch)),
             },
             // A left single quote opens a quotation only where a word could start.
-            '\u{2018}' if (i == 0 || c[i - 1].is_whitespace() || matches!(c[i - 1], '(' | '\u{201C}' | '"'))
-                && single.is_none() =>
+            '\u{2018}'
+                if (i == 0 || c[i - 1].is_whitespace() || matches!(c[i - 1], '(' | '\u{201C}' | '"'))
+                    && single.is_none() =>
             {
                 single = Some(i)
             }
             '\u{2019}' if single.is_some() && !c.get(i + 1).is_some_and(|x| x.is_alphabetic()) => {
                 if let Some(s) = single.take() {
-                    out.push(Quote { start: s, end: i + 1, open_char: '\u{2018}', close_char: '\u{2019}' })
+                    out.push(Quote {
+                        start: s,
+                        end: i + 1,
+                        open_char: '\u{2018}',
+                        close_char: '\u{2019}',
+                    })
                 }
             }
             _ => {}
@@ -344,7 +375,12 @@ fn sentences(t: &Text) -> Vec<Sentence> {
     let n = t.toks.len();
     let mut s0 = 0;
     let mut i = 0;
-    let close = |k: Tk| matches!(k, Tk::Punct('"' | '\u{201D}' | '\u{2019}' | ')' | ']') | Tk::Cite | Tk::Note);
+    let close = |k: Tk| {
+        matches!(
+            k,
+            Tk::Punct('"' | '\u{201D}' | '\u{2019}' | ')' | ']') | Tk::Cite | Tk::Note
+        )
+    };
     while i < n {
         let k = t.toks[i].kind;
         let ends = match k {
@@ -363,7 +399,10 @@ fn sentences(t: &Text) -> Vec<Sentence> {
                 j += 1;
             }
             // A real end is followed by a space and then something that can start a sentence, or the end.
-            let at_end = j >= n || t.toks[j..].iter().all(|x| matches!(x.kind, Tk::Space | Tk::Break));
+            let at_end = j >= n
+                || t.toks[j..]
+                    .iter()
+                    .all(|x| matches!(x.kind, Tk::Space | Tk::Break));
             let next_ok = at_end
                 || k == Tk::Break
                 || (t.toks[j].kind == Tk::Space || t.toks[j].kind == Tk::Break)
@@ -401,7 +440,9 @@ fn push_sentence(t: &Text, out: &mut Vec<Sentence>, t0: usize, t1: usize) {
     if a >= b {
         return;
     }
-    let words = (a..b).filter(|&i| matches!(t.toks[i].kind, Tk::Word | Tk::Number)).count();
+    let words = (a..b)
+        .filter(|&i| matches!(t.toks[i].kind, Tk::Word | Tk::Number))
+        .count();
     let cited = (a..b).any(|i| matches!(t.toks[i].kind, Tk::Cite | Tk::Note));
     out.push(Sentence {
         start: t.toks[a].start,
@@ -470,13 +511,18 @@ mod tests {
         let s: Vec<String> = t.sentences.iter().map(|s| t.slice(s.start, s.end)).collect();
         assert_eq!(
             s,
-            vec!["Smith et al. found it, e.g., in J. Doe's data.", "The U.S. economy grew.", "Next one!"]
+            vec![
+                "Smith et al. found it, e.g., in J. Doe's data.",
+                "The U.S. economy grew.",
+                "Next one!"
+            ]
         );
     }
 
     #[test]
     fn quotes_and_citations() {
-        let t = Text::new("She wrote \u{201C}a quoted line\u{201D} \u{E000}. Then \"another\" one and \"open");
+        let t =
+            Text::new("She wrote \u{201C}a quoted line\u{201D} \u{E000}. Then \"another\" one and \"open");
         assert_eq!(t.quotes.len(), 2);
         assert_eq!(t.unmatched_quotes.len(), 1);
         assert!(t.sentences[0].cited);
@@ -486,8 +532,12 @@ mod tests {
     #[test]
     fn links_are_single_tokens() {
         let t = Text::new("See https://doi.org/10.1000/xyz. Mail a.b@uni.edu now.");
-        let links: Vec<String> =
-            t.toks.iter().filter(|k| k.kind == Tk::Link).map(|k| t.slice(k.start, k.end)).collect();
+        let links: Vec<String> = t
+            .toks
+            .iter()
+            .filter(|k| k.kind == Tk::Link)
+            .map(|k| t.slice(k.start, k.end))
+            .collect();
         assert_eq!(links, vec!["https://doi.org/10.1000/xyz", "a.b@uni.edu"]);
     }
 

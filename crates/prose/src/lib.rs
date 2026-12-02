@@ -29,8 +29,8 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 
 use csm::{
-    DocumentStyle, ParagraphStats, WritingBlockKind, WritingCategory, WritingDialect, WritingIssue, WritingReport,
-    WritingRuleInfo, WritingSegment, WritingSeverity,
+    DocumentStyle, ParagraphStats, WritingBlockKind, WritingCategory, WritingDialect, WritingIssue,
+    WritingReport, WritingRuleInfo, WritingSegment, WritingSeverity,
 };
 use harper_core::spell::FstDictionary;
 use sha2::{Digest, Sha256};
@@ -39,7 +39,8 @@ pub use catalog::{Rule, RULES};
 pub use text::{CITE, NOTE};
 
 /// The engine named in reports.
-pub const ENGINE: &str = "Folio writing rules with Harper 3.2.0 (dictionary and grammar rules, Apache-2.0), on this computer";
+pub const ENGINE: &str =
+    "Folio writing rules with Harper 3.2.0 (dictionary and grammar rules, Apache-2.0), on this computer";
 
 /// One thing found, in char offsets of the passage.
 #[derive(Debug, Clone, Default)]
@@ -189,12 +190,25 @@ impl Checker {
     }
 
     fn segment(&self, s: &WritingSegment, opts: &Options, wfp: u64) -> (Arc<SegResult>, bool) {
-        let key = hash_of(&[&s.text, &s.kind, &s.level, &style_code(opts.style), &wfp, &s.segment_id]);
+        let key = hash_of(&[
+            &s.text,
+            &s.kind,
+            &s.level,
+            &style_code(opts.style),
+            &wfp,
+            &s.segment_id,
+        ]);
         if let Some(r) = self.fast_cache.lock().ok().and_then(|c| c.get(&key).cloned()) {
             return (r, true);
         }
         let t = text::Text::new(&s.text);
-        let mut cx = rules::Ctx { t: &t, kind: s.kind, level: s.level, style: opts.style, out: Vec::new() };
+        let mut cx = rules::Ctx {
+            t: &t,
+            kind: s.kind,
+            level: s.level,
+            style: opts.style,
+            out: Vec::new(),
+        };
         rules::run(&mut cx);
         let mut found = cx.out;
         let mut dialect_words = Vec::new();
@@ -205,7 +219,12 @@ impl Checker {
             .then(|| readability::run(&t, &s.segment_id, &mut found));
         let mut facts = document::facts(&t, s.kind, opts.style);
         facts.dialect_words = dialect_words;
-        let r = Arc::new(SegResult { text: t, found, facts, stats });
+        let r = Arc::new(SegResult {
+            text: t,
+            found,
+            facts,
+            stats,
+        });
         if let Ok(mut c) = self.fast_cache.lock() {
             if c.len() > CACHE_MAX {
                 c.clear();
@@ -228,18 +247,33 @@ impl Checker {
                 r
             })
             .collect();
-        let segs: Vec<document::Seg<'_>> =
-            segments.iter().zip(&results).map(|(s, r)| document::Seg { kind: s.kind, facts: &r.facts, text: &r.text }).collect();
+        let segs: Vec<document::Seg<'_>> = segments
+            .iter()
+            .zip(&results)
+            .map(|(s, r)| document::Seg {
+                kind: s.kind,
+                facts: &r.facts,
+                text: &r.text,
+            })
+            .collect();
         let resolved = document::resolve_dialect(opts.dialect, &segs);
         let paper = document::run(&segs, opts.style, opts.dialect, resolved);
 
         // The deeper pass: body text only, cached per passage text and variety.
-        let mut deep_found: Vec<Arc<Vec<Found>>> = vec![Arc::new(Vec::new()); segments.len()];
+        let mut deep_found: Vec<Arc<Vec<Found>>> =
+            (0..segments.len()).map(|_| Arc::new(Vec::new())).collect();
         if deep {
-            let hdialect = if resolved == WritingDialect::Uk { harper_core::Dialect::British } else { harper_core::Dialect::American };
+            let hdialect = if resolved == WritingDialect::Uk {
+                harper_core::Dialect::British
+            } else {
+                harper_core::Dialect::American
+            };
             let mut todo: Vec<(usize, u64)> = Vec::new();
             for (i, s) in segments.iter().enumerate() {
-                if !matches!(s.kind, WritingBlockKind::Paragraph | WritingBlockKind::ListItem | WritingBlockKind::Caption) {
+                if !matches!(
+                    s.kind,
+                    WritingBlockKind::Paragraph | WritingBlockKind::ListItem | WritingBlockKind::Caption
+                ) {
                     continue;
                 }
                 let key = hash_of(&[&s.text, &(hdialect as u8)]);
@@ -248,7 +282,10 @@ impl Checker {
                     None => todo.push((i, key)),
                 }
             }
-            let texts: Vec<&[char]> = todo.iter().map(|(i, _)| results[*i].text.chars.as_slice()).collect();
+            let texts: Vec<&[char]> = todo
+                .iter()
+                .map(|(i, _)| results[*i].text.chars.as_slice())
+                .collect();
             let out = self.deep.check(&texts, hdialect);
             if let Ok(mut c) = self.deep_cache.lock() {
                 if c.len() > CACHE_MAX {
@@ -285,7 +322,10 @@ impl Checker {
                     hidden += 1;
                     continue;
                 }
-                if opts.ignored.contains(&(s.segment_id.clone(), f.rule.clone(), flagged.clone())) {
+                if opts
+                    .ignored
+                    .contains(&(s.segment_id.clone(), f.rule.clone(), flagged.clone()))
+                {
                     hidden += 1;
                     continue;
                 }
@@ -378,7 +418,10 @@ fn finish(t: &text::Text, s: &WritingSegment, mut all: Vec<Found>) -> Vec<Found>
     for f in all {
         let dup = out.iter().any(|g| {
             (g.rule == f.rule && f.start < g.end && f.end > g.start)
-                || (g.start == f.start && g.end == f.end && g.suggestions == f.suggestions)
+                || (g.start == f.start
+                    && g.end == f.end
+                    && !f.suggestions.is_empty()
+                    && g.suggestions == f.suggestions)
         });
         if !dup {
             out.push(f);

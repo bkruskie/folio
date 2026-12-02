@@ -40,7 +40,13 @@ fn base(w: &str) -> &str {
     }
 }
 
-pub fn check(t: &Text, dict: &FstDictionary, words: &HashSet<String>, out: &mut Vec<Found>, dialect_words: &mut Vec<DialectWord>) {
+pub fn check(
+    t: &Text,
+    dict: &FstDictionary,
+    words: &HashSet<String>,
+    out: &mut Vec<Found>,
+    dialect_words: &mut Vec<DialectWord>,
+) {
     for (i, k) in t.toks.iter().enumerate() {
         if k.kind != Tk::Word {
             continue;
@@ -100,15 +106,45 @@ fn report(t: &Text, dict: &FstDictionary, a: usize, b: usize, w: &str, out: &mut
     } else {
         format!("\"{w}\" is not in Folio's dictionary.")
     };
-    out.push(Found { start: a, end: b, rule: "spelling".into(), message, suggestions: sugs, ..Default::default() });
+    out.push(Found {
+        start: a,
+        end: b,
+        rule: "spelling".into(),
+        message,
+        suggestions: sugs,
+        ..Default::default()
+    });
 }
 
 const PAIRS: &[(&str, &str)] = &[
-    ("our", "or"), ("isation", "ization"), ("ise", "ize"), ("ising", "izing"), ("ised", "ized"), ("yse", "yze"),
-    ("ysed", "yzed"), ("ysing", "yzing"), ("tre", "ter"), ("ence", "ense"), ("lled", "led"), ("lling", "ling"),
-    ("ller", "ler"), ("ogue", "og"), ("grey", "gray"), ("programme", "program"), ("aluminium", "aluminum"),
-    ("ae", "e"), ("oe", "e"), ("judgement", "judgment"), ("ageing", "aging"), ("cheque", "check"), ("tyre", "tire"),
-    ("mould", "mold"), ("plough", "plow"), ("sceptic", "skeptic"), ("enrol", "enroll"), ("fulfil", "fulfill"),
+    ("our", "or"),
+    ("isation", "ization"),
+    ("ise", "ize"),
+    ("ising", "izing"),
+    ("ised", "ized"),
+    ("yse", "yze"),
+    ("ysed", "yzed"),
+    ("ysing", "yzing"),
+    ("tre", "ter"),
+    ("ence", "ense"),
+    ("lled", "led"),
+    ("lling", "ling"),
+    ("ller", "ler"),
+    ("ogue", "og"),
+    ("grey", "gray"),
+    ("programme", "program"),
+    ("aluminium", "aluminum"),
+    ("ae", "e"),
+    ("oe", "e"),
+    ("judgement", "judgment"),
+    ("ageing", "aging"),
+    ("cheque", "check"),
+    ("tyre", "tire"),
+    ("mould", "mold"),
+    ("plough", "plow"),
+    ("sceptic", "skeptic"),
+    ("enrol", "enroll"),
+    ("fulfil", "fulfill"),
 ];
 
 fn counterpart(dict: &FstDictionary, w: &str, uk: bool) -> Option<String> {
@@ -132,7 +168,9 @@ fn dialect_of(t: &Text, dict: &FstDictionary, a: usize, b: usize, w: &str, out: 
     if t.in_quote(a, b) {
         return;
     }
-    let Some(m) = dict.get_word_metadata_str(w) else { return };
+    let Some(m) = dict.get_word_metadata_str(w) else {
+        return;
+    };
     let us = m.dialects.is_dialect_enabled(Dialect::American);
     let gb = m.dialects.is_dialect_enabled(Dialect::British);
     if us == gb {
@@ -142,6 +180,12 @@ fn dialect_of(t: &Text, dict: &FstDictionary, a: usize, b: usize, w: &str, out: 
     // Only words with a known counterpart count: a word used in one country only (a place, an
     // institution) is not a spelling choice.
     if let Some(c) = counterpart(dict, w, uk) {
-        out.push(DialectWord { start: a, end: a + w.chars().count().min(b - a), word: w.to_string(), uk, counterpart: Some(c) });
+        out.push(DialectWord {
+            start: a,
+            end: a + w.chars().count().min(b - a),
+            word: w.to_string(),
+            uk,
+            counterpart: Some(c),
+        });
     }
 }

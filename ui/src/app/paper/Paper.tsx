@@ -30,10 +30,13 @@ import { ComparePanel } from "./ComparePanel.tsx";
 import { FigurePicker } from "./FigurePicker.tsx";
 import { TitlePageDialog } from "./TitlePageDialog.tsx";
 import type { DocumentSettings } from "../../contracts/DocumentSettings";
+import type { WritingApi } from "../../data/writing.ts";
+import { WritingMarks } from "../writing/writingText.ts";
+import { WritingPanel, useWritingCheck } from "../writing/WritingPanel.tsx";
 import "./paper.css";
 import "./review.css";
 
-type Panel = "history" | "versions" | "comments" | "compare";
+type Panel = "history" | "versions" | "comments" | "compare" | "writing";
 let lastPanel: Panel | null = "history";
 
 export interface PaperProps {
@@ -42,6 +45,8 @@ export interface PaperProps {
   evidence: EvidenceView[];
   claims: ClaimView[];
   onProblem: (e: unknown) => void;
+  /** Folio's writing check (desktop); absent in the browser preview. */
+  writing?: WritingApi | null | undefined;
 }
 
 /** Editor extensions: the core's contract and nothing else (no code, strike, links or rules). */
@@ -54,11 +59,11 @@ export function paperExtensions() {
     TableKit.configure({ table: { resizable: false } }),
     Placeholder.configure({ placeholder: "Start writing…" }),
     SegmentIds, OriginTracker, Citation, Footnote, PageBreak, FindHighlight,
-    FigureImage, Caption, CommentMarks,
+    FigureImage, Caption, CommentMarks, WritingMarks,
   ];
 }
 
-export function Paper({ api, projectId, evidence, claims, onProblem }: PaperProps) {
+export function Paper({ api, projectId, evidence, claims, onProblem, writing }: PaperProps) {
   const [docs, setDocs] = useState<DocumentSummary[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [view, setView] = useState<DocumentView | null>(null);
@@ -147,7 +152,7 @@ export function Paper({ api, projectId, evidence, claims, onProblem }: PaperProp
         <div className="fo-empty"><p>No paper yet. <button className="fo-primary" onClick={() => void create()}>Start a paper</button></p></div>
       ) : !view ? <div className="fo-empty"><p>Opening…</p></div> : (
         <PaperEditor key={`${view.summary.id}:${view.summary.revision}`}
-          api={api} projectId={projectId} view={view} evidence={evidence} claims={claims}
+          api={api} projectId={projectId} view={view} evidence={evidence} claims={claims} writing={writing}
           onSaved={saved} onProblem={onProblem} flushRef={flushRef}
           onReplaced={(v) => { saved(v.summary); setView(v); }} />
       )}
@@ -155,8 +160,8 @@ export function Paper({ api, projectId, evidence, claims, onProblem }: PaperProp
   );
 }
 
-function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProblem, flushRef, onReplaced }: {
-  api: DocumentsApi; projectId: string; view: DocumentView; evidence: EvidenceView[]; claims: ClaimView[];
+function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProblem, flushRef, onReplaced, writing }: {
+  api: DocumentsApi; projectId: string; view: DocumentView; evidence: EvidenceView[]; claims: ClaimView[]; writing?: WritingApi | null | undefined;
   onSaved: (s: DocumentSummary) => void; onProblem: (e: unknown) => void;
   flushRef: React.MutableRefObject<() => Promise<void>>; onReplaced: (v: DocumentView) => void;
 }) {
@@ -206,6 +211,7 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
     },
   });
   editorRef.current = editor;
+  const check = useWritingCheck(editor, writing, projectId, view.summary.id, useCallback(() => setPanel("writing"), []));
 
   // While this paper is open, the Assistant panel may put an accepted suggestion into it — only
   // when the student clicks "Insert into paper" there.
@@ -298,7 +304,7 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
     <div className="fo-paper-main">
       <Toolbar editor={editor} onFind={() => setFinding((f) => !f)} onCite={() => setCiting((c) => !c)} onNote={() => setNoting((n) => !n)}
         onComment={startComment} onFigure={() => setPlacing((p) => !p)} onTitlePage={() => setTitlePage(true)}
-        panel={panel} setPanel={setPanel} />
+        panel={panel} setPanel={setPanel} writing={!!writing} />
       {notice ? <div className="fo-findbar" role="status"><span>{notice}</span><button className="fo-link" onClick={() => setNotice(null)}>Close</button></div> : null}
       {commenting ? <CommentBar quote={commenting.quote} onSubmit={(t) => void addComment(t)} onCancel={() => setCommenting(null)} /> : null}
       {placing ? <FigurePicker api={api} editor={editor} evidence={evidence} style={settings.style} onDone={() => setPlacing(false)} onProblem={onProblem} /> : null}
@@ -313,6 +319,7 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
         {panel === "history" ? <PassageHistory api={api} documentId={view.summary.id} segment={segment} revision={revision} /> : null}
         {panel === "versions" ? <Versions api={api} documentId={view.summary.id} revision={revision} onRestore={restore} /> : null}
         {panel === "comments" ? <CommentsPanel api={api} projectId={projectId} documentId={view.summary.id} editor={editor} refresh={revision * 1000 + commentsKey} onProblem={onProblem} /> : null}
+        {panel === "writing" && writing ? <WritingPanel editor={editor} api={writing} check={check} projectId={projectId} documentId={view.summary.id} segment={segment} onProblem={onProblem} /> : null}
         {panel === "compare" ? <ComparePanel api={api} documentId={view.summary.id} revision={revision} onRestorePassage={restorePassage} /> : null}
       </div>
       <div className="fo-paper-status">
@@ -333,10 +340,10 @@ export function citationLabel(a: CitationAttrs, evidence: EvidenceView[], claims
   return a.sourceIds.length ? "source" : "cite";
 }
 
-function Toolbar({ editor, onFind, onCite, onNote, onComment, onFigure, onTitlePage, panel, setPanel }: {
+function Toolbar({ editor, onFind, onCite, onNote, onComment, onFigure, onTitlePage, panel, setPanel, writing }: {
   editor: Editor; onFind: () => void; onCite: () => void; onNote: () => void;
   onComment: () => void; onFigure: () => void; onTitlePage: () => void;
-  panel: Panel | null; setPanel: (p: Panel | null) => void;
+  panel: Panel | null; setPanel: (p: Panel | null) => void; writing?: boolean;
 }) {
   const s = useEditorState({
     editor,
@@ -389,6 +396,7 @@ function Toolbar({ editor, onFind, onCite, onNote, onComment, onFigure, onTitleP
       {btn("Redo", undefined, () => editor.chain().focus().redo().run(), "Redo", !s.redo)}
       {btn("Find", undefined, onFind, "Find")}
       <span className="fo-grow" />
+      {writing ? btn("Writing check: spelling, grammar, style and evidence", panel === "writing", () => setPanel(panel === "writing" ? null : "writing"), "Writing") : null}
       {btn("Passage history", panel === "history", () => setPanel(panel === "history" ? null : "history"), "History")}
       {btn("Versions", panel === "versions", () => setPanel(panel === "versions" ? null : "versions"), "Versions")}
       {btn("Comments", panel === "comments", () => setPanel(panel === "comments" ? null : "comments"), "Comments")}
@@ -502,6 +510,7 @@ export function originWords(o: ChangeOrigin): string {
       return host ? `Pasted from outside Folio (${host})` : "Pasted from outside Folio";
     }
     case "ai_inserted": return "Inserted from an assistant suggestion you accepted";
+    case "writing_check": return "A writing-check suggestion you applied (Folio's checker, not AI)";
     case "restored": return `Restored from version ${o.from_revision}`;
   }
 }

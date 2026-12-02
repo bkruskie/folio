@@ -2549,6 +2549,7 @@ dependencies = [
  "hex",
  "inference",
  "obs",
+ "prose",
  "runtime",
  "rusqlite",
  "serde",

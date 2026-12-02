@@ -16,6 +16,7 @@ import { assistantFrom, type AssistantApi } from "./data/assistant.ts";
 import { visionFrom, type VisionApi } from "./data/vision.ts";
 import { mapsFrom, type MapsApi } from "./data/maps.ts";
 import { annotationsFrom, type AnnotationsApi } from "./data/annotations.ts";
+import { writingFrom, type WritingApi } from "./data/writing.ts";
 import { watchStateMotion } from "./motion/watch.ts";
 import { startAppearance } from "./app/appearance.ts";
 
@@ -38,6 +39,7 @@ let assistant: AssistantApi | null = null;
 let vision: VisionApi | null = null;
 let maps: MapsApi | null = null;
 let annotations: AnnotationsApi | null = null;
+let writing: WritingApi | null = null;
 if (core.kind === "connected") {
   const { tauriTransport } = await import("./data/tauri.ts");
   settings = settingsFrom(tauriTransport);
@@ -53,6 +55,7 @@ if (core.kind === "connected") {
   vision = visionFrom(tauriTransport);
   maps = mapsFrom(tauriTransport);
   annotations = annotationsFrom(tauriTransport);
+  writing = writingFrom(tauriTransport);
 }
 
 watchStateMotion(document.body);
@@ -61,7 +64,7 @@ void startAppearance(settings);
 createRoot(root).render(
   <StrictMode>
     {projects?.kind === "core"
-      ? <App projects={projects} sources={sources} research={research} provenance={provenance} capture={capture} packages={packages} documents={documents} citations={citations} assistant={assistant} vision={vision} maps={maps} annotations={annotations} />
+      ? <App projects={projects} sources={sources} research={research} provenance={provenance} capture={capture} packages={packages} documents={documents} citations={citations} assistant={assistant} vision={vision} maps={maps} annotations={annotations} writing={writing} />
       : <App unavailable={core.kind === "unavailable" ? core.reason : "The Folio core is not connected."} />}
   </StrictMode>,
 );

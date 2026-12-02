@@ -136,6 +136,10 @@ export interface Queries {
   // Source details: what a file says about its source, and a reference previewed as typed.
   "source.detect": import("../contracts/FileDetection").FileDetection;
   "reference.preview": import("../contracts/ReferencePreview").ReferencePreview;
+  // The writing checker: a paper's settings, Folio's rules and the writing summary.
+  "writing.settings": import("../contracts/WritingSettingsView").WritingSettingsView;
+  "writing.rules": import("../contracts/WritingRuleInfo").WritingRuleInfo[];
+  "writing.summary": import("../contracts/WritingSummary").WritingSummary;
 }
 
 /** Queries that take arguments. */
@@ -173,6 +177,8 @@ export interface QueryArgs {
   "maps.timeline": { writing_limit?: number };
   "annotations.list": { asset_id: string };
   "source.detect": { asset_id: string };
+  "writing.settings": { document_id: string };
+  "writing.rules": { document_id: string };
   "reference.preview": { style: CitationStyle; kind: import("../contracts/SourceKind").SourceKind; fields: import("../contracts/SourceFields").SourceFields };
 }
 type ArgsFor<Q extends keyof Queries> = Q extends keyof QueryArgs ? [args: QueryArgs[Q]] : [];
@@ -245,6 +251,8 @@ export interface CoreTransport {
   onAssistantDelta?(cb: (d: import("../contracts/AssistDelta").AssistDelta) => void): Subscription;
   /** Test a role's model off the window's thread (desktop). */
   testModelRole?(role: "writing" | "reasoning" | "vision" | "embeddings"): Promise<import("../contracts/ModelTestReport").ModelTestReport>;
+  /** Check the paper's writing off the window's thread (desktop): Folio's deterministic checker. */
+  writingCheck?(request: import("../contracts/WritingCheckRequest").WritingCheckRequest): Promise<import("../contracts/WritingReport").WritingReport>;
   /** Core events (at-least-once, per-stream sequence). Call the result to unsubscribe. */
   subscribe?(onDelivery: (d: EventDelivery) => void): Subscription;
 }
