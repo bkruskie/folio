@@ -54,6 +54,7 @@ Windows and macOS have not been run yet for Folio (Blueprint's Windows CI histor
 
 ## Not done yet (in order)
 
+0. Grow Folio's own grammar rules so the writing checker no longer needs harper-core (owner, 2026-12-02); harper's zip 8.6 advisories are accepted as unreachable in `deny.toml` until then.
 1. Real-model runs: the assistant against a real GGUF, Ollama and LM Studio, and a real embedding model; Glass Screen with a real vision model and projector; streaming in the real window.
 2. Instructor viewer (PDF report exists first); signed releases; macOS model server build.
 3. Performance baseline, larger-project tests, and a full offline verification pass.
