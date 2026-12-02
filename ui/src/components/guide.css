@@ -1,0 +1,62 @@
+/* Guidance and consistency pieces (guide.tsx). Folio tokens only; no transitions or animations
+   (motion goes through src/motion). Forced-colors mode keeps borders so nothing relies on tint. */
+
+/* Badges: icon + word. */
+.fo-badge { display: inline-flex; align-items: center; gap: 4px; vertical-align: baseline; }
+.fo-badge > svg { flex: none; }
+
+/* Icon buttons, with a tooltip on hover and on keyboard focus. */
+.fo-iconbtn {
+  position: relative; display: inline-flex; align-items: center; justify-content: center; gap: var(--fo-space-2);
+  min-width: 26px; min-height: 26px; padding: 2px 6px; border: 1px solid transparent; border-radius: var(--fo-radius-md);
+  background: none; color: var(--fo-ink-soft); font: inherit;
+}
+.fo-iconbtn:hover { background: var(--fo-sunken); color: var(--fo-ink); }
+.fo-iconbtn[aria-pressed="true"] { background: var(--fo-info-bg); color: var(--fo-info); border-color: var(--fo-accent); }
+.fo-iconbtn:disabled { opacity: .55; cursor: not-allowed; }
+.fo-iconbtn--label { padding: 3px 8px; }
+[data-tip]:is(:hover, :focus-visible)::after {
+  content: attr(data-tip); position: absolute; top: calc(100% + 6px); left: 50%; translate: -50% 0; z-index: 60;
+  white-space: nowrap; pointer-events: none; padding: 3px 8px; border-radius: var(--fo-radius-sm);
+  background: var(--fo-inverse-bg); color: var(--fo-inverse-ink); font: 500 var(--fo-type-body-sm-size)/1.3 var(--fo-font-ui);
+  box-shadow: var(--fo-elev-popover);
+}
+.fo-top [data-tip]:is(:hover, :focus-visible)::after { left: auto; right: 0; translate: none; }
+
+/* Panel headers. */
+.fo-panelhead { display: flex; align-items: center; gap: var(--fo-space-3); padding: var(--fo-space-3) var(--fo-space-3) var(--fo-space-2); }
+.fo-panelhead-icon { color: var(--fo-muted); flex: none; }
+.fo-panelhead-title { margin: 0; font-size: var(--fo-type-label-size); line-height: var(--fo-type-label-line); font-weight: 600; letter-spacing: .07em; text-transform: uppercase; color: var(--fo-ink-soft); }
+
+/* Empty states. */
+.fo-emptystate { display: flex; flex-direction: column; align-items: flex-start; gap: var(--fo-space-3); padding: var(--fo-space-4) var(--fo-space-3); color: var(--fo-ink-soft); text-align: left; }
+.fo-emptystate-icon { color: var(--fo-muted); }
+.fo-emptystate-title { margin: 0; font-weight: 600; color: var(--fo-ink); }
+.fo-emptystate-text { font-size: var(--fo-type-body-sm-size); line-height: var(--fo-type-body-sm-line); }
+.fo-emptystate-text p { margin: 0 0 var(--fo-space-2); }
+.fo-emptystate-action { display: inline-flex; align-items: center; gap: var(--fo-space-2); }
+.fo-empty .fo-emptystate { align-items: center; text-align: center; max-width: 460px; }
+
+/* "Why?" help. */
+.fo-help { position: relative; display: inline-flex; }
+.fo-help-btn { display: inline-flex; align-items: center; gap: 3px; background: none; border: 0; padding: 1px 4px; border-radius: var(--fo-radius-sm); color: var(--fo-accent); font-size: var(--fo-type-body-sm-size); text-transform: none; letter-spacing: 0; font-weight: 500; }
+.fo-help-btn:hover { background: var(--fo-accent-tint); }
+.fo-help-box {
+  position: absolute; top: calc(100% + 4px); left: 0; z-index: 40; width: min(340px, 80vw); box-sizing: border-box;
+  padding: var(--fo-space-4); background: var(--fo-panel); color: var(--fo-ink); border: 1px solid var(--fo-line-strong);
+  border-radius: var(--fo-radius-lg); box-shadow: var(--fo-elev-popover);
+  font: 400 var(--fo-type-body-size)/var(--fo-type-body-line) var(--fo-font-ui); text-transform: none; letter-spacing: 0; text-align: left;
+}
+.fo-right .fo-help-box, .fo-help-box[data-align="end"] { left: auto; right: 0; }
+.fo-help-head { display: flex; align-items: center; justify-content: space-between; gap: var(--fo-space-3); margin-bottom: var(--fo-space-2); }
+.fo-help-box p { margin: 0 0 var(--fo-space-3); }
+.fo-help-box dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: var(--fo-space-2) var(--fo-space-4); font-size: var(--fo-type-body-sm-size); }
+.fo-help-box dt { font-weight: 600; }
+.fo-help-box dd { margin: 0; color: var(--fo-ink-soft); }
+
+.fo-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+@media (forced-colors: active) {
+  .fo-tag, .fo-badge, .fo-iconbtn, .fo-help-box { border: 1px solid CanvasText; }
+  [data-tip]:is(:hover, :focus-visible)::after { border: 1px solid CanvasText; }
+}

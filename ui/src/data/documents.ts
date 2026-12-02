@@ -27,6 +27,8 @@ export interface DocumentsApi {
   create(projectId: string, name: string): Promise<DocumentView>;
   rename(projectId: string, d: DocumentSummary, name: string): Promise<DocumentView>;
   archive(projectId: string, d: DocumentSummary): Promise<DocumentView>;
+  /** Bring an archived paper back to the list (archiving is never a deletion). */
+  unarchive?(projectId: string, d: DocumentSummary): Promise<DocumentView>;
   setSettings(projectId: string, d: DocumentSummary, settings: DocumentSettings): Promise<DocumentView>;
   /** Save the whole body, based on revision `d.revision`, with the origins the editor saw. */
   save(projectId: string, d: DocumentSummary, body: unknown, origins: SegmentOriginReport[]): Promise<DocumentView>;
@@ -83,6 +85,7 @@ export function documentsFrom(t: CoreTransport): DocumentsApi {
     create: (p, name) => run("document.create", p, { name }),
     rename: (p, d, name) => run("document.rename", p, { name }, on(d)),
     archive: (p, d) => run("document.archive", p, {}, on(d)),
+    unarchive: (p, d) => run("document.unarchive", p, {}, on(d)),
     setSettings: (p, d, settings) => run("document.settings.set", p, { settings }, on(d)),
     save: (p, d, body, origins) => run("document.save", p, { body, origins }, on(d)),
     restore: (p, d, revision) => run("document.restore", p, { revision }, on(d)),

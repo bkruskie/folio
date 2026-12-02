@@ -43,7 +43,8 @@ export function TitlePageDialog({ settings, onSave, onClose }: {
   };
   return (
     <div className="fo-dialog-backdrop" onKeyDown={(e) => { if (e.key === "Escape") onClose(); }}>
-      <form className="fo-dialog" role="dialog" aria-modal="true" aria-labelledby="fo-titlepage-h"
+      <div role="dialog" aria-modal="true" aria-labelledby="fo-titlepage-h">
+      <form className="fo-dialog"
         onSubmit={(e) => { e.preventDefault(); void save(); }}>
         <h2 id="fo-titlepage-h">Title page and style</h2>
         <p className="fo-muted">What you leave empty stays empty in the paper and its exports.</p>
@@ -69,6 +70,7 @@ export function TitlePageDialog({ settings, onSave, onClose }: {
           <button type="submit" className="fo-primary" disabled={saving}>{saving ? "Saving…" : "Save"}</button>
         </div>
       </form>
+      </div>
     </div>
   );
 }

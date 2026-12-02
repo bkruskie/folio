@@ -5,6 +5,7 @@
 // score. Meaning-level matches come from the embedding model and are shown apart, labelled.
 // Folio never rewrites the paper: the fixes are the student's to make.
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { Why } from "./Guide.tsx";
 import type { DocumentSummary } from "../contracts/DocumentSummary";
 import type { MarkedPiece } from "../contracts/MarkedPiece";
 import type { MatchJudgement } from "../contracts/MatchJudgement";
@@ -203,6 +204,7 @@ export function Originality({ api, projectId, paperBody, onClose, onOpenSection,
     <section className="fo-or" aria-labelledby="fo-or-title">
       <div className="fo-or-top">
         <h2 id="fo-or-title">Originality check</h2>
+        <Why concept="originality" />
         {papers.length > 1 ? (
           <label>Paper{" "}
             <select value={doc ?? ""} onChange={(e) => setDoc(e.target.value)}>

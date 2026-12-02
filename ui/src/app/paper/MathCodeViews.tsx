@@ -44,7 +44,10 @@ export function MathBlockView({ node, editor, getPos, selected }: NodeViewProps)
   };
   return (
     <NodeViewWrapper className={`fo-math-block${selected ? " is-selected" : ""}`} data-math-block="">
-      <div className="fo-math-body" onDoubleClick={edit} title={r.error ? `Cannot be drawn: ${r.error}` : "Double-click to edit"}
+      {/* Focusable, so a wide equation can be scrolled and edited from the keyboard (Enter). */}
+      <div className="fo-math-body" onDoubleClick={edit} title={r.error ? `Cannot be drawn: ${r.error}` : "Double-click or press Enter to edit"}
+        tabIndex={0} role="group" aria-label={`Equation${number ? ` ${number}` : ""}: press Enter to edit`}
+        onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); edit(); } }}
         dangerouslySetInnerHTML={{ __html: r.html }} />
       <span className="fo-math-number" aria-label={number ? `Equation ${number}` : "Unnumbered equation"}>{number ?? ""}</span>
       {node.attrs.label ? <span className="fo-math-label">{node.attrs.label as string}</span> : null}
@@ -83,7 +86,8 @@ export function EquationEditor({ initial, existing, onSave, onClose }: {
   const labelOk = !d.label || /^[A-Za-z0-9:_.-]{1,64}$/.test(d.label);
   return (
     <div className="fo-dialog-backdrop" onKeyDown={(e) => { if (e.key === "Escape") onClose(); }}>
-      <form className="fo-dialog fo-eq-dialog" role="dialog" aria-modal="true" aria-labelledby="fo-eq-h"
+      <div role="dialog" aria-modal="true" aria-labelledby="fo-eq-h">
+      <form className="fo-dialog fo-eq-dialog"
         onSubmit={(e) => { e.preventDefault(); if (labelOk && d.latex.trim()) onSave({ ...d, latex: d.latex.trim(), label: d.label.trim() }); }}>
         <h2 id="fo-eq-h">{existing ? "Edit equation" : "Insert equation"}</h2>
         {!existing ? (
@@ -107,7 +111,7 @@ export function EquationEditor({ initial, existing, onSave, onClose }: {
             </div>
           ))}
         </div>
-        <div className="fo-eq-preview" aria-label="Preview" dangerouslySetInnerHTML={{ __html: preview.html }} />
+        <div className="fo-eq-preview" role="group" aria-label="Preview" dangerouslySetInnerHTML={{ __html: preview.html }} />
         {preview.error ? <p className="fo-math-problem" role="alert">Cannot be drawn: {preview.error}</p> : null}
         <p className="fo-muted" role="status">
           {check == null ? "Exports are checked in the desktop app." : check.ok ? "Word, PDF and web exports: ready." : `Exports will print this as LaTeX source: ${check.problem}`}
@@ -125,6 +129,7 @@ export function EquationEditor({ initial, existing, onSave, onClose }: {
           <button type="submit" className="fo-primary" disabled={!d.latex.trim() || !labelOk}>{existing ? "Save" : "Insert"}</button>
         </div>
       </form>
+      </div>
     </div>
   );
 }
@@ -281,7 +286,7 @@ function OutputBody({ run, o }: { run: RunView; o: OutputView }) {
       </tbody></table>
     );
   }
-  return <pre className="fo-computed-text">{o.text}</pre>;
+  return <pre className="fo-computed-text" tabIndex={0}>{o.text}</pre>;
 }
 
 export function RunPanel({ run, stale, onInsert }: { run: RunView; stale: boolean; onInsert: (o: OutputView) => void }) {
@@ -304,15 +309,15 @@ export function RunPanel({ run, stale, onInsert }: { run: RunView; stale: boolea
           {(run.messages ?? []).map((m, i) => (
             <li key={i} className={`fo-lean-${m.severity}`}>
               <span>{m.line != null ? `Line ${m.line}:${(m.column ?? 0) + 1} ` : ""}{m.severity}</span>
-              <pre>{m.goals ? m.text.split("\n")[0] : m.text}</pre>
-              {m.goals ? <pre className="fo-lean-goals" aria-label="Goals">{m.goals}</pre> : null}
+              <pre tabIndex={0}>{m.goals ? m.text.split("\n")[0] : m.text}</pre>
+              {m.goals ? <pre className="fo-lean-goals" tabIndex={0} role="group" aria-label="Goals">{m.goals}</pre> : null}
             </li>
           ))}
           {!run.messages?.length ? <li className="fo-muted">Lean reported no messages.</li> : null}
         </ol>
       ) : (
         <>
-          {run.stderr.trim() ? <pre className="fo-run-stderr" aria-label="Errors and warnings">{run.stderr.slice(-4000)}</pre> : null}
+          {run.stderr.trim() ? <pre className="fo-run-stderr" tabIndex={0} role="group" aria-label="Errors and warnings">{run.stderr.slice(-4000)}</pre> : null}
           {run.outputs.map((o) => (
             <div key={o.idx} className="fo-run-output">
               <div className="fo-run-output-head">

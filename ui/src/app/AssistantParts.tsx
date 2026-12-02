@@ -20,7 +20,7 @@ export function Arriving({ raw, streams, onStop }: { raw: string; streams: boole
         <span className="fo-grow" />
         <button type="button" className="fo-secondary" onClick={onStop}>Stop</button>
       </div>
-      {raw ? <pre className="fo-raw" data-testid="arriving">{readable || raw}</pre> : null}
+      {raw ? <pre className="fo-raw" data-testid="arriving" tabIndex={0}>{readable || raw}</pre> : null}
     </div>
   );
 }

@@ -2,6 +2,7 @@
 // tucked away so they are there when needed and out of the way otherwise. Each item is a
 // plain button; the menu closes after a choice or on Escape.
 import { useEffect, useId, useRef, useState } from "react";
+import { Ellipsis } from "lucide-react";
 import "./moremenu.css";
 
 export interface MoreItem {
@@ -26,7 +27,7 @@ export function MoreMenu({ label, items }: { label: string; items: MoreItem[] })
   return (
     <span className="fo-more" ref={root} onKeyDown={(e) => { if (e.key === "Escape") setOpen(false); }}>
       <button type="button" className="fo-more-button" aria-label={label} aria-expanded={open} aria-controls={id}
-        onClick={() => { if (!open && root.current) setToRight(noRoomLeft(root.current)); setOpen((v) => !v); }}>⋯</button>
+        data-tip={label} onClick={() => { if (!open && root.current) setToRight(noRoomLeft(root.current)); setOpen((v) => !v); }}><Ellipsis size={15} aria-hidden="true" /></button>
       {open ? (
         <span className={toRight ? "fo-more-list fo-more-list-right" : "fo-more-list"} id={id} role="group" aria-label={label}>
           {items.map((it) => (

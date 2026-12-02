@@ -6,6 +6,7 @@
 .fo-center-tabs button, .fo-tab { background: none; border: 0; border-bottom: 2px solid transparent; padding: 6px 12px; color: var(--fo-ink); }
 .fo-center-tabs button[aria-selected="true"], .fo-tab[aria-selected="true"] { border-bottom-color: var(--fo-accent); font-weight: 600; }
 .fo-tabs { display: flex; align-items: center; gap: 4px; padding: 4px 12px; background: var(--fo-chrome); border-bottom: 1px solid var(--fo-line); flex-wrap: wrap; }
+.fo-tabs-list { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .fo-tab-new { color: var(--fo-accent); }
 .fo-tab-rename { font: inherit; padding: 4px 8px; border: 1px solid var(--fo-accent); border-radius: var(--fo-radius-md); }
 .fo-tabs .fo-link { margin-left: 10px; }

@@ -36,9 +36,9 @@
 .fo-ruler-tab { position: absolute; left: var(--at); bottom: 2px; width: 7px; height: 7px; border-left: 2px solid var(--fo-ink); border-bottom: 2px solid var(--fo-ink); cursor: pointer; }
 
 /* Print layout: the page as set up (width, margins, columns), zoomed. Web layout: full width. */
-.fo-sheet-doc.fo-print-layout { max-width: none; width: var(--fo-page-w); padding: var(--fo-page-mt) var(--fo-page-mr) var(--fo-page-mt) var(--fo-page-ml); zoom: var(--fo-zoom, 1); }
+.fo-sheet-doc.fo-print-layout { max-width: none; width: var(--fo-page-w); padding: var(--fo-page-mt) var(--fo-page-mr) var(--fo-page-mt) var(--fo-page-ml); zoom: calc(var(--fo-zoom, 1) * var(--fo-paper-scale, 1)); }
 .fo-sheet-doc.fo-print-layout .fo-prose { column-count: var(--fo-page-cols, 1); column-gap: 36pt; }
-.fo-sheet-doc.fo-web-layout { max-width: none; width: auto; min-height: 0; margin: 0 24px; padding: 24px 32px; box-shadow: none; zoom: var(--fo-zoom, 1); }
+.fo-sheet-doc.fo-web-layout { max-width: none; width: auto; min-height: 0; margin: 0 24px; padding: 24px 32px; box-shadow: none; zoom: calc(var(--fo-zoom, 1) * var(--fo-paper-scale, 1)); }
 .fo-prose h4, .fo-prose h5, .fo-prose h6 { margin: 0; }
 .fo-prose mark.fo-hl { color: inherit; }
 .fo-prose hr { border: 0; border-top: 1px solid var(--fo-rule); margin: 8px 0; }

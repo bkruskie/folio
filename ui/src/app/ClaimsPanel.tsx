@@ -7,6 +7,9 @@
 // both ends named, so its direction is never left to a picture. The assistant's proposed links
 // count for nothing until the student accepts them; rejecting one needs a reason.
 import { useState } from "react";
+import { MessageSquareQuote } from "lucide-react";
+import { Badge, PanelHeader } from "../components/guide.tsx";
+import { Why } from "./Guide.tsx";
 import type { ClaimKind } from "../contracts/ClaimKind";
 import type { ClaimLinkView } from "../contracts/ClaimLinkView";
 import type { ClaimRelation } from "../contracts/ClaimRelation";
@@ -77,7 +80,8 @@ export function ClaimsPanel({ claims, evidence, onCreate, api, projectId, onProb
   } : null;
   return (
     <section className="fo-claims" aria-label="Claims">
-      <div className="fo-label">Claims</div>
+      <PanelHeader icon={MessageSquareQuote} title="Claims" level={3} help={<Why concept="claims" />} />
+      {live.length === 0 ? <p className="fo-muted fo-claims-empty">No claims yet. A claim is a statement your paper makes; write one below, say what kind it is and what evidence it rests on.</p> : null}
       <ul className="fo-evidence">
         {live.map((c) => (
           <ClaimItem key={c.id} c={c} claims={claims} evidence={evidence} act={act} />
@@ -127,12 +131,12 @@ function ClaimItem({ c, claims, evidence, act }: { c: ClaimView; claims: ClaimVi
     <li id={`fo-claim-${c.id}`} tabIndex={-1} className="fo-ev">
       <div className="fo-ev-words">{c.text}</div>
       <div className="fo-ev-meta">
-        <span className="fo-tag" data-tone="info">{claimLabel(c.kind)}</span>
-        {c.kind_basis === "suggested" ? <span className="fo-tag" data-tone="warn">Kind suggested, not confirmed</span> : null}
-        {c.suggested_kind ? <span className="fo-tag">Assistant suggests: {claimLabel(c.suggested_kind)}</span> : null}
-        {c.kind === "quotation" && c.standing.found_word_for_word > 0 ? <span className="fo-tag" data-tone="ok">Found word for word</span> : null}
-        {c.standing.contested ? <span className="fo-tag" data-tone="danger">Contested</span> : null}
-        {c.standing.tentative ? <span className="fo-tag" data-tone="warn">Tentative</span> : null}
+        <Badge kind={c.kind_basis === "suggested" ? "info" : "declared"}>{claimLabel(c.kind)}</Badge>
+        {c.kind_basis === "suggested" ? <Badge kind="suggested">Kind suggested, not confirmed</Badge> : null}
+        {c.suggested_kind ? <Badge kind="ai">Assistant suggests: {claimLabel(c.suggested_kind)}</Badge> : null}
+        {c.kind === "quotation" && c.standing.found_word_for_word > 0 ? <Badge kind="found">Found word for word</Badge> : null}
+        {c.standing.contested ? <Badge kind="contested">Contested</Badge> : null}
+        {c.standing.tentative ? <Badge kind="warn">Tentative</Badge> : null}
       </div>
       <div className="fo-muted">
         {c.standing.evidence === 0 ? "Rests on no evidence" : `Rests on ${c.standing.evidence} evidence from ${c.standing.sources} ${c.standing.sources === 1 ? "source" : "sources"}`}

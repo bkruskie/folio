@@ -6,12 +6,13 @@
 // (prefers-color-scheme) and follows it live. With no core (browser preview) nothing is saved and
 // the window follows the OS.
 import type { AppearanceSettings } from "../contracts/AppearanceSettings";
+import type { MotionPreference } from "../contracts/MotionPreference";
 import type { ThemePreference } from "../contracts/ThemePreference";
 import type { SettingsSource, Subscription } from "../data/settings.ts";
 import { failureText } from "../data/transport.ts";
 import { motion } from "../motion/manager.ts";
 
-export type { ThemePreference };
+export type { MotionPreference, ThemePreference };
 
 export interface AppearanceState {
   /** The saved settings, once read from the core; null before that or with no core. */
@@ -89,6 +90,18 @@ export async function chooseTheme(theme: ThemePreference): Promise<void> {
   } catch (e) {
     await reload();
     set({ problem: `The theme was not saved: ${message(e)}` });
+  }
+}
+
+/** Save a new motion level through the core (Settings › Accessibility). */
+export async function chooseMotion(level: MotionPreference): Promise<void> {
+  if (!source || !state.saved) return;
+  const { theme, revision } = state.saved;
+  try {
+    adopt(await source.save({ theme, motion: level }, revision));
+  } catch (e) {
+    await reload();
+    set({ problem: `The motion setting was not saved: ${message(e)}` });
   }
 }
 

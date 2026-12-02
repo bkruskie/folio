@@ -6,6 +6,7 @@
 // in words; and the reference is previewed live, as typed, by the same engine as the reference
 // list. Saving goes through `source.create` / `source.update`; checking through `source.verify`.
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { Badge, type BadgeKind } from "../components/guide.tsx";
 import type { AssetSummary } from "../contracts/AssetSummary";
 import type { Author } from "../contracts/Author";
 import type { CitationStyle } from "../contracts/CitationStyle";
@@ -84,6 +85,7 @@ const HINT: Partial<Record<FieldName, string>> = {
   url: "https://…", retrieved: "YYYY-MM-DD",
 };
 
+const ORIGIN_BADGE: Record<FieldOrigin, BadgeKind> = { file: "fromFile", fetched: "fromFile", typed: "typed", assistant: "ai" };
 const ORIGIN_WORD: Record<FieldOrigin, string> = {
   file: "From the file", fetched: "Fetched online", typed: "Typed by you", assistant: "Suggested by the assistant",
 };
@@ -272,10 +274,10 @@ export function SourceDetails({ api, projectId, asset, style: initialStyle, onCl
     if (saved && now === before && state) {
       return (
         <span className="fo-sd-status">
-          <span className="fo-tag" data-tone={state.origin === "typed" ? undefined : "info"}>{ORIGIN_WORD[state.origin]}</span>
+          <Badge kind={ORIGIN_BADGE[state.origin]}>{ORIGIN_WORD[state.origin]}</Badge>
           {state.verified
-            ? <span className="fo-tag" data-tone="ok">Verified by you</span>
-            : <><span className="fo-tag" data-tone="warn">Not verified</span> <button type="button" className="fo-link" disabled={busy}
+            ? <Badge kind="verified">Verified by you</Badge>
+            : <><Badge kind="unverified">Not verified</Badge> <button type="button" className="fo-link" disabled={busy}
                 aria-label={`Mark ${fieldLabel(kind, f).toLowerCase()} verified`} onClick={() => void verify(f, true)}>Mark verified</button></>}
           {fieldMenu(f)}
         </span>

@@ -3,6 +3,7 @@
 // Folio's checks fill steps 1–4 and 6; step 5 is the student's alone. An assistant suggestion is
 // shown as a suggestion and never completes it.
 import { useCallback, useEffect, useState } from "react";
+import { Why } from "./Guide.tsx";
 import type { CitationCheck as Check } from "../contracts/CitationCheck";
 import type { CitationStyle } from "../contracts/CitationStyle";
 import type { DocumentSummary } from "../contracts/DocumentSummary";
@@ -160,6 +161,7 @@ export function CitationCheck({ api, projectId, projectName, documentId, onClose
     <section className="fo-cc" aria-labelledby="fo-cc-title">
       <div className="fo-ins-head">
         <h2 id="fo-cc-title">Citation check</h2>
+        <Why concept="citationCheck" />
         <label className="fo-muted" htmlFor="fo-cc-style">Style</label>
         <select id="fo-cc-style" value={style} onChange={(e) => setStyle(e.target.value as CitationStyle)}>
           {STYLES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}

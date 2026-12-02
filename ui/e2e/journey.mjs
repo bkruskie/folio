@@ -58,15 +58,23 @@ const invoke = (cmd, args) => page.evaluate(([c, a]) => window.__TAURI_INTERNALS
 const saved = () => page.locator("[data-save='saved']").waitFor({ timeout: 15000 });
 const step = (s) => console.log("--", s);
 
-// Text contrast as Chrome renders it (axe's color-contrast rule), on every screen shot here.
+// Every screen shot here is checked with axe as Chrome renders it: text contrast (the
+// color-contrast rule) and every WCAG 2.2 A/AA and best-practice rule (names, roles, landmarks,
+// focusable content, headings…). Any finding fails the journey.
 const axeSource = readFileSync(new URL("../node_modules/axe-core/axe.min.js", import.meta.url), "utf8");
 const contrastReport = [];
+const axeReport = [];
 const contrast = async (label) => {
   await page.evaluate(axeSource);
-  const v = await page.evaluate(async () => (await window.axe.run(document, { runOnly: ["color-contrast"] })).violations
-    .flatMap((x) => x.nodes.map((n) => `${n.target.join(" ")}: ${n.any[0]?.message ?? ""}`)));
-  console.log(`contrast ${label}: ${v.length} problems`);
-  contrastReport.push({ label, problems: v });
+  const found = await page.evaluate(async () => {
+    const r = await window.axe.run(document, { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"] } });
+    const words = (x) => x.nodes.map((n) => `${x.id}: ${n.target.join(" ")}: ${(n.any[0] ?? n.all[0] ?? n.none[0])?.message ?? x.help}`);
+    return { contrast: r.violations.filter((x) => x.id === "color-contrast").flatMap(words), other: r.violations.filter((x) => x.id !== "color-contrast").flatMap(words) };
+  });
+  console.log(`axe ${label}: ${found.contrast.length} contrast problems, ${found.other.length} other findings`);
+  for (const f of found.other) console.log("   ", f);
+  contrastReport.push({ label, problems: found.contrast });
+  axeReport.push({ label, problems: found.other });
 };
 
 /** Drag the mouse across exactly these words in the source, the way a person selects them. */
@@ -109,9 +117,15 @@ const pickbar = () => page.getByRole("toolbar", { name: "Save the selected passa
 // ---------------------------------------------------------------------------------------------
 step("project");
 await page.goto(url);
+// The first run: a welcome card in the empty page (not a blocking dialog).
+await page.getByRole("region", { name: "Welcome to Folio" }).waitFor();
+await shot("124-welcome-first-run");
+await contrast("welcome");
 await page.getByLabel("New project").fill("Who Decides? Responsibility in Autonomous Cyber Defense");
 await page.getByRole("button", { name: "Create" }).click();
-await page.getByText("No files yet").waitFor();
+await page.getByText("No sources yet").waitFor();
+await shot("125-new-project-empty-states-and-next-steps");
+await contrast("new project, empty states");
 await page.getByLabel("Theme").selectOption("light");
 
 step("import");
@@ -976,6 +990,72 @@ await page.locator("[aria-label='Figures from this source']").evaluate((e) => e.
 await shot("93-dark-glass-screen");
 await contrast("dark glass screen");
 await page.getByLabel("Theme").selectOption("light");
+await page.waitForFunction(() => document.documentElement.dataset.theme === "light");
+
+// ---------------------------------------------------------------------------------------------
+step("guidance and accessibility");
+await page.getByRole("tablist", { name: "Workspace" }).getByRole("tab", { name: "Paper" }).click().catch(() => {});
+await page.locator(".fo-prose").waitFor();
+// Next steps, ticked from the project: sources, evidence, claims, the draft, the citation check,
+// originality and the first export are all in the record by now.
+await page.locator("[data-tour='next-steps'] .fo-next-all > summary").click();
+await page.locator("[data-tour='next-steps']").scrollIntoViewIfNeeded();
+await page.locator("[data-tour='next-steps']").screenshot({ path: `${out}/126-next-steps-from-the-project.png` }); shots.push("126-next-steps-from-the-project");
+// A "Why?" explanation beside a panel header.
+await page.getByRole("tab", { name: "Evidence" }).click().catch(() => {});
+await page.getByRole("button", { name: "Why? Evidence, not just sources" }).click();
+await page.getByRole("note", { name: "Evidence, not just sources" }).waitFor();
+await shot("127-why-evidence-explained");
+await contrast("why popover");
+await page.keyboard.press("Escape");
+// The command palette, from the keyboard.
+await page.keyboard.press("Control+K");
+await page.getByRole("combobox", { name: "Search actions" }).fill("check");
+await shot("128-command-palette");
+await contrast("command palette");
+await page.keyboard.press("Escape");
+await page.keyboard.press("Control+/");
+await page.getByRole("dialog", { name: "Keyboard shortcuts" }).waitFor();
+await shot("129-keyboard-shortcuts");
+await contrast("keyboard shortcuts");
+await page.keyboard.press("Escape");
+// Settings › Accessibility: high contrast, larger text, Atkinson Hyperlegible.
+await page.getByRole("button", { name: "Accessibility settings" }).click();
+const a11y = page.getByRole("dialog", { name: "Accessibility" });
+await a11y.getByRole("radio", { name: /^High contrast/ }).check();
+await a11y.getByRole("radio", { name: /^Atkinson Hyperlegible/ }).check();
+await a11y.getByLabel("Interface text size").selectOption("1.25");
+await shot("130-accessibility-settings-high-contrast");
+await contrast("accessibility settings, high contrast");
+await a11y.getByRole("button", { name: "Done" }).click();
+await shot("131-high-contrast-paper-larger-text");
+await contrast("high contrast paper, larger text");
+await page.getByRole("button", { name: "Citation check" }).click();
+await page.getByRole("heading", { name: "Citation check" }).waitFor();
+await page.waitForTimeout(600);
+await shot("132-high-contrast-citation-check");
+await contrast("high contrast citation check");
+await page.getByRole("button", { name: "Citation check" }).click();
+await page.getByLabel("Theme").selectOption("dark");
+await page.waitForFunction(() => document.documentElement.dataset.theme === "dark");
+await page.getByRole("button", { name: /attribution-chart\.png/ }).click();
+await page.getByRole("article", { name: "Figure" }).waitFor();
+await shot("133-high-contrast-dark-glass-screen");
+await contrast("high contrast dark glass screen");
+await page.getByLabel("Theme").selectOption("light");
+await page.getByRole("button", { name: "Accessibility settings" }).click();
+await page.getByRole("dialog", { name: "Accessibility" }).getByRole("button", { name: "Reset to defaults" }).click();
+await page.getByRole("dialog", { name: "Accessibility" }).getByRole("button", { name: "Done" }).click();
+// The tour, which points at one part at a time and never covers the window.
+await page.keyboard.press("Control+K");
+await page.getByRole("combobox", { name: "Search actions" }).fill("tour");
+await page.keyboard.press("Enter");
+await page.getByRole("dialog", { name: "Projects and sources" }).waitFor();
+await page.getByRole("button", { name: "Next", exact: true }).click();
+await page.getByRole("button", { name: "Next", exact: true }).click();
+await shot("134-tour-step");
+await contrast("tour");
+await page.keyboard.press("Escape");
 
 stand.close();
 await browser.close();
@@ -990,5 +1070,5 @@ if (data) {
     } else console.log("no exported PDF at", pdf);
   }
 }
-console.log(JSON.stringify({ shots, layout, contrast: contrastReport }, null, 1));
-if (contrastReport.some((c) => c.problems.length) || layout.length) process.exitCode = 2;
+console.log(JSON.stringify({ shots, layout, contrast: contrastReport, axe: axeReport.filter((a) => a.problems.length) }, null, 1));
+if (contrastReport.some((c) => c.problems.length) || axeReport.some((c) => c.problems.length) || layout.length) process.exitCode = 2;
