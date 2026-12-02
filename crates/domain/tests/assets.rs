@@ -231,7 +231,7 @@ fn files_that_are_not_what_they_claim_are_refused_with_a_reason_and_leave_nothin
         .set_len(assets::MAX_IMPORT_BYTES + 1)
         .expect("sparse");
     let cases: Vec<(PathBuf, &str)> = vec![
-        (fx.file("tool.exe", b"MZ"), "Only .txt, .md, .json, .pdf"),
+        (fx.file("tool.exe", b"MZ"), "cannot read this kind of file yet"),
         (fx.file("fake.pdf", b"not a pdf at all"), "not a PDF"),
         (fx.file("fake.png", b"not a picture at all"), "not a PNG picture"),
         (fx.file("short.jpg", &[0xFF, 0xD8]), "not a JPEG picture"),
