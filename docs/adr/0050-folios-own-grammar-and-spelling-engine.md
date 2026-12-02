@@ -1,6 +1,6 @@
 # ADR-0050: Folio's own grammar and spelling engine (Harper optional)
 
-Status: accepted (built, first slice). Extends ADR-0046.
+Status: accepted (built; reliability work and larger evaluation added 2026-12-02, §6–9). Extends ADR-0046.
 
 ## Context
 
@@ -144,3 +144,153 @@ from code and file names (`df`, `csv`, `r`), "data set", and "The WHO".
   sentences; each rule is written so a mis-tag means silence rather than a false flag.
 - Not yet: a trained tagger, sentence-level grammar beyond these patterns, per-course rule lists,
   and suggestions for run-ons and fragments (they are explained, not rewritten).
+
+## 6. A larger, more honest evaluation (2026-12-02, second slice)
+
+The corpora above were written by the same agent that tuned the rules, and are small. The owner
+asked for a grammar engine that is "very reliable", so the engine is now measured on text it was
+never written for.
+
+- **Clean prose with permissive licences only** (committed): OpenStax *Life, Liberty, and the
+  Pursuit of Happiness* and *Statistics* (CC BY 4.0), NIST SP 800-63-3/A/B/C (US Government
+  work; NIST grants worldwide reuse) and GSA's plainlanguage.gov (CC0). Attribution and the
+  statement of changes are in `tests/data/eval/LICENSES.txt` and in each file's header. The other
+  OpenStax books on GitHub turned out to be CC BY-NC-SA 4.0; six of them (psychology, sociology,
+  American government, philosophy, anthropology, writing guide) were used **on this computer
+  only, to measure**, never committed (`build_eval.py --local-out`, `FOLIO_EVAL_LOCAL`). UD English
+  treebanks (CC BY-SA) were not used: no tagger statistics were derived in this slice.
+- **`crates/prose/eval/build_eval.py`** (fixed seed 20261202; inputs are git clones made by hand)
+  extracts paragraphs, splits sentences, drops extraction leftovers (empty links, titles,
+  references), splits **by document** into `tune` (may be looked at while improving the engine)
+  and `test` (for reporting), keeps 1,800 untouched sentences per split as the must-not-flag clean
+  copy (≈35,000 words each), and injects one error per sentence at a known UTF-16 span — 20 types,
+  up to 160 sentences each per split: keyboard typos (substitution, deletion, insertion,
+  transposition, doubling) and phonetic misspellings (ie/ei, -ance/-ence, -able/-ible, doubled
+  letters…), never producing a dictionary word; subject–verb agreement (is/are, was/were,
+  has/have, do/does, -s verbs after a determiner + noun, never near "data", "none", collective
+  nouns, "or"); a/an; its/it's (and "it is" → "its"); your/you're; then/than; there/their/they're;
+  affect/effect; 25 other confusable pairs; other real-word slips (from/form, were/where,
+  of/off…); verb forms after modals, "do not" and have/be; "a/an" before uncountable nouns;
+  missing articles; repeated words; prepositions after 45 common words; countable/uncountable;
+  fragments (a subordinate clause or a ", which…" / ", including…" phrase cut off); comma splices
+  and run-ons (two adjacent sentences of a paragraph joined). Nine sentences in the clean text
+  that contain real slips found while reviewing are listed in the script (`ATTESTED`) and left
+  out of the clean copy.
+- **`tests/grammar_eval.rs`** reports, per category, recall and precision with 95% Wilson
+  intervals, recall of findings shown as problems, and false flags per 1,000 clean words with a
+  95% Poisson interval — all findings, and those shown as problems. Only spelling, grammar and
+  punctuation findings count. It fails below golden per-category recall (−4 points), above 1.0
+  high-confidence or 4.0 total false flags per 1,000 clean words, or below 88% precision.
+  `FOLIO_EVAL_HARPER=1` adds Harper; `FOLIO_EVAL_SHOW=<category|clean>` lists misses and flags.
+- **Caveats, stated plainly.** Injected errors are cleaner than real student errors (one per
+  sentence, in otherwise edited prose); the injector was written by the same agent that improved
+  the engine, so categories whose injector and rule share a word list (prepositions, confusable
+  pairs, uncountable nouns) are optimistic by construction; the clean text is edited professional
+  prose, not student writing. The `tune` split was used while improving the engine; `test` and the
+  local set are the fairer numbers. Real student writing (with consent) is still the missing test.
+
+## 7. Confidence on every finding
+
+`WritingIssue.confidence` (`high` | `low`, csm `WritingConfidence`, serde default `high`).
+Low-confidence findings are shown as **"worth a look"**: a thinner underline of the same style,
+listed after the sure ones, marked in the panel and explained ("Folio is not sure here…"). Low:
+a capitalised word not in the dictionary but one slip from a word (a name is likely); a lower-case
+unknown word with no common word one slip away (a term or a foreign word); two known words written
+as one ("lifecycle"); a/an before an abbreviation; agreement with "X and Y" subjects; "its/his"
+after a plural noun; comma splices and run-ons except the clearest shapes (a whole sentence on each
+side and a pronoun or linking adverb opening the second); verbless fragments; dangling modifiers;
+`it's`/`you're`/`they're` before a noun after a verb; Harper's deep-pass findings (a second
+opinion). A capitalised unknown word with nothing one slip away is no longer flagged at all (it is
+almost always a name; names in the project's sources were already accepted).
+
+## 8. What changed in the engine
+
+Precision first: unknown names; regular plurals, verb forms, agent nouns (-er/-or), -ize, -ism/-ist/
+-ian and "-or" spellings of listed "-er" words formed from the word list (never on uncountable
+nouns, irregular verbs, "-ed" after "e", or undoubled consonant–vowel–consonant stems); prefixes in
+hyphenated words; words after a digit, abbreviations in brackets, name particles; inline code and
+mathematics (`…`, $…$) protected like quotations; the lexicon supplement adds Latin phrase words and
+current research terms (rebuilt with `build_lexicon.py`; the rebuild was checked to reproduce the
+previous file byte for byte before the additions). Agreement: subjects found after commas, "but",
+linking adverbs and that-less complement verbs ("believed the legislature were"), never after a
+preposition or "and/or"; "one/each of …" singular; possessive determiners; capitalised heads
+(names) skipped except plural group names ("Americans"); noun/verb ambiguity resolved by what
+follows; "if … were" subjunctive; "he/she/they/we/I" always subjects. Clause-aware comma splices
+(a real clause before the comma, linking adverbs and opening phrases after it) and run-ons (relative
+clauses without "that" recognised, auxiliaries looked through); verbless fragments that are not
+instructions, references or titles. its/it's, your/you're, there/their/they're in possessive
+positions (after a preposition or an object-taking verb); "into/in/took affect", "effected the";
+whether/weather, principle/principal, passed/past patterns; a tagger fix (adjective after "is").
+New rules: `preposition` (depend on, consistent with, responsible for, interested in, aware of,
+prior to, comply with, discuss/emphasise + none…; only pairings wrong in every variety;
+"different than", "based in", "consist in" are not flagged), `tense_shift` (information: one
+sentence in another tense between two that agree; findings verbs exempt), `dangling_modifier`
+(worth a look: an opening -ing/participle phrase followed by "it" or "there"). Regression safety:
+`tests/properties.rs` — nothing flagged inside quotations, code, mathematics, citations or links;
+a suggestion replaces only the flagged words (and stays short); findings unchanged by spaces
+around the text. Speed: the 5,000-word budget tests still pass (own engine ≈130 ms in a debug
+build).
+
+## 9. Measured (2026-12-02, `grammar_eval`, debug build)
+
+Clean-text false flags per 1,000 words (spelling, grammar, punctuation):
+
+| set | engine | recall | precision | all flags /1k words | shown as problems /1k |
+|---|---|---|---|---|---|
+| test (3,122 errors; 1,800 clean sentences, 35,090 words) | Folio before this work (first run on an earlier build of the same set) | 62% | 81% | 11.9 | — (no confidence then) |
+| | **Folio's own engine** | **69%** (67–71) | **91%** (89–92) | **3.31** (2.73–3.97) | **0.34** (0.18–0.60) |
+| | Harper alone | 28% | 65% | 7.30 | 0.28 |
+| | Folio + Harper | 71% | 83% | 6.98 | 0.46 |
+| tune (3,153 errors; 34,406 words) | Folio's own engine | 69% | 90% | 2.27 | 0.20 |
+| | Folio + Harper | 71% | 85% | 5.38 | 0.41 |
+| local, never looked at while tuning (6,400 errors; 3,600 clean sentences, 74,076 words; not committed) | **Folio's own engine** | **67%** (66–68) | **84%** (83–85) | **7.36** | **1.21** (0.98–1.49) |
+| | Harper alone | 29% | 60% | 8.63 | 0.76 |
+| | Folio + Harper | 70% | 78% | 9.64 | 1.75 |
+| old hand-written corpus: development / held-out | Folio's own engine | 97% / 88% | 100% / 100% | 0 false on 168 / 69 correct sentences | |
+
+Per category, test split — Folio: recall (95% CI) / precision · Harper alone · Folio + Harper:
+
+| category | n | Folio | Harper | Folio + Harper |
+|---|---|---|---|---|
+| a/an | 160 | 99% (97–100) / 94% | 1% / 5% | 99% / 90% |
+| affect/effect | 82 | 68% (58–77) / 97% | 57% / 87% | 82% / 91% |
+| agreement | 160 | 64% (57–71) / 94% | 8% / 43% | 64% / 87% |
+| a/an before uncountable | 160 | 89% (84–93) / 95% | 78% / 84% | 91% / 88% |
+| missing article | 160 | 8% (4–13) / 50% | 1% / 5% | 8% / 42% |
+| comma splice | 160 | 26% (19–33) / 63% | 1% / 6% | 26% / 55% |
+| confusable pairs | 160 | 46% (38–53) / 83% | 6% / 26% | 48% / 73% |
+| countable/uncountable | 160 | 98% (95–99) / 91% | 0% / 0% | 98% / 85% |
+| fragment | 160 | 91% (85–94) / 97% | 6% / 56% | 91% / 95% |
+| its/it's | 160 | 76% (68–82) / 91% | 44% / 71% | 76% / 84% |
+| preposition | 160 | 54% (46–61) / 90% | 2% / 14% | 55% / 81% |
+| other real-word slips | 160 | 33% (26–41) / 82% | 2% / 8% | 34% / 65% |
+| repeated word | 160 | 98% (95–99) / 92% | 11% / 38% | 98% / 85% |
+| run-on | 160 | 14% (9–20) / 50% | 2% / 12% | 14% / 41% |
+| spelling, keyboard | 160 | 98% (95–99) / 93% | 99% / 85% | 99% / 86% |
+| spelling, phonetic | 160 | 96% (92–98) / 93% | 100% / 85% | 100% / 87% |
+| then/than | 160 | 79% (72–84) / 93% | 49% / 77% | 79% / 88% |
+| there/their/they're | 160 | 66% (59–73) / 94% | 48% / 79% | 78% / 89% |
+| verb form | 160 | 92% (87–96) / 95% | 27% / 42% | 93% / 75% |
+| your/you're | 160 | 83% (77–88) / 97% | 38% / 90% | 83% / 94% |
+
+(Precision counts every counted flag in the sentence, including unrelated ones such as a name.)
+
+**Reading the numbers.** On the committed test split the owner's target is met for what students
+see as problems (0.34 high-confidence false flags per 1,000 words; < 1) while recall rose from 62%
+to 69%. All findings including "worth a look" are 3.3 per 1,000 words, mostly spelling of rare
+terms. On the untouched local set (other subjects, measured once at the end) the high-confidence
+rate is **1.21 per 1,000 words — above the target**. Of its 90 high-confidence flags: 26 "missing
+space" where extraction ran image credits into the text (`word.Name`, correct for the text as
+extracted), 10 sentences starting with a numeral and 3 "et al." notes (APA conventions, arguably
+right), 16 spelling, 15 agreement, 11 comma splices/run-ons, 9 others. Without the extraction
+artefacts and the APA notes it is about 0.7 per 1,000 words; agreement and sentence shape on new
+kinds of prose are where precision work should go next. Weak still: run-ons (9–14%), comma splices (16–26%),
+missing articles (8–14%), other real-word slips (27–34%), confusable pairs (38–46%).
+
+**Folio alone vs Folio + Harper.** Folio's own engine does **not** beat Folio + Harper on every
+measure: Folio + Harper finds a little more (71% vs 69% test, 70% vs 67% local — Harper adds
+affect/effect, there/their and some confusables), while Folio alone is more precise (91% vs 83%,
+84% vs 78%) and flags half as often on clean text (3.3 vs 7.0, 7.4 vs 9.6 per 1,000 words). Folio
+alone beats Harper alone on every set and nearly every category (not phonetic spelling). The
+default stays Folio + Harper until the owner decides; the trade is recall +2 points for about
+twice the false flags.

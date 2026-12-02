@@ -37,8 +37,7 @@ use std::time::Instant;
 
 use csm::{
     DocumentStyle, ParagraphStats, WritingBlockKind, WritingCategory, WritingConfidence, WritingDialect,
-    WritingIssue,
-    WritingReport, WritingRuleInfo, WritingSegment, WritingSeverity,
+    WritingIssue, WritingReport, WritingRuleInfo, WritingSegment, WritingSeverity,
 };
 use sha2::{Digest, Sha256};
 
@@ -70,7 +69,6 @@ pub struct Found {
     /// "worth a look" rather than as a problem (ADR-0050).
     pub maybe: bool,
 }
-
 
 /// Whether Harper's crates are compiled in (cargo feature `harper`).
 pub const HARPER: bool = cfg!(feature = "harper");
@@ -394,7 +392,11 @@ impl Checker {
                     rule: f.rule,
                     category,
                     severity,
-                    confidence: if f.maybe { WritingConfidence::Low } else { WritingConfidence::High },
+                    confidence: if f.maybe {
+                        WritingConfidence::Low
+                    } else {
+                        WritingConfidence::High
+                    },
                     message: f.message,
                     suggestions: f.suggestions,
                 });
@@ -491,7 +493,11 @@ impl Checker {
                     rule: f.rule,
                     category,
                     severity,
-                    confidence: if f.maybe { WritingConfidence::Low } else { WritingConfidence::High },
+                    confidence: if f.maybe {
+                        WritingConfidence::Low
+                    } else {
+                        WritingConfidence::High
+                    },
                     message: f.message,
                     flagged,
                     suggestions: f.suggestions.iter().map(|x| lists::localise(x, uk)).collect(),
@@ -538,7 +544,7 @@ fn finish(t: &text::Text, s: &WritingSegment, mut all: Vec<Found>) -> Vec<Found>
         if s.kind == WritingBlockKind::Blockquote {
             return false;
         }
-        !t.in_quote(f.start, f.end)
+        !t.in_quote(f.start, f.end) && !t.in_code(f.start, f.end)
     });
     let priority = |f: &Found| -> u8 {
         if f.external.is_some() {

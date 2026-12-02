@@ -127,9 +127,14 @@ impl Own {
                 if n < 4 || (suf == "n" && (n < 5 || !stem.ends_with('a'))) {
                     continue;
                 }
-                if [stem.to_string(), format!("{stem}e"), format!("{stem}y"), format!("{stem}a")]
-                    .iter()
-                    .any(|c| self.has(c, tag::NOMINAL | tag::ADJ))
+                if [
+                    stem.to_string(),
+                    format!("{stem}e"),
+                    format!("{stem}y"),
+                    format!("{stem}a"),
+                ]
+                .iter()
+                .any(|c| self.has(c, tag::NOMINAL | tag::ADJ))
                 {
                     return true;
                 }
@@ -206,23 +211,26 @@ impl Own {
 
     /// Agent nouns: "verifier" (verify), "implementers", "authenticator" (authenticate).
     fn agent(&self, lw: &str) -> bool {
-        Self::stems(lw, &["iers", "ier", "ers", "er", "ors", "or"]).into_iter().any(|st| {
-            st.chars().count() >= 5
-                && self.has(&st, tag::VERB)
-                && (st.ends_with("ate") || !lw.ends_with("or") && !lw.ends_with("ors"))
-        })
+        Self::stems(lw, &["iers", "ier", "ers", "er", "ors", "or"])
+            .into_iter()
+            .any(|st| {
+                st.chars().count() >= 5
+                    && self.has(&st, tag::VERB)
+                    && (st.ends_with("ate") || !lw.ends_with("or") && !lw.ends_with("ors"))
+            })
     }
 
     /// "-ize"/"-ise" verbs and their nouns on a listed noun or adjective: "componentize",
     /// "nominalization", "zeroized".
     fn ize(&self, lw: &str) -> bool {
         for suf in [
-            "izations", "ization", "isations", "isation", "izing", "ising", "izes", "ises", "ized", "ised", "ize",
-            "ise",
+            "izations", "ization", "isations", "isation", "izing", "ising", "izes", "ises", "ized", "ised",
+            "ize", "ise",
         ] {
             if let Some(stem) = lw.strip_suffix(suf) {
                 if stem.chars().count() >= 4
-                    && (self.has(stem, tag::NOMINAL | tag::ADJ) || self.has(&format!("{stem}e"), tag::NOMINAL | tag::ADJ))
+                    && (self.has(stem, tag::NOMINAL | tag::ADJ)
+                        || self.has(&format!("{stem}e"), tag::NOMINAL | tag::ADJ))
                 {
                     return true;
                 }
@@ -236,17 +244,22 @@ impl Own {
     /// reported with low confidence. Joined words that are usually slips ("eachother", "alot",
     /// "highschool") are not compounds: parts that are function words never count.
     pub fn compound(&self, lw: &str) -> bool {
-        const SLIPS: &[&str] = &["highschool", "bestfriend", "bestfriends", "goodnight", "nevermind"];
+        const SLIPS: &[&str] = &[
+            "highschool",
+            "bestfriend",
+            "bestfriends",
+            "goodnight",
+            "nevermind",
+        ];
         if SLIPS.contains(&lw) || lw.chars().count() < 7 {
             return false;
         }
         let content = |p: &str| {
             p.chars().count() >= 3
                 && crate::tagger::closed(p).is_none()
-                && self
-                    .0
-                    .exact(p)
-                    .is_some_and(|e| e.freq >= 30 && !e.has(tag::RARE) && e.has(tag::NOMINAL | tag::ADJ | tag::VERB))
+                && self.0.exact(p).is_some_and(|e| {
+                    e.freq >= 30 && !e.has(tag::RARE) && e.has(tag::NOMINAL | tag::ADJ | tag::VERB)
+                })
         };
         let cs: Vec<(usize, char)> = lw.char_indices().collect();
         (3..cs.len().saturating_sub(2)).any(|k| {
@@ -389,8 +402,25 @@ pub fn check(
             continue;
         }
         // Particles of names ("van der Waarde", "de la Cruz") before a capitalised word.
-        if matches!(raw.as_str(), "van" | "der" | "den" | "von" | "de" | "del" | "della" | "da" | "di" | "du" | "la" | "le" | "dos" | "das" | "ter" | "ten")
-            && t.chars.get(k.end + 1).is_some_and(|c| c.is_uppercase())
+        if matches!(
+            raw.as_str(),
+            "van"
+                | "der"
+                | "den"
+                | "von"
+                | "de"
+                | "del"
+                | "della"
+                | "da"
+                | "di"
+                | "du"
+                | "la"
+                | "le"
+                | "dos"
+                | "das"
+                | "ter"
+                | "ten"
+        ) && t.chars.get(k.end + 1).is_some_and(|c| c.is_uppercase())
         {
             continue;
         }
@@ -429,8 +459,13 @@ pub fn check(
             let mut offset = k.start;
             for part in w.split('-') {
                 let len = part.chars().count();
-                let prefix = PREFIXES.contains(&part.to_lowercase().as_str()) || matches!(part, "e" | "x" | "t" | "u" | "self");
-                if !part.is_empty() && !prefix && !known(dict, words, part) && !part.chars().all(|c| c.is_uppercase()) {
+                let prefix = PREFIXES.contains(&part.to_lowercase().as_str())
+                    || matches!(part, "e" | "x" | "t" | "u" | "self");
+                if !part.is_empty()
+                    && !prefix
+                    && !known(dict, words, part)
+                    && !part.chars().all(|c| c.is_uppercase())
+                {
                     report(t, dict, offset, offset + len, part, out);
                 }
                 offset += len + 1;
