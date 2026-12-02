@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/csm", "crates/storage", "crates/obs", "crates/runtime", "crates/extractor", "crates/inference", "crates/domain", "crates/cite", "crates/export", "app"]
+members = ["crates/csm", "crates/storage", "crates/obs", "crates/runtime", "crates/extractor", "crates/inference", "crates/domain", "crates/cite", "crates/export", "crates/math", "app"]
 exclude = ["spikes"]
 
 [workspace.package]

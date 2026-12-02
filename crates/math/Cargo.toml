@@ -1,0 +1,13 @@
+[package]
+publish = false
+name = "math"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "LaTeX math (the subset Folio's editor writes) read once into a tree, written as MathML, Office Math (OMML) and laid out as boxes for the PDF. Pure: no I/O, no dependencies."
+
+[dependencies]
+
+[lints]
+workspace = true

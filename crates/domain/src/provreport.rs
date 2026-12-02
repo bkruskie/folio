@@ -616,6 +616,8 @@ pub fn ai_statement(conn: &Connection, project: &str, now: TimestampMs) -> rusql
             )
         }));
     }
+    // Code runs and Lean checks, with where each block's code came from (ADR-0044).
+    b.extend(crate::compute::report_blocks(conn, false)?);
     b.push(Block::H(2, "Limits of this record".into()));
     b.push(Block::Bullets(limits(conn, now)?));
     let (footer, fingerprint, intact) = record_footer(conn)?;
@@ -878,6 +880,8 @@ pub fn project_report(
     work.push("Time is a record of activity, not a measure of effort or ability.".into());
     b.push(Block::Bullets(work));
 
+    // Code runs and Lean checks, with where each block's code came from (ADR-0044).
+    b.extend(crate::compute::report_blocks(conn, false)?);
     b.push(Block::H(2, "Limits of this record".into()));
     b.push(Block::Bullets(limits(conn, now)?));
     let (footer, fingerprint, intact) = record_footer(conn)?;

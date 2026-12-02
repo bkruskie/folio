@@ -70,6 +70,7 @@ pub const PROJECT: &[Migration] = &[
     crate::assignment::ASSIGNMENT_V1,
     crate::comments::REVIEW_COMMENTS_V2,
     crate::sourcedetails::SOURCE_DETAILS_V1,
+    crate::compute::COMPUTE_V1,
 ];
 
 /// Schema version of a fully migrated app database.

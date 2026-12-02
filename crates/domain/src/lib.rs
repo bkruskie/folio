@@ -28,6 +28,7 @@ pub mod citecheck;
 pub mod claims;
 pub mod comments;
 pub mod compare;
+pub mod compute;
 pub mod documents;
 pub mod fileintel;
 pub mod learning;

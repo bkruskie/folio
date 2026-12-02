@@ -843,6 +843,7 @@ name = "domain"
 version = "0.1.0"
 dependencies = [
  "argon2",
+ "base64 0.22.1",
  "chacha20poly1305",
  "cite",
  "csm",
@@ -2228,6 +2229,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "math"
+version = "0.1.0"
+
+[[package]]
 name = "maybe-owned"
 version = "0.3.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3188,6 +3193,7 @@ dependencies = [
  "csm",
  "libc",
  "sysinfo",
+ "tempfile",
  "thiserror 2.0.21",
  "tracing",
  "windows-sys 0.61.2",
