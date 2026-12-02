@@ -14,7 +14,7 @@ import { subscription, type CoreTransport, type Subscription } from "./transport
 import type { AssetSummary } from "../contracts/AssetSummary";
 import type { FigureView } from "../contracts/FigureView";
 import type { ModelReading } from "../contracts/ModelReading";
-import type { CommentView, Comparison, FigureCaption, Placement, PlacementRequest } from "./review.ts";
+import type { CommentView, Comparison, FigureCaption, OldFigures, Placement, PlacementRequest } from "./review.ts";
 import type { AssignmentDetails } from "../contracts/AssignmentDetails";
 import type { AssignmentView } from "../contracts/AssignmentView";
 
@@ -60,6 +60,10 @@ export interface DocumentsApi {
   placement(req: PlacementRequest): Promise<Placement>;
   /** A figure's label (at `number`) and credit in `style`, as the paper shows it now. */
   figureCaption(style: string, number: number, attrs: Record<string, unknown>): Promise<FigureCaption>;
+  /** Older figures (picture + written caption) in the paper, with what converting keeps. */
+  oldFigures(id: string): Promise<OldFigures>;
+  /** Convert the older figures the student confirmed (picture passage ids); a new version. */
+  convertFigures(projectId: string, d: DocumentSummary, segmentIds: string[]): Promise<DocumentView>;
   /** A figure's region or a picture file, as a data URL, for showing in the paper. */
   imageUrl(a: { evidenceId: string | null; assetId: string }): Promise<string>;
 }
@@ -97,6 +101,8 @@ export function documentsFrom(t: CoreTransport): DocumentsApi {
     readings: (evidence_id) => t.query("figure.readings", { evidence_id }),
     placement: (req) => t.query("figure.placement", req),
     figureCaption: (style, number, attrs) => t.query("figure.caption", { style, number, attrs }),
+    oldFigures: (document_id) => t.query("document.old_figures", { document_id }),
+    convertFigures: (p, d, segment_ids) => run("document.convert_figures", p, { segment_ids }, on(d)),
     imageUrl: async ({ evidenceId, assetId }) =>
       (evidenceId ? await t.query("figure.image", { evidence_id: evidenceId }) : await t.query("asset.image", { asset_id: assetId })).data_url,
     watch: (onChanged) => {

@@ -1274,6 +1274,28 @@ impl CoreHost {
                     })?;
                 encode(domain::sourcedetails::preview(style_arg(args)?, kind, &fields))
             }
+            // Older figures (picture + written caption) in a paper, and what converting keeps.
+            "document.old_figures" => {
+                let db = core.project_db().ok_or_else(no_project)?;
+                let id: Id<kinds::Document> = args["document_id"]
+                    .as_str()
+                    .and_then(|s| s.parse().ok())
+                    .ok_or_else(|| {
+                        ErrorEnvelope::new(ErrorCode::ValidationPayload, "Which document?", "query")
+                    })?;
+                let d = domain::documents::get(db.conn(), id)
+                    .map_err(|_| internal("Could not read the document."))?
+                    .ok_or_else(|| {
+                        ErrorEnvelope::new(
+                            ErrorCode::NotFoundRecord,
+                            "That document does not exist.",
+                            "query",
+                        )
+                    })?;
+                let figures = domain::paperfigures::old_figures(db.conn(), &d.body)
+                    .map_err(|why| ErrorEnvelope::new(ErrorCode::ValidationPayload, why, "query"))?;
+                encode(json!({ "revision": d.summary.revision, "figures": figures }))
+            }
             // A figure's label and credit as the paper shows them now (numbered by its place).
             "figure.caption" => {
                 let db = core.project_db().ok_or_else(no_project)?;

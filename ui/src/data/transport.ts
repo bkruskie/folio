@@ -103,6 +103,8 @@ export interface Queries {
   "figure.image": { data_url: string };
   /** A figure's label (numbered by its place) and its credit in the paper's style, now. */
   "figure.caption": import("./review.ts").FigureCaption;
+  /** Older figures (picture + written caption) in a paper, and the title converting keeps. */
+  "document.old_figures": import("./review.ts").OldFigures;
   /** The project's assignment details (instructions, question, discipline, style, format). */
   "assignment.get": import("../contracts/AssignmentView").AssignmentView;
   /** The six-step citation check in a style, with findings and fixes. */
@@ -160,6 +162,7 @@ export interface QueryArgs {
   "figure.placement": import("./review.ts").PlacementRequest;
   "figure.image": { evidence_id: string };
   "figure.caption": { style: string; number: number; attrs: Record<string, unknown> };
+  "document.old_figures": { document_id: string };
   "citations.check": { style?: CitationStyle };
   "references.list": { style?: CitationStyle; cited_only?: boolean };
   "citations.report": { style?: CitationStyle; format?: "markdown" | "html"; title?: string };
