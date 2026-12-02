@@ -18,6 +18,10 @@ export interface ProjectsApi {
   archive(p: ProjectSummary): Promise<ProjectSummary>;
   unarchive(p: ProjectSummary): Promise<ProjectSummary>;
   open(id: string): Promise<ProjectSummary>;
+  /** Open read-only, to review it (an instructor): the core refuses every change and records nothing. */
+  review?(id: string): Promise<ProjectSummary>;
+  /** Whether the open project is open for review. */
+  reviewState?(): Promise<{ review: boolean; project_id: string | null }>;
   close(): Promise<void>;
   /** `confirmName` must equal the project's name exactly; the core checks it again. */
   remove(p: ProjectSummary, confirmName: string): Promise<{ backup_id: string }>;
@@ -46,6 +50,8 @@ export function projectsFrom(t: CoreTransport): ProjectsSource {
     archive: (p) => run("project.archive", {}, target(p)),
     unarchive: (p) => run("project.unarchive", {}, target(p)),
     open: (id) => run("project.open", {}, { record_id: id, expected_revision: null }),
+    review: (id) => run("session.review_project", {}, { record_id: id, expected_revision: null }),
+    reviewState: () => t.query("session.review"),
     close: async () => { await run(CLOSE_PROJECT, {}); },
     remove: (p, confirmName) => run("project.delete", { confirm_name: confirmName }, target(p)),
     restore: (backupId) => run("project.restore", { backup_id: backupId }),

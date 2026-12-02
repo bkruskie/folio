@@ -796,7 +796,10 @@ fn one_passage_is_restored_from_an_older_version_as_a_new_version() {
     assert_eq!(last.revision, 4);
     assert_eq!(
         last.origins,
-        vec![csm::ChangeOrigin::Restored { from_revision: 2 }]
+        vec![csm::ChangeOrigin::Restored {
+            from_revision: 2,
+            draft_at: None
+        }]
     );
     // Reject the deletion: the removed passage is put back where it stood.
     let d = restore(&mut fx, &d, &b, 2).expect("put back");

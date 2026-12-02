@@ -24,4 +24,8 @@ retrieved: string | null,
 /**
  * Edition, version or revision of the work ("11th ed.", "3.1", "revision of 2026-11-01").
  */
-edition?: string, };
+edition?: string, 
+/**
+ * A social-media account's handle (`@name`), for posts.
+ */
+handle?: string, };

@@ -78,6 +78,7 @@ pub const PROJECT: &[Migration] = &[
     crate::annotations::NOTE_HISTORY_V1,
     crate::compute::COMPUTE_V1,
     crate::reference::SPELLING_V1,
+    crate::research::FOLLOWUPS_V1,
 ];
 
 /// Schema version of a fully migrated app database.

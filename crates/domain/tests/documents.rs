@@ -421,7 +421,13 @@ fn any_version_is_rebuilt_exactly_and_restoring_keeps_all_history() {
     let any_edit = documents::segment_history(fx.conn(), d.summary.id, &ids[1]).expect("h");
     let last = any_edit.versions.last().expect("last");
     assert_eq!(last.revision, r.summary.revision.0);
-    assert_eq!(last.origins, vec![ChangeOrigin::Restored { from_revision: 10 }]);
+    assert_eq!(
+        last.origins,
+        vec![ChangeOrigin::Restored {
+            from_revision: 10,
+            draft_at: None
+        }]
+    );
     assert!(fx
         .run(
             &user(),
@@ -483,4 +489,195 @@ fn several_documents_with_settings_names_and_tabs() {
     assert!(fx
         .run(&user(), documents::CREATE, json!({ "name": "  " }), None)
         .is_err());
+}
+
+// ---------------------------------------------------------------------------------------------
+// Draft journal (ADR-0053) and recorded exports
+
+fn events_of(conn: &rusqlite::Connection, ty: &str) -> Vec<Value> {
+    let mut st = conn
+        .prepare("SELECT payload FROM audit WHERE event_type = ?1 ORDER BY seq")
+        .expect("audit");
+    st.query_map([ty], |r| r.get::<_, String>(0))
+        .expect("rows")
+        .map(|p| serde_json::from_str(&p.expect("row")).expect("json"))
+        .collect()
+}
+
+#[test]
+fn words_typed_before_a_crash_are_offered_back_and_recovered_as_restored_never_silently() {
+    let mut fx = Fx::new();
+    let d = fx.create("Essay");
+    let a = seg();
+    let d = fx
+        .save(&d, doc(vec![para(&a, "Saved before the crash.")]), json!([]))
+        .expect("save");
+    let dir = project::project_dir(fx.core.data_root().expect("ok"), fx.project);
+    // Nothing journaled: nothing offered, nothing to recover.
+    assert!(domain::drafts::offer(fx.conn(), &dir, d.summary.id)
+        .expect("ok")
+        .is_none());
+    let none = fx.run(
+        &user(),
+        documents::RECOVER_DRAFT,
+        json!({}),
+        Some((d.summary.id.to_string(), d.summary.revision.0)),
+    );
+    assert_eq!(none.expect_err("refused").code, ErrorCode::NotFoundRecord);
+
+    // The editor journals the passage it changed and a new one, then Folio dies.
+    let b = seg();
+    let mut w = domain::drafts::DraftWriter::new();
+    let write = csm::DraftJournalWrite {
+        document_id: d.summary.id,
+        base_revision: d.summary.revision.0,
+        seq: 7,
+        order: Some(vec![a.clone(), b.clone()]),
+        blocks: vec![
+            para(&a, "Saved before the crash. Typed in the second before it."),
+            para(&b, "A new paragraph."),
+        ],
+        origins: serde_json::from_value(json!([{ "segment_id": b, "origin": { "type": "typed" } }]))
+            .expect("ok"),
+    };
+    w.append(&dir, &write, 1234).expect("ok");
+    w.sync();
+    drop(w);
+
+    let offer = domain::drafts::offer(fx.conn(), &dir, d.summary.id)
+        .expect("ok")
+        .expect("offered")
+        .0;
+    assert_eq!(
+        (offer.words_added, offer.words_removed, offer.passages),
+        (9, 0, 2)
+    );
+    assert_eq!(offer.journaled_at, 1234);
+    // Offering changes nothing.
+    assert_eq!(
+        documents::get(fx.conn(), d.summary.id)
+            .expect("ok")
+            .expect("ok")
+            .summary
+            .revision,
+        d.summary.revision
+    );
+
+    let v: DocumentView = serde_json::from_value(
+        fx.run(
+            &user(),
+            documents::RECOVER_DRAFT,
+            json!({}),
+            Some((d.summary.id.to_string(), d.summary.revision.0)),
+        )
+        .expect("recovered"),
+    )
+    .expect("ok");
+    let text = documents::plain_text(&v.body);
+    assert!(text.contains("Typed in the second before it.") && text.contains("A new paragraph."));
+    let restored = ChangeOrigin::Restored {
+        from_revision: d.summary.revision.0,
+        draft_at: Some(1234),
+    };
+    let hist = documents::segment_history(fx.conn(), d.summary.id, &a).expect("ok");
+    assert_eq!(hist.versions.last().expect("ok").origins, vec![restored.clone()]);
+    let hist = documents::segment_history(fx.conn(), d.summary.id, &b).expect("ok");
+    assert_eq!(
+        hist.versions.last().expect("ok").origins,
+        vec![ChangeOrigin::Typed, restored]
+    );
+    let rec = events_of(fx.conn(), "document.draft_recovered");
+    assert_eq!(rec.len(), 1);
+    assert_eq!(rec[0]["words_added"], 9);
+    // The journal is gone once recovered.
+    assert!(!domain::drafts::journal_path(&dir, d.summary.id).exists());
+    assert!(domain::drafts::offer(fx.conn(), &dir, d.summary.id)
+        .expect("ok")
+        .is_none());
+
+    // A journal the student sets aside is recorded as discarded, not applied.
+    let mut w = domain::drafts::DraftWriter::new();
+    w.append(
+        &dir,
+        &csm::DraftJournalWrite {
+            document_id: d.summary.id,
+            base_revision: v.summary.revision.0,
+            seq: 9,
+            order: None,
+            blocks: vec![para(&a, "Something else entirely.")],
+            origins: vec![],
+        },
+        99,
+    )
+    .expect("ok");
+    drop(w);
+    fx.run(
+        &user(),
+        documents::DISCARD_DRAFT,
+        json!({}),
+        Some((d.summary.id.to_string(), v.summary.revision.0)),
+    )
+    .expect("discarded");
+    assert_eq!(events_of(fx.conn(), "document.draft_discarded").len(), 1);
+    assert_eq!(
+        documents::get(fx.conn(), d.summary.id)
+            .expect("ok")
+            .expect("ok")
+            .summary
+            .revision,
+        v.summary.revision
+    );
+    assert!(!domain::drafts::journal_path(&dir, d.summary.id).exists());
+
+    // A journal identical to the saved paper is not offered.
+    let mut w = domain::drafts::DraftWriter::new();
+    w.append(
+        &dir,
+        &csm::DraftJournalWrite {
+            document_id: d.summary.id,
+            base_revision: v.summary.revision.0,
+            seq: 10,
+            order: None,
+            blocks: vec![],
+            origins: vec![],
+        },
+        100,
+    )
+    .expect("ok");
+    assert!(domain::drafts::offer(fx.conn(), &dir, d.summary.id)
+        .expect("ok")
+        .is_none());
+}
+
+#[test]
+fn an_export_is_recorded_with_format_version_and_fingerprint_and_only_the_file_name() {
+    let mut fx = Fx::new();
+    let d = fx.create("Essay");
+    let d = fx
+        .save(&d, doc(vec![para(&seg(), "Words.")]), json!([]))
+        .expect("save");
+    let sha = "a".repeat(64);
+    let r = fx
+        .run(
+            &user(),
+            documents::EXPORT_WRITTEN,
+            json!({ "document_id": d.summary.id, "format": "docx", "file_name": "/home/maya/secret/Essay.docx", "bytes": 1200, "sha256": sha }),
+            None,
+        )
+        .expect("recorded");
+    assert_eq!(r["file_name"], "Essay.docx");
+    let e = events_of(fx.conn(), "document.exported");
+    assert_eq!(e.len(), 1);
+    assert_eq!(e[0]["revision"], d.summary.revision.0);
+    assert_eq!(e[0]["format"], "docx");
+    assert!(!e[0].to_string().contains("secret"));
+    let ms = domain::provenance::milestones(fx.conn()).expect("ok");
+    assert!(ms.iter().any(|m| m.kind == csm::MilestoneKind::FirstExport));
+    // Not a format, a malformed fingerprint: refused.
+    for bad in [
+        json!({ "document_id": d.summary.id, "format": "exe", "sha256": "a".repeat(64) }),
+        json!({ "document_id": d.summary.id, "format": "pdf", "sha256": "xyz" }),
+    ] {
+        assert!(fx.run(&user(), documents::EXPORT_WRITTEN, bad, None).is_err());
+    }
 }

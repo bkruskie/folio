@@ -27,7 +27,7 @@ use domain::{compute, project, settings, Session};
 use runtime::sandbox::{self, Network, SandboxError, SandboxLimits, SandboxSpec};
 use serde_json::{json, Value};
 
-use super::{internal, no_project, stopped, CoreHost};
+use super::{internal, no_project, review_refusal, stopped, CoreHost};
 
 /// Run a code block or check a Lean block (window → host, off the window's thread).
 /// Payload: `{ document_id, segment_id }`.
@@ -343,6 +343,9 @@ impl CoreHost {
         cmd: &CommandEnvelope,
         interpreter: Option<Interpreter>,
     ) -> Result<(Value, Vec<EventDelivery>), ErrorEnvelope> {
+        if self.in_review() {
+            return Err(review_refusal());
+        }
         let doc_id: Id<kinds::Document> = cmd.payload["document_id"]
             .as_str()
             .and_then(|s| s.parse().ok())

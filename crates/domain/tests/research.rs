@@ -1099,3 +1099,124 @@ Published version: https://doi.org/10.1080/01402390.2024.1234567.\n";
         )
         .is_err());
 }
+
+// ---------------------------------------------------------------------------------------------
+// ADR-0053: social posts, source marks, OCR quotations checked against the picture
+
+#[test]
+fn a_social_post_is_user_generated_and_any_source_can_be_marked_contested() {
+    let mut fx = Fx::new();
+    let v = fx
+        .run(
+            &user(),
+            research::SOURCE_CREATE,
+            json!({ "kind": "social_post", "fields": { "title": "Reefs bleached again", "handle": "reefwatch", "issued": "2024-03-07", "container_title": "X", "url": "https://x.com/reefwatch/status/1" } }),
+            None,
+        )
+        .expect("created");
+    let post = source_of(&v);
+    assert_eq!(post.fields.handle.as_deref(), Some("@reefwatch"));
+    assert_eq!(post.marks, vec![csm::SourceMark::UserGenerated]);
+    assert!(post.missing.is_empty(), "{:?}", post.missing);
+    let bad = fx.run(
+        &user(),
+        research::SOURCE_CREATE,
+        json!({ "kind": "social_post", "fields": { "handle": "two words" } }),
+        None,
+    );
+    assert!(bad.is_err());
+
+    let book = source_of(
+        &fx.run(
+            &user(),
+            research::SOURCE_CREATE,
+            json!({ "kind": "book", "fields": { "title": "Slang" } }),
+            None,
+        )
+        .expect("book"),
+    );
+    let marked = fx
+        .run(
+            &user(),
+            research::SOURCE_MARK,
+            json!({ "marks": ["contested", "user_generated"], "note": "Crowd-written definitions" }),
+            Some((book.id.to_string(), book.revision.0)),
+        )
+        .expect("marked");
+    let marked = source_of(&marked);
+    assert_eq!(
+        marked.marks,
+        vec![csm::SourceMark::Contested, csm::SourceMark::UserGenerated]
+    );
+    assert_eq!(marked.mark_note.as_deref(), Some("Crowd-written definitions"));
+    // The source's own revision is untouched, and the record says what happened.
+    assert_eq!(marked.revision, book.revision);
+    let n: i64 = fx
+        .conn()
+        .query_row(
+            "SELECT COUNT(*) FROM audit WHERE event_type = 'source.marked'",
+            [],
+            |r| r.get(0),
+        )
+        .expect("ok");
+    assert_eq!(n, 1);
+    let all = research::marks_by_source(fx.conn()).expect("ok");
+    assert_eq!(all.len(), 2);
+    // The assistant cannot mark a source.
+    assert!(fx
+        .run(
+            &assistant(),
+            research::SOURCE_MARK,
+            json!({ "marks": [] }),
+            Some((book.id.to_string(), book.revision.0))
+        )
+        .is_err());
+}
+
+#[test]
+fn a_quotation_from_ocr_text_waits_for_the_student_to_compare_it_with_the_picture() {
+    let mut fx = Fx::new();
+    let body = "The tide carried the boats past the old harbour wall.";
+    let asset = fx.import("scan.txt", body);
+    // Pretend the text was read by OCR (as a picture's or a scan's is).
+    fx.conn()
+        .execute(
+            "UPDATE assets SET text_origin = 'ocr' WHERE id = ?1",
+            [asset.to_string()],
+        )
+        .expect("ok");
+    let id = fx.evidence(asset, body, "the old harbour wall", "quote");
+    let e = research::evidence_item(fx.conn(), id.parse().expect("ok"))
+        .expect("ok")
+        .expect("ok");
+    assert_eq!(e.ocr, Some(csm::OcrCheck::Unconfirmed));
+    let v = fx
+        .run(
+            &user(),
+            research::EVIDENCE_CONFIRM_OCR,
+            json!({ "matches": true }),
+            Some((id.clone(), e.revision.0)),
+        )
+        .expect("confirmed");
+    assert_eq!(v["ocr"], "matches");
+    // Not-OCR text has nothing to compare.
+    let plain = fx.import("plain.txt", "Plain words typed by someone.");
+    let pid = fx.evidence(
+        plain,
+        "Plain words typed by someone.",
+        "typed by someone",
+        "quote",
+    );
+    let pe = research::evidence_item(fx.conn(), pid.parse().expect("ok"))
+        .expect("ok")
+        .expect("ok");
+    assert_eq!(pe.ocr, None);
+    assert!(fx
+        .run(
+            &user(),
+            research::EVIDENCE_CONFIRM_OCR,
+            json!({ "matches": true }),
+            Some((pid, pe.revision.0))
+        )
+        .is_err());
+}

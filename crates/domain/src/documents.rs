@@ -43,6 +43,12 @@ pub const RESTORE: &str = "document.restore";
 pub const RESTORE_PASSAGE: &str = "document.restore_passage";
 /// Convert older figures (picture + written caption) to figure nodes, as the student confirmed.
 pub const CONVERT_FIGURES: &str = "document.convert_figures";
+/// Bring back the words the draft journal kept (typed before Folio closed), as a new version.
+pub const RECOVER_DRAFT: &str = "document.recover_draft";
+/// Set the draft journal aside without applying it (recorded with what it held).
+pub const DISCARD_DRAFT: &str = "document.discard_draft";
+/// An export was written (host only: Folio wrote the file; the window cannot claim one).
+pub const EXPORT_WRITTEN: &str = "document.export_written";
 
 /// A whole body is kept every this many versions (and for the first).
 pub const SNAPSHOT_EVERY: u64 = 20;
@@ -124,13 +130,16 @@ pub fn grant(policy: &mut Policy) {
         RESTORE,
         RESTORE_PASSAGE,
         CONVERT_FIGURES,
+        RECOVER_DRAFT,
+        DISCARD_DRAFT,
+        EXPORT_WRITTEN,
     ] {
         policy.grant(c, &[ActorClass::User]);
     }
 }
 
 pub fn register(core: &mut Core) {
-    let handlers: [(&'static str, crate::Handler); 9] = [
+    let handlers: [(&'static str, crate::Handler); 12] = [
         (CREATE, create),
         (RENAME, rename),
         (ARCHIVE, archive),
@@ -140,6 +149,9 @@ pub fn register(core: &mut Core) {
         (RESTORE, restore),
         (RESTORE_PASSAGE, restore_passage),
         (CONVERT_FIGURES, convert_figures),
+        (RECOVER_DRAFT, recover_draft),
+        (DISCARD_DRAFT, discard_draft),
+        (EXPORT_WRITTEN, export_written),
     ];
     for (command_type, handler) in handlers {
         core.register(CommandSpec {
@@ -591,7 +603,7 @@ pub fn word_count(body: &Value) -> u32 {
     n
 }
 
-fn top_blocks(body: &Value) -> Vec<(String, Value)> {
+pub(crate) fn top_blocks(body: &Value) -> Vec<(String, Value)> {
     body.get("content")
         .and_then(Value::as_array)
         .map(|c| {
@@ -1444,6 +1456,7 @@ fn restore(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnve
                 s,
                 vec![ChangeOrigin::Restored {
                     from_revision: p.revision,
+                    draft_at: None,
                 }],
             )
         })
@@ -1740,6 +1753,7 @@ fn restore_passage(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, E
             p.segment_id.clone(),
             vec![ChangeOrigin::Restored {
                 from_revision: p.revision,
+                draft_at: None,
             }],
         )])
     };
@@ -1834,6 +1848,161 @@ fn convert_figures(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, E
         }),
     );
     Ok(view)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Draft journal (ADR-0053) and exports
+
+fn draft_dir(ctx: &HandlerCtx<'_>) -> Result<std::path::PathBuf, ErrorEnvelope> {
+    match (ctx.data_root(), ctx.open_project()) {
+        (Some(root), Some(pid)) => Ok(crate::project::project_dir(root, pid)),
+        _ => Err(ctx.error(
+            ErrorCode::NotFoundProject,
+            "Open the project first. Nothing was changed.",
+        )),
+    }
+}
+
+fn draft_of(
+    ctx: &HandlerCtx<'_>,
+    d: &DocumentView,
+) -> Result<(csm::DraftOffer, Value, crate::drafts::Entry, std::path::PathBuf), ErrorEnvelope> {
+    let dir = draft_dir(ctx)?;
+    let path = crate::drafts::journal_path(&dir, d.summary.id);
+    let (offer, body, entry) = crate::drafts::offer(ctx.tx(), &dir, d.summary.id)
+        .map_err(|e| storage(ctx, e))?
+        .ok_or_else(|| {
+            ctx.error(
+                ErrorCode::NotFoundRecord,
+                "There are no unsaved words to bring back for this paper. Nothing was changed.",
+            )
+        })?;
+    Ok((offer, body, entry, path))
+}
+
+/// The journal's text becomes a new version. Every passage it changed carries the origin
+/// `restored` (from the journal, with its time), beside the origins the editor had declared.
+fn recover_draft(ctx: &mut HandlerCtx<'_>, _p: &Value) -> Result<Value, ErrorEnvelope> {
+    let d = current(ctx)?;
+    if d.summary.status == DocumentStatus::Archived {
+        return Err(invalid(ctx, "This document is archived; bring it back first."));
+    }
+    let (offer, body, entry, path) = draft_of(ctx, &d)?;
+    body_ok(ctx, &body)?;
+    let mut origins = origins_of(ctx, &entry.origins, &body)?;
+    let before: HashMap<String, String> = text_segments(&d.body).into_iter().collect();
+    let restored = ChangeOrigin::Restored {
+        from_revision: entry.base_revision,
+        draft_at: Some(entry.at),
+    };
+    for (seg, text) in text_segments(&body) {
+        if before.get(&seg) != Some(&text) {
+            let list = origins.entry(seg).or_default();
+            if !list.contains(&restored) {
+                list.push(restored.clone());
+            }
+        }
+    }
+    let revision = d.summary.revision.0 + 1;
+    let view = write_version(
+        ctx,
+        d.summary.id,
+        revision,
+        NewVersion {
+            kind: "recovered",
+            body: &body,
+            previous: Some(&d.body),
+            origins: &origins,
+            restored_from: None,
+            name: None,
+            settings: None,
+            status: None,
+        },
+    )?;
+    ctx.emit(
+        "document.draft_recovered",
+        Some(d.summary.id.to_string()),
+        Some(Revision(revision)),
+        json!({
+            "document_id": d.summary.id, "revision": revision, "base_revision": entry.base_revision,
+            "journaled_at": entry.at, "words_added": offer.words_added, "words_removed": offer.words_removed,
+            "passages": offer.passages,
+        }),
+    );
+    ctx.after_commit(move || {
+        let _ = std::fs::remove_file(path);
+    });
+    Ok(view)
+}
+
+/// The student chose not to bring the journal back: recorded with what it held, then removed.
+fn discard_draft(ctx: &mut HandlerCtx<'_>, _p: &Value) -> Result<Value, ErrorEnvelope> {
+    let d = current(ctx)?;
+    let (offer, _, entry, path) = draft_of(ctx, &d)?;
+    let body = json!({
+        "document_id": d.summary.id, "revision": d.summary.revision.0, "base_revision": entry.base_revision,
+        "journaled_at": entry.at, "words_added": offer.words_added, "words_removed": offer.words_removed,
+        "passages": offer.passages,
+    });
+    ctx.emit(
+        "document.draft_discarded",
+        Some(d.summary.id.to_string()),
+        Some(d.summary.revision),
+        body.clone(),
+    );
+    ctx.after_commit(move || {
+        let _ = std::fs::remove_file(path);
+    });
+    Ok(body)
+}
+
+/// Formats an export can be written in (`instructor`: the instructor report PDF).
+pub const EXPORT_FORMATS: &[&str] = &["docx", "pdf", "html", "md", "txt", "instructor"];
+
+/// Record that Folio wrote an export of a paper: the format, the version exported, the file's
+/// name (never its folder), size and SHA-256. Host only: the host wrote the file.
+fn export_written(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvelope> {
+    let id: Id<kinds::Document> = payload["document_id"]
+        .as_str()
+        .and_then(|s| s.parse().ok())
+        .ok_or_else(|| invalid(ctx, "Say which paper was exported."))?;
+    let format = payload["format"].as_str().unwrap_or("");
+    if !EXPORT_FORMATS.contains(&format) {
+        return Err(invalid(ctx, "That is not an export format."));
+    }
+    let sha = payload["sha256"].as_str().unwrap_or("");
+    if sha.len() != 64 || !sha.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err(invalid(ctx, "The file's fingerprint is malformed."));
+    }
+    // The name only: anything that looks like a folder is cut off.
+    let file_name: String = payload["file_name"]
+        .as_str()
+        .unwrap_or("")
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or("")
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(200)
+        .collect();
+    let bytes = payload["bytes"].as_u64().unwrap_or(0);
+    let d = get(ctx.tx(), id).map_err(|e| storage(ctx, e))?.ok_or_else(|| {
+        ctx.error(
+            ErrorCode::NotFoundRecord,
+            "That document does not exist. Nothing was recorded.",
+        )
+    })?;
+    let body = json!({
+        "document_id": id, "revision": d.summary.revision.0, "format": format, "file_name": file_name,
+        "bytes": bytes, "sha256": sha.to_ascii_lowercase(), "words": d.summary.words,
+    });
+    ctx.emit(
+        "document.exported",
+        Some(id.to_string()),
+        Some(d.summary.revision),
+        body.clone(),
+    );
+    Ok(body)
 }
 
 #[cfg(test)]

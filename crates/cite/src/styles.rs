@@ -149,6 +149,7 @@ fn has(f: &SourceFields, name: &str) -> bool {
         "isbn" => f.isbn.is_some(),
         "url" => f.url.is_some() || f.doi.is_some(),
         "retrieved" => f.retrieved.is_some(),
+        "handle" => f.handle.is_some(),
         _ => true,
     }
 }
@@ -168,6 +169,7 @@ pub fn label(name: &str) -> &'static str {
         "isbn" => "ISBN",
         "url" => "web address",
         "retrieved" => "date retrieved",
+        "handle" => "account handle",
         _ => "field",
     }
 }
@@ -404,6 +406,7 @@ fn apa() -> StyleDef {
             SourceKind::Image => &["authors", "issued", "title"],
             SourceKind::Personal => &["authors", "issued"],
             SourceKind::DictionaryEntry | SourceKind::EncyclopediaEntry => &["title", "container_title"],
+            SourceKind::SocialPost => SOCIAL_REQUIRED,
             SourceKind::Other => &["authors", "issued", "title"],
         },
         rules: Rules {
@@ -628,6 +631,7 @@ fn mla() -> StyleDef {
             SourceKind::Image => &["authors", "title"],
             SourceKind::Personal => &["authors", "issued"],
             SourceKind::DictionaryEntry | SourceKind::EncyclopediaEntry => &["title", "container_title"],
+            SourceKind::SocialPost => SOCIAL_REQUIRED,
             SourceKind::Other => &["authors", "title"],
         },
         rules: Rules {
@@ -811,6 +815,7 @@ fn chicago(notes: bool) -> StyleDef {
             SourceKind::Image => &["authors", "title"],
             SourceKind::Personal => &["authors", "issued"],
             SourceKind::DictionaryEntry | SourceKind::EncyclopediaEntry => &["title", "container_title"],
+            SourceKind::SocialPost => SOCIAL_REQUIRED,
             SourceKind::Other => &["authors", "title"],
         },
         rules: Rules {
@@ -1208,6 +1213,7 @@ fn ieee() -> StyleDef {
             SourceKind::Image => &["title"],
             SourceKind::Personal => &["authors", "issued"],
             SourceKind::DictionaryEntry | SourceKind::EncyclopediaEntry => &["title", "container_title"],
+            SourceKind::SocialPost => SOCIAL_REQUIRED,
             SourceKind::Other => &["authors", "title", "issued"],
         },
         rules: Rules {
@@ -1558,6 +1564,9 @@ fn page_words(p: &str) -> String {
 }
 
 fn reference_entry(style: CitationStyle, s: &Source, suffix: Option<&str>) -> Option<Vec<TextRun>> {
+    if s.kind == SourceKind::SocialPost {
+        return Some(social_reference(style, s, suffix));
+    }
     if !reference_kind(s.kind) {
         return None;
     }
@@ -1761,6 +1770,9 @@ fn reference_entry(style: CitationStyle, s: &Source, suffix: Option<&str>) -> Op
 
 /// Chicago's full note for a reference work: `*Work*, edition (Publisher, year), s.v. “title,” …`.
 fn chicago_entry_note(s: &Source, loc: Option<&Locator>) -> Option<String> {
+    if s.kind == SourceKind::SocialPost {
+        return Some(social_full_note(s));
+    }
     if !reference_kind(s.kind) {
         return None;
     }
@@ -1827,4 +1839,221 @@ fn chicago_entry_note(s: &Source, loc: Option<&Locator>) -> Option<String> {
         format!("{t}.")
     };
     Some(t)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Social-media posts (APA 7 §10.15, MLA 9 §5.98, CMOS 17 §14.209, IEEE)
+
+/// What every style needs for a post: who posted it (the handle), when, its words, where, and
+/// its address.
+const SOCIAL_REQUIRED: &[&str] = &["handle", "issued", "title", "container_title", "url"];
+
+/// A post's author for the in-text citation: the person's or group's name, else the handle.
+pub(crate) fn as_cited(s: &Source) -> std::borrow::Cow<'_, Source> {
+    if s.kind == SourceKind::SocialPost && s.fields.authors.is_empty() {
+        if let Some(h) = &s.fields.handle {
+            let mut c = s.clone();
+            c.fields.authors = vec![Author {
+                family: h.clone(),
+                given: None,
+            }];
+            return std::borrow::Cow::Owned(c);
+        }
+    }
+    std::borrow::Cow::Borrowed(s)
+}
+
+fn first_words(t: &str, n: usize) -> String {
+    let words: Vec<&str> = t.split_whitespace().collect();
+    words[..words.len().min(n)].join(" ")
+}
+
+/// Up to `n` characters, cut at a word.
+fn first_chars(t: &str, n: usize) -> String {
+    if t.chars().count() <= n {
+        return t.trim().to_string();
+    }
+    let mut out = String::new();
+    for w in t.split_whitespace() {
+        if out.chars().count() + w.chars().count() + 1 > n {
+            break;
+        }
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        out.push_str(w);
+    }
+    out
+}
+
+/// A post's reference-list entry. Nothing is invented: a missing part is left out (and listed as
+/// missing by the engine), a missing date is "n.d." where the style says so.
+pub(crate) fn social_reference(style: CitationStyle, s: &Source, suffix: Option<&str>) -> Vec<TextRun> {
+    let f = &s.fields;
+    let handle = f.handle.as_deref();
+    let text = title_or_placeholder(f);
+    // The post's own closing full stop is not doubled by the style's.
+    let text = text.trim_end().trim_end_matches('.').to_string();
+    let platform = f.container_title.as_deref();
+    let url = f.url.as_deref();
+    let mut r = R::default();
+    match style {
+        CitationStyle::Apa7 => {
+            // Author, A. A. [@handle]. or @handle.
+            let who = match (f.authors.is_empty(), handle) {
+                (false, Some(h)) => {
+                    let names = apa_authors(&f.authors);
+                    // The handle goes after the name, before the full stop the name list ends with
+                    // (an initial's own full stop stays).
+                    let names = if names.ends_with("..") {
+                        names[..names.len() - 1].to_string()
+                    } else if f.authors.last().is_some_and(org) {
+                        names.trim_end_matches('.').to_string()
+                    } else {
+                        names
+                    };
+                    format!("{names} [{h}].")
+                }
+                (false, None) => apa_authors(&f.authors),
+                (true, Some(h)) => format!("{h}."),
+                (true, None) => String::new(),
+            };
+            if !who.is_empty() {
+                r = r.t(&who).t(" ");
+            }
+            let sx = suffix.unwrap_or("");
+            let date = match f.issued.as_deref().and_then(date_parts) {
+                Some((y, Some(m), Some(d))) => format!("({y}{sx}, {} {d}).", MONTHS[m - 1]),
+                Some((y, Some(m), None)) => format!("({y}{sx}, {}).", MONTHS[m - 1]),
+                Some((y, None, _)) => format!("({y}{sx})."),
+                None => format!(
+                    "(n.d.{}).",
+                    if sx.is_empty() {
+                        String::new()
+                    } else {
+                        format!("-{sx}")
+                    }
+                ),
+            };
+            r = r.t(&date).t(" ").i(&first_words(&text, 20)).t(" [Post].");
+            if let Some(p) = platform {
+                r = r.t(" ").t(&period(p));
+            }
+            if let Some(u) = url {
+                r = r.t(" ").t(u);
+            }
+        }
+        CitationStyle::Mla9 => {
+            let who = match (f.authors.first(), handle) {
+                (Some(a), Some(h)) => format!("{} [{h}].", inverted_full(a)),
+                (Some(a), None) => period(&inverted_full(a)),
+                (None, Some(h)) => format!("{h}."),
+                (None, None) => String::new(),
+            };
+            if !who.is_empty() {
+                r = r.t(&who).t(" ");
+            }
+            r = r.t(&quoted(&text, "."));
+            let mut tail: Vec<String> = Vec::new();
+            if let Some(d) = &f.issued {
+                tail.push(mla_date(d));
+            }
+            if let Some(u) = url {
+                tail.push(mla_url(u));
+            }
+            if let Some(p) = platform {
+                r = r.t(" ").i(p);
+                r = r.t(if tail.is_empty() { "." } else { ", " });
+            } else if !tail.is_empty() {
+                r = r.t(" ");
+            }
+            if !tail.is_empty() {
+                r = r.t(&period(&tail.join(", ")));
+            }
+            if let Some(a) = &f.retrieved {
+                r = r.t(&format!(" Accessed {}.", mla_date(a)));
+            }
+        }
+        CitationStyle::Chicago17AuthorDate | CitationStyle::Chicago17Notes => {
+            let who = match (f.authors.first(), handle) {
+                (Some(a), Some(h)) => format!("{} ({h}).", inverted_full(a)),
+                (Some(a), None) => period(&inverted_full(a)),
+                (None, Some(h)) => format!("{h}."),
+                (None, None) => String::new(),
+            };
+            if !who.is_empty() {
+                r = r.t(&who).t(" ");
+            }
+            if style == CitationStyle::Chicago17AuthorDate {
+                let y = year_of(f).unwrap_or_else(|| "n.d.".into());
+                r = r.t(&format!("{y}{}. ", suffix.unwrap_or("")));
+            }
+            r = r.t(&quoted(&first_chars(&text, 160), "."));
+            let mut tail: Vec<String> = Vec::new();
+            if let Some(p) = platform {
+                tail.push(p.to_string());
+            }
+            if let Some(d) = &f.issued {
+                tail.push(us_date(d));
+            }
+            if !tail.is_empty() {
+                r = r.t(" ").t(&period(&tail.join(", ")));
+            }
+            if let Some(u) = url {
+                r = r.t(" ").t(&period(u));
+            }
+        }
+        CitationStyle::Ieee => {
+            let who = match (f.authors.first(), handle) {
+                (Some(a), Some(h)) => Some(format!("{} ({h})", initials_first(a))),
+                (Some(a), None) => Some(initials_first(a)),
+                (None, Some(h)) => Some(h.to_string()),
+                (None, None) => None,
+            };
+            if let Some(w) = who {
+                r = r.t(&w).t(", ");
+            }
+            r = r.t(&quoted(&text, ","));
+            if let Some(p) = platform {
+                r = r.t(" ").t(p);
+            }
+            if let Some(d) = &f.issued {
+                r = r.t(&format!(", {}", ieee_date(d)));
+            }
+            r = r.t(".");
+            if let Some(u) = url {
+                r = r.t(&format!(" [Online]. Available: {u}"));
+            }
+        }
+    }
+    r.0
+}
+
+/// Chicago's full first note for a post.
+fn social_full_note(s: &Source) -> String {
+    let f = &s.fields;
+    let mut parts: Vec<String> = Vec::new();
+    match (f.authors.first(), f.handle.as_deref()) {
+        (Some(a), Some(h)) => parts.push(format!("{} ({h})", natural(a))),
+        (Some(a), None) => parts.push(natural(a)),
+        (None, Some(h)) => parts.push(h.to_string()),
+        (None, None) => {}
+    }
+    parts.push(format!(
+        "\u{201C}{}\u{201D}",
+        first_chars(title_or_placeholder(f).trim_end().trim_end_matches('.'), 160)
+    ));
+    if let Some(p) = &f.container_title {
+        parts.push(p.clone());
+    }
+    if let Some(d) = &f.issued {
+        parts.push(us_date(d));
+    }
+    if let Some(u) = &f.url {
+        parts.push(u.clone());
+    }
+    let mut out = parts.join(", ");
+    // The comma after a quoted text goes inside the quotation mark.
+    out = out.replace("\u{201D},", ",\u{201D}");
+    period(&out)
 }

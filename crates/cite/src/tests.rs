@@ -860,3 +860,100 @@ fn reference_works_report_what_is_missing() {
     s.fields.title = None;
     assert!(text(CitationStyle::Apa7, &s).starts_with("[no title]."));
 }
+
+fn post(with_name: bool) -> Source {
+    src(
+        "sp",
+        SourceKind::SocialPost,
+        SourceFields {
+            title: Some("Reef surveys this week found bleaching on every transect we checked, the worst since we started counting in 2016".into()),
+            authors: if with_name { vec![p("Okafor", "Chidi")] } else { vec![] },
+            handle: Some("@reefwatch".into()),
+            issued: Some("2024-03-07".into()),
+            container_title: Some("X".into()),
+            url: Some("https://x.com/reefwatch/status/1".into()),
+            retrieved: Some("2024-03-08".into()),
+            ..Default::default()
+        },
+    )
+}
+
+#[test]
+fn social_posts_are_cited_with_handle_date_first_words_and_platform() {
+    let apa = format(CitationStyle::Apa7, &post(true)).text();
+    assert_eq!(
+        apa,
+        "Okafor, C. [@reefwatch]. (2024, March 7). Reef surveys this week found bleaching on every transect we checked, the worst since we started counting in 2016 [Post]. X. https://x.com/reefwatch/status/1"
+    );
+    let r = format(CitationStyle::Apa7, &post(true));
+    assert!(r
+        .runs
+        .iter()
+        .any(|x| x.italic && x.text.starts_with("Reef surveys")));
+    assert!(r.complete());
+    let apa_handle = format(CitationStyle::Apa7, &post(false)).text();
+    assert!(
+        apa_handle.starts_with("@reefwatch. (2024, March 7)."),
+        "{apa_handle}"
+    );
+
+    let mla = format(CitationStyle::Mla9, &post(true)).text();
+    assert!(
+        mla.starts_with("Okafor, Chidi [@reefwatch]. \u{201C}Reef surveys"),
+        "{mla}"
+    );
+    assert!(
+        mla.contains("2016.\u{201D} X, 7 Mar. 2024, x.com/reefwatch/status/1. Accessed 8 Mar. 2024."),
+        "{mla}"
+    );
+
+    let chi = format(CitationStyle::Chicago17AuthorDate, &post(true)).text();
+    assert!(
+        chi.starts_with("Okafor, Chidi (@reefwatch). 2024. \u{201C}Reef surveys"),
+        "{chi}"
+    );
+    assert!(
+        chi.ends_with("X, March 7, 2024. https://x.com/reefwatch/status/1."),
+        "{chi}"
+    );
+
+    let ieee = format(CitationStyle::Ieee, &post(true)).text();
+    assert!(
+        ieee.starts_with("C. Okafor (@reefwatch), \u{201C}Reef surveys"),
+        "{ieee}"
+    );
+    assert!(
+        ieee.ends_with("X, Mar. 7, 2024. [Online]. Available: https://x.com/reefwatch/status/1"),
+        "{ieee}"
+    );
+
+    // Without a handle and a date, they are reported missing, never invented.
+    // A post that ends with a full stop does not get a second one.
+    let mut dotted = post(true);
+    dotted.fields.title = Some("Reefs bleached again.".into());
+    assert!(format(CitationStyle::Mla9, &dotted)
+        .text()
+        .contains("\u{201C}Reefs bleached again.\u{201D} X,"));
+    assert!(!format(CitationStyle::Chicago17AuthorDate, &dotted)
+        .text()
+        .contains(".."));
+    let mut bare = post(false);
+    bare.fields.handle = None;
+    bare.fields.issued = None;
+    let f = format(CitationStyle::Apa7, &bare);
+    assert!(
+        f.missing.contains(&"account handle".to_string())
+            && f.missing.contains(&"publication date".to_string())
+    );
+    assert!(f.text().contains("(n.d.)."));
+
+    // In the text: the handle when there is no name.
+    let b = Bibliography::new(CitationStyle::Apa7, &[post(false)]);
+    assert_eq!(b.in_text("sp", None, false).expect("cited"), "(@reefwatch, 2024)");
+    let n = Bibliography::new(CitationStyle::Chicago17Notes, &[post(true)]);
+    let note = n.note("sp", None).expect("cited");
+    assert!(
+        note.starts_with("Chidi Okafor (@reefwatch), \u{201C}Reef surveys"),
+        "{note}"
+    );
+}

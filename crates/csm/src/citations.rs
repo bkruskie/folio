@@ -83,6 +83,10 @@ pub struct ReferenceEntry {
     /// False when the style keeps this kind of source out of the list (APA personal
     /// communications are cited in the text only).
     pub listed: bool,
+    /// Cautions on the source (user-generated, contested), shown beside the entry.
+    #[serde(default)]
+    #[ts(as = "Option<Vec<crate::SourceMark>>", optional)]
+    pub marks: Vec<crate::SourceMark>,
 }
 
 /// The state of one step of the check.

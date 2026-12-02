@@ -32,6 +32,9 @@ pub enum SourceKind {
     DictionaryEntry,
     /// An article in an encyclopedia (Wikipedia and others, online or as a snapshot).
     EncyclopediaEntry,
+    /// A post on a social-media platform (platform, account handle, post date, address,
+    /// capture). Always user-generated.
+    SocialPost,
     Other,
 }
 
@@ -47,6 +50,7 @@ impl SourceKind {
             Self::Personal => "personal",
             Self::DictionaryEntry => "dictionary_entry",
             Self::EncyclopediaEntry => "encyclopedia_entry",
+            Self::SocialPost => "social_post",
             Self::Other => "other",
         }
     }
@@ -61,6 +65,7 @@ impl SourceKind {
             "personal" => Self::Personal,
             "dictionary_entry" => Self::DictionaryEntry,
             "encyclopedia_entry" => Self::EncyclopediaEntry,
+            "social_post" => Self::SocialPost,
             "other" => Self::Other,
             _ => return None,
         })
@@ -128,6 +133,49 @@ pub struct SourceFields {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub edition: Option<String>,
+    /// A social-media account's handle (`@name`), for posts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub handle: Option<String>,
+}
+
+/// A caution the student (or the kind of source) puts on a source, shown wherever the source is:
+/// references, the citation check, maps and the reports. Never set by the assistant.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum SourceMark {
+    /// Written by users of a site (a crowd-written dictionary, a forum, a social post): data
+    /// about what people say, not an authority.
+    UserGenerated,
+    /// Its claims are disputed; cite it as one side.
+    Contested,
+}
+
+impl SourceMark {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::UserGenerated => "user_generated",
+            Self::Contested => "contested",
+        }
+    }
+    pub fn words(self) -> &'static str {
+        match self {
+            Self::UserGenerated => "user-generated",
+            Self::Contested => "contested",
+        }
+    }
+}
+
+/// `source.mark` (student; target: the source and the revision you saw): set the source's
+/// cautions (replacing them) and a short reason.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct MarkSource {
+    pub marks: Vec<SourceMark>,
+    #[serde(default)]
+    pub note: Option<String>,
 }
 
 /// Where one field came from and whether the student has checked it.
@@ -156,6 +204,14 @@ pub struct SourceView {
     pub missing: Vec<String>,
     /// Fields that have a value the student has not verified yet.
     pub unverified: Vec<String>,
+    /// Cautions on this source (a social post is always user-generated).
+    #[serde(default)]
+    #[ts(as = "Option<Vec<SourceMark>>", optional)]
+    pub marks: Vec<SourceMark>,
+    /// Why the student marked it, in their words.
+    #[serde(default)]
+    #[ts(optional)]
+    pub mark_note: Option<String>,
     pub revision: Revision,
     #[ts(type = "number")]
     pub created_at: TimestampMs,
@@ -477,6 +533,11 @@ pub struct EvidenceView {
     pub locator: Option<TextLocator>,
     /// `None` for observations, which quote nothing.
     pub quote_check: Option<QuoteCheck>,
+    /// For words cut from text that OCR read off a picture or a scanned page: whether the student
+    /// has compared them with the picture. `None` when the text was not read by OCR.
+    #[serde(default)]
+    #[ts(optional)]
+    pub ocr: Option<OcrCheck>,
     pub note: Option<String>,
     pub author: EvidenceAuthor,
     pub state: EvidenceState,
@@ -819,4 +880,28 @@ pub struct DecideLink {
     pub accept: bool,
     #[serde(default)]
     pub reason: Option<String>,
+}
+
+/// A quotation's words as OCR read them, checked by the student against the picture.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum OcrCheck {
+    /// Found in the OCR text; not yet compared with the picture.
+    Unconfirmed,
+    /// The student compared it with the picture: the words match.
+    Matches,
+    /// The student compared it with the picture: OCR misread something.
+    Differs,
+}
+
+/// `evidence.confirm_ocr` (student; target: the evidence and the revision you saw): after
+/// comparing OCR'd words with the picture, say whether they match.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct ConfirmOcr {
+    pub matches: bool,
+    #[serde(default)]
+    pub note: Option<String>,
 }

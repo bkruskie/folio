@@ -2,6 +2,7 @@
 // fix and how, the student's own relevance decision, and the reference list in the chosen style.
 // Folio's checks fill steps 1–4 and 6; step 5 is the student's alone. An assistant suggestion is
 // shown as a suggestion and never completes it.
+import { MarkBadges } from "./SourceMarks.tsx";
 import { useCallback, useEffect, useState } from "react";
 import { Why } from "./Guide.tsx";
 import type { CitationCheck as Check } from "../contracts/CitationCheck";
@@ -71,6 +72,8 @@ export function ReferenceList({ refs }: { refs: ReferenceEntry[] }) {
           {r.number != null ? `[${r.number}] ` : null}
           {r.runs.map((run, i) => (run.italic ? <em key={i}>{run.text}</em> : <span key={i}>{run.text}</span>))}
           {r.missing.length ? <span className="fo-ref-missing"> Missing: {r.missing.join(", ")}.</span> : null}
+          {r.marks?.length ? <span className="fo-ref-marks"> <MarkBadges marks={r.marks} />
+            <span className="fo-muted"> {r.marks.includes("user_generated") ? "Cite it for what people write, not as an authority." : "Present it as one side of a dispute."}</span></span> : null}
         </li>
       ))}
     </ul>

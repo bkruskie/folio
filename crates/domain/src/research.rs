@@ -27,6 +27,10 @@ pub const EVIDENCE_CAPTURE: &str = "evidence.capture";
 pub const EVIDENCE_OBSERVE: &str = "evidence.observe";
 pub const EVIDENCE_PROPOSE: &str = "evidence.propose";
 pub const EVIDENCE_DECIDE: &str = "evidence.decide";
+/// Set a source's cautions (user-generated, contested) with the student's reason.
+pub const SOURCE_MARK: &str = "source.mark";
+/// The student compared OCR'd evidence with the picture (ADR-0053).
+pub const EVIDENCE_CONFIRM_OCR: &str = "evidence.confirm_ocr";
 
 const MAX_FIELD: usize = 1_000;
 const MAX_AUTHORS: usize = 100;
@@ -89,6 +93,8 @@ pub fn grant(policy: &mut Policy) {
         EVIDENCE_CAPTURE,
         EVIDENCE_OBSERVE,
         EVIDENCE_DECIDE,
+        SOURCE_MARK,
+        EVIDENCE_CONFIRM_OCR,
     ] {
         policy.grant(c, &[ActorClass::User]);
     }
@@ -99,7 +105,9 @@ pub fn grant(policy: &mut Policy) {
 }
 
 pub fn register(core: &mut Core) {
-    let handlers: [(&'static str, crate::Handler); 8] = [
+    let handlers: [(&'static str, crate::Handler); 10] = [
+        (SOURCE_MARK, source_mark),
+        (EVIDENCE_CONFIRM_OCR, evidence_confirm_ocr),
         (SOURCE_CREATE, source_create),
         (SOURCE_UPDATE, source_update),
         (SOURCE_VERIFY, source_verify),
@@ -151,6 +159,7 @@ pub const FIELD_NAMES: &[&str] = &[
     "url",
     "retrieved",
     "edition",
+    "handle",
 ];
 
 fn field_value(f: &SourceFields, name: &str) -> Option<String> {
@@ -169,6 +178,7 @@ fn field_value(f: &SourceFields, name: &str) -> Option<String> {
         "url" => s(&f.url),
         "retrieved" => s(&f.retrieved),
         "edition" => s(&f.edition),
+        "handle" => s(&f.handle),
         _ => None,
     }
 }
@@ -188,6 +198,7 @@ fn label(name: &str) -> &'static str {
         "url" => "web address",
         "retrieved" => "date retrieved",
         "edition" => "edition or version",
+        "handle" => "account handle",
         _ => "field",
     }
 }
@@ -213,6 +224,7 @@ fn required(kind: SourceKind) -> &'static [&'static str] {
         // A reference work's entry is cited by its headword and the work (APA 10.3); no author
         // or date is required ("n.d." is the style's own form).
         SourceKind::DictionaryEntry | SourceKind::EncyclopediaEntry => &["title", "container_title"],
+        SourceKind::SocialPost => &["handle", "issued", "title", "container_title", "url"],
         SourceKind::Other => &["authors", "issued", "title"],
     }
 }
@@ -254,7 +266,15 @@ pub fn clean(f: &SourceFields) -> Result<SourceFields, String> {
         url: t(&f.url, "web address")?,
         retrieved: t(&f.retrieved, "date retrieved")?,
         edition: t(&f.edition, "edition or version")?,
+        handle: t(&f.handle, "account handle")?,
     };
+    if let Some(h) = &out.handle {
+        let h = h.trim_start_matches('@');
+        if h.is_empty() || h.chars().count() > 100 || h.contains(char::is_whitespace) {
+            return Err("Write the account handle as @name, without spaces.".into());
+        }
+        out.handle = Some(format!("@{h}"));
+    }
     if f.authors.len() > MAX_AUTHORS {
         return Err(format!("A source can list at most {MAX_AUTHORS} authors."));
     }
@@ -377,6 +397,12 @@ fn view_of(
         .filter(|s| !s.verified)
         .map(|s| label(&s.field).to_string())
         .collect();
+    // A social post is always written by a user of the platform.
+    let marks = if kind == SourceKind::SocialPost {
+        vec![csm::SourceMark::UserGenerated]
+    } else {
+        Vec::new()
+    };
     SourceView {
         id,
         kind,
@@ -385,6 +411,8 @@ fn view_of(
         asset_id,
         missing,
         unverified,
+        marks,
+        mark_note: None,
         revision: Revision(revision),
         created_at,
         updated_at,
@@ -425,7 +453,9 @@ fn source_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<SourceView> {
     let fields: String = r.get(2)?;
     let states: String = r.get(3)?;
     let asset: Option<String> = r.get(4)?;
-    Ok(view_of(
+    let marks: Option<String> = r.get(8)?;
+    let note: Option<String> = r.get(9)?;
+    let mut v = view_of(
         id.parse().map_err(|e: csm::IdError| bad(0, e.to_string()))?,
         SourceKind::parse(&kind).ok_or_else(|| bad(1, kind.clone()))?,
         serde_json::from_str(&fields).map_err(|e| bad(2, e.to_string()))?,
@@ -436,30 +466,84 @@ fn source_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<SourceView> {
         r.get(5)?,
         r.get(6)?,
         r.get(7)?,
-    ))
+    );
+    let stored: Vec<csm::SourceMark> = marks
+        .map(|m| serde_json::from_str(&m).map_err(|e| bad(8, e.to_string())))
+        .transpose()?
+        .unwrap_or_default();
+    for m in stored {
+        if !v.marks.contains(&m) {
+            v.marks.push(m);
+        }
+    }
+    v.mark_note = note;
+    Ok(v)
 }
 
-const SOURCE_COLS: &str = "id, kind, fields, field_states, asset_id, revision, created_at, updated_at";
+const SOURCE_COLS: &str =
+    "s.id, s.kind, s.fields, s.field_states, s.asset_id, s.revision, s.created_at, s.updated_at,
+    m.marks, m.note";
+const SOURCE_FROM: &str = "sources s LEFT JOIN source_marks m ON m.source_id = s.id";
+
+/// Project migration: source cautions, and OCR quotations checked against the picture (ADR-0053).
+pub const FOLLOWUPS_V1: Migration = Migration {
+    version: 29,
+    name: "source_marks_and_ocr_checks",
+    sql: "
+        CREATE TABLE source_marks (
+            source_id  TEXT PRIMARY KEY REFERENCES sources (id),
+            marks      TEXT NOT NULL,
+            note       TEXT,
+            updated_at INTEGER NOT NULL
+        );
+        CREATE TABLE evidence_ocr (
+            evidence_id  TEXT PRIMARY KEY REFERENCES evidence (id),
+            confirmed    TEXT CHECK (confirmed IN ('matches','differs')),
+            confirmed_at INTEGER,
+            note         TEXT
+        );
+    ",
+};
 
 pub fn sources(conn: &Connection) -> rusqlite::Result<Vec<SourceView>> {
     let mut st = conn.prepare(&format!(
-        "SELECT {SOURCE_COLS} FROM sources ORDER BY created_at, id"
+        "SELECT {SOURCE_COLS} FROM {SOURCE_FROM} ORDER BY s.created_at, s.id"
     ))?;
     let rows = st.query_map([], source_row)?;
     rows.collect()
 }
 
+/// Every source's cautions (user-generated, contested), by source id; sources without any are
+/// left out.
+pub fn marks_by_source(
+    conn: &Connection,
+) -> rusqlite::Result<std::collections::HashMap<String, Vec<csm::SourceMark>>> {
+    Ok(sources(conn)?
+        .into_iter()
+        .filter(|s| !s.marks.is_empty())
+        .map(|s| (s.id.to_string(), s.marks))
+        .collect())
+}
+
+/// "user-generated, contested", for reports.
+pub fn marks_words(marks: &[csm::SourceMark]) -> String {
+    marks.iter().map(|m| m.words()).collect::<Vec<_>>().join(", ")
+}
+
 pub fn source(conn: &Connection, id: Id<kinds::Source>) -> rusqlite::Result<Option<SourceView>> {
     conn.query_row(
-        &format!("SELECT {SOURCE_COLS} FROM sources WHERE id = ?1"),
+        &format!("SELECT {SOURCE_COLS} FROM {SOURCE_FROM} WHERE s.id = ?1"),
         [id.to_string()],
         source_row,
     )
     .optional()
 }
 
-const EVIDENCE_COLS: &str = "id, kind, text, asset_id, source_id, line_start, line_end, char_start, char_end,
-    page, quote_check, note, author, state, reason, revision, created_at";
+const EVIDENCE_COLS: &str =
+    "e.id, e.kind, e.text, e.asset_id, e.source_id, e.line_start, e.line_end, e.char_start,
+    e.char_end, e.page, e.quote_check, e.note, e.author, e.state, e.reason, e.revision, e.created_at,
+    o.evidence_id, o.confirmed";
+const EVIDENCE_FROM: &str = "evidence e LEFT JOIN evidence_ocr o ON o.evidence_id = e.id";
 
 fn evidence_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<EvidenceView> {
     let bad =
@@ -506,13 +590,22 @@ fn evidence_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<EvidenceView> {
         reason: r.get(14)?,
         revision: Revision(r.get(15)?),
         created_at: r.get(16)?,
+        ocr: match (
+            r.get::<_, Option<String>>(17)?,
+            r.get::<_, Option<String>>(18)?.as_deref(),
+        ) {
+            (None, _) => None,
+            (Some(_), Some("matches")) => Some(csm::OcrCheck::Matches),
+            (Some(_), Some("differs")) => Some(csm::OcrCheck::Differs),
+            (Some(_), _) => Some(csm::OcrCheck::Unconfirmed),
+        },
     })
 }
 
 /// All evidence, oldest first; `state` narrows it (e.g. the proposals waiting for the student).
 pub fn evidence(conn: &Connection, state: Option<EvidenceState>) -> rusqlite::Result<Vec<EvidenceView>> {
     let mut st = conn.prepare(&format!(
-        "SELECT {EVIDENCE_COLS} FROM evidence WHERE ?1 IS NULL OR state = ?1 ORDER BY created_at, id"
+        "SELECT {EVIDENCE_COLS} FROM {EVIDENCE_FROM} WHERE ?1 IS NULL OR e.state = ?1 ORDER BY e.created_at, e.id"
     ))?;
     let rows = st.query_map([state.map(|s| s.as_str())], evidence_row)?;
     rows.collect()
@@ -520,7 +613,7 @@ pub fn evidence(conn: &Connection, state: Option<EvidenceState>) -> rusqlite::Re
 
 pub fn evidence_item(conn: &Connection, id: Id<kinds::Evidence>) -> rusqlite::Result<Option<EvidenceView>> {
     conn.query_row(
-        &format!("SELECT {EVIDENCE_COLS} FROM evidence WHERE id = ?1"),
+        &format!("SELECT {EVIDENCE_COLS} FROM {EVIDENCE_FROM} WHERE e.id = ?1"),
         [id.to_string()],
         evidence_row,
     )
@@ -853,6 +946,59 @@ fn source_verify(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, Err
     emit_source(ctx, "source.verified", &v)
 }
 
+/// The student's cautions on a source (replacing any before), with their reason. Recorded; the
+/// source's own fields and revision are untouched.
+fn source_mark(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvelope> {
+    let p: csm::MarkSource = decode(ctx, payload, "Which marks")?;
+    let (id, seen) = target::<kinds::Source>(ctx)?;
+    current_source(ctx, id, seen)?;
+    let mut marks = p.marks.clone();
+    marks.dedup();
+    if marks.len() > 2 {
+        return Err(invalid(ctx, "A source has at most two marks."));
+    }
+    let note = p
+        .note
+        .as_deref()
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+        .map(str::to_string);
+    if note
+        .as_ref()
+        .is_some_and(|n| n.chars().count() > 1_000 || n.chars().any(char::is_control))
+    {
+        return Err(invalid(ctx, "Keep the reason under 1,000 characters."));
+    }
+    let now = csm::now_ms();
+    ctx.tx()
+        .execute(
+            "INSERT INTO source_marks (source_id, marks, note, updated_at) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT (source_id) DO UPDATE SET marks = excluded.marks, note = excluded.note, updated_at = excluded.updated_at",
+            rusqlite::params![
+                id.to_string(),
+                serde_json::to_string(&marks).unwrap_or_else(|_| "[]".into()),
+                note,
+                now
+            ],
+        )
+        .map_err(|e| storage(ctx, e))?;
+    let v = source(ctx.tx(), id)
+        .map_err(|e| storage(ctx, e))?
+        .ok_or_else(|| {
+            ctx.error(
+                ErrorCode::NotFoundRecord,
+                "That source does not exist. Nothing was changed.",
+            )
+        })?;
+    ctx.emit(
+        "source.marked",
+        Some(id.to_string()),
+        Some(v.revision),
+        json!({ "source_id": id, "marks": marks, "note": v.mark_note }),
+    );
+    serde_json::to_value(&v).map_err(|_| ctx.error(ErrorCode::InternalInvariant, "encode"))
+}
+
 /// Folio's own detections: fill only empty fields, never overwrite, never mark verified.
 fn source_detected(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvelope> {
     let p: DetectedFields = decode(ctx, payload, "The detected details")?;
@@ -886,6 +1032,7 @@ fn source_detected(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, E
     fill(&mut merged.url, &found.url);
     fill(&mut merged.retrieved, &found.retrieved);
     fill(&mut merged.edition, &found.edition);
+    fill(&mut merged.handle, &found.handle);
     let states = next_states(&cur.fields, &cur.field_states, &merged, p.origin);
     let v = view_of(
         id,
@@ -1043,7 +1190,8 @@ pub(crate) fn evidence_capture(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Res
         page: seg.locator.page,
     };
     let note = note_ok(ctx, &p.note)?;
-    insert_evidence(
+    let ocr = read_by_ocr(ctx.tx(), p.asset_id, locator.page).map_err(|e| storage(ctx, e))?;
+    let mut v = insert_evidence(
         ctx,
         NewEvidence {
             kind: p.kind,
@@ -1055,7 +1203,81 @@ pub(crate) fn evidence_capture(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Res
             author: EvidenceAuthor::Student,
             state: EvidenceState::Accepted,
         },
-    )
+    )?;
+    // Words cut from OCR text are found in what OCR read, not yet in the picture itself.
+    if ocr {
+        if let Some(id) = v["id"].as_str() {
+            ctx.tx()
+                .execute("INSERT INTO evidence_ocr (evidence_id) VALUES (?1)", [id])
+                .map_err(|e| storage(ctx, e))?;
+        }
+        v["ocr"] = json!("unconfirmed");
+    }
+    Ok(v)
+}
+
+/// Was this page of this file read by OCR (a picture, a scan, or an OCR page of a mixed PDF)?
+pub fn read_by_ocr(
+    conn: &Connection,
+    asset: Id<kinds::SourceAsset>,
+    page: Option<u32>,
+) -> rusqlite::Result<bool> {
+    let origin: Option<String> = conn
+        .query_row(
+            "SELECT text_origin FROM assets WHERE id = ?1",
+            [asset.to_string()],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if origin.as_deref() == Some("ocr") {
+        return Ok(true);
+    }
+    Ok(match page {
+        Some(p) => crate::annotations::ocr_pages(conn, asset)?.contains(&p),
+        None => false,
+    })
+}
+
+/// The student compared OCR'd words with the picture: recorded, with whether they match.
+fn evidence_confirm_ocr(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvelope> {
+    let p: csm::ConfirmOcr = decode(ctx, payload, "Whether the words match the picture")?;
+    let (id, seen) = target::<kinds::Evidence>(ctx)?;
+    let e = evidence_item(ctx.tx(), id)
+        .map_err(|e| storage(ctx, e))?
+        .ok_or_else(|| {
+            ctx.error(
+                ErrorCode::NotFoundRecord,
+                "That evidence does not exist. Nothing was changed.",
+            )
+        })?;
+    if e.revision != seen {
+        return Err(ctx.error(
+            ErrorCode::ConflictStaleRevision,
+            "This evidence changed since you looked. Nothing was changed.",
+        ));
+    }
+    if e.ocr.is_none() {
+        return Err(invalid(
+            ctx,
+            "These words were not read by OCR; there is nothing to compare.",
+        ));
+    }
+    let note = note_ok(ctx, &p.note)?;
+    let state = if p.matches { "matches" } else { "differs" };
+    ctx.tx()
+        .execute(
+            "UPDATE evidence_ocr SET confirmed = ?2, confirmed_at = ?3, note = ?4 WHERE evidence_id = ?1",
+            rusqlite::params![id.to_string(), state, csm::now_ms(), note],
+        )
+        .map_err(|e| storage(ctx, e))?;
+    ctx.emit(
+        "evidence.ocr_confirmed",
+        Some(id.to_string()),
+        Some(e.revision),
+        json!({ "evidence_id": id, "matches": p.matches, "note": note }),
+    );
+    let v = evidence_item(ctx.tx(), id).map_err(|e| storage(ctx, e))?;
+    serde_json::to_value(v).map_err(|_| ctx.error(ErrorCode::InternalInvariant, "encode"))
 }
 
 fn evidence_observe(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvelope> {

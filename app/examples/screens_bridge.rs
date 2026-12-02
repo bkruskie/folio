@@ -268,6 +268,7 @@ fn invoke(cmd: &str, args: &Value, root: &Path) -> Result<Value, Value> {
                 }
                 Err(e) => json!({ "ok": false, "summary": e.summary }),
             };
+            emit_all(host.drain());
             emit(folio_app::DOCUMENT_EXPORTED, said);
             Ok(Value::Null)
         }

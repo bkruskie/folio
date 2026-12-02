@@ -1775,6 +1775,7 @@ fn ris(out: &mut FileDetails, src: &str) {
                 .and_then(|d| iso_date(&d.replace('/', "-")))
                 .filter(|d| d.len() == 10),
             edition: one(&["ET"]),
+            handle: None,
         };
         out.references.push(RefEntry {
             kind: ris_kind(&ty),

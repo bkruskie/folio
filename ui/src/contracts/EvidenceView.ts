@@ -2,6 +2,7 @@
 import type { EvidenceAuthor } from "./EvidenceAuthor";
 import type { EvidenceKind } from "./EvidenceKind";
 import type { EvidenceState } from "./EvidenceState";
+import type { OcrCheck } from "./OcrCheck";
 import type { QuoteCheck } from "./QuoteCheck";
 import type { Revision } from "./Revision";
 import type { TextLocator } from "./TextLocator";
@@ -21,7 +22,12 @@ locator: TextLocator | null,
 /**
  * `None` for observations, which quote nothing.
  */
-quote_check: QuoteCheck | null, note: string | null, author: EvidenceAuthor, state: EvidenceState, 
+quote_check: QuoteCheck | null, 
+/**
+ * For words cut from text that OCR read off a picture or a scanned page: whether the student
+ * has compared them with the picture. `None` when the text was not read by OCR.
+ */
+ocr?: OcrCheck, note: string | null, author: EvidenceAuthor, state: EvidenceState, 
 /**
  * The student's reason when they rejected it.
  */

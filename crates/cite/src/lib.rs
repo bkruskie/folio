@@ -160,7 +160,11 @@ impl Bibliography {
             style,
             entries,
             by_key,
-            sources: sources.iter().map(|s| (s.key.clone(), s.clone())).collect(),
+            // A post with no name is cited in the text by its handle.
+            sources: sources
+                .iter()
+                .map(|s| (s.key.clone(), styles::as_cited(s).into_owned()))
+                .collect(),
         }
     }
 

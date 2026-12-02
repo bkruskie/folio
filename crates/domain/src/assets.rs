@@ -424,9 +424,7 @@ fn import_job(ctx: &JobCtx<'_>, input: &Value) -> Result<Value, JobFailure> {
     if meta.len() > MAX_IMPORT_BYTES {
         return Err(fail("This file is larger than 256 MB, the import limit."));
     }
-    let media_type = media_type_for(&path).ok_or_else(|| {
-        fail("Folio cannot read this kind of file yet. It imports .pdf, .docx, .pptx, .xlsx, .epub, .html, .txt, .md, .csv, .tsv, .tex, .json, .png, .jpg, .webp, .bib and .ris files.")
-    })?;
+    let media_type = media_type_for(&path).ok_or_else(|| fail(&unknown_type_message()))?;
     if crate::vision::is_image(media_type) && meta.len() > crate::vision::MAX_IMAGE_BYTES {
         return Err(fail("This picture is larger than 64 MB, the limit for pictures."));
     }
@@ -740,28 +738,130 @@ fn display_name(path: &Path) -> String {
     n.chars().filter(|c| !c.is_control()).take(200).collect()
 }
 
+/// One kind of file Folio imports: what a student calls it, its extensions and its media type.
+/// The one list every other list is made from: the import dialog's filter, the refusal message,
+/// and the window's "what can I import" lists (`import.types`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub struct ImportType {
+    pub label: &'static str,
+    pub extensions: &'static [&'static str],
+    pub media_type: &'static str,
+}
+
+/// Every importable type, in the order they are shown. Data tables (CSV, TSV) and LaTeX are read
+/// as plain text: every row or line keeps its exact place, and the file keeps its own name and
+/// bytes.
+pub const IMPORTABLE: &[ImportType] = &[
+    ImportType {
+        label: "PDF",
+        extensions: &["pdf"],
+        media_type: "application/pdf",
+    },
+    ImportType {
+        label: "Word",
+        extensions: &["docx"],
+        media_type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    },
+    ImportType {
+        label: "PowerPoint",
+        extensions: &["pptx"],
+        media_type: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    },
+    ImportType {
+        label: "Excel",
+        extensions: &["xlsx"],
+        media_type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    },
+    ImportType {
+        label: "EPUB",
+        extensions: &["epub"],
+        media_type: "application/epub+zip",
+    },
+    ImportType {
+        label: "Web page",
+        extensions: &["html", "htm", "xhtml"],
+        media_type: "text/html",
+    },
+    ImportType {
+        label: "Text",
+        extensions: &["txt", "text"],
+        media_type: "text/plain",
+    },
+    ImportType {
+        label: "Markdown",
+        extensions: &["md", "markdown"],
+        media_type: "text/markdown",
+    },
+    ImportType {
+        label: "Data table",
+        extensions: &["csv", "tsv"],
+        media_type: "text/plain",
+    },
+    ImportType {
+        label: "LaTeX",
+        extensions: &["tex"],
+        media_type: "text/plain",
+    },
+    ImportType {
+        label: "JSON",
+        extensions: &["json"],
+        media_type: "application/json",
+    },
+    ImportType {
+        label: "PNG picture",
+        extensions: &["png"],
+        media_type: "image/png",
+    },
+    ImportType {
+        label: "JPEG picture",
+        extensions: &["jpg", "jpeg"],
+        media_type: "image/jpeg",
+    },
+    ImportType {
+        label: "WebP picture",
+        extensions: &["webp"],
+        media_type: "image/webp",
+    },
+    ImportType {
+        label: "BibTeX",
+        extensions: &["bib", "bibtex"],
+        media_type: "application/x-bibtex",
+    },
+    ImportType {
+        label: "RIS",
+        extensions: &["ris"],
+        media_type: "application/x-research-info-systems",
+    },
+];
+
+/// Every importable extension (for the import dialog's filter).
+pub fn importable_extensions() -> Vec<&'static str> {
+    IMPORTABLE
+        .iter()
+        .flat_map(|t| t.extensions.iter().copied())
+        .collect()
+}
+
+/// What the refusal of an unknown type says: every importable extension, from [`IMPORTABLE`].
+pub fn unknown_type_message() -> String {
+    let exts: Vec<String> = IMPORTABLE
+        .iter()
+        .map(|t| format!(".{}", t.extensions[0]))
+        .collect();
+    let (last, head) = exts.split_last().expect("types");
+    format!(
+        "Folio cannot read this kind of file yet. It imports {} and {last} files.",
+        head.join(", ")
+    )
+}
+
 /// The media type for an allowed extension, or None.
 pub fn media_type_for(path: &Path) -> Option<&'static str> {
     let ext = path.extension()?.to_string_lossy().to_lowercase();
-    match ext.as_str() {
-        // Data tables (CSV, TSV) and LaTeX are read as plain text: every row or line keeps its
-        // exact place, and the file keeps its own name and bytes.
-        "txt" | "text" | "csv" | "tsv" | "tex" => Some("text/plain"),
-        "md" | "markdown" => Some("text/markdown"),
-        "json" => Some("application/json"),
-        "pdf" => Some("application/pdf"),
-        "png" => Some("image/png"),
-        "jpg" | "jpeg" => Some("image/jpeg"),
-        "webp" => Some("image/webp"),
-        "html" | "htm" | "xhtml" => Some("text/html"),
-        "bib" | "bibtex" => Some("application/x-bibtex"),
-        "ris" => Some("application/x-research-info-systems"),
-        "docx" => Some("application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
-        "pptx" => Some("application/vnd.openxmlformats-officedocument.presentationml.presentation"),
-        "xlsx" => Some("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
-        "epub" => Some("application/epub+zip"),
-        _ => None,
-    }
+    IMPORTABLE
+        .iter()
+        .find(|t| t.extensions.contains(&ext.as_str()))
+        .map(|t| t.media_type)
 }
 
 /// What a file's content must look like for its type.
@@ -901,4 +1001,28 @@ fn emit(
     };
     crate::outbox::write(conn, &ev)?;
     crate::audit::append(conn, "assets", &ev)
+}
+
+#[cfg(test)]
+mod import_types {
+    use super::*;
+
+    #[test]
+    fn one_list_makes_the_dialog_filter_the_refusal_and_the_lookup() {
+        let exts = importable_extensions();
+        let msg = unknown_type_message();
+        for t in IMPORTABLE {
+            assert!(msg.contains(&format!(".{}", t.extensions[0])), "{msg}");
+            for e in t.extensions {
+                assert!(exts.contains(e));
+                assert_eq!(media_type_for(Path::new(&format!("a.{e}"))), Some(t.media_type));
+                assert_eq!(
+                    media_type_for(Path::new(&format!("A.{}", e.to_uppercase()))),
+                    Some(t.media_type)
+                );
+            }
+        }
+        assert_eq!(media_type_for(Path::new("a.exe")), None);
+        assert!(msg.ends_with(" and .ris files."));
+    }
 }

@@ -26,6 +26,7 @@ import type { ResearchApi } from "../data/research.ts";
 import { failureText } from "../data/transport.ts";
 import { MoreMenu } from "./MoreMenu.tsx";
 import "./sourcedetails.css";
+import { SourceMarks } from "./SourceMarks.tsx";
 
 export type FieldName = keyof SourceFields;
 type TextField = Exclude<FieldName, "authors">;
@@ -45,6 +46,7 @@ export const KINDS: { kind: SourceKind; label: string }[] = [
   { kind: "personal", label: "Your own notes or interview" },
   { kind: "dictionary_entry", label: "Dictionary or thesaurus entry (slang dictionaries too)" },
   { kind: "encyclopedia_entry", label: "Encyclopedia article (Wikipedia and others)" },
+  { kind: "social_post", label: "Social-media post" },
   { kind: "other", label: "Something else" },
 ];
 export const kindLabel = (k: SourceKind): string => KINDS.find((x) => x.kind === k)?.label ?? k;
@@ -61,19 +63,20 @@ export const FIELDS_BY_KIND: Record<SourceKind, FieldName[]> = {
   personal: ["authors", "issued", "title"],
   dictionary_entry: ["title", "container_title", "edition", "authors", "issued", "publisher", "pages", "url", "retrieved"],
   encyclopedia_entry: ["title", "container_title", "edition", "authors", "issued", "publisher", "pages", "url", "retrieved"],
+  social_post: ["handle", "authors", "issued", "title", "container_title", "url", "retrieved"],
   other: ["authors", "issued", "title", "container_title", "publisher", "volume", "issue", "pages", "doi", "isbn", "url", "retrieved"],
 };
-const ALL_FIELDS: FieldName[] = ["authors", "issued", "title", "container_title", "edition", "publisher", "volume", "issue", "pages", "doi", "isbn", "url", "retrieved"];
+const ALL_FIELDS: FieldName[] = ["authors", "issued", "title", "container_title", "edition", "publisher", "volume", "issue", "pages", "doi", "isbn", "url", "retrieved", "handle"];
 const ENTRY_KINDS: SourceKind[] = ["dictionary_entry", "encyclopedia_entry"];
 
 /** A field's name for this kind of source, as a student would call it. */
 export function fieldLabel(kind: SourceKind, f: FieldName): string {
   switch (f) {
-    case "authors": return kind === "image" ? "Creators" : kind === "personal" ? "Who (you or the person you spoke to)" : ENTRY_KINDS.includes(kind) ? "Authors (only if the entry names them)" : "Authors";
-    case "issued": return kind === "personal" ? "Date" : ENTRY_KINDS.includes(kind) ? "Date of the entry or revision" : "Publication date";
-    case "title": return kind === "book_chapter" ? "Chapter title" : kind === "personal" ? "What it is" : kind === "dictionary_entry" ? "Word or phrase (headword)" : kind === "encyclopedia_entry" ? "Article title" : "Title";
+    case "authors": return kind === "image" ? "Creators" : kind === "personal" ? "Who (you or the person you spoke to)" : kind === "social_post" ? "Name of the person or group (if known)" : ENTRY_KINDS.includes(kind) ? "Authors (only if the entry names them)" : "Authors";
+    case "issued": return kind === "personal" ? "Date" : kind === "social_post" ? "Date posted" : ENTRY_KINDS.includes(kind) ? "Date of the entry or revision" : "Publication date";
+    case "title": return kind === "book_chapter" ? "Chapter title" : kind === "personal" ? "What it is" : kind === "social_post" ? "The post's words (the first 20 are used)" : kind === "dictionary_entry" ? "Word or phrase (headword)" : kind === "encyclopedia_entry" ? "Article title" : "Title";
     case "container_title":
-      return kind === "journal_article" ? "Journal" : kind === "book_chapter" ? "Book title" : kind === "web_page" ? "Website name" : kind === "image" ? "Where it appeared"
+      return kind === "social_post" ? "Platform (X, Instagram, TikTok…)" : kind === "journal_article" ? "Journal" : kind === "book_chapter" ? "Book title" : kind === "web_page" ? "Website name" : kind === "image" ? "Where it appeared"
         : kind === "dictionary_entry" ? "Dictionary (e.g. Wiktionary, Urban Dictionary)" : kind === "encyclopedia_entry" ? "Encyclopedia (e.g. Wikipedia)" : "Journal, book or site name";
     case "edition": return "Edition, version or revision";
     case "publisher": return kind === "report" ? "Publisher or organisation" : kind === "image" ? "Published by" : "Publisher";
@@ -83,13 +86,14 @@ export function fieldLabel(kind: SourceKind, f: FieldName): string {
     case "doi": return "DOI";
     case "isbn": return "ISBN";
     case "url": return "Web address";
-    case "retrieved": return "Date retrieved";
+    case "retrieved": return kind === "social_post" ? "Date captured" : "Date retrieved";
+    case "handle": return "Account handle (@name)";
   }
 }
 
 const HINT: Partial<Record<FieldName, string>> = {
   issued: "YYYY, YYYY-MM or YYYY-MM-DD", pages: "e.g. 112-138", doi: "10.xxxx/…", isbn: "10 or 13 digits",
-  url: "https://…", retrieved: "YYYY-MM-DD", edition: "e.g. 11th ed. or 3.1",
+  url: "https://…", retrieved: "YYYY-MM-DD", edition: "e.g. 11th ed. or 3.1", handle: "@name",
 };
 
 const ORIGIN_BADGE: Record<FieldOrigin, BadgeKind> = { file: "fromFile", fetched: "fromFile", typed: "typed", assistant: "ai" };
@@ -104,8 +108,10 @@ export function citationStyleOf(d: DocumentStyle | null | undefined): CitationSt
 
 /** The details as they would be saved: trimmed, empty as unknown, blank author rows left out. */
 export function cleanFields(f: SourceFields): SourceFields {
-  const t = (v: string | null) => (v == null || !v.trim() ? null : v.trim());
+  const t = (v: string | null | undefined) => (v == null || !v.trim() ? null : v.trim());
+  const handle = t(f.handle);
   return {
+    ...(handle ? { handle } : {}),
     title: t(f.title), issued: t(f.issued), container_title: t(f.container_title), publisher: t(f.publisher),
     volume: t(f.volume), issue: t(f.issue), pages: t(f.pages), doi: t(f.doi), isbn: t(f.isbn), url: t(f.url),
     retrieved: t(f.retrieved),
@@ -149,7 +155,7 @@ const authorsWord = (a: Author[]) => a.map((x) => (x.given ? `${x.family}, ${x.g
 
 export function SourceDetails({ api, projectId, asset, style: initialStyle, onClose, onProblem }: {
   api: Pick<ResearchApi, "sources" | "createSource" | "updateSource" | "verifySource" | "detect" | "previewReference" | "watch">
-    & Partial<Pick<ResearchApi, "lookAgain" | "sourceHistory" | "addReference">>;
+    & Partial<Pick<ResearchApi, "lookAgain" | "sourceHistory" | "addReference" | "markSource">>;
   projectId: string;
   asset: AssetSummary;
   /** The project's citation style (from the assignment), if stated. */
@@ -307,6 +313,9 @@ export function SourceDetails({ api, projectId, asset, style: initialStyle, onCl
         <button type="button" className="fo-link" onClick={onClose}>Close</button>
       </div>
       {!loaded ? <p className="fo-muted">Loading…</p> : <>
+        {saved && api.markSource ? <SourceMarks source={saved} onSave={async (m, n) => {
+          try { adopt(await api.markSource!(projectId, saved, m, n)); } catch (e) { setError(failureText(e)); }
+        }} /> : null}
         <p className="fo-muted">
           {saved ? "What a reference to this file needs. Check each detail against the original and mark it verified." : "No source details yet. Folio does not guess them: type what the original says, or use what Folio found in the file."}
         </p>

@@ -167,6 +167,13 @@ impl Library {
             {
                 n.flags.push(MapFlag::SetAside);
             }
+            // A user-generated or contested source says so on every map.
+            for m in &s.marks {
+                n.flags.push(match m {
+                    csm::SourceMark::UserGenerated => MapFlag::UserGenerated,
+                    csm::SourceMark::Contested => MapFlag::SourceContested,
+                });
+            }
             return Some(n);
         }
         let name = self.names.get(key)?;

@@ -30,3 +30,7 @@
 .fo-figure-number p { margin: 0; }
 .fo-secondary { background: var(--fo-paper); color: var(--fo-accent); border: 1px solid var(--fo-accent); border-radius: var(--fo-radius-md); padding: 5px 10px; font-weight: 600; align-self: flex-start; }
 .fo-secondary:disabled { color: var(--fo-muted); border-color: var(--fo-line); cursor: not-allowed; }
+.fo-ocrcmp { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; align-items: start; }
+.fo-ocrcmp-pic { margin: 0; max-height: 60vh; overflow: auto; border: 1px solid var(--fo-line); }
+.fo-ocrcmp-pic img { display: block; max-width: 100%; }
+.fo-ocrcmp-words blockquote { margin: 4px 0 8px; padding: 6px 10px; border-left: 3px solid var(--fo-line); font-family: var(--fo-font-serif); }

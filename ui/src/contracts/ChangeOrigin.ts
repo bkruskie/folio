@@ -13,4 +13,10 @@ ref_id: string | null, } | { "type": "pasted_external", url: string | null,
  * The project source captured from that address, as Folio matched it when the save was
  * recorded (`capture::source_for_url`). Set by the core only; absent when none matches.
  */
-source_id?: string, } | { "type": "ai_inserted", suggestion_id: string, } | { "type": "writing_check", rule: string, } | { "type": "thesaurus", word: string, replacement: string, sense: string, } | { "type": "restored", from_revision: number, };
+source_id?: string, } | { "type": "ai_inserted", suggestion_id: string, } | { "type": "writing_check", rule: string, } | { "type": "thesaurus", word: string, replacement: string, sense: string, } | { "type": "restored", from_revision: number, 
+/**
+ * Set when the text came back from the draft journal (words typed after the last save
+ * and before Folio closed): when that journal entry was written. `from_revision` is then
+ * the version the typing started from.
+ */
+draft_at?: number, };

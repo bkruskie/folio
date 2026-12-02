@@ -20,6 +20,11 @@ import { newId } from "../../data/ids.ts";
 import { placeOf } from "../../data/research.ts";
 import { failureText } from "../../data/transport.ts";
 import { Autosaver, saveLabel, type SaveState } from "./autosave.ts";
+import { DraftJournal } from "./journal.ts";
+import { fieldsFromDetection } from "./citeFile.ts";
+import type { AssetSummary } from "../../contracts/AssetSummary";
+import { DraftRecovery } from "./DraftRecovery.tsx";
+import type { DraftOffer } from "../../contracts/DraftOffer";
 import {
   Citation, FindHighlight, Footnote, ORIGIN_META, OriginTracker, PageBreak, SegmentIds,
   findKey, findMatches, forgetOrigins, pendingOrigins, refreshCitations, type CitationAttrs, type CitationStorage,
@@ -63,9 +68,23 @@ export interface PaperProps {
   references?: ((style: DocumentSettings["style"]) => Promise<ReferenceEntry[]>) | undefined;
   /** Folio's writing check (desktop); absent in the browser preview. */
   writing?: WritingApi | null | undefined;
+  /** Review mode (ADR-0053): the paper is shown, never changed. */
+  readOnly?: boolean | undefined;
 }
 
 let lastView: View = { print: true, zoom: 1, ruler: true };
+
+/** Arrow keys, Home and End move between the paper tabs and open them (the tab pattern). */
+export function paperTabKeys(e: React.KeyboardEvent<HTMLElement>) {
+  if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+  const tabs = [...e.currentTarget.querySelectorAll<HTMLButtonElement>("[role=tab]")];
+  if (!tabs.length) return;
+  const at = tabs.findIndex((t) => t === document.activeElement);
+  e.preventDefault();
+  const next = e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1 : (Math.max(at, 0) + (e.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
+  tabs[next]!.focus();
+  tabs[next]!.click();
+}
 
 /** Editor extensions: the core's contract and nothing else (code blocks and equations are Folio's own, ADR-0049). */
 export function paperExtensions() {
@@ -84,7 +103,7 @@ export function paperExtensions() {
   ];
 }
 
-export function Paper({ api, projectId, evidence, claims, onProblem, references, writing }: PaperProps) {
+export function Paper({ api, projectId, evidence, claims, onProblem, references, writing, readOnly }: PaperProps) {
   const [docs, setDocs] = useState<DocumentSummary[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [view, setView] = useState<DocumentView | null>(null);
@@ -172,23 +191,23 @@ export function Paper({ api, projectId, evidence, claims, onProblem, references,
     <div className="fo-paper-wrap">
       <div className="fo-tabs">
         {/* Only the paper tabs are in the tab list (a tab list may hold nothing but tabs). */}
-        <div className="fo-tabs-list" role="tablist" aria-label="Papers in this project">
+        <div className="fo-tabs-list" role="tablist" aria-label="Papers in this project" onKeyDown={paperTabKeys}>
         {docs.map((d) => renaming === d.id ? (
           <input key={d.id} className="fo-tab-rename" aria-label="Paper name" defaultValue={d.name} autoFocus maxLength={200}
             onBlur={(e) => void rename(d, e.currentTarget.value)}
             onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") setRenaming(null); }} />
         ) : (
-          <button key={d.id} role="tab" className="fo-tab" aria-selected={d.id === activeId}
-            onClick={() => void switchTo(d.id)} onDoubleClick={() => setRenaming(d.id)} title="Double-click to rename">
+          <button key={d.id} role="tab" className="fo-tab" aria-selected={d.id === activeId} tabIndex={d.id === activeId || (!activeId && d === docs[0]) ? 0 : -1}
+            onClick={() => void switchTo(d.id)} onDoubleClick={() => { if (!readOnly) setRenaming(d.id); }} title={readOnly ? d.name : "Double-click to rename"}>
             {d.name}
           </button>
         ))}
         </div>
-        <button className="fo-tab fo-tab-new" onClick={() => void create()}>+ New paper</button>
+        {readOnly ? null : <button className="fo-tab fo-tab-new" onClick={() => void create()}>+ New paper</button>}
         <span className="fo-grow" />
         {api.unarchive && archived.length ? <MoreMenu label={`Archived papers (${archived.length})`}
           items={archived.map((d) => ({ label: `Bring back “${d.name}”`, onSelect: () => void bringBack(d) }))} /> : null}
-        {view ? <>
+        {view && !readOnly ? <>
           <button className="fo-link" onClick={() => setRenaming(view.summary.id)}>Rename</button>
           <button className="fo-link" onClick={() => setConfirmArchive(view.summary)}>Archive…</button>
         </> : null}
@@ -213,15 +232,15 @@ export function Paper({ api, projectId, evidence, claims, onProblem, references,
       ) : !view ? <div className="fo-empty"><p>Opening…</p></div> : (
         <PaperEditor key={`${view.summary.id}:${view.summary.revision}`}
           api={api} projectId={projectId} view={view} evidence={evidence} claims={claims} writing={writing} focus={fresh === view.summary.id}
-          onSaved={saved} onProblem={onProblem} flushRef={flushRef} references={references}
+          onSaved={saved} onProblem={onProblem} flushRef={flushRef} references={references} readOnly={readOnly}
           onReplaced={(v) => { saved(v.summary); setView(v); }} />
       )}
     </div>
   );
 }
 
-function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProblem, flushRef, onReplaced, references, writing, focus }: {
-  focus?: boolean;
+function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProblem, flushRef, onReplaced, references, writing, focus, readOnly }: {
+  focus?: boolean; readOnly?: boolean | undefined;
   api: DocumentsApi; projectId: string; view: DocumentView; evidence: EvidenceView[]; claims: ClaimView[]; writing?: WritingApi | null | undefined;
   references?: PaperProps["references"];
   onSaved: (s: DocumentSummary) => void; onProblem: (e: unknown) => void;
@@ -248,13 +267,18 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
   const [look, setLookState] = useState<View>(() => lastView);
   const setLook = (v: View) => { lastView = v; setLookState(v); };
 
+  const journalRef = useRef<DraftJournal | null>(null);
+  const [offer, setOffer] = useState<DraftOffer | null>(null);
   const saver = useMemo(() => new Autosaver(async () => {
     const ed = editorRef.current;
     if (!ed) return;
+    const snap = ed.state.doc;
+    const through = journalRef.current?.sent ?? 0;
     const body = ed.getJSON();
     const origins = pendingOrigins(ed);
     const v = await api.save(projectId, summary.current, body, origins);
     summary.current = v.summary;
+    journalRef.current?.saved(v.summary.revision, snap, through, ed.state.doc === snap);
     forgetOrigins(ed, origins);
     setWords(v.summary.words);
     setRevision(v.summary.revision);
@@ -263,10 +287,11 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
 
   const editor = useEditor({
     extensions: paperExtensions(),
-    autofocus: focus ? "end" : false,
+    editable: !readOnly,
+    autofocus: focus && !readOnly ? "end" : false,
     content: (view.body as { content?: unknown[] }).content?.length ? (view.body as JSONContent) : null,
     editorProps: { attributes: { class: "fo-prose", "aria-label": `${view.summary.name}, paper text`, spellcheck: "true" } },
-    onUpdate: ({ transaction }) => { if (!transaction.getMeta("folioIds")) saver.changed(); },
+    onUpdate: ({ transaction }) => { if (!transaction.getMeta("folioIds")) { saver.changed(); journalRef.current?.changed(); } },
     onSelectionUpdate: ({ editor: ed }) => {
       const $f = ed.state.selection.$from;
       for (let d = $f.depth; d > 0; d -= 1) {
@@ -276,6 +301,37 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
     },
   });
   editorRef.current = editor;
+
+  // The draft journal (ADR-0053): typing is kept on disk within a quarter second. Words a crash
+  // left in the journal are offered back first; the journal starts once the student has answered.
+  // Set up once per paper and version: the editor and the api are read through refs.
+  const apiRef = useRef(api);
+  apiRef.current = api;
+  const viewRef = useRef(view);
+  useEffect(() => {
+    const a = apiRef.current;
+    const ed = editorRef.current;
+    const v = viewRef.current;
+    if (!a.journal || !a.clearDraft || readOnly || !ed) return;
+    const savedIds = new Set(((v.body as { content?: { attrs?: { segmentId?: string } }[] }).content ?? []).map((b) => b.attrs?.segmentId ?? ""));
+    const j = new DraftJournal(v.summary.id, v.summary.revision, ed.state.doc, savedIds,
+      (w) => apiRef.current.journal!(projectId, w), (n) => apiRef.current.clearDraft!(projectId, v.summary.id, n),
+      () => (editorRef.current ? { doc: editorRef.current.state.doc, origins: pendingOrigins(editorRef.current) } : null));
+    journalRef.current = j;
+    let live = true;
+    const start = () => { if (live) j.enabled = true; };
+    if (a.draftPending) a.draftPending(v.summary.id).then((o) => { if (!live) return; if (o) setOffer(o); else start(); }, start);
+    else start();
+    return () => { live = false; j.dispose(); if (journalRef.current === j) journalRef.current = null; };
+  }, [projectId, view.summary.id, view.summary.revision, readOnly]);
+  const recoverDraft = async () => {
+    if (!api.recoverDraft) return;
+    try { await saver.flush(); onReplaced(await api.recoverDraft(projectId, summary.current)); setOffer(null); } catch (e) { onProblem(e); }
+  };
+  const discardDraft = async () => {
+    if (!api.discardDraft) return;
+    try { await api.discardDraft(projectId, summary.current); setOffer(null); if (journalRef.current) journalRef.current.enabled = true; } catch (e) { onProblem(e); }
+  };
   const check = useWritingCheck(editor, writing, projectId, view.summary.id, useCallback(() => setPanel("writing"), []));
   useEffect(() => { setCurrentPaper(view.summary.id); return () => setCurrentPaper(null); }, [view.summary.id]);
   // Shift+F7 opens the thesaurus for the selected word (as in other word processors).
@@ -414,13 +470,19 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
       <Toolbar editor={editor} onFind={() => setFinding((f) => !f)} onCite={() => setCiting((c) => !c)} onNote={() => setNoting((n) => !n)}
         onComment={startComment} onFigure={() => setPlacing((p) => !p)} onTitlePage={() => setTitlePage(true)}
         panel={panel} setPanel={setPanel} writing={!!writing} />
+      {offer ? <DraftRecovery offer={offer} onRecover={() => void recoverDraft()} onDiscard={() => void discardDraft()} /> : null}
       <OldFiguresBanner api={api} documentId={view.summary.id} revision={revision} onConvert={convertFigures} />
       {notice ? <div className="fo-findbar" role="status"><span>{notice}</span><button className="fo-link" onClick={() => setNotice(null)}>Close</button></div> : null}
       {commenting ? <CommentBar quote={commenting.quote} onSubmit={(t) => void addComment(t)} onCancel={() => setCommenting(null)} /> : null}
       {placing ? <FigurePicker api={api} editor={editor} evidence={evidence} style={settings.style} onDone={() => setPlacing(false)} onProblem={onProblem} /> : null}
       {titlePage ? <TitlePageDialog settings={settings} onSave={saveSettings} onClose={() => setTitlePage(false)} /> : null}
       {finding ? <FindBar editor={editor} onClose={() => setFinding(false)} /> : null}
-      {citing ? <CitePicker editor={editor} evidence={evidence} claims={claims} sources={api.sources} onDone={() => setCiting(false)} /> : null}
+      {citing ? <CitePicker editor={editor} evidence={evidence} claims={claims} sources={api.sources} onDone={() => setCiting(false)}
+        files={api.files} citeFile={api.detect && api.createSource ? async (a) => {
+          const d = await api.detect!(a.id);
+          const f = fieldsFromDetection(d, a.media_type);
+          return f ? api.createSource!(projectId, f.kind, f.fields, a.id, f.fromFile) : null;
+        } : undefined} /> : null}
       {noting ? <FootnoteBar editor={editor} onDone={() => setNoting(false)} /> : null}
       <div className="fo-paper-row">
         <div className="fo-paper-scroll">
@@ -553,10 +615,15 @@ export function claimCitationAttrs(c: ClaimView, evidence: EvidenceView[]): Omit
   return { claimId: c.id, evidenceIds, sourceIds, locator: null };
 }
 
-function CitePicker({ editor, evidence, claims, sources, onDone }: {
+function CitePicker({ editor, evidence, claims, sources, onDone, files, citeFile }: {
   editor: Editor; evidence: EvidenceView[]; claims: ClaimView[]; onDone: () => void;
   sources?: (() => Promise<SourceView[]>) | undefined;
+  files?: (() => Promise<AssetSummary[]>) | undefined;
+  /** Make a source from the details Folio found in the file (unverified); null when none found. */
+  citeFile?: ((a: AssetSummary) => Promise<SourceView | null>) | undefined;
 }) {
+  const [bare, setBare] = useState<AssetSummary[]>([]);
+  const [fileNote, setFileNote] = useState<string | null>(null);
   const usable = evidence.filter((e) => e.state === "accepted");
   const live = claims.filter((c) => !c.withdrawn);
   // A work can be cited as a whole (with a page the student gives) before any evidence is saved:
@@ -565,9 +632,23 @@ function CitePicker({ editor, evidence, claims, sources, onDone }: {
   const [page, setPage] = useState("");
   useEffect(() => {
     let live = true;
-    sources?.().then((l) => { if (live) setWorks(l); }, () => {});
+    sources?.().then((l) => {
+      if (!live) return;
+      setWorks(l);
+      // Files read but with no source yet: citable from the details found in them.
+      if (files && citeFile) files().then((a) => { if (live) setBare(a.filter((x) => x.extraction === "extracted" && !l.some((s) => s.asset_id === x.id))); }, () => {});
+    }, () => {});
     return () => { live = false; };
-  }, [sources]);
+  }, [sources, files, citeFile]);
+  const citeBare = async (a: AssetSummary) => {
+    if (!citeFile) return;
+    setFileNote(null);
+    try {
+      const s = await citeFile(a);
+      if (!s) { setFileNote(`Folio found no title in “${a.name}”. Give its details in Source details (beside the file), then cite it.`); return; }
+      cite({ claimId: null, evidenceIds: [], sourceIds: [s.id], locator: pageLocator(page) });
+    } catch (e) { setFileNote(failureText(e)); }
+  };
   const cite = (attrs: Omit<CitationAttrs, "citationId">, quote?: EvidenceView) => {
     const node = { type: "citation", attrs: { ...attrs, citationId: newId("cit") } };
     const c = editor.chain().focus();
@@ -584,7 +665,7 @@ function CitePicker({ editor, evidence, claims, sources, onDone }: {
     <div className="fo-citepick" role="dialog" aria-label="Cite">
       <div className="fo-citepick-head"><strong>Cite</strong><span className="fo-muted">Citations point at your claims and evidence; nothing is made up.</span>
         <span className="fo-grow" /><button className="fo-link" onClick={onDone}>Close</button></div>
-      {!usable.length && !live.length && !works.length ? <p className="fo-muted">Nothing to cite yet: a citation must point at something in this project. Import a file and give it its details (Source details, beside the file), or save a passage as evidence.</p> : null}
+      {!usable.length && !live.length && !works.length && !bare.length ? <p className="fo-muted">Nothing to cite yet: a citation must point at something in this project. Import a file and give it its details (Source details, beside the file), or save a passage as evidence.</p> : null}
       {live.length ? <div className="fo-label">Claims</div> : null}
       <ul className="fo-citelist">
         {live.map((c) => (
@@ -614,6 +695,18 @@ function CitePicker({ editor, evidence, claims, sources, onDone }: {
               <button aria-label={`Cite ${w.fields.title ?? "this source"}`} onClick={() => cite({ claimId: null, evidenceIds: [], sourceIds: [w.id], locator: pageLocator(page) })}>Cite</button></li>
           ))}
         </ul>
+      </> : null}
+      {bare.length ? <>
+        <div className="fo-label">Files without source details</div>
+        <p className="fo-muted">Cite with the details Folio found in the file. They stay unverified (the reference and the citation check say so) until you check them in Source details.</p>
+        {!works.length ? <label className="fo-citepage">Page (optional) <input aria-label="Page for the file citation" value={page} maxLength={40} placeholder="e.g. 12 or 12-14" onChange={(e) => setPage(e.target.value)} /></label> : null}
+        <ul className="fo-citelist">
+          {bare.map((a) => (
+            <li key={a.id}><span>{short(a.name)}</span>
+              <button aria-label={`Use the details found in ${a.name} and cite it`} onClick={() => void citeBare(a)}>Use the details found in the file</button></li>
+          ))}
+        </ul>
+        {fileNote ? <p className="fo-muted" role="status">{fileNote}</p> : null}
       </> : null}
     </div>
   );
@@ -654,6 +747,9 @@ export function originWords(o: ChangeOrigin): string {
     case "writing_check": return "A writing-check suggestion you applied (Folio's checker, not AI)";
     case "thesaurus": return `A synonym you chose in the thesaurus: “${o.word}” → “${o.replacement}” (not AI)`;
     case "restored": return `Restored from version ${o.from_revision}`;
+    case "restored": return o.draft_at != null
+      ? `Recovered: typed before Folio closed (kept at ${new Date(o.draft_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}), on top of version ${o.from_revision}`
+      : `Restored from version ${o.from_revision}`;
   }
 }
 

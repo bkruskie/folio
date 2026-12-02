@@ -3,4 +3,4 @@
 /**
  * Plain facts about a node, each computed by a stated rule from the records.
  */
-export type MapFlag = "contested" | "unanswered_challenge" | "tentative" | "gap" | "kind_suggested" | "counterargument" | "proposed" | "quote_found" | "quote_not_found" | "own_observation" | "unused" | "not_cited" | "set_aside" | "withdrawn";
+export type MapFlag = "contested" | "unanswered_challenge" | "tentative" | "gap" | "kind_suggested" | "counterargument" | "proposed" | "quote_found" | "quote_not_found" | "own_observation" | "unused" | "not_cited" | "user_generated" | "source_contested" | "set_aside" | "withdrawn";

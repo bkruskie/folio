@@ -660,6 +660,16 @@ impl Ctx {
                 StepStatus::Problem,
                 "The quotation was not found word for word in the original.".to_string(),
             )
+        } else if e.kind == EvidenceKind::Quote && e.ocr == Some(csm::OcrCheck::Differs) {
+            (
+                StepStatus::Problem,
+                "You compared this quotation with the picture and OCR misread it: correct the words from the picture.".to_string(),
+            )
+        } else if e.kind == EvidenceKind::Quote && e.ocr == Some(csm::OcrCheck::Unconfirmed) {
+            (
+                StepStatus::Attention,
+                "Found in the OCR text, not yet checked against the picture: compare it before quoting it word for word.".to_string(),
+            )
         } else if e.kind == EvidenceKind::Quote && e.locator.and_then(|l| l.page).is_none() {
             (
                 StepStatus::Attention,
@@ -1037,6 +1047,20 @@ pub fn check(conn: &Connection, style: CitationStyle) -> rusqlite::Result<Citati
                 ));
             }
         }
+        if cited.contains(&id) && !s.marks.is_empty() {
+            let words = crate::research::marks_words(&s.marks);
+            findings.push(finding(
+                "marked_source",
+                FindingSeverity::Attention,
+                format!("\u{201C}{title}\u{201D} is marked {words}."),
+                if s.marks.contains(&csm::SourceMark::UserGenerated) {
+                    "Cite it as evidence of what people write or say, not as an authority on the facts. Say in your text who wrote it and where."
+                } else {
+                    "Present it as one side of a dispute, and cite the other side too."
+                },
+                Some(id.clone()),
+            ));
+        }
         if !cited.contains(&id) {
             findings.push(finding(
                 "never_cited",
@@ -1148,6 +1172,7 @@ pub fn references(
                 in_text: bib.in_text(&e.key, None, false).unwrap_or_default(),
                 missing: e.formatted.missing.clone(),
                 listed: e.formatted.listed,
+                marks: s.marks.clone(),
             })
         })
         .collect())

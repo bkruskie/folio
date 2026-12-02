@@ -190,6 +190,10 @@ pub struct SourceTally {
     /// Matches that need something done (not quoted-and-cited, not common phrases, not own
     /// writing).
     pub to_review: u32,
+    /// Cautions on the source (user-generated, contested).
+    #[serde(default)]
+    #[ts(as = "Option<Vec<crate::SourceMark>>", optional)]
+    pub marks: Vec<crate::SourceMark>,
 }
 
 /// Something else to check: a cited page, a quotation, a figure.

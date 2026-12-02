@@ -20,6 +20,7 @@ import {
 } from "../data/provenance.ts";
 import { failureText } from "../data/transport.ts";
 import "./insights.css";
+import { ReasonDialog } from "./ReasonDialog.tsx";
 
 type Tab = "timeline" | "research" | "learning" | "work" | "ai" | "writing";
 const TABS: { id: Tab; label: string }[] = [
@@ -189,8 +190,14 @@ function TimelineTab({ timeline, milestones, onMark, onTrace }: {
 function ResearchTab({ uses, onTrace, onAside }: {
   uses: SourceUse[]; onTrace: (id: string) => void; onAside: (asset: string, reason: string | null) => Promise<boolean>;
 }) {
+  const [asking, setAsking] = useState<SourceUse | null>(null);
   if (uses.length === 0) return <p className="fo-muted">No sources imported yet.</p>;
   return (
+    <>
+    <ReasonDialog title={`Set “${asking?.name ?? ""}” aside?`} label="Why set this source aside?" required
+      description="For example: irrelevant, unreliable, a duplicate. The reason is kept in the record; you can bring it back at any time."
+      confirm="Set aside" isOpen={!!asking} onCancel={() => setAsking(null)}
+      onConfirm={(r) => { const u = asking; setAsking(null); if (u) void onAside(u.asset_id, r); }} />
     <table className="fo-table">
       <caption className="fo-muted">How each source was used, counted from the record.</caption>
       <thead><tr><th>File</th><th>Opened</th><th>Pages viewed</th><th>Highlights</th><th>Evidence</th><th>Claims resting on it</th><th>Status</th><th><span className="fo-sr-only">Actions</span></th></tr></thead>
@@ -203,12 +210,13 @@ function ResearchTab({ uses, onTrace, onAside }: {
               <button className="fo-link" onClick={() => onTrace(u.asset_id)}>Trace</button>
               {u.set_aside
                 ? <button className="fo-link" onClick={() => void onAside(u.asset_id, null)}>Bring back</button>
-                : <button className="fo-link" onClick={() => { const r = window.prompt("Why set this source aside? (e.g. irrelevant, unreliable, duplicate)"); if (r?.trim()) void onAside(u.asset_id, r.trim()); }}>Set aside</button>}
+                : <button className="fo-link" aria-label={`Set ${u.name} aside`} onClick={() => setAsking(u)}>Set aside</button>}
             </td>
           </tr>
         ))}
       </tbody>
     </table>
+    </>
   );
 }
 
@@ -403,17 +411,24 @@ export function RecordingControl({ api, projectId }: { api: ProvenanceApi; proje
   const [paused, setPaused] = useState<boolean | null>(null);
   const refresh = useCallback(() => { void api.work().then((w) => setPaused(w.recording_paused), () => setPaused(null)); }, [api]);
   useEffect(() => { refresh(); const stop = api.watch(refresh); return () => stop(); }, [api, refresh]);
+  const [asking, setAsking] = useState(false);
   if (paused == null) return null;
+  const dialog = <ReasonDialog title="Pause recording?" label="Reason (optional)" required={false}
+    description="The pause and its length will appear in your reports." confirm="Pause" isOpen={asking}
+    onCancel={() => setAsking(false)} onConfirm={(r) => { setAsking(false); void api.pause(projectId, r || undefined).then(refresh); }} />;
   return paused ? (
     <span className="fo-paused" role="status">
       Recording paused — shown in your reports
       <button className="fo-link fo-link--light" onClick={() => void api.resume(projectId).then(refresh)}>Resume</button>
     </span>
   ) : (
-    <button className="fo-link" title="Pausing stops activity recording. The pause and its length are shown in your reports."
-      onClick={() => { const r = window.prompt("Pause recording? The pause and its length will appear in your reports. Reason (optional):"); if (r !== null) void api.pause(projectId, r.trim() || undefined).then(refresh); }}>
-      Recording · Pause
-    </button>
+    <>
+      <button className="fo-link" title="Pausing stops activity recording. The pause and its length are shown in your reports."
+        onClick={() => setAsking(true)}>
+        Recording · Pause
+      </button>
+      {dialog}
+    </>
   );
 }
 

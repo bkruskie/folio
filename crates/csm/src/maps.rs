@@ -61,6 +61,10 @@ pub enum MapFlag {
     Unused,
     /// A source or file the paper never cites.
     NotCited,
+    /// A source marked user-generated (a social post, a crowd-written definition).
+    UserGenerated,
+    /// A source marked contested.
+    SourceContested,
     /// A file the student set aside (with a reason).
     SetAside,
     /// A claim withdrawn by the student (kept, drawn only where something still points at it).

@@ -25,7 +25,17 @@ export default async function run(s) {
   // The capture switch in the bridge: the receiver is not started here.
   const cap = await b.query("capture.status", {});
   s.step(`Folio Capture: ${cap.enabled ? "on" : "off"} (the browser extension is not exercised in this run)`);
-  s.limitation("no social-media source kind: a post is cited as a web page; APA 7 and MLA 9 have specific forms for posts (author handle, first words as title)");
+  // R6: a social-media post kind, cited with handle, date, first words and platform.
+  const src = await b.execute(command("source.create", pid, { kind: "social_post", asset_id: post.id,
+    fields: { title: "Bus lanes on Main Street open Monday. Expect delays on the 14 and 22 for the first week.", handle: "citytransit", issued: "2026-03-02", container_title: "X", url: "https://x.com/citytransit/status/1", retrieved: "2026-03-03" } }));
+  s.expect((src.marks ?? []).includes("user_generated"), "a social post is marked user-generated");
+  for (const [style, want] of [["apa7", /^@citytransit\. \(2026, March 2\)\. Bus lanes on Main Street.*\[Post\]\. X\. https:\/\/x\.com/],
+    ["mla9", /^@citytransit\. \u201CBus lanes on Main Street.*\u201D X, 2 Mar\. 2026, x\.com\/citytransit\/status\/1\. Accessed 3 Mar\. 2026\./],
+    ["chicago17_author_date", /^@citytransit\. 2026\. \u201CBus lanes.*\u201D X, March 2, 2026\./]]) {
+    const refs = await b.query("references.list", { style });
+    const r = refs.find((x) => x.source_id === src.id);
+    s.expect(want.test(r?.text ?? ""), `${style}: “${r?.text}”`);
+  }
   // Strict isolation also governs code runs (no network for student code).
   const settings = await b.query("compute.settings", {});
   s.expect(settings.strict_isolation === true, "code runs follow strict isolation");
