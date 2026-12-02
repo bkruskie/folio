@@ -67,18 +67,25 @@ fn output_working_directory_and_a_clean_environment() {
     assert_eq!(o.ended, Ended::Exited(3));
 }
 
+fn python() -> Option<PathBuf> {
+    ["/usr/local/bin/python3", "/usr/bin/python3"]
+        .into_iter()
+        .map(PathBuf::from)
+        .find(|p| p.exists())
+}
+
 #[test]
 fn the_network_is_not_there() {
-    if !runtime::sandbox::isolation_supported() {
+    if runtime::sandbox::isolation_method() != Some(Isolation::NetworkNamespace) {
         // Some systems (Ubuntu 24.04's AppArmor policy, GitHub's runners) refuse network
-        // namespaces; then a required-isolation run must be refused, never run unisolated.
+        // namespaces; a required-isolation run then gets the system-call filter instead (tested
+        // below), never runs unisolated.
         let d = tempfile::tempdir().expect("tmp");
         let mut s = spec(script(d.path(), "fake", "echo ran"), &[], d.path());
         s.network = Network::Required;
-        assert!(matches!(
-            run_sandboxed(&s, &AtomicBool::new(false)),
-            Err(runtime::sandbox::SandboxError::NoIsolation(_))
-        ));
+        let o = run(&s);
+        assert_eq!(o.isolation, Isolation::SyscallFilter);
+        assert_eq!(String::from_utf8_lossy(&o.stdout), "ran\n");
         return;
     }
     let d = tempfile::tempdir().expect("tmp");
@@ -102,13 +109,7 @@ fn the_network_is_not_there() {
         .collect();
     assert_eq!(devices, ["lo"], "{out}");
     // A real attempt to connect fails, where Python is installed.
-    let py = Path::new("/usr/local/bin/python3");
-    let py = if py.exists() {
-        py.to_path_buf()
-    } else {
-        PathBuf::from("/usr/bin/python3")
-    };
-    if py.exists() {
+    if let Some(py) = python() {
         let mut s = spec(
             py,
             &[
@@ -126,6 +127,135 @@ fn the_network_is_not_there() {
             String::from_utf8_lossy(&o.stderr)
         );
     }
+}
+
+/// What the filter blocks, shown with real Python. Run with namespaces turned off on this thread,
+/// so the filter is what is tested even where namespaces work.
+const PROBE: &str = r#"
+import socket, errno, ctypes, os
+def attempt(name, f):
+    try:
+        f(); print(name, 'OK')
+    except OSError as e:
+        print(name, 'ERR', errno.errorcode.get(e.errno, e.errno))
+def tcp(host):
+    def go():
+        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        s.settimeout(3)
+        s.connect((host, 80))
+    return go
+def udp():
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.sendto(b'x', ('127.0.0.1', 9))
+def v6():
+    socket.socket(socket.AF_INET6, socket.SOCK_STREAM).connect(('::1', 80))
+def netlink():
+    socket.socket(socket.AF_NETLINK, socket.SOCK_RAW, 0)
+def unix_pair():
+    a, b = socket.socketpair()
+    a.sendall(b'ping')
+    assert b.recv(4) == b'ping'
+def unix_path():
+    p = os.path.join(os.getcwd(), 's.sock')
+    srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    srv.bind(p); srv.listen(1)
+    c = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    c.connect(p)
+    conn, _ = srv.accept()
+    c.sendall(b'pong')
+    assert conn.recv(4) == b'pong'
+def uring():
+    libc = ctypes.CDLL(None, use_errno=True)
+    params = ctypes.create_string_buffer(120)
+    if libc.syscall(425, 4, params) < 0:
+        raise OSError(ctypes.get_errno(), 'io_uring_setup')
+attempt('remote', tcp('1.1.1.1'))
+attempt('local', tcp('127.0.0.1'))
+attempt('udp', udp)
+attempt('v6', v6)
+attempt('netlink', netlink)
+attempt('unix_pair', unix_pair)
+attempt('unix_path', unix_path)
+attempt('io_uring', uring)
+"#;
+
+#[test]
+fn the_syscall_filter_blocks_every_network_socket_but_keeps_unix_sockets() {
+    use runtime::sandbox::testing::with_methods;
+    let d = tempfile::tempdir().expect("tmp");
+    // A plain run under the filter alone is recorded as such.
+    let mut s = spec(script(d.path(), "fake", "echo ran"), &[], d.path());
+    s.network = Network::Required;
+    let o = with_methods(false, true, || run(&s));
+    assert_eq!(o.isolation, Isolation::SyscallFilter);
+    assert_eq!(o.ended, Ended::Exited(0));
+    assert!(with_methods(false, true, runtime::sandbox::isolation_supported));
+    assert_eq!(
+        with_methods(false, true, runtime::sandbox::isolation_method),
+        Some(Isolation::SyscallFilter)
+    );
+    let Some(py) = python() else {
+        eprintln!("python3 not installed: the real connection attempts are skipped");
+        return;
+    };
+    let mut s = spec(py, &["-c", PROBE], d.path());
+    s.network = Network::Required;
+    let o = with_methods(false, true, || run(&s));
+    let out = String::from_utf8_lossy(&o.stdout);
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert_eq!(o.isolation, Isolation::SyscallFilter);
+    assert_eq!(o.ended, Ended::Exited(0), "{out} {err}");
+    for line in [
+        "remote ERR EACCES",
+        "local ERR EACCES",
+        "udp ERR EACCES",
+        "v6 ERR EACCES",
+        "netlink ERR EACCES",
+        "unix_pair OK",
+        "unix_path OK",
+        "io_uring ERR ENOSYS",
+    ] {
+        assert!(out.lines().any(|l| l == line), "{line} missing in:\n{out}{err}");
+    }
+    // A system call through another ABI (here x32's numbering, the same path a 32-bit
+    // `socketcall` would take as a foreign arch) kills the run outright.
+    #[cfg(target_arch = "x86_64")]
+    {
+        let x32 = "import ctypes\nctypes.CDLL(None).syscall(0x40000000 | 41, 2, 1, 0)\nprint('SURVIVED')";
+        let mut s = spec(python().expect("py"), &["-c", x32], d.path());
+        s.network = Network::Required;
+        let o = with_methods(false, true, || run(&s));
+        assert_eq!(o.ended, Ended::Signalled(31), "SIGSYS: {:?}", o);
+        assert!(o.stdout.is_empty());
+    }
+    // A child of the run inherits the filter.
+    let p = script(
+        d.path(),
+        "nested",
+        &format!("{} -c \"$1\"", python().expect("py").display()),
+    );
+    let code = "import socket\ntry:\n socket.socket()\n print('OPEN')\nexcept OSError as e:\n print('DENIED', e.errno)";
+    let mut s = spec(p, &[code], d.path());
+    s.network = Network::Required;
+    let o = with_methods(false, true, || run(&s));
+    assert_eq!(String::from_utf8_lossy(&o.stdout).trim(), "DENIED 13");
+}
+
+#[test]
+fn with_neither_method_a_required_run_is_refused_and_a_best_effort_run_says_so() {
+    use runtime::sandbox::testing::with_methods;
+    let d = tempfile::tempdir().expect("tmp");
+    let mut s = spec(script(d.path(), "fake", "echo ran"), &[], d.path());
+    s.network = Network::Required;
+    let e = with_methods(false, false, || run_sandboxed(&s, &AtomicBool::new(false))).expect_err("refused");
+    assert!(matches!(e, runtime::sandbox::SandboxError::NoIsolation(_)), "{e}");
+    assert!(!with_methods(false, false, runtime::sandbox::isolation_supported));
+    s.network = Network::BestEffort;
+    let o = with_methods(false, false, || run(&s));
+    assert_eq!(o.isolation, Isolation::None);
+    assert_eq!(String::from_utf8_lossy(&o.stdout), "ran\n");
+    // The switch is per thread and restored afterwards.
+    assert!(runtime::sandbox::isolation_supported());
 }
 
 #[test]

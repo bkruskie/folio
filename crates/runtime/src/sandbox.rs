@@ -5,6 +5,12 @@
 //!
 //! * **No network.** Linux: the child gets its own, empty network namespace before it starts
 //!   (only a loopback device, down), via an unprivileged user namespace when Folio is not root.
+//!   Where the computer refuses that (Ubuntu 24.04's AppArmor policy, many CI runners), a
+//!   seccomp-BPF system-call filter is installed instead, which needs no privileges: every
+//!   `socket`/`socketpair` call except for Unix-domain sockets fails with `EACCES` (so 127.0.0.1
+//!   is unreachable too), io_uring is unavailable, and taking another process's sockets
+//!   (`pidfd_getfd`, `ptrace`, `process_vm_writev`) is refused; a system call from another ABI
+//!   (32-bit `socketcall`, x32) kills the run. See ADR-0049.
 //!   macOS: the child runs under `sandbox-exec` with a profile that denies all network access.
 //!   Windows: no per-process network isolation is available to an ordinary program; the run is
 //!   marked "not isolated". Either way the environment is cleared (no proxy variables survive).
@@ -42,6 +48,8 @@ pub enum Network {
 pub enum Isolation {
     /// Linux: its own empty network namespace.
     NetworkNamespace,
+    /// Linux: a seccomp-BPF filter refusing every socket except Unix-domain ones.
+    SyscallFilter,
     /// macOS: `sandbox-exec` with network access denied.
     SandboxProfile,
     /// Nothing: the run could reach the network if the code tried.
@@ -52,6 +60,7 @@ impl Isolation {
     pub fn as_str(self) -> &'static str {
         match self {
             Isolation::NetworkNamespace => "network_namespace",
+            Isolation::SyscallFilter => "syscall_filter",
             Isolation::SandboxProfile => "sandbox_profile",
             Isolation::None => "none",
         }
@@ -151,42 +160,94 @@ pub enum SandboxError {
 }
 
 /// Whether this computer will actually isolate a run from the network. On Linux this is found
-/// out once by starting a tiny run under required isolation: some systems (e.g. Ubuntu 24.04's
-/// AppArmor policy, many CI runners) allow user namespaces to be created but not used to make a
-/// network namespace, so the kernel setting alone can't tell.
+/// out once per method by starting a tiny run under required isolation: some systems (e.g.
+/// Ubuntu 24.04's AppArmor policy, many CI runners) allow user namespaces to be created but not
+/// used to make a network namespace, so the kernel setting alone can't tell. Either method
+/// (network namespace or system-call filter) counts.
 pub fn isolation_supported() -> bool {
+    isolation_method().is_some()
+}
+
+/// The isolation a run started now would get on this computer, or `None` when none can be put
+/// in place. Linux prefers the network namespace, then the system-call filter.
+pub fn isolation_method() -> Option<Isolation> {
     #[cfg(target_os = "linux")]
     {
-        static PROBED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        *PROBED.get_or_init(|| {
-            let Some(truth) = ["/bin/true", "/usr/bin/true"]
-                .into_iter()
-                .map(std::path::PathBuf::from)
-                .find(|p| p.exists())
-            else {
-                return false;
-            };
-            let spec = SandboxSpec {
-                program: truth,
-                args: Vec::new(),
-                cwd: std::env::temp_dir(),
-                env: Vec::new(),
-                stdin: Vec::new(),
-                limits: SandboxLimits {
-                    wall_time: Duration::from_secs(5),
-                    ..SandboxLimits::default()
-                },
-                network: Network::Required,
-            };
-            matches!(
-                run_sandboxed(&spec, &AtomicBool::new(false)),
-                Ok(o) if o.isolation == Isolation::NetworkNamespace
-            )
-        })
+        static NAMESPACE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        static FILTER: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        let (ns, filter) = testing::methods();
+        if ns && *NAMESPACE.get_or_init(|| probe(true, false, Isolation::NetworkNamespace)) {
+            return Some(Isolation::NetworkNamespace);
+        }
+        if filter && *FILTER.get_or_init(|| probe(false, true, Isolation::SyscallFilter)) {
+            return Some(Isolation::SyscallFilter);
+        }
+        None
     }
     #[cfg(not(target_os = "linux"))]
     {
-        cfg!(target_os = "macos") && std::path::Path::new(SANDBOX_EXEC).exists()
+        (cfg!(target_os = "macos") && std::path::Path::new(SANDBOX_EXEC).exists())
+            .then_some(Isolation::SandboxProfile)
+    }
+}
+
+/// Start `/bin/true` under required isolation with only the given methods allowed.
+#[cfg(target_os = "linux")]
+fn probe(namespace: bool, filter: bool, expected: Isolation) -> bool {
+    let Some(truth) = ["/bin/true", "/usr/bin/true"]
+        .into_iter()
+        .map(std::path::PathBuf::from)
+        .find(|p| p.exists())
+    else {
+        return false;
+    };
+    let spec = SandboxSpec {
+        program: truth,
+        args: Vec::new(),
+        cwd: std::env::temp_dir(),
+        env: Vec::new(),
+        stdin: Vec::new(),
+        limits: SandboxLimits {
+            wall_time: Duration::from_secs(5),
+            ..SandboxLimits::default()
+        },
+        network: Network::Required,
+    };
+    testing::with_methods(namespace, filter, || {
+        matches!(
+            run_sandboxed(&spec, &AtomicBool::new(false)),
+            Ok(o) if o.isolation == expected && o.ended == Ended::Exited(0)
+        )
+    })
+}
+
+/// Tests only: turn the Linux isolation methods off on the calling thread, to exercise the
+/// system-call filter on a machine that has network namespaces, or the refusal when neither is
+/// available. Folio itself never calls this.
+#[cfg(target_os = "linux")]
+#[doc(hidden)]
+pub mod testing {
+    use std::cell::Cell;
+
+    thread_local! {
+        static METHODS: Cell<(bool, bool)> = const { Cell::new((true, true)) };
+    }
+
+    /// (network namespace allowed, system-call filter allowed) on this thread.
+    pub(crate) fn methods() -> (bool, bool) {
+        METHODS.with(Cell::get)
+    }
+
+    /// Run `f` on this thread with only the allowed methods; restored afterwards (even on panic).
+    pub fn with_methods<R>(namespace: bool, filter: bool, f: impl FnOnce() -> R) -> R {
+        struct Restore((bool, bool));
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                METHODS.with(|m| m.set(self.0));
+            }
+        }
+        let _restore = Restore(METHODS.with(|m| m.replace((namespace, filter))));
+        f()
     }
 }
 
@@ -229,8 +290,9 @@ pub fn run_sandboxed(spec: &SandboxSpec, cancel: &AtomicBool) -> Result<SandboxO
             #[cfg(unix)]
             if e.raw_os_error() == Some(NO_ISOLATION_ERRNO) {
                 return Err(SandboxError::NoIsolation(
-                    "this computer does not allow Folio to give the run its own network namespace \
-                     (unprivileged user namespaces are turned off)"
+                    "this computer allows neither a network namespace of its own for the run \
+                     (unprivileged user namespaces are turned off or restricted) nor a system-call \
+                     filter"
                         .into(),
                 ));
             }
@@ -240,11 +302,7 @@ pub fn run_sandboxed(spec: &SandboxSpec, cancel: &AtomicBool) -> Result<SandboxO
     #[cfg(target_os = "linux")]
     let isolation = {
         let _ = planned;
-        if isolated {
-            Isolation::NetworkNamespace
-        } else {
-            Isolation::None
-        }
+        isolated
     };
     #[cfg(not(target_os = "linux"))]
     let isolation = planned;
@@ -452,23 +510,28 @@ mod linux {
     use std::ffi::CString;
     use std::os::unix::process::CommandExt;
 
-    /// The child tells the parent, over a close-on-exec pipe, whether its network namespace
-    /// was put in place ('1') or not ('0').
+    /// The child tells the parent, over a close-on-exec pipe, what was put in place: '1' its own
+    /// network namespace, '2' the system-call filter, '0' nothing.
     pub struct Report {
         read_fd: libc::c_int,
         write_fd: libc::c_int,
     }
 
     impl Report {
-        pub fn read_after_spawn(&self) -> bool {
+        pub fn read_after_spawn(&self) -> Isolation {
             // SAFETY: both fds are ours (pipe2 below). The write end is closed in this process so
             // the read sees end-of-file once the child has exec'd or exited.
-            unsafe {
+            let (n, b) = unsafe {
                 libc::close(self.write_fd);
                 let mut b = [0u8; 1];
                 let n = libc::read(self.read_fd, b.as_mut_ptr().cast(), 1);
                 libc::close(self.read_fd);
-                n == 1 && b[0] == b'1'
+                (n, b[0])
+            };
+            match (n, b) {
+                (1, b'1') => Isolation::NetworkNamespace,
+                (1, b'2') => Isolation::SyscallFilter,
+                _ => Isolation::None,
             }
         }
     }
@@ -483,6 +546,7 @@ mod linux {
         }
         let (read_fd, write_fd) = (fds[0], fds[1]);
         let required = spec.network == Network::Required;
+        let (try_namespace, try_filter) = testing::methods();
         // Prepared before fork: nothing may allocate between fork and exec.
         // SAFETY: getuid/getgid cannot fail.
         let (uid, gid) = unsafe { (libc::getuid(), libc::getgid()) };
@@ -493,9 +557,10 @@ mod linux {
             CString::new("/proc/self/uid_map").unwrap_or_default(),
             CString::new("/proc/self/gid_map").unwrap_or_default(),
         );
+        let program = if try_filter { filter::program() } else { None };
         // SAFETY: the closure runs in the child between fork and exec. It calls only
-        // async-signal-safe functions (unshare, open, write, close) on buffers allocated before
-        // the fork, and allocates nothing itself.
+        // async-signal-safe functions (unshare, open, write, close, prctl) on buffers allocated
+        // before the fork, and allocates nothing itself.
         unsafe {
             cmd.pre_exec(move || {
                 let write_file = |path: &CString, data: &[u8]| -> bool {
@@ -507,22 +572,146 @@ mod linux {
                     libc::close(fd);
                     n == data.len() as isize
                 };
-                // Root may create a network namespace directly; anyone else needs a user
-                // namespace of their own first, mapping their own ids.
-                let mut ok = libc::unshare(libc::CLONE_NEWNET) == 0;
-                if !ok && libc::unshare(libc::CLONE_NEWUSER | libc::CLONE_NEWNET) == 0 {
-                    ok = write_file(&paths.0, b"deny")
-                        && write_file(&paths.1, uid_map.as_bytes())
-                        && write_file(&paths.2, gid_map.as_bytes());
+                let mut put = b'0';
+                if try_namespace {
+                    // Root may create a network namespace directly; anyone else needs a user
+                    // namespace of their own first, mapping their own ids.
+                    let mut ok = libc::unshare(libc::CLONE_NEWNET) == 0;
+                    if !ok && libc::unshare(libc::CLONE_NEWUSER | libc::CLONE_NEWNET) == 0 {
+                        ok = write_file(&paths.0, b"deny")
+                            && write_file(&paths.1, uid_map.as_bytes())
+                            && write_file(&paths.2, gid_map.as_bytes());
+                    }
+                    if ok {
+                        put = b'1';
+                    }
                 }
-                let b: [u8; 1] = [if ok { b'1' } else { b'0' }];
+                if put == b'0' {
+                    if let Some(p) = &program {
+                        if filter::install(p) {
+                            put = b'2';
+                        }
+                    }
+                }
+                let b: [u8; 1] = [put];
                 libc::write(write_fd, b.as_ptr().cast(), 1);
-                if !ok && required {
+                if put == b'0' && required {
                     return Err(std::io::Error::from_raw_os_error(NO_ISOLATION_ERRNO));
                 }
                 Ok(())
             });
         }
         Ok(Report { read_fd, write_fd })
+    }
+
+    /// The seccomp-BPF filter: written by hand (no dependency), for the ABI Folio was built for.
+    pub mod filter {
+        use libc::sock_filter;
+
+        #[cfg(target_arch = "x86_64")]
+        const AUDIT_ARCH: u32 = 0xC000_003E; // AUDIT_ARCH_X86_64
+        #[cfg(target_arch = "aarch64")]
+        const AUDIT_ARCH: u32 = 0xC000_00B7; // AUDIT_ARCH_AARCH64
+        /// x32 system calls arrive with the x86_64 arch value and this bit set in the number.
+        #[cfg(target_arch = "x86_64")]
+        const X32_SYSCALL_BIT: u32 = 0x4000_0000;
+
+        // Offsets in `struct seccomp_data`: nr, arch, instruction pointer, args[6] (u64 each;
+        // the low word of args[0] comes first on these little-endian targets).
+        const OFF_NR: u32 = 0;
+        const OFF_ARCH: u32 = 4;
+        #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+        const OFF_ARG0_LOW: u32 = 16;
+
+        const LD_ABS: u16 = (libc::BPF_LD | libc::BPF_W | libc::BPF_ABS) as u16;
+        const JEQ: u16 = (libc::BPF_JMP | libc::BPF_JEQ | libc::BPF_K) as u16;
+        #[cfg(target_arch = "x86_64")]
+        const JSET: u16 = (libc::BPF_JMP | libc::BPF_JSET | libc::BPF_K) as u16;
+        const RET: u16 = (libc::BPF_RET | libc::BPF_K) as u16;
+
+        const ALLOW: u32 = libc::SECCOMP_RET_ALLOW;
+        const KILL: u32 = libc::SECCOMP_RET_KILL_PROCESS;
+        fn errno(e: i32) -> u32 {
+            libc::SECCOMP_RET_ERRNO | (e as u32 & libc::SECCOMP_RET_DATA)
+        }
+
+        fn op(code: u16, k: u32) -> sock_filter {
+            sock_filter {
+                code,
+                jt: 0,
+                jf: 0,
+                k,
+            }
+        }
+        fn jump(code: u16, k: u32, jt: u8, jf: u8) -> sock_filter {
+            sock_filter { code, jt, jf, k }
+        }
+
+        /// The filter's instructions, or `None` where Folio has no filter for this architecture.
+        pub fn program() -> Option<Vec<sock_filter>> {
+            #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+            {
+                None
+            }
+            #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+            {
+                let nr = |n: libc::c_long| n as u32;
+                let mut p = vec![
+                    // Another ABI (i386 / arm32 compat, with `socketcall`): kill the run.
+                    op(LD_ABS, OFF_ARCH),
+                    jump(JEQ, AUDIT_ARCH, 1, 0),
+                    op(RET, KILL),
+                    op(LD_ABS, OFF_NR),
+                ];
+                #[cfg(target_arch = "x86_64")]
+                p.extend([jump(JSET, X32_SYSCALL_BIT, 0, 1), op(RET, KILL)]);
+                // socket(domain, …) and socketpair(domain, …): Unix-domain only.
+                for call in [libc::SYS_socket, libc::SYS_socketpair] {
+                    p.extend([
+                        jump(JEQ, nr(call), 0, 4),
+                        op(LD_ABS, OFF_ARG0_LOW),
+                        jump(JEQ, libc::AF_UNIX as u32, 0, 1),
+                        op(RET, ALLOW),
+                        op(RET, errno(libc::EACCES)),
+                    ]);
+                }
+                // io_uring can open sockets without the socket() call (IORING_OP_SOCKET);
+                // ENOSYS lets runtimes that try it (Node's libuv) fall back quietly. Taking a
+                // socket from another process, or driving one, is refused.
+                for (call, e) in [
+                    (libc::SYS_io_uring_setup, libc::ENOSYS),
+                    (libc::SYS_io_uring_enter, libc::ENOSYS),
+                    (libc::SYS_io_uring_register, libc::ENOSYS),
+                    (libc::SYS_pidfd_getfd, libc::EPERM),
+                    (libc::SYS_ptrace, libc::EPERM),
+                    (libc::SYS_process_vm_writev, libc::EPERM),
+                ] {
+                    p.extend([jump(JEQ, nr(call), 0, 1), op(RET, errno(e))]);
+                }
+                p.push(op(RET, ALLOW));
+                Some(p)
+            }
+        }
+
+        /// Install the filter on the calling process (child, before exec). Async-signal-safe.
+        ///
+        /// # Safety
+        /// Must be called between fork and exec (or in a process that may be filtered for good).
+        pub unsafe fn install(program: &[sock_filter]) -> bool {
+            let prog = libc::sock_fprog {
+                len: program.len() as libc::c_ushort,
+                filter: program.as_ptr().cast_mut(),
+            };
+            // SAFETY: prctl with these arguments only reads `prog` and the instructions it
+            // points to, which outlive the call.
+            unsafe {
+                libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) == 0
+                    && libc::prctl(
+                        libc::PR_SET_SECCOMP,
+                        libc::SECCOMP_MODE_FILTER as libc::c_ulong,
+                        &prog as *const libc::sock_fprog,
+                    ) == 0
+            }
+        }
     }
 }
