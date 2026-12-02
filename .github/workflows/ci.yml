@@ -117,6 +117,15 @@ jobs:
         run: |
           npm ci
           npm run build
+      - name: The linux job's llama-server build and tiny test model, when cached
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            app/resources/llama
+            target/test-model
+          key: llama-${{ runner.os }}-${{ hashFiles('tools/build_llama_server.py', 'tools/make_test_model.py') }}
+      - name: Without the cache, build without a model server (the scenarios say so)
+        run: mkdir -p app/resources/llama
       - name: Build the screens bridge
         run: cargo build -p folio --example screens_bridge
       - name: Run the scenarios (headless Chrome from the runner)
