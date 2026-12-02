@@ -662,6 +662,7 @@ fn citation_report_lists_steps_findings_and_references() {
         in_text: "(Lindqvist, 2024)".into(),
         missing: vec!["publisher".into()],
         listed: true,
+        marks: Vec::new(),
     }];
     let md = citation_report("Essay", &check, &refs, ReportFormat::Markdown);
     assert!(md.contains("# Citation check: Essay"));
