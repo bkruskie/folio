@@ -375,6 +375,82 @@ fn parse_cmap(d: &[u8], cmap: usize) -> Option<HashMap<u32, u16>> {
     Some(m)
 }
 
+// ---- Math and code faces (ADR-0045) -------------------------------------------------------
+// The KaTeX fonts (SIL OFL 1.1, `fonts/katex/OFL-KaTeX.md`): Computer Modern shapes, the same
+// fonts the editor previews equations with. Typewriter also sets code listings.
+
+macro_rules! katex {
+    ($($f:literal),* $(,)?) => { [$( ($f, include_bytes!(concat!("../fonts/katex/KaTeX_", $f, ".ttf")) as &[u8]) ),*] };
+}
+
+/// In the order of `math::Face::ALL`.
+pub const KATEX: [(&str, &[u8]); 14] = katex!(
+    "Main-Regular",
+    "Main-Bold",
+    "Main-Italic",
+    "Math-Italic",
+    "Math-BoldItalic",
+    "AMS-Regular",
+    "Size1-Regular",
+    "Size2-Regular",
+    "Size3-Regular",
+    "Size4-Regular",
+    "Caligraphic-Regular",
+    "Fraktur-Regular",
+    "SansSerif-Regular",
+    "Typewriter-Regular",
+);
+
+pub fn math_faces() -> &'static [Face; 14] {
+    static F: OnceLock<[Face; 14]> = OnceLock::new();
+    F.get_or_init(|| {
+        KATEX.map(|(n, d)| {
+            let name: &'static str = Box::leak(format!("KaTeX_{n}").into_boxed_str());
+            let italic = n.contains("Italic");
+            Face::parse(name, d, n.contains("Bold"), italic).expect("bundled font parses")
+        })
+    })
+}
+
+pub fn math_face(f: math::Face) -> &'static Face {
+    let i = math::Face::ALL.iter().position(|x| *x == f).unwrap_or(0);
+    &math_faces()[i]
+}
+
+impl Face {
+    /// The glyph for a character, if the face has one.
+    pub fn lookup(&self, c: char) -> Option<u16> {
+        self.cmap.get(&(c as u32)).copied()
+    }
+
+    /// A glyph's bottom and top (yMin, yMax) in 1/1000 em; (0, 0) for an empty glyph.
+    pub fn extent(&self, gid: u16) -> (f64, f64) {
+        match self.glyph_data(gid) {
+            Some(g) if g.len() >= 10 => {
+                let k = |v: i16| v as f64 * 1000.0 / self.units_per_em as f64;
+                (k(i16_at(g, 4).unwrap_or(0)), k(i16_at(g, 8).unwrap_or(0)))
+            }
+            _ => (0.0, 0.0),
+        }
+    }
+}
+
+/// The math crate's metrics, from the bundled fonts.
+pub struct KatexMetrics;
+
+impl math::Metrics for KatexMetrics {
+    fn glyph(&self, face: math::Face, c: char) -> Option<math::GlyphInfo> {
+        let f = math_face(face);
+        let g = f.lookup(c)?;
+        let (lo, hi) = f.extent(g);
+        Some(math::GlyphInfo {
+            advance: f.advance(g) / 1000.0,
+            height: (hi / 1000.0).max(0.0),
+            depth: (-lo / 1000.0).max(0.0),
+        })
+    }
+}
+
 /// Number of faces: four families, four styles each.
 pub const FACES: usize = 16;
 
@@ -471,6 +547,50 @@ mod tests {
             assert!(notices.contains(&l), "recorded: {l}");
         }
     }
+    #[test]
+    fn math_fonts_are_the_recorded_files_and_cover_math() {
+        use sha2::{Digest, Sha256};
+        // THIRD_PARTY_NOTICES.md records these.
+        let want = [
+            "d0332f52868370fd83ae7fa46470f90c8f2eab2fcf12bc4f88080b340c95a830",
+            "138ac28d1663b3037e9c5f52371fa5c63d8324f4a38d22cd573e6ea3a3fd0cf8",
+            "0d85ae7cc30f23790a7f1a58c4a112fdca8aae769b6ba11429af1d98b1b6cb3a",
+            "08ce98e51b04d58945a301e639e02b6998af29fdfd61a7b8afdd07bbfc479d4a",
+            "f9377ab0271cda59af24bcffbd46a4d0c8a3572ffafdbb38de2ad5ea7b0d5ee5",
+            "68534840bcfdd2bffb6f0e8deb48684dd01e7f04ea2813267577afb906de1d13",
+            "95b6d2f1a50173bfedb8c63e1d1c99b10427d0a4df4201cb44513b226951a22b",
+            "a6b2099fb555c60e3a0db3a08842ebf1d732c6eb4e4bf44913613bed4fc4e39b",
+            "500e04d54f0d51666332c9d2089aa803be22aa878eca539e59fa53c6e522b082",
+            "c647367d1dd4e162468717d020e1fc0f1dc5c26ebfdffbe55261713bf88c5877",
+            "ed0b74372feefcbb9c0666b2e210da37b7e49fa7fbbf3eeb11db5f693dacfbb7",
+            "1e6f9579e90e2cac37f8f60a597c436e075c114385652b7cbeb0dec0421291b3",
+            "f36ea897e19f4a2e571d1e900e4e3710e438deb05a842486045ba0a3e616a4ad",
+            "f01f3e87d9c6a61c0c081ceb577abd864eb00a612f7ac1620dd6915fad2ef5aa",
+        ];
+        for ((_, bytes), w) in KATEX.iter().zip(want) {
+            assert_eq!(hex::encode(Sha256::digest(bytes)), w);
+        }
+        let main = math_face(math::Face::Main);
+        // ≠, ∉ and the like are built from = and / by the layout (the fonts have no glyph).
+        for c in "0123456789+−=/()[]{}<>∞∂∇≤≥∈→ΓΔΣΩ√".chars() {
+            assert!(main.lookup(c).is_some(), "Main lacks {c}");
+        }
+        for c in "xyzαβγθλπω".chars() {
+            assert!(
+                math_face(math::Face::MathItalic).lookup(c).is_some(),
+                "Math-Italic lacks {c}"
+            );
+        }
+        assert!(math_face(math::Face::Size2).lookup('∑').is_some());
+        assert!(math_face(math::Face::Size1).lookup('∫').is_some());
+        assert!(math_face(math::Face::Ams).lookup('R').is_some(), "blackboard R");
+        assert!(math_face(math::Face::Typewriter).lookup('{').is_some());
+        // A tall glyph is taller than a short one.
+        let f = math_face(math::Face::Size4);
+        let (lo, hi) = f.extent(f.lookup('(').expect("paren"));
+        assert!(hi - lo > 2000.0, "{lo} {hi}");
+    }
+
     #[test]
     fn subset_keeps_used_outlines_and_drops_the_rest() {
         let f = face(FontFamily::SourceSerif, false, false);

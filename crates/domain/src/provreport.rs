@@ -643,6 +643,8 @@ pub fn ai_statement_parts(conn: &Connection, project: &str, now: TimestampMs) ->
             )
         }));
     }
+    // Code runs and Lean checks, with where each block's code came from (ADR-0049).
+    b.extend(crate::compute::report_blocks(conn, false)?);
     b.push(Block::H(2, "Limits of this record".into()));
     b.push(Block::Bullets(limits(conn, now)?));
     let (footer, fingerprint, intact) = record_footer(conn)?;
@@ -912,6 +914,8 @@ pub fn project_report_parts(conn: &Connection, project: &str, now: TimestampMs) 
     // 8. Originality checks of the papers (stored reports; ADR-0044).
     b.extend(crate::originality::instructor_blocks(conn)?);
 
+    // Code runs and Lean checks, with where each block's code came from (ADR-0049).
+    b.extend(crate::compute::report_blocks(conn, false)?);
     b.push(Block::H(2, "Limits of this record".into()));
     b.push(Block::Bullets(limits(conn, now)?));
     let (footer, fingerprint, intact) = record_footer(conn)?;

@@ -89,6 +89,8 @@ pub struct Run {
     pub anchor: Option<String>,
     /// This text is the page number of a place in the paper (filled in once pages are known).
     pub page_of: Option<String>,
+    /// An inline equation: its LaTeX source; `text` is empty (ADR-0049).
+    pub math: Option<String>,
 }
 
 impl Run {
@@ -392,6 +394,26 @@ pub enum Block {
     /// The start of section `n` (an index into `Doc::sections`).
     SectionBreak(usize),
     Toc(Toc),
+    /// A display equation (LaTeX) with its number, "(3)", when it is numbered (ADR-0049).
+    Equation {
+        latex: String,
+        number: Option<String>,
+    },
+    /// A code listing, or a computed output (`output`, no label or line numbers).
+    Code(Code),
+}
+
+/// A code block as printed: "Listing 2" and its caption above, the code in a monospaced face.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Code {
+    pub language: String,
+    pub code: String,
+    /// "Listing 2", when the block has a caption.
+    pub label: Option<String>,
+    pub caption: Option<String>,
+    pub line_numbers: bool,
+    /// A computed output's text (printed as it came, without a label).
+    pub output: bool,
 }
 
 /// A paper ready to write.
@@ -902,6 +924,8 @@ struct Builder<'a> {
     /// Section setups so far (each break's setup on top of the one before).
     setup: SectionSetup,
     sections: Vec<Section>,
+    /// Equation numbers by label, and listing numbers, decided before the body is built.
+    numbers: crate::mathcode::Numbers,
 }
 
 fn words_of(n: &Value) -> String {
@@ -1212,6 +1236,19 @@ impl Builder<'_> {
                     };
                     out.push(r);
                 }
+                Some("math") => out.push(Run {
+                    math: Some(
+                        n.pointer("/attrs/latex")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_string(),
+                    ),
+                    ..Default::default()
+                }),
+                Some("eqref") => {
+                    let label = n.pointer("/attrs/label").and_then(Value::as_str).unwrap_or("");
+                    out.push(Run::plain(&self.numbers.reference(label)));
+                }
                 Some("footnote") => {
                     let t = n.pointer("/attrs/text").and_then(Value::as_str).unwrap_or("");
                     self.notes.push(vec![Run::plain(t)]);
@@ -1414,6 +1451,11 @@ impl Builder<'_> {
                     out.push(Block::P(para));
                 }
                 "pageBreak" => out.push(Block::PageBreak),
+                "mathBlock" | "codeBlock" | "codeOutput" => {
+                    if let Some(b) = self.numbers.block(n) {
+                        out.push(b);
+                    }
+                }
                 "horizontalRule" => out.push(Block::Rule),
                 "sectionBreak" => {
                     let start = match n.pointer("/attrs/kind").and_then(Value::as_str) {
@@ -1760,6 +1802,7 @@ pub fn build(body: &Value, settings: &Settings, sources: &[Source]) -> Result<Do
         tables_seen: 0,
         setup,
         sections: vec![first],
+        numbers: crate::mathcode::Numbers::of(body),
     };
     b.collect(body);
     b.blocks(body.get("content"), &mut blocks, 0, 0);

@@ -1304,3 +1304,5 @@ fn the_instructor_report_is_one_pdf_with_the_record_fingerprint_on_every_page() 
         .join(" ");
     assert!(cover.contains("did NOT check out"), "{cover}");
 }
+
+mod mathcode;

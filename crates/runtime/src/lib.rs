@@ -28,6 +28,7 @@ mod job;
 mod macos;
 #[cfg(target_os = "linux")]
 mod pdeath;
+pub mod sandbox;
 
 /// Limits for one child process.
 #[derive(Debug, Clone)]

@@ -40,6 +40,8 @@ fn main() {
             "smoke_report",
             "assistant_ask",
             "test_model_role",
+            "code_run",
+            "choose_lake_project",
             "writing_check",
         ]),
     ))

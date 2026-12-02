@@ -114,6 +114,73 @@ async fn assistant_ask(app: tauri::AppHandle, command: Value) -> Result<Value, E
     })?
 }
 
+/// Run a code block or check a Lean block (ADR-0049), off the window's thread so Stop
+/// (`code.stop` through `execute_command`) is heard while it runs.
+#[tauri::command]
+async fn code_run(app: tauri::AppHandle, command: Value) -> Result<Value, ErrorEnvelope> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let host = app.state::<CoreHost>();
+        let cmd: csm::CommandEnvelope = serde_json::from_value(command).map_err(|_| {
+            ErrorEnvelope::new(
+                csm::ErrorCode::ValidationPayload,
+                "The request was not a valid command.",
+                "compute",
+            )
+        })?;
+        if cmd.command_type != host::CODE_RUN {
+            return Err(ErrorEnvelope::new(
+                csm::ErrorCode::AuthDenied,
+                "Only code runs go here.",
+                "compute",
+            ));
+        }
+        let (result, events) = host.run_code(&cmd, None)?;
+        emit_all(&app, events);
+        Ok(result)
+    })
+    .await
+    .map_err(|_| {
+        ErrorEnvelope::new(
+            csm::ErrorCode::InternalInvariant,
+            "The run could not be started.",
+            "compute",
+        )
+    })?
+}
+
+/// Choose the open project's Lake project in the native folder dialog (`clear`: forget it).
+/// The path never comes from the window.
+#[tauri::command]
+fn choose_lake_project(app: tauri::AppHandle, clear: bool) {
+    use tauri_plugin_dialog::DialogExt;
+    let done = |handle: &tauri::AppHandle, r: Result<(Value, Vec<csm::EventDelivery>), ErrorEnvelope>| match r
+    {
+        Ok((_, events)) => emit_all(handle, events),
+        Err(e) => {
+            let _ = handle.emit("compute://refused", &e);
+        }
+    };
+    if clear {
+        let r = app.state::<CoreHost>().set_lake_project(None);
+        done(&app, r);
+        return;
+    }
+    let handle = app.clone();
+    app.dialog()
+        .file()
+        .set_title("Choose a Lake project (a folder with lakefile.lean or lakefile.toml)")
+        .pick_folder(move |picked| {
+            let Some(path) = picked.and_then(|p| p.into_path().ok()) else {
+                return;
+            };
+            let Some(host) = handle.try_state::<CoreHost>() else {
+                return;
+            };
+            let r = host.set_lake_project(Some(&path));
+            done(&handle, r);
+        });
+}
+
 /// Check the paper's writing (Folio's deterministic checker, ADR-0046) off the window's thread.
 #[tauri::command]
 async fn writing_check(
@@ -983,6 +1050,8 @@ pub fn run() {
             smoke_report,
             assistant_ask,
             test_model_role,
+            code_run,
+            choose_lake_project,
             writing_check
         ])
         .on_window_event(|window, event| {

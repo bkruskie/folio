@@ -1,0 +1,69 @@
+/* Equations, code blocks and computed outputs in the paper (ADR-0049). Inside the sheet, a light
+   island: every colour is a Folio token. */
+@import "katex/dist/katex.min.css";
+
+.fo-prose .fo-math-inline { cursor: pointer; }
+.fo-prose .fo-math-error, .fo-math-problem { color: var(--fo-danger); }
+.fo-math-problem { font: var(--fo-type-body-sm-size)/1.4 var(--fo-font-ui); margin: 2px 0; }
+.fo-prose .fo-math-block { display: grid; grid-template-columns: 1fr auto; align-items: center; margin: 6pt 0; line-height: 1.4; }
+.fo-prose .fo-math-block.is-selected, .fo-prose .fo-computed.is-selected { outline: 2px solid var(--fo-accent); }
+.fo-math-body { text-align: center; overflow-x: auto; cursor: pointer; }
+.fo-math-body .katex-display { margin: 0; }
+.fo-math-number { min-width: 3em; text-align: right; }
+.fo-math-label { grid-column: 1 / -1; justify-self: end; font: var(--fo-type-micro-size)/1.2 var(--fo-font-ui); color: var(--fo-muted); }
+.fo-prose .fo-eqref { color: var(--fo-info); }
+.fo-prose .fo-eqref-missing { color: var(--fo-danger); }
+.fo-eqref-pick { display: inline-flex; gap: 4px; align-items: center; flex-wrap: wrap; }
+
+.fo-eq-dialog { max-width: 720px; }
+.fo-eq-kind { display: flex; gap: 16px; margin-bottom: 8px; }
+.fo-eq-source { font: 14px/1.5 var(--fo-font-mono); width: 100%; box-sizing: border-box; }
+.fo-eq-palette { display: flex; flex-direction: column; gap: 4px; max-height: 180px; overflow: auto; margin: 6px 0; }
+.fo-eq-group { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; }
+.fo-eq-group > span { width: 110px; font-size: 12px; }
+.fo-eq-group button { min-width: 30px; padding: 2px 6px; background: var(--fo-paper); border: 1px solid var(--fo-field-line); border-radius: var(--fo-radius-sm); color: var(--fo-ink); }
+.fo-eq-preview { min-height: 56px; padding: 10px; background: var(--fo-sheet); color: var(--fo-ink); border: 1px solid var(--fo-line); border-radius: var(--fo-radius-md); text-align: center; overflow-x: auto; }
+
+.fo-prose .fo-code { margin: 8pt 0; line-height: 1.4; text-indent: 0; }
+.fo-code-head { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font: var(--fo-type-body-sm-size)/1.4 var(--fo-font-ui); margin-bottom: 4px; }
+.fo-code-head strong { font-family: var(--fo-font-document); }
+.fo-code-caption { flex: 1 1 200px; font: italic 13px/1.4 var(--fo-font-document); padding: 2px 6px; border: 1px solid var(--fo-line); border-radius: var(--fo-radius-sm); background: var(--fo-sheet); color: var(--fo-ink); }
+.fo-code-head select, .fo-code-head button { font: inherit; padding: 2px 8px; border: 1px solid var(--fo-field-line); border-radius: var(--fo-radius-sm); background: var(--fo-paper); color: var(--fo-ink); }
+.fo-code-head .fo-primary { background: var(--fo-accent); border-color: var(--fo-accent); color: var(--fo-accent-ink); }
+.fo-prose .fo-code pre { display: flex; margin: 0; padding: 8px 10px; background: var(--fo-sunken); border: 1px solid var(--fo-line); border-radius: var(--fo-radius-md); font: 13px/1.5 var(--fo-font-mono); white-space: pre; overflow-x: auto; color: var(--fo-ink); }
+.fo-code-gutter { display: flex; flex-direction: column; padding-right: 10px; margin-right: 10px; border-right: 1px solid var(--fo-line); color: var(--fo-muted); text-align: right; user-select: none; }
+.fo-code-text { flex: 1; outline: none; white-space: pre; }
+.fo-tok-comment { color: var(--fo-muted); font-style: italic; }
+.fo-tok-string, .fo-tok-template-string { color: var(--fo-ok); }
+.fo-tok-keyword { color: var(--fo-accent); font-weight: 600; }
+.fo-tok-number, .fo-tok-boolean { color: var(--fo-danger); }
+.fo-tok-builtin, .fo-tok-function, .fo-tok-class-name { color: var(--fo-info); }
+.fo-tok-operator, .fo-tok-punctuation { color: var(--fo-ink-soft); }
+.fo-code-status, .fo-code-problem { font: var(--fo-type-body-sm-size)/1.4 var(--fo-font-ui); margin: 4px 0; }
+.fo-code-problem { color: var(--fo-danger); }
+
+.fo-run { margin-top: 6px; padding: 8px 10px; border: 1px solid var(--fo-line); border-radius: var(--fo-radius-md); background: var(--fo-paper); font: var(--fo-type-body-sm-size)/1.45 var(--fo-font-ui); color: var(--fo-ink); }
+.fo-run-head { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.fo-run-badge { padding: 1px 8px; border-radius: var(--fo-radius-pill); font-weight: 600; background: var(--fo-tag-bg); }
+.fo-run-ok, .fo-run-complete { background: var(--fo-ok-bg); color: var(--fo-ok); }
+.fo-run-sorry { background: var(--fo-info-bg); color: var(--fo-info); }
+.fo-run-errors, .fo-run-failed, .fo-run-stopped { background: var(--fo-danger-bg); color: var(--fo-danger); }
+.fo-run-changed, .fo-run-stale { color: var(--fo-danger); font-weight: 600; }
+.fo-run-facts { margin: 2px 0 6px; }
+.fo-run pre { margin: 4px 0; padding: 6px 8px; background: var(--fo-sunken); border-radius: var(--fo-radius-sm); font: 12px/1.45 var(--fo-font-mono); white-space: pre-wrap; max-height: 240px; overflow: auto; }
+.fo-run-stderr { color: var(--fo-danger); }
+.fo-run-output { border-top: 1px solid var(--fo-line-faint); padding-top: 4px; margin-top: 4px; }
+.fo-run-output-head { display: flex; justify-content: space-between; align-items: center; }
+.fo-run img, .fo-computed img { max-width: 100%; display: block; margin: 4px auto; }
+.fo-lean-messages { margin: 4px 0; padding-left: 18px; }
+.fo-lean-error > span { color: var(--fo-danger); font-weight: 600; }
+.fo-lean-warning > span { color: var(--fo-info); font-weight: 600; }
+.fo-lean-goals { border-left: 3px solid var(--fo-accent); }
+
+.fo-prose .fo-computed { margin: 6pt 0; padding: 6px 8px; border: 1px dashed var(--fo-rule); border-radius: var(--fo-radius-md); line-height: 1.4; text-indent: 0; }
+.fo-computed-head { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; font: var(--fo-type-micro-size)/1.4 var(--fo-font-ui); color: var(--fo-muted); }
+.fo-computed-badge { padding: 0 6px; border-radius: var(--fo-radius-pill); background: var(--fo-info-bg); color: var(--fo-info); font-weight: 600; }
+.fo-computed-text { font: 12px/1.45 var(--fo-font-mono); white-space: pre-wrap; margin: 4px 0; }
+.fo-computed-table { border-collapse: collapse; margin: 4px 0; }
+.fo-computed-table th, .fo-computed-table td { border: 1px solid var(--fo-rule); padding: 2px 6px; font: 12px/1.4 var(--fo-font-ui); }
+.fo-computed-newer { font: var(--fo-type-body-sm-size)/1.4 var(--fo-font-ui); color: var(--fo-ink); margin: 4px 0 0; }

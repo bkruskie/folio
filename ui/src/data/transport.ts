@@ -35,7 +35,7 @@ import type { CitationStyle } from "../contracts/CitationStyle";
 import type { ReferenceEntry } from "../contracts/ReferenceEntry";
 
 /** Every read-only query the core answers, and what it returns. */
-export interface Queries {
+export interface Queries extends ComputeQueries {
   "settings.appearance": AppearanceSettings;
   "projects.list": ProjectSummary[];
   "projects.deleted": DeletedProjectBackup[];
@@ -158,8 +158,23 @@ export interface DoctorReport {
   summary: string;
 }
 
+/** Equations, code runs and Lean checks (ADR-0049). */
+export interface ComputeQueries {
+  "compute.interpreters": import("./compute.ts").InterpreterList;
+  "compute.settings": import("./compute.ts").ComputeSettings;
+  "code.runs": import("./compute.ts").RunView[];
+  "code.run": import("./compute.ts").RunView | null;
+  "code.output": { media_type: string; data_url: string; text: string | null };
+  "math.check": { ok: boolean; problem: string | null };
+}
+
 /** Queries that take arguments. */
 export interface QueryArgs {
+  "compute.interpreters": { refresh?: boolean };
+  "code.runs": { document_id: string; segment_id?: string };
+  "code.run": { run_id: string };
+  "code.output": { run_id: string; idx: number };
+  "math.check": { latex: string };
   "asset.text": { asset_id: string };
   "asset.json": { asset_id: string };
   "search.query": { text: string };
@@ -269,6 +284,11 @@ export interface CoreTransport {
   /** Ask the assistant with its answer streamed (`onAssistantDelta`) while it is written; the
    *  result is the recorded exchange, as with `execute`. Stop with `assistant.stop`. */
   assistantAsk?(cmd: CommandEnvelope): Promise<unknown>;
+  /** Run a code block or check a Lean block off the window's thread (desktop only); the result is
+   *  the recorded run. Stop with `code.stop` through `execute`. */
+  codeRun?(cmd: CommandEnvelope): Promise<unknown>;
+  /** Choose the project's Lake project in the native folder dialog, or forget it (desktop only). */
+  chooseLakeProject?(clear: boolean): Promise<void>;
   /** Pieces of an answer as they arrive (not a record: the exchange is recorded when it ends). */
   onAssistantDelta?(cb: (d: import("../contracts/AssistDelta").AssistDelta) => void): Subscription;
   /** Test a role's model off the window's thread (desktop). */

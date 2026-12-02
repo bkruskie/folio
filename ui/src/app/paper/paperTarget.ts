@@ -39,16 +39,20 @@ export function usePaperTarget(): PaperTarget | null {
 }
 
 /** Put a suggestion's words into the paper at the cursor, as new paragraphs (one per paragraph
- *  of the suggestion) right after the top-level block that holds the cursor. Each new paragraph
+ *  of the suggestion, a code block for each fenced block of code) right after the top-level block that holds the cursor. Each new paragraph
  *  gets its own segment id and the declared origin `ai_inserted{suggestion_id}`. */
 export function insertSuggestion(editor: Editor, text: string, suggestionId: string): string[] {
-  const parts = text.split(/\n\s*\n|\r?\n/).map((p) => p.trim()).filter(Boolean);
+  const parts = suggestionParts(text);
   if (!parts.length || editor.isDestroyed) return [];
   const { state } = editor;
   const $to = state.selection.$to;
   const at = $to.depth >= 1 ? $to.after(1) : state.doc.content.size;
   const ids = parts.map(() => newId("seg"));
-  const nodes = parts.map((p, i) => state.schema.nodes.paragraph!.create({ segmentId: ids[i] }, state.schema.text(p)));
+  // Code the assistant suggested (a fenced block) becomes a code block, still AI-inserted: a run
+  // of it records that its code came from this suggestion (ADR-0049).
+  const nodes = parts.map((p, i) => p.code != null && state.schema.nodes.codeBlock
+    ? state.schema.nodes.codeBlock.create({ segmentId: ids[i], language: p.language, lineNumbers: true }, p.code ? state.schema.text(p.code) : null)
+    : state.schema.nodes.paragraph!.create({ segmentId: ids[i] }, state.schema.text(p.text)));
   const origin: ChangeOrigin = { type: "ai_inserted", suggestion_id: suggestionId };
   editor.chain().command(({ tr }) => {
     tr.setMeta(ORIGIN_META, origin);
@@ -56,6 +60,31 @@ export function insertSuggestion(editor: Editor, text: string, suggestionId: str
     return true;
   }).run();
   return ids;
+}
+
+const FENCE_LANGS: Record<string, string> = {
+  py: "python", python: "python", python3: "python", r: "r", julia: "julia", jl: "julia", js: "javascript",
+  javascript: "javascript", node: "javascript", lean: "lean", lean4: "lean", ts: "typescript", typescript: "typescript",
+  sh: "bash", bash: "bash", shell: "bash", sql: "sql", c: "c", cpp: "cpp", java: "java", rust: "rust", go: "go",
+  matlab: "matlab", json: "json", haskell: "haskell", latex: "latex", tex: "latex", html: "html", css: "css",
+};
+
+/** A suggestion's paragraphs, with fenced code blocks (```lang … ```) kept whole as code. */
+export function suggestionParts(text: string): { text: string; code: string | null; language: string }[] {
+  const out: { text: string; code: string | null; language: string }[] = [];
+  const fence = /```([A-Za-z0-9+#-]*)[^\n]*\n([\s\S]*?)```/g;
+  let last = 0;
+  const prose = (t: string) => {
+    for (const p of t.split(/\n\s*\n|\r?\n/).map((x) => x.trim()).filter(Boolean)) out.push({ text: p, code: null, language: "plain" });
+  };
+  for (let m = fence.exec(text); m; m = fence.exec(text)) {
+    prose(text.slice(last, m.index));
+    const code = (m[2] ?? "").replace(/\n$/, "");
+    out.push({ text: code, code, language: FENCE_LANGS[(m[1] ?? "").toLowerCase()] ?? "plain" });
+    last = m.index + m[0].length;
+  }
+  prose(text.slice(last));
+  return out;
 }
 
 /** The words of a suggestion the student kept: their own version, the part they kept, or all. */

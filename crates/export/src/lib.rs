@@ -35,6 +35,7 @@ mod font;
 mod html;
 mod img;
 mod instructor;
+mod mathcode;
 mod model;
 mod pdf;
 mod report;
@@ -43,8 +44,8 @@ mod zip;
 
 pub use instructor::{instructor_pdf, ReportBlock, ReportFacts};
 pub use model::{
-    find_links, Block, Borders, Cell, Doc, ListMark, PKind, Para, ParaFmt, Run, Section, Start, Style, Table,
-    Toc, TocEntry, Vert,
+    find_links, Block, Borders, Cell, Code, Doc, ListMark, PKind, Para, ParaFmt, Run, Section, Start, Style,
+    Table, Toc, TocEntry, Vert,
 };
 pub use report::{citation_report, citation_report_blocks, ReportFormat};
 /// Read back a DOCX written by Folio (stored ZIP), checking every checksum: name → bytes.

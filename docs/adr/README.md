@@ -50,5 +50,6 @@
 | [0046](0046-writing-checker.md) | Writing checker: offline grammar, spelling, academic style, consistency and claim-aware checks | accepted (built, first slice) |
 | [0047](0047-layout-tools-styles-sections-and-exports.md) | Layout tools: formatting, named styles and presets, page setup and sections, tables, contents and cross-references, in the editor and every export | accepted (built) |
 | [0048](0048-detecting-source-details-in-every-format-and-rare-recorded-updates.md) | Source details detected in every imported format (with place and reliability), backfill, rare recorded updates | accepted (built) |
+| [0049](0049-equations-code-blocks-sandboxed-runs-and-lean-checks.md) | Equations (OMML, MathML, PDF with KaTeX fonts), code blocks, sandboxed runs, Lean checks | accepted (built, first slice) |
 
 ADRs 0001–0022 and 0026 were written for Blueprint and carry over with its code. ADR-0001 says "Windows first"; Folio targets Windows, macOS and Linux (owner decision, 1 Dec 2026) and needs an amendment.

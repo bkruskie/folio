@@ -23,7 +23,8 @@ const NS: &str = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2
 xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" \
 xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\" \
 xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" \
-xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"";
+xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\" \
+xmlns:m=\"http://schemas.openxmlformats.org/officeDocument/2006/math\"";
 
 const XML: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n";
 
@@ -137,6 +138,9 @@ fn run_xml(r: &Run, links: &mut Links) -> String {
     }
     if let Some(n) = r.note {
         return format!("<w:r><w:rPr><w:rStyle w:val=\"FootnoteReference\"/></w:rPr><w:footnoteReference w:id=\"{n}\"/></w:r>");
+    }
+    if let Some(latex) = &r.math {
+        return crate::mathcode::docx_inline(latex);
     }
     if r.text.is_empty() {
         return String::new();
@@ -858,9 +862,10 @@ fn styles_xml(doc: &Doc) -> String {
          <w:pPr><w:spacing w:line=\"240\" w:lineRule=\"auto\"/><w:ind w:firstLine=\"0\"/></w:pPr><w:rPr><w:sz w:val=\"20\"/><w:szCs w:val=\"20\"/></w:rPr></w:style>\
          <w:style w:type=\"paragraph\" w:styleId=\"ListParagraph\"><w:name w:val=\"List Paragraph\"/><w:basedOn w:val=\"Normal\"/><w:qFormat/></w:style>\
          <w:style w:type=\"character\" w:styleId=\"Hyperlink\"><w:name w:val=\"Hyperlink\"/></w:style>\
-         <w:style w:type=\"character\" w:styleId=\"FootnoteReference\"><w:name w:val=\"footnote reference\"/><w:rPr><w:vertAlign w:val=\"superscript\"/></w:rPr></w:style>\
-         </w:styles>"
+         <w:style w:type=\"character\" w:styleId=\"FootnoteReference\"><w:name w:val=\"footnote reference\"/><w:rPr><w:vertAlign w:val=\"superscript\"/></w:rPr></w:style>",
     );
+    x.push_str(crate::mathcode::DOCX_STYLES);
+    x.push_str("</w:styles>");
     x
 }
 
@@ -944,6 +949,18 @@ pub fn write(doc: &Doc, assets: &Assets) -> Vec<u8> {
             Block::P(p) => {
                 body.push_str(&para_xml(p, pending_break, &mut links, &mut marks));
                 pending_break = false;
+            }
+            Block::Equation { latex, number } => {
+                if std::mem::take(&mut pending_break) {
+                    body.push_str("<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>");
+                }
+                body.push_str(&crate::mathcode::docx_equation(latex, number.as_deref()));
+            }
+            Block::Code(c) => {
+                if std::mem::take(&mut pending_break) {
+                    body.push_str("<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>");
+                }
+                body.push_str(&crate::mathcode::docx_code(c));
             }
             Block::Rule => {
                 let pb = if std::mem::take(&mut pending_break) {

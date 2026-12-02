@@ -40,6 +40,9 @@ import { WritingMarks } from "../writing/writingText.ts";
 import { WritingPanel, useWritingCheck } from "../writing/WritingPanel.tsx";
 import "./paper.css";
 import "./layout.css";
+import { mathCodeExtensions, mathStorage } from "./mathcode.ts";
+import { MathCodeTools } from "./MathCodeViews.tsx";
+import "./mathcode.css";
 import "./review.css";
 
 type Panel = "history" | "versions" | "comments" | "compare" | "writing";
@@ -59,7 +62,7 @@ export interface PaperProps {
 
 let lastView: View = { print: true, zoom: 1, ruler: true };
 
-/** Editor extensions: the core's contract and nothing else (no code blocks here). */
+/** Editor extensions: the core's contract and nothing else (code blocks and equations are Folio's own, ADR-0049). */
 export function paperExtensions() {
   return [
     StarterKit.configure({
@@ -72,6 +75,7 @@ export function paperExtensions() {
     SegmentIds, OriginTracker, Citation, Footnote, PageBreak, FindHighlight,
     FigureImage, Caption, CommentMarks, WritingMarks,
     ...layoutExtensions(),
+    ...mathCodeExtensions(),
   ];
 }
 
@@ -235,6 +239,15 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
     setPaperTarget(target);
     return () => setPaperTarget(null);
   }, [editor, view.summary.name]);
+
+  // Code blocks run the saved code: they save first through this.
+  useEffect(() => {
+    mathStorage(editor).context = {
+      projectId, documentId: view.summary.id,
+      flush: async () => { await saver.flush(); return saver.current.kind !== "failed"; },
+    };
+    return () => { mathStorage(editor).context = null; };
+  }, [editor, projectId, view.summary.id, saver]);
 
   useEffect(() => {
     flushRef.current = () => saver.flush();
@@ -412,6 +425,8 @@ function Toolbar({ editor, onFind, onCite, onNote, onComment, onFigure, onTitleP
       {btn("Add a footnote", undefined, onNote, "Footnote…")}
       {btn("Place a figure", undefined, onFigure, "Figure…")}
       {btn("Comment on the selected words", undefined, onComment, "Comment")}
+      <span className="fo-sep" />
+      <MathCodeTools editor={editor} />
       <span className="fo-sep" />
       {btn("Undo", undefined, () => editor.chain().focus().undo().run(), "Undo", !s.undo)}
       {btn("Redo", undefined, () => editor.chain().focus().redo().run(), "Redo", !s.redo)}

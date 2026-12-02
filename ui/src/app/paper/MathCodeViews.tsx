@@ -1,0 +1,376 @@
+// Node views and tools for equations, code blocks and computed outputs (ADR-0049).
+// - Display equations draw with KaTeX, numbered as the exports number them; double-click edits.
+// - The equation editor: LaTeX with a live preview, a symbol palette, label and numbering, and
+//   the exporter's own check ("Word, PDF and web: ready" or the command it cannot convert).
+// - A code block: language, caption ("Listing N"), line numbers; Run (Python, R, Julia,
+//   JavaScript) or Check (Lean) with the interpreter on this computer, in Folio's sandbox. The
+//   paper is saved first: only saved code runs. Results are the core's record of the run.
+// - A computed output: what a recorded run produced, marked as computed, with its run, and
+//   whether a newer run of that code gave different results.
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { Editor } from "@tiptap/core";
+import { NodeViewContent, NodeViewWrapper, type NodeViewProps } from "@tiptap/react";
+import { computeApi, originWords, resultWords, type OutputView, type RunView } from "../../data/compute.ts";
+import { failureText } from "../../data/transport.ts";
+import { UNREPORTED_META } from "./extensions.ts";
+import { CODE_LANGUAGES, SYMBOLS, mathStorage, renderTex } from "./mathcode.ts";
+
+function useNumbering(editor: Editor) {
+  const s = mathStorage(editor);
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const paint = () => setTick((t) => t + 1);
+    s.views.add(paint);
+    return () => { s.views.delete(paint); };
+  }, [s]);
+  return s.numbering;
+}
+
+function errText(e: unknown): string {
+  if (e && typeof e === "object" && "summary" in e) return String((e as { summary: string }).summary);
+  try { return failureText(e); } catch { return e instanceof Error ? e.message : String(e); }
+}
+
+// ---- Display equation -------------------------------------------------------------------------
+
+export function MathBlockView({ node, editor, getPos, selected }: NodeViewProps) {
+  const numbering = useNumbering(editor);
+  const seg = node.attrs.segmentId as string | null;
+  const number = seg ? numbering.bySegment.get(seg) : undefined;
+  const r = useMemo(() => renderTex(node.attrs.latex as string, true), [node.attrs.latex]);
+  const edit = () => {
+    const pos = typeof getPos === "function" ? getPos() : null;
+    if (typeof pos === "number") mathStorage(editor).editEquation({ pos, display: true });
+  };
+  return (
+    <NodeViewWrapper className={`fo-math-block${selected ? " is-selected" : ""}`} data-math-block="">
+      <div className="fo-math-body" onDoubleClick={edit} title={r.error ? `Cannot be drawn: ${r.error}` : "Double-click to edit"}
+        dangerouslySetInnerHTML={{ __html: r.html }} />
+      <span className="fo-math-number" aria-label={number ? `Equation ${number}` : "Unnumbered equation"}>{number ?? ""}</span>
+      {node.attrs.label ? <span className="fo-math-label">{node.attrs.label as string}</span> : null}
+      {r.error ? <p className="fo-math-problem" role="note">This LaTeX cannot be drawn: {r.error}</p> : null}
+    </NodeViewWrapper>
+  );
+}
+
+// ---- Equation editor ----------------------------------------------------------------------------
+
+export interface EquationDraft { latex: string; display: boolean; label: string; numbered: boolean }
+
+export function EquationEditor({ initial, existing, onSave, onClose }: {
+  initial: EquationDraft; existing: boolean;
+  onSave: (d: EquationDraft) => void; onClose: () => void;
+}) {
+  const [d, setD] = useState<EquationDraft>(initial);
+  const [check, setCheck] = useState<{ ok: boolean; problem: string | null } | null>(null);
+  const area = useRef<HTMLTextAreaElement | null>(null);
+  const preview = useMemo(() => renderTex(d.latex, d.display), [d.latex, d.display]);
+  useEffect(() => {
+    const api = computeApi();
+    if (!api) { setCheck(null); return; }
+    let live = true;
+    const t = setTimeout(() => { api.checkMath(d.latex).then((c) => { if (live) setCheck(c); }, () => {}); }, 250);
+    return () => { live = false; clearTimeout(t); };
+  }, [d.latex]);
+  const insert = (snippet: string) => {
+    const el = area.current;
+    const at = el ? el.selectionStart : d.latex.length;
+    const end = el ? el.selectionEnd : at;
+    const next = d.latex.slice(0, at) + snippet + d.latex.slice(end);
+    setD({ ...d, latex: next });
+    requestAnimationFrame(() => { el?.focus(); el?.setSelectionRange(at + snippet.length, at + snippet.length); });
+  };
+  const labelOk = !d.label || /^[A-Za-z0-9:_.-]{1,64}$/.test(d.label);
+  return (
+    <div className="fo-dialog-backdrop" onKeyDown={(e) => { if (e.key === "Escape") onClose(); }}>
+      <form className="fo-dialog fo-eq-dialog" role="dialog" aria-modal="true" aria-labelledby="fo-eq-h"
+        onSubmit={(e) => { e.preventDefault(); if (labelOk && d.latex.trim()) onSave({ ...d, latex: d.latex.trim(), label: d.label.trim() }); }}>
+        <h2 id="fo-eq-h">{existing ? "Edit equation" : "Insert equation"}</h2>
+        {!existing ? (
+          <div className="fo-eq-kind" role="radiogroup" aria-label="Kind of equation">
+            <label><input type="radio" checked={d.display} onChange={() => setD({ ...d, display: true })} /> On its own line</label>
+            <label><input type="radio" checked={!d.display} onChange={() => setD({ ...d, display: false })} /> In the text</label>
+          </div>
+        ) : null}
+        <label className="fo-field">
+          <span>LaTeX</span>
+          <textarea ref={area} className="fo-eq-source" rows={3} value={d.latex} autoFocus spellCheck={false} maxLength={4000}
+            onChange={(e) => setD({ ...d, latex: e.target.value })} placeholder="e.g. E = mc^2" />
+        </label>
+        <div className="fo-eq-palette" aria-label="Symbols">
+          {SYMBOLS.map((g) => (
+            <div key={g.group} className="fo-eq-group" role="group" aria-label={g.group}>
+              <span className="fo-muted">{g.group}</span>
+              {g.items.map(([tex, label]) => (
+                <button key={tex} type="button" title={tex} aria-label={`Insert ${tex}`} onClick={() => insert(tex)}>{label}</button>
+              ))}
+            </div>
+          ))}
+        </div>
+        <div className="fo-eq-preview" aria-label="Preview" dangerouslySetInnerHTML={{ __html: preview.html }} />
+        {preview.error ? <p className="fo-math-problem" role="alert">Cannot be drawn: {preview.error}</p> : null}
+        <p className="fo-muted" role="status">
+          {check == null ? "Exports are checked in the desktop app." : check.ok ? "Word, PDF and web exports: ready." : `Exports will print this as LaTeX source: ${check.problem}`}
+        </p>
+        {d.display ? <>
+          <label className="fo-field">
+            <span>Label for references (optional)</span>
+            <input value={d.label} maxLength={64} placeholder="eq:energy" onChange={(e) => setD({ ...d, label: e.target.value })} aria-invalid={!labelOk} />
+          </label>
+          {!labelOk ? <p className="fo-math-problem" role="alert">A label uses letters, digits and : _ - . only.</p> : null}
+          <label className="fo-check"><input type="checkbox" checked={d.numbered} onChange={(e) => setD({ ...d, numbered: e.target.checked })} /> Numbered</label>
+        </> : null}
+        <div className="fo-dialog-actions">
+          <button type="button" className="fo-link" onClick={onClose}>Cancel</button>
+          <button type="submit" className="fo-primary" disabled={!d.latex.trim() || !labelOk}>{existing ? "Save" : "Insert"}</button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+/** Toolbar buttons and the dialogs they open. */
+export function MathCodeTools({ editor }: { editor: Editor }) {
+  const [draft, setDraft] = useState<{ d: EquationDraft; pos: number | null } | null>(null);
+  const [referencing, setReferencing] = useState(false);
+  const numbering = useNumbering(editor);
+  // Double-clicking an equation opens it here.
+  useEffect(() => {
+    const s = mathStorage(editor);
+    s.editEquation = (at) => {
+      if (!at) { setDraft({ d: { latex: "", display: true, label: "", numbered: true }, pos: null }); return; }
+      const n = editor.state.doc.nodeAt(at.pos);
+      if (!n) return;
+      setDraft({ d: { latex: (n.attrs.latex as string) ?? "", display: at.display, label: (n.attrs.label as string) ?? "", numbered: n.attrs.numbered !== false }, pos: at.pos });
+    };
+    return () => { s.editEquation = () => {}; };
+  }, [editor]);
+  const save = (d: EquationDraft) => {
+    const at = draft?.pos ?? null;
+    if (at != null) {
+      const n = editor.state.doc.nodeAt(at);
+      if (n) editor.view.dispatch(editor.state.tr.setNodeMarkup(at, undefined, { ...n.attrs, latex: d.latex, ...(d.display ? { label: d.label || null, numbered: d.numbered } : {}) }));
+    } else if (d.display) {
+      editor.chain().focus().insertContent({ type: "mathBlock", attrs: { latex: d.latex, label: d.label || null, numbered: d.numbered } }).run();
+    } else {
+      editor.chain().focus().insertContent({ type: "math", attrs: { latex: d.latex } }).run();
+    }
+    setDraft(null);
+  };
+  const labels = [...numbering.byLabel.entries()];
+  const btn = (label: string, run: () => void, text: string) => (
+    <button type="button" aria-label={label} title={label} onMouseDown={(e) => e.preventDefault()} onClick={run}>{text}</button>
+  );
+  return <>
+    {btn("Insert an equation", () => setDraft({ d: { latex: "", display: true, label: "", numbered: true }, pos: null }), "Equation…")}
+    {btn("Refer to a numbered equation", () => setReferencing((r) => !r), "Eq. ref…")}
+    {btn("Insert a code block", () => editor.chain().focus().insertContent({ type: "codeBlock", attrs: { language: "python", lineNumbers: true } }).run(), "Code")}
+    {referencing ? (
+      <span className="fo-eqref-pick" role="group" aria-label="Equation to refer to">
+        {labels.length ? labels.map(([l, n]) => (
+          <button key={l} type="button" onMouseDown={(e) => e.preventDefault()}
+            onClick={() => { editor.chain().focus().insertContent({ type: "eqref", attrs: { label: l } }).run(); setReferencing(false); }}>{n} {l}</button>
+        )) : <span className="fo-muted">Give a numbered equation a label first.</span>}
+      </span>
+    ) : null}
+    {draft ? <EquationEditor initial={draft.d} existing={draft.pos != null} onSave={save} onClose={() => setDraft(null)} /> : null}
+  </>;
+}
+
+// ---- Code block ---------------------------------------------------------------------------------
+
+async function sha256(text: string): Promise<string> {
+  const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
+}
+
+function when(ms: number) {
+  return new Date(ms).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+}
+
+export function CodeBlockView({ node, editor, getPos, updateAttributes }: NodeViewProps) {
+  const numbering = useNumbering(editor);
+  const seg = node.attrs.segmentId as string | null;
+  const lang = (node.attrs.language as string) ?? "plain";
+  const meta = CODE_LANGUAGES.find((l) => l.id === lang);
+  const listing = seg ? numbering.listings.get(seg) : undefined;
+  const lines = Math.max(1, node.textContent.split("\n").length);
+  const [runs, setRuns] = useState<RunView[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [codeHash, setCodeHash] = useState<string | null>(null);
+  const ctx = mathStorage(editor).context;
+  const api = computeApi();
+  const load = useCallback(async () => {
+    if (!api || !ctx || !seg) return;
+    try { setRuns(await api.runs(ctx.documentId, seg)); } catch { /* shown as no runs */ }
+  }, [api, ctx, seg]);
+  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { void sha256(node.textContent).then(setCodeHash, () => setCodeHash(null)); }, [node.textContent]);
+  const run = async () => {
+    if (!api || !ctx || !seg) return;
+    setBusy(true);
+    setProblem(null);
+    try {
+      if (!(await ctx.flush())) { setProblem("The paper could not be saved, so nothing ran. Only saved code runs."); return; }
+      const r = await api.run(ctx.projectId, ctx.documentId, seg);
+      setRuns((rs) => [r, ...rs]);
+    } catch (e) { setProblem(errText(e)); } finally { setBusy(false); }
+  };
+  const stop = async () => { if (api && ctx && seg) { try { await api.stop(ctx.projectId, seg); } catch (e) { setProblem(errText(e)); } } };
+  const insertOutput = (r: RunView, o: OutputView) => {
+    const pos = typeof getPos === "function" ? getPos() : null;
+    if (typeof pos !== "number") return;
+    // After the block and any outputs already placed under it.
+    let at = pos + node.nodeSize;
+    let next = editor.state.doc.nodeAt(at);
+    while (next && next.type.name === "computedOutput") { at += next.nodeSize; next = editor.state.doc.nodeAt(at); }
+    const tr = editor.state.tr.insert(at, editor.schema.nodes.computedOutput!.create({ runId: r.id, output: o.idx }));
+    // The node names its run; no typing happened, so no typed origin is claimed.
+    editor.view.dispatch(tr.setMeta(UNREPORTED_META, true));
+  };
+  const latest = runs[0];
+  const runnable = meta?.runnable ?? false;
+  return (
+    <NodeViewWrapper className="fo-code" data-language={lang}>
+      <div className="fo-code-head" contentEditable={false}>
+        {listing ? <strong>Listing {listing}</strong> : null}
+        <input className="fo-code-caption" aria-label="Listing caption" placeholder="Caption (makes it a numbered listing)" maxLength={500}
+          value={(node.attrs.caption as string) ?? ""} onChange={(e) => updateAttributes({ caption: e.target.value || null })} />
+        <select aria-label="Code language" value={lang} onChange={(e) => updateAttributes({ language: e.target.value })}>
+          {CODE_LANGUAGES.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
+        </select>
+        <label className="fo-check"><input type="checkbox" checked={node.attrs.lineNumbers !== false} onChange={(e) => updateAttributes({ lineNumbers: e.target.checked })} /> Line numbers</label>
+        {runnable ? (busy
+          ? <button type="button" onClick={() => void stop()}>Stop</button>
+          : <button type="button" className="fo-primary" disabled={!api || !ctx} onClick={() => void run()}
+            title={api ? undefined : "Running code needs the desktop app"}>{lang === "lean" ? "Check" : "Run"}</button>) : null}
+      </div>
+      <pre className={node.attrs.lineNumbers !== false ? "fo-code-lines" : undefined} spellCheck={false}>
+        {node.attrs.lineNumbers !== false ? (
+          <span className="fo-code-gutter" aria-hidden="true" contentEditable={false}>
+            {Array.from({ length: lines }, (_, i) => <span key={i}>{i + 1}</span>)}
+          </span>
+        ) : null}
+        <NodeViewContent<"code"> as="code" className={`fo-code-text language-${lang}`} />
+      </pre>
+      <div contentEditable={false}>
+        {busy ? <p className="fo-code-status" role="status">{lang === "lean" ? "Checking with Lean…" : "Running in Folio's sandbox…"}</p> : null}
+        {problem ? <p className="fo-code-problem" role="alert">{problem}</p> : null}
+        {latest ? <RunPanel run={latest} stale={codeHash != null && codeHash !== latest.code_sha256} onInsert={(o) => insertOutput(latest, o)} /> : null}
+      </div>
+    </NodeViewWrapper>
+  );
+}
+
+function OutputBody({ run, o }: { run: RunView; o: OutputView }) {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (o.kind !== "image") return;
+    const api = computeApi();
+    let live = true;
+    api?.output(run.id, o.idx).then((r) => { if (live) setUrl(r.data_url); }, () => {});
+    return () => { live = false; };
+  }, [run.id, o.idx, o.kind]);
+  if (o.kind === "image") return url ? <img src={url} alt={`Computed output: ${o.name}`} /> : <span className="fo-muted">Loading the picture…</span>;
+  if (o.kind === "table") {
+    const rows = (o.text ?? "").trim().split("\n").slice(0, 50).map((l) => l.split(","));
+    return (
+      <table className="fo-computed-table"><tbody>
+        {rows.map((r, i) => <tr key={i}>{r.map((c, k) => i === 0 ? <th key={k}>{c}</th> : <td key={k}>{c}</td>)}</tr>)}
+      </tbody></table>
+    );
+  }
+  return <pre className="fo-computed-text">{o.text}</pre>;
+}
+
+export function RunPanel({ run, stale, onInsert }: { run: RunView; stale: boolean; onInsert: (o: OutputView) => void }) {
+  const secs = ((run.finished_at - run.started_at) / 1000).toFixed(1);
+  const proof = run.kind === "proof";
+  const badge = proof ? `fo-run-badge fo-run-${run.result ?? "failed"}` : `fo-run-badge fo-run-${run.ended === "exited:0" ? "ok" : "stopped"}`;
+  return (
+    <section className="fo-run" aria-label={proof ? "Lean check" : "Last run"}>
+      <div className="fo-run-head">
+        <span className={badge}>{resultWords(run)}</span>
+        <span>{run.interpreter_version} · {when(run.started_at)} · {secs} s</span>
+        <span>{run.isolation === "none" ? "Not isolated from the network" : "No network"}</span>
+        {run.outputs_changed === true ? <span className="fo-run-changed">Results changed since the run before</span> : null}
+        {run.outputs_changed === false ? <span>Same results as the run before</span> : null}
+      </div>
+      {stale ? <p className="fo-run-stale" role="note">The code has changed since this {proof ? "check" : "run"}.</p> : null}
+      <p className="fo-muted fo-run-facts">Code {run.code_sha256.slice(0, 12)} · {originWords(run.code_origins)}{run.lake_project ? ` · Lake project ${run.lake_project}` : ""}</p>
+      {proof ? (
+        <ol className="fo-lean-messages">
+          {(run.messages ?? []).map((m, i) => (
+            <li key={i} className={`fo-lean-${m.severity}`}>
+              <span>{m.line != null ? `Line ${m.line}:${(m.column ?? 0) + 1} ` : ""}{m.severity}</span>
+              <pre>{m.goals ? m.text.split("\n")[0] : m.text}</pre>
+              {m.goals ? <pre className="fo-lean-goals" aria-label="Goals">{m.goals}</pre> : null}
+            </li>
+          ))}
+          {!run.messages?.length ? <li className="fo-muted">Lean reported no messages.</li> : null}
+        </ol>
+      ) : (
+        <>
+          {run.stderr.trim() ? <pre className="fo-run-stderr" aria-label="Errors and warnings">{run.stderr.slice(-4000)}</pre> : null}
+          {run.outputs.map((o) => (
+            <div key={o.idx} className="fo-run-output">
+              <div className="fo-run-output-head">
+                <span>{o.kind === "text" ? "Printed output" : o.kind === "image" ? `Picture ${o.name}` : `Table ${o.name}`}</span>
+                <button type="button" onClick={() => onInsert(o)}>Insert in paper</button>
+              </div>
+              <OutputBody run={run} o={o} />
+            </div>
+          ))}
+          {!run.outputs.length ? <p className="fo-muted">No output.</p> : null}
+        </>
+      )}
+    </section>
+  );
+}
+
+// ---- Computed output in the paper ---------------------------------------------------------------
+
+export function ComputedOutputView({ node, editor, updateAttributes, selected }: NodeViewProps) {
+  const [run, setRun] = useState<RunView | null>(null);
+  const [newer, setNewer] = useState<RunView | null>(null);
+  const [missing, setMissing] = useState(false);
+  const numbering = useNumbering(editor);
+  const runId = node.attrs.runId as string;
+  const idx = Number(node.attrs.output ?? 0);
+  useEffect(() => {
+    const api = computeApi();
+    if (!api) return;
+    let live = true;
+    void (async () => {
+      try {
+        const r = await api.runById(runId);
+        if (!live) return;
+        if (!r) { setMissing(true); return; }
+        setRun(r);
+        const latest = (await api.runs(r.document_id, r.segment_id))[0];
+        if (live) setNewer(latest && latest.id !== r.id ? latest : null);
+      } catch { if (live) setMissing(true); }
+    })();
+    return () => { live = false; };
+  }, [runId]);
+  const o = run?.outputs.find((x) => x.idx === idx);
+  const listing = run ? numbering.listings.get(run.segment_id) : undefined;
+  return (
+    <NodeViewWrapper className={`fo-computed${selected ? " is-selected" : ""}`} data-run={runId}>
+      <div className="fo-computed-head" contentEditable={false}>
+        <span className="fo-computed-badge">Computed output</span>
+        {run ? <span>{listing ? `Listing ${listing}` : "Code block"} · {run.interpreter_version} · {when(run.started_at)}</span> : null}
+        {missing ? <span>This run is not in the project.</span> : null}
+      </div>
+      {run && o ? <OutputBody run={run} o={o} /> : !missing ? <p className="fo-muted">{computeApi() ? "Loading…" : "Computed outputs are shown in the desktop app."}</p> : null}
+      {newer ? (
+        <p className="fo-computed-newer" contentEditable={false}>
+          {newer.outputs_sha256 === run?.outputs_sha256 ? "A newer run of this code gave the same results." : "A newer run of this code gave different results."}
+          {newer.outputs_sha256 !== run?.outputs_sha256 && newer.outputs.some((x) => x.idx === idx)
+            ? <> <button type="button" className="fo-link" onClick={() => updateAttributes({ runId: newer.id })}>Show the newer run</button></> : null}
+        </p>
+      ) : null}
+    </NodeViewWrapper>
+  );
+}

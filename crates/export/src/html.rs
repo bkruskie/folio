@@ -56,6 +56,10 @@ pub fn runs(rs: &[Run]) -> String {
             ));
             continue;
         }
+        if let Some(latex) = &r.math {
+            s.push_str(&crate::mathcode::html_inline(latex));
+            continue;
+        }
         let mut t = esc(&r.text).replace('\t', "<span class=\"tab\"></span>");
         if r.italic {
             t = format!("<em>{t}</em>");
@@ -418,6 +422,10 @@ pub fn write(doc: &Doc, assets: &Assets) -> String {
                 )),
             },
             Block::PageBreak | Block::SectionBreak(_) => {}
+            Block::Equation { latex, number } => {
+                cur.push_str(&crate::mathcode::html_equation(latex, number.as_deref()))
+            }
+            Block::Code(c) => cur.push_str(&crate::mathcode::html_code(c)),
         }
     }
     if let Some(cur) = pages.last_mut().and_then(|p| p.bands.last_mut()) {
@@ -444,8 +452,9 @@ pub fn write(doc: &Doc, assets: &Assets) -> String {
         styles.push_str(&format!(".s-{k}{{{}}}\n", style_css(s)));
     }
     let mut out = format!(
-        "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"generator\" content=\"Folio\">\n<title>{}</title>\n<style>\n{CSS}\n{styles}</style>\n</head>\n<body>\n",
-        esc(&doc.title)
+        "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"generator\" content=\"Folio\">\n<title>{}</title>\n<style>\n{CSS}\n{styles}{}\n</style>\n</head>\n<body>\n",
+        esc(&doc.title),
+        crate::mathcode::HTML_CSS
     );
     let total = pages.len().to_string();
     let normal_size = doc

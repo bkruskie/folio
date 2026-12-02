@@ -175,10 +175,30 @@ const BLOCKS: &[&str] = &[
     "horizontalRule",
     "sectionBreak",
     "tableOfContents",
+    // Equations, code and computed outputs (ADR-0049, `compute`).
+    "mathBlock",
+    "codeBlock",
+    "computedOutput",
 ];
-const INLINES: &[&str] = &["text", "hardBreak", "citation", "footnote", "crossRef"];
-/// Blocks whose content is text: the segments writing provenance follows.
-const TEXTBLOCKS: &[&str] = &["paragraph", "heading", "caption"];
+const INLINES: &[&str] = &[
+    "text",
+    "hardBreak",
+    "citation",
+    "footnote",
+    "crossRef",
+    "math",
+    "eqref",
+];
+/// Blocks whose content is text: the segments writing provenance follows. A display equation's
+/// LaTeX, a code block's code and a computed output's run are followed like text.
+const TEXTBLOCKS: &[&str] = &[
+    "paragraph",
+    "heading",
+    "caption",
+    "mathBlock",
+    "codeBlock",
+    "computedOutput",
+];
 const MARKS: &[&str] = &["bold", "italic", "underline"];
 
 /// What a body refers to, collected while it is validated (checked against the project after).
@@ -188,6 +208,8 @@ pub struct References {
     pub evidence: HashSet<String>,
     pub sources: HashSet<String>,
     pub assets: HashSet<String>,
+    /// Code runs whose outputs the paper shows.
+    pub runs: HashSet<String>,
 }
 
 struct Walk {
@@ -195,6 +217,7 @@ struct Walk {
     segments: HashSet<String>,
     citations: HashSet<String>,
     footnotes: HashSet<String>,
+    labels: HashSet<String>,
     refs: References,
     /// Passages cross-references point at (each must be in the paper).
     xrefs: Vec<String>,
@@ -415,7 +438,9 @@ fn walk(node: &Value, depth: usize, top: bool, w: &mut Walk) -> Result<(), Strin
                 _ => return Err("A figure's page must be text of up to 40 characters.".into()),
             }
         }
-        _ => {}
+        _ => {
+            crate::compute::check_node(ty, &attrs, o, &mut w.labels, &mut w.refs.runs)?;
+        }
     }
     if INLINES.contains(&ty) {
         if o.contains_key("content") {
@@ -443,6 +468,7 @@ pub fn validate(body: &Value) -> Result<References, String> {
         segments: HashSet::new(),
         citations: HashSet::new(),
         footnotes: HashSet::new(),
+        labels: HashSet::new(),
         refs: References::default(),
         xrefs: Vec::new(),
     };
@@ -477,7 +503,7 @@ fn check_references(conn: &Connection, r: &References) -> Result<(), String> {
             }
         }
     }
-    Ok(())
+    crate::compute::check_runs(conn, &r.runs)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -493,6 +519,9 @@ pub fn plain_text(node: &Value) -> String {
             Some("hardBreak") => out.push('\n'),
             Some("citation") => out.push_str("[citation]"),
             Some("footnote") => out.push_str("[note]"),
+            Some("math" | "mathBlock" | "eqref" | "computedOutput") => {
+                out.push_str(&crate::compute::node_text(n).unwrap_or_default())
+            }
             _ => {
                 if let Some(c) = n.get("content").and_then(Value::as_array) {
                     for k in c {
@@ -532,14 +561,34 @@ pub fn text_segments(body: &Value) -> Vec<(String, String)> {
 }
 
 pub fn word_count(body: &Value) -> u32 {
-    text_segments(body)
-        .iter()
-        .map(|(_, t)| {
-            t.split_whitespace()
+    // Prose only: code, display equations and computed outputs are not words, and an inline
+    // equation counts as one.
+    fn go(n: &Value, out: &mut u32) {
+        let ty = n.get("type").and_then(Value::as_str).unwrap_or("");
+        if !crate::compute::counts_words(ty) {
+            return;
+        }
+        if TEXTBLOCKS.contains(&ty) {
+            let mut t = String::new();
+            for k in n.get("content").and_then(Value::as_array).into_iter().flatten() {
+                match k.get("type").and_then(Value::as_str) {
+                    Some("math" | "eqref") => t.push_str(" [math] "),
+                    _ => t.push_str(&plain_text(k)),
+                }
+            }
+            *out += t
+                .split_whitespace()
                 .filter(|w| *w != "[citation]" && *w != "[note]")
-                .count() as u32
-        })
-        .sum()
+                .count() as u32;
+            return;
+        }
+        for k in n.get("content").and_then(Value::as_array).into_iter().flatten() {
+            go(k, out);
+        }
+    }
+    let mut n = 0;
+    go(body, &mut n);
+    n
 }
 
 fn top_blocks(body: &Value) -> Vec<(String, Value)> {
@@ -1889,7 +1938,8 @@ mod tests {
         for bad in [
             json!({"type":"doc","content":[{"type":"paragraph","content":[]}]}),
             json!({"type":"doc","content":[{"type":"paragraph","attrs":{"segmentId":dup},"content":[]},{"type":"paragraph","attrs":{"segmentId":dup},"content":[]}]}),
-            json!({"type":"doc","content":[{"type":"codeBlock","attrs":{"segmentId":seg()}}]}),
+            json!({"type":"doc","content":[{"type":"codeBlock","attrs":{"segmentId":seg(),"language":"cobol"}}]}),
+            json!({"type":"doc","content":[{"type":"marquee","attrs":{"segmentId":seg()}}]}),
             json!({"type":"doc","content":[{"type":"paragraph","attrs":{"segmentId":seg()},"content":[{"type":"text","text":"x","marks":[{"type":"link"}]}]}]}),
             json!({"type":"doc","content":[{"type":"heading","attrs":{"segmentId":seg(),"level":7}}]}),
             json!({"type":"doc","content":[{"type":"paragraph","attrs":{"segmentId":seg()},"content":[{"type":"citation","attrs":{"citationId":Id::<kinds::Citation>::new().to_string()}}]}]}),

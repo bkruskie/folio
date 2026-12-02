@@ -21,6 +21,8 @@ export const BLOCK_TYPES = [
   "table", "tableRow", "tableHeader", "tableCell", "pageBreak", "image", "caption",
   // Layout (ADR-0047).
   "horizontalRule", "sectionBreak", "tableOfContents",
+  // Equations, code and computed outputs (ADR-0049).
+  "mathBlock", "codeBlock", "computedOutput",
 ];
 const IDS_META = "folioIds";
 /** Transactions with this meta carry the origin of what they insert (e.g. a quotation). */
@@ -118,7 +120,10 @@ export function touchedSegments(tr: Transaction, doc: PMNode): string[] {
       const from = Math.min(rest.map(ns, -1), doc.content.size);
       const to = Math.min(Math.max(rest.map(ne, 1), from + 1), doc.content.size);
       doc.nodesBetween(from, to, (n) => {
-        if (n.isTextblock && n.attrs.segmentId) out.add(n.attrs.segmentId as string);
+        // Display equations and computed outputs are followed like text (ADR-0049).
+        if ((n.isTextblock || n.type.name === "mathBlock" || n.type.name === "computedOutput") && n.attrs.segmentId) {
+          out.add(n.attrs.segmentId as string);
+        }
         return true;
       });
     });

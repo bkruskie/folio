@@ -253,7 +253,7 @@ fn the_contract_and_the_project_references_are_checked_and_refusals_change_nothi
             "segment id",
         ),
         (
-            doc(vec![json!({ "type": "codeBlock", "attrs": { "segmentId": a } })]),
+            doc(vec![json!({ "type": "marquee", "attrs": { "segmentId": a } })]),
             "not part of Folio",
         ),
         (

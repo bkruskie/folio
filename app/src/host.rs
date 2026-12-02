@@ -29,11 +29,13 @@ use crate::models::ModelRuntime;
 
 mod assist;
 mod capture_ingest;
+mod compute;
 mod doctor;
 mod glass;
 mod originality;
 pub use assist::{ASSIST_STOP, MODELS_TEST};
 pub use capture_ingest::PAIRING_TTL;
+pub use compute::{Interpreter, CODE_RUN, CODE_STOP};
 pub use glass::{set_child, set_pdfium, READ_FIGURE};
 pub use originality::{CHECK as ORIGINALITY_CHECK, MEANING as ORIGINALITY_MEANING};
 
@@ -64,6 +66,7 @@ const HOST_ONLY: &[&str] = &[
     domain::capture::ENABLE,
     project::IMPORT_UNPACKED,
     project::PACKAGE_WRITTEN,
+    domain::compute::LAKE_SET,
 ];
 
 mod packages;
@@ -195,6 +198,7 @@ impl CoreHost {
         domain::annotations::grant(&mut policy);
         domain::sourcedetails::grant(&mut policy);
         domain::writing::grant(&mut policy);
+        domain::compute::grant(&mut policy);
         let mut core = Core::new(db, policy).with_data_root(&dirs.data);
         settings::register(&mut core);
         project::register(&mut core);
@@ -215,6 +219,7 @@ impl CoreHost {
         domain::annotations::register(&mut core);
         domain::sourcedetails::register(&mut core);
         domain::writing::register(&mut core);
+        domain::compute::register(&mut core);
         // Tidy anything a crash left half-made (never touches registered projects).
         match project::reconcile(core.app_db().conn(), &dirs.data) {
             Ok(r) if r != project::Reconciled::default() => tracing::warn!(
@@ -551,6 +556,9 @@ impl CoreHost {
             return r;
         }
         if let Some(r) = self.originality_command(&cmd) {
+            return r;
+        }
+        if let Some(r) = self.compute_command(&cmd) {
             return r;
         }
         self.run(&cmd)
@@ -1000,6 +1008,9 @@ impl CoreHost {
                 export::Settings::from_json(&settings).citation_style(),
             )
             .map_err(|why| ErrorEnvelope::new(ErrorCode::ValidationPayload, why, "export"))?;
+            // Computed outputs print as what they show: a picture, a table or text (ADR-0049).
+            let (body, computed) = domain::compute::expand_outputs(conn, &body)
+                .map_err(|_| internal("Could not read the computed outputs."))?;
             let sources: Vec<cite::Source> = research::sources(conn)
                 .map_err(|_| internal("Could not read the sources."))?
                 .into_iter()
@@ -1010,6 +1021,8 @@ impl CoreHost {
                 })
                 .collect();
             let mut stored = Vec::new();
+            // Computed outputs' pictures are decoded in the child like any other picture.
+            stored.extend(computed);
             let mut ids = Vec::new();
             let mut figures = Vec::new();
             image_ids(&body, &mut ids, &mut figures);
@@ -1160,6 +1173,9 @@ impl CoreHost {
             return r;
         }
         if let Some(r) = self.originality_query(name, args) {
+            return r;
+        }
+        if let Some(r) = self.compute_query(name, args) {
             return r;
         }
         let core = self.core.lock().map_err(|_| stopped())?;

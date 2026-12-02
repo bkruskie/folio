@@ -166,6 +166,7 @@ kinds! {
     Session = "wss", Reflection = "rfl", Milestone = "mst",
     Segment = "seg", Comment = "cmt",
     Highlight = "hlt",
+    CodeRun = "crn",
 }
 
 #[cfg(test)]

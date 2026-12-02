@@ -1,0 +1,330 @@
+//! The commands Folio's exporter knows: symbols with their class, large operators, function
+//! names, spaces, accents, alphabets and delimiters. The same names KaTeX uses in the editor.
+
+use crate::{Accent, Class, Variant};
+
+const GREEK_LOWER: &[(&str, &str)] = &[
+    ("alpha", "α"),
+    ("beta", "β"),
+    ("gamma", "γ"),
+    ("delta", "δ"),
+    ("epsilon", "ϵ"),
+    ("varepsilon", "ε"),
+    ("zeta", "ζ"),
+    ("eta", "η"),
+    ("theta", "θ"),
+    ("vartheta", "ϑ"),
+    ("iota", "ι"),
+    ("kappa", "κ"),
+    ("varkappa", "ϰ"),
+    ("lambda", "λ"),
+    ("mu", "μ"),
+    ("nu", "ν"),
+    ("xi", "ξ"),
+    ("omicron", "ο"),
+    ("pi", "π"),
+    ("varpi", "ϖ"),
+    ("rho", "ρ"),
+    ("varrho", "ϱ"),
+    ("sigma", "σ"),
+    ("varsigma", "ς"),
+    ("tau", "τ"),
+    ("upsilon", "υ"),
+    ("phi", "ϕ"),
+    ("varphi", "φ"),
+    ("chi", "χ"),
+    ("psi", "ψ"),
+    ("omega", "ω"),
+];
+
+pub fn is_greek_lower(c: &str) -> bool {
+    GREEK_LOWER.iter().any(|(n, _)| *n == c)
+}
+
+/// A symbol command: its character(s) and class.
+pub fn symbol(c: &str) -> Option<(&'static str, Class)> {
+    if let Some((_, g)) = GREEK_LOWER.iter().find(|(n, _)| *n == c) {
+        return Some((g, Class::Ord));
+    }
+    use Class::*;
+    Some(match c {
+        "Gamma" => ("Γ", Ord),
+        "Delta" => ("Δ", Ord),
+        "Theta" => ("Θ", Ord),
+        "Lambda" => ("Λ", Ord),
+        "Xi" => ("Ξ", Ord),
+        "Pi" => ("Π", Ord),
+        "Sigma" => ("Σ", Ord),
+        "Upsilon" => ("Υ", Ord),
+        "Phi" => ("Φ", Ord),
+        "Psi" => ("Ψ", Ord),
+        "Omega" => ("Ω", Ord),
+        // Binary operators.
+        "pm" => ("±", Bin),
+        "mp" => ("∓", Bin),
+        "times" => ("×", Bin),
+        "div" => ("÷", Bin),
+        "cdot" => ("⋅", Bin),
+        "ast" => ("∗", Bin),
+        "star" => ("⋆", Bin),
+        "circ" => ("∘", Bin),
+        "bullet" => ("∙", Bin),
+        "oplus" => ("⊕", Bin),
+        "ominus" => ("⊖", Bin),
+        "otimes" => ("⊗", Bin),
+        "oslash" => ("⊘", Bin),
+        "odot" => ("⊙", Bin),
+        "cup" => ("∪", Bin),
+        "cap" => ("∩", Bin),
+        "sqcup" => ("⊔", Bin),
+        "sqcap" => ("⊓", Bin),
+        "uplus" => ("⊎", Bin),
+        "wedge" | "land" => ("∧", Bin),
+        "vee" | "lor" => ("∨", Bin),
+        "setminus" => ("∖", Bin),
+        "dagger" => ("†", Bin),
+        "ddagger" => ("‡", Bin),
+        "amalg" => ("⨿", Bin),
+        "wr" => ("≀", Bin),
+        // Relations.
+        "leq" | "le" => ("≤", Rel),
+        "geq" | "ge" => ("≥", Rel),
+        "leqslant" => ("⩽", Rel),
+        "geqslant" => ("⩾", Rel),
+        "neq" | "ne" => ("≠", Rel),
+        "equiv" => ("≡", Rel),
+        "approx" => ("≈", Rel),
+        "sim" => ("∼", Rel),
+        "simeq" => ("≃", Rel),
+        "cong" => ("≅", Rel),
+        "propto" => ("∝", Rel),
+        "ll" => ("≪", Rel),
+        "gg" => ("≫", Rel),
+        "subset" => ("⊂", Rel),
+        "supset" => ("⊃", Rel),
+        "subseteq" => ("⊆", Rel),
+        "supseteq" => ("⊇", Rel),
+        "subsetneq" => ("⊊", Rel),
+        "supsetneq" => ("⊋", Rel),
+        "in" => ("∈", Rel),
+        "notin" => ("∉", Rel),
+        "ni" | "owns" => ("∋", Rel),
+        "to" | "rightarrow" => ("→", Rel),
+        "leftarrow" | "gets" => ("←", Rel),
+        "leftrightarrow" => ("↔", Rel),
+        "Rightarrow" => ("⇒", Rel),
+        "Leftarrow" => ("⇐", Rel),
+        "Leftrightarrow" => ("⇔", Rel),
+        "iff" | "Longleftrightarrow" => ("⟺", Rel),
+        "implies" | "Longrightarrow" => ("⟹", Rel),
+        "impliedby" | "Longleftarrow" => ("⟸", Rel),
+        "longrightarrow" => ("⟶", Rel),
+        "longleftarrow" => ("⟵", Rel),
+        "mapsto" => ("↦", Rel),
+        "longmapsto" => ("⟼", Rel),
+        "hookrightarrow" => ("↪", Rel),
+        "hookleftarrow" => ("↩", Rel),
+        "uparrow" => ("↑", Rel),
+        "downarrow" => ("↓", Rel),
+        "updownarrow" => ("↕", Rel),
+        "Uparrow" => ("⇑", Rel),
+        "Downarrow" => ("⇓", Rel),
+        "nearrow" => ("↗", Rel),
+        "searrow" => ("↘", Rel),
+        "rightleftharpoons" => ("⇌", Rel),
+        "perp" => ("⊥", Rel),
+        "mid" => ("∣", Rel),
+        "nmid" => ("∤", Rel),
+        "parallel" => ("∥", Rel),
+        "vdash" => ("⊢", Rel),
+        "dashv" => ("⊣", Rel),
+        "models" => ("⊨", Rel),
+        "prec" => ("≺", Rel),
+        "succ" => ("≻", Rel),
+        "preceq" => ("⪯", Rel),
+        "succeq" => ("⪰", Rel),
+        "asymp" => ("≍", Rel),
+        "doteq" => ("≐", Rel),
+        "coloneqq" | "coloneq" => ("≔", Rel),
+        "triangleq" => ("≜", Rel),
+        "lesssim" => ("≲", Rel),
+        "gtrsim" => ("≳", Rel),
+        // Ordinary symbols.
+        "infty" => ("∞", Ord),
+        "partial" => ("∂", Ord),
+        "nabla" => ("∇", Ord),
+        "forall" => ("∀", Ord),
+        "exists" => ("∃", Ord),
+        "nexists" => ("∄", Ord),
+        "neg" | "lnot" => ("¬", Ord),
+        "emptyset" | "varnothing" => ("∅", Ord),
+        "hbar" | "hslash" => ("ℏ", Ord),
+        "ell" => ("ℓ", Ord),
+        "Re" => ("ℜ", Ord),
+        "Im" => ("ℑ", Ord),
+        "aleph" => ("ℵ", Ord),
+        "wp" => ("℘", Ord),
+        "prime" => ("′", Ord),
+        "angle" => ("∠", Ord),
+        "triangle" => ("△", Ord),
+        "square" | "Box" => ("□", Ord),
+        "top" => ("⊤", Ord),
+        "bot" => ("⊥", Ord),
+        "ldots" | "dots" | "dotsc" | "dotso" => ("…", Ord),
+        "cdots" | "dotsb" | "dotsm" => ("⋯", Ord),
+        "vdots" => ("⋮", Ord),
+        "ddots" => ("⋱", Ord),
+        "degree" => ("°", Ord),
+        "surd" => ("√", Ord),
+        "checkmark" => ("✓", Ord),
+        "therefore" => ("∴", Rel),
+        "because" => ("∵", Rel),
+        "colon" => (":", Punct),
+        "vert" => ("|", Ord),
+        "Vert" => ("‖", Ord),
+        "backslash" => ("\\", Ord),
+        "langle" => ("⟨", Open),
+        "rangle" => ("⟩", Close),
+        "lfloor" => ("⌊", Open),
+        "rfloor" => ("⌋", Close),
+        "lceil" => ("⌈", Open),
+        "rceil" => ("⌉", Close),
+        "lbrace" => ("{", Open),
+        "rbrace" => ("}", Close),
+        "lbrack" => ("[", Open),
+        "rbrack" => ("]", Close),
+        "lvert" => ("|", Open),
+        "rvert" => ("|", Close),
+        "lVert" => ("‖", Open),
+        "rVert" => ("‖", Close),
+        _ => return None,
+    })
+}
+
+/// A large operator: its character and whether its scripts go under and over in display.
+pub fn big_op(c: &str) -> Option<(&'static str, bool)> {
+    Some(match c {
+        "sum" => ("∑", true),
+        "prod" => ("∏", true),
+        "coprod" => ("∐", true),
+        "bigcup" => ("⋃", true),
+        "bigcap" => ("⋂", true),
+        "bigoplus" => ("⨁", true),
+        "bigotimes" => ("⨂", true),
+        "bigodot" => ("⨀", true),
+        "biguplus" => ("⨄", true),
+        "bigsqcup" => ("⨆", true),
+        "bigvee" => ("⋁", true),
+        "bigwedge" => ("⋀", true),
+        "int" => ("∫", false),
+        "iint" => ("∬", false),
+        "iiint" => ("∭", false),
+        "oint" => ("∮", false),
+        _ => return None,
+    })
+}
+
+/// A function name printed upright; `true` when its scripts go under it in display (`\lim`).
+pub fn function(c: &str) -> Option<bool> {
+    Some(match c {
+        "lim" | "limsup" | "liminf" | "max" | "min" | "sup" | "inf" | "det" | "gcd" | "Pr" | "argmax"
+        | "argmin" => true,
+        "sin" | "cos" | "tan" | "cot" | "sec" | "csc" | "arcsin" | "arccos" | "arctan" | "sinh" | "cosh"
+        | "tanh" | "coth" | "log" | "ln" | "lg" | "exp" | "deg" | "dim" | "ker" | "hom" | "arg" | "mod"
+        | "bmod" | "sgn" | "tr" | "rank" => false,
+        _ => return None,
+    })
+}
+
+pub fn space(c: &str) -> Option<f64> {
+    Some(match c {
+        "," | "thinspace" => 3.0 / 18.0,
+        ":" | ">" | "medspace" => 4.0 / 18.0,
+        ";" | "thickspace" => 5.0 / 18.0,
+        "!" | "negthinspace" => -3.0 / 18.0,
+        " " => 0.25,
+        "enspace" => 0.5,
+        "quad" => 1.0,
+        "qquad" => 2.0,
+        _ => return None,
+    })
+}
+
+pub fn accent(c: &str) -> Option<Accent> {
+    Some(match c {
+        "hat" => Accent::Hat,
+        "widehat" => Accent::WideHat,
+        "bar" => Accent::Bar,
+        "overline" => Accent::Overline,
+        "underline" => Accent::Underline,
+        "vec" | "overrightarrow" => Accent::Vec,
+        "dot" => Accent::Dot,
+        "ddot" => Accent::Ddot,
+        "tilde" => Accent::Tilde,
+        "widetilde" => Accent::WideTilde,
+        "check" => Accent::Check,
+        "breve" => Accent::Breve,
+        "acute" => Accent::Acute,
+        "grave" => Accent::Grave,
+        _ => return None,
+    })
+}
+
+pub fn font(c: &str) -> Option<Variant> {
+    Some(match c {
+        "mathrm" | "rm" | "mathup" => Variant::Upright,
+        "mathit" => Variant::Italic,
+        "mathbf" | "bf" => Variant::Bold,
+        "boldsymbol" | "bm" => Variant::BoldItalic,
+        "mathbb" => Variant::DoubleStruck,
+        "mathcal" => Variant::Calligraphic,
+        "mathscr" => Variant::Calligraphic,
+        "mathfrak" => Variant::Fraktur,
+        "mathsf" => Variant::SansSerif,
+        "mathtt" => Variant::Monospace,
+        "mathnormal" => Variant::Normal,
+        _ => return None,
+    })
+}
+
+pub fn delimiter(c: &str) -> Option<&'static str> {
+    Some(match c {
+        "{" | "lbrace" => "{",
+        "}" | "rbrace" => "}",
+        "|" | "Vert" | "lVert" | "rVert" => "‖",
+        "vert" | "lvert" | "rvert" | "mid" => "|",
+        "langle" => "⟨",
+        "rangle" => "⟩",
+        "lfloor" => "⌊",
+        "rfloor" => "⌋",
+        "lceil" => "⌈",
+        "rceil" => "⌉",
+        "lbrack" => "[",
+        "rbrack" => "]",
+        "backslash" => "\\",
+        "uparrow" => "↑",
+        "downarrow" => "↓",
+        _ => return None,
+    })
+}
+
+/// `\not` before a relation.
+pub fn negate(t: &str) -> String {
+    match t {
+        "=" => "≠".into(),
+        "∈" => "∉".into(),
+        "⊂" => "⊄".into(),
+        "⊃" => "⊅".into(),
+        "⊆" => "⊈".into(),
+        "⊇" => "⊉".into(),
+        "≡" => "≢".into(),
+        "∼" => "≁".into(),
+        "≈" => "≉".into(),
+        "<" => "≮".into(),
+        ">" => "≯".into(),
+        "≤" => "≰".into(),
+        "≥" => "≱".into(),
+        "∣" | "|" => "∤".into(),
+        other => format!("{other}\u{338}"),
+    }
+}

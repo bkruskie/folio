@@ -29,6 +29,7 @@ prose = { path = "../crates/prose" }
 storage = { path = "../crates/storage" }
 obs = { path = "../crates/obs" }
 runtime = { path = "../crates/runtime" }
+math = { path = "../crates/math" }
 extractor = { path = "../crates/extractor" }
 inference = { path = "../crates/inference" }
 cite = { path = "../crates/cite" }
