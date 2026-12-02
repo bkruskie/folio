@@ -60,6 +60,8 @@ pub struct Run {
     pub line_break: bool,
     /// The address this text links to (a DOI or URL written in the text, or a link mark).
     pub link: Option<String>,
+    /// An inline equation: its LaTeX source; `text` is empty.
+    pub math: Option<String>,
 }
 
 impl Run {
@@ -98,8 +100,31 @@ pub struct Table {
 pub enum Block {
     P(Para),
     Table(Table),
-    Image { asset_id: String, alt: String },
+    Image {
+        asset_id: String,
+        alt: String,
+    },
     PageBreak,
+    /// A display equation (LaTeX) with its number, "(3)", when it is numbered.
+    Equation {
+        latex: String,
+        number: Option<String>,
+    },
+    /// A code listing, or a computed output (`output`, no label or line numbers).
+    Code(Code),
+}
+
+/// A code block as printed: "Listing 2" and its caption above, the code in a monospaced face.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Code {
+    pub language: String,
+    pub code: String,
+    /// "Listing 2", when the block has a caption.
+    pub label: Option<String>,
+    pub caption: Option<String>,
+    pub line_numbers: bool,
+    /// A computed output's text (printed as it came, without a label).
+    pub output: bool,
 }
 
 /// A paper ready to write.
@@ -154,6 +179,8 @@ struct Builder<'a> {
     lists: u32,
     /// How deeply the current list is nested.
     list_depth: u8,
+    /// Equation numbers by label, and listing numbers, decided before the body is built.
+    numbers: crate::mathcode::Numbers,
 }
 
 fn roman(mut n: u64) -> String {
@@ -459,6 +486,19 @@ impl Builder<'_> {
                     };
                     out.push(r);
                 }
+                Some("math") => out.push(Run {
+                    math: Some(
+                        n.pointer("/attrs/latex")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_string(),
+                    ),
+                    ..Default::default()
+                }),
+                Some("eqref") => {
+                    let label = n.pointer("/attrs/label").and_then(Value::as_str).unwrap_or("");
+                    out.push(Run::plain(&self.numbers.reference(label)));
+                }
                 Some("footnote") => {
                     let t = n.pointer("/attrs/text").and_then(Value::as_str).unwrap_or("");
                     self.notes.push(vec![Run::plain(t)]);
@@ -616,6 +656,11 @@ impl Builder<'_> {
                     }));
                 }
                 "pageBreak" => out.push(Block::PageBreak),
+                "mathBlock" | "codeBlock" | "codeOutput" => {
+                    if let Some(b) = self.numbers.block(n) {
+                        out.push(b);
+                    }
+                }
                 "horizontalRule" => {}
                 _ => self.blocks(n.get("content"), out, indent, quote),
             }
@@ -697,6 +742,7 @@ pub fn build(body: &Value, settings: &Settings, sources: &[Source]) -> Result<Do
         _sources: sources,
         lists: 0,
         list_depth: 0,
+        numbers: crate::mathcode::Numbers::of(body),
     };
     b.blocks(body.get("content"), &mut blocks, 0, false);
 

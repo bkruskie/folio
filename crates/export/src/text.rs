@@ -9,6 +9,8 @@ fn plain_runs(runs: &[Run]) -> String {
             s.push('\n');
         } else if let Some(n) = r.note {
             s.push_str(&format!("[{n}]"));
+        } else if let Some(latex) = &r.math {
+            s.push_str(&crate::mathcode::md_inline(latex));
         } else {
             s.push_str(&r.text);
         }
@@ -47,6 +49,10 @@ pub fn plain(doc: &Doc) -> String {
                 if alt.is_empty() { "no description" } else { alt }
             )),
             Block::PageBreak => out.push("\u{000C}".into()),
+            Block::Equation { latex, number } => {
+                out.push(crate::mathcode::plain_equation(latex, number.as_deref()))
+            }
+            Block::Code(c) => out.push(crate::mathcode::plain_code(c)),
         }
     }
     if !doc.notes.is_empty() {
@@ -80,6 +86,10 @@ fn md_runs(runs: &[Run]) -> String {
         }
         if let Some(n) = r.note {
             s.push_str(&format!("[^{n}]"));
+            continue;
+        }
+        if let Some(latex) = &r.math {
+            s.push_str(&crate::mathcode::md_inline(latex));
             continue;
         }
         if r.text.is_empty() {
@@ -163,6 +173,10 @@ pub fn markdown(doc: &Doc) -> String {
             }
             Block::Image { asset_id, alt } => out.push(format!("![{}](assets/{asset_id})", md_escape(alt))),
             Block::PageBreak => {}
+            Block::Equation { latex, number } => {
+                out.push(crate::mathcode::md_equation(latex, number.as_deref()))
+            }
+            Block::Code(c) => out.push(crate::mathcode::md_code(c)),
         }
     }
     // Drop empty paragraphs (title-page spacing).

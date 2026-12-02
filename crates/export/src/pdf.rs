@@ -15,9 +15,11 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use miniz_oxide::deflate::compress_to_vec_zlib;
 
+use std::sync::Arc;
+
 use crate::font::{self, Face};
 use crate::img;
-use crate::model::{Align, Block, Doc, PKind, Para, Run};
+use crate::model::{Align, Block, Code, Doc, PKind, Para, Run};
 use crate::Assets;
 
 const PAGE_W: f64 = 612.0;
@@ -85,14 +87,22 @@ struct Piece {
     link: Option<String>,
     /// The note this superscript number refers to.
     note: Option<u32>,
+    /// An inline equation, laid out (its width is the piece's width).
+    math: Option<Arc<math::MathBox>>,
 }
 
 impl Piece {
     fn width(&self) -> f64 {
-        width(&self.text, self.font, self.size)
+        match &self.math {
+            Some(m) => m.width,
+            None => width(&self.text, self.font, self.size),
+        }
     }
     fn trimmed_width(&self) -> f64 {
-        width(self.text.trim_end(), self.font, self.size)
+        match &self.math {
+            Some(m) => m.width,
+            None => width(self.text.trim_end(), self.font, self.size),
+        }
     }
 }
 
@@ -125,7 +135,35 @@ fn lines(runs: &[Run], first_w: f64, rest_w: f64, size: f64) -> Vec<Vec<Piece>> 
                 underline: false,
                 link: None,
                 note: Some(n),
+                math: None,
             }));
+            continue;
+        }
+        if let Some(latex) = &r.math {
+            // An inline equation is one unbreakable piece; LaTeX the exporter cannot read is
+            // printed as its source.
+            match math::parse(latex) {
+                Ok(eq) => tokens.push(Some(Piece {
+                    text: String::new(),
+                    font,
+                    size,
+                    rise: 0.0,
+                    underline: false,
+                    link: None,
+                    note: None,
+                    math: Some(Arc::new(math::layout(&eq, false, size, &font::KatexMetrics))),
+                })),
+                Err(_) => tokens.push(Some(Piece {
+                    text: format!("${latex}$"),
+                    font,
+                    size,
+                    rise: 0.0,
+                    underline: false,
+                    link: None,
+                    note: None,
+                    math: None,
+                })),
+            }
             continue;
         }
         let piece = |text: String| Piece {
@@ -136,6 +174,7 @@ fn lines(runs: &[Run], first_w: f64, rest_w: f64, size: f64) -> Vec<Vec<Piece>> 
             underline: r.underline,
             link: r.link.clone(),
             note: None,
+            math: None,
         };
         let mut cur = String::new();
         let mut chars = r.text.chars().peekable();
@@ -334,6 +373,31 @@ impl FontUse {
     }
 }
 
+/// Character codes per math face (KaTeX fonts): each (glyph, meaning) pair gets its own CID, so
+/// a glyph drawn for "ℝ" from the blackboard face copies as "ℝ", not "R".
+#[derive(Default)]
+struct MathUse {
+    cids: [BTreeMap<(u16, String), u16>; 14],
+    order: [Vec<(u16, String)>; 14],
+}
+
+impl MathUse {
+    fn encode(&mut self, face: usize, gid: u16, unicode: &str) -> u16 {
+        let next = self.order[face].len() as u16 + 1;
+        let key = (gid, unicode.to_string());
+        let cid = *self.cids[face].entry(key.clone()).or_insert(next);
+        if cid == next {
+            self.order[face].push(key);
+        }
+        cid
+    }
+}
+
+const CODE_SIZE: f64 = 10.0;
+const CODE_LEAD: f64 = 12.0;
+/// KaTeX Typewriter's advance (every character the same width), in em.
+const MONO_ADVANCE: f64 = 0.525;
+
 struct NoteLine {
     pieces: Vec<Piece>,
     x: f64,
@@ -363,6 +427,7 @@ struct Writer<'a> {
     pages: Vec<Page>,
     images: Vec<Image>,
     fonts: FontUse,
+    mfonts: MathUse,
     y: f64,
     /// Note lines that did not fit at the foot of their page.
     carry: Vec<NoteLine>,
@@ -546,6 +611,14 @@ impl Writer<'_> {
         // advances are the font's own, so the positions are the same).
         let mut group: Option<(f64, Font, f64, f64, String)> = None;
         for p in pieces {
+            if let Some(m) = &p.math {
+                if let Some((gx, f, size, rise, text)) = group.take() {
+                    s.push_str(&self.text_at(gx, y + rise, &text, f, size));
+                }
+                s.push_str(&self.math_at(x, y, m, 1.0));
+                x += m.width;
+                continue;
+            }
             let same = group
                 .as_ref()
                 .is_some_and(|g| g.1 == p.font && g.2 == p.size && g.3 == p.rise);
@@ -687,6 +760,189 @@ impl Writer<'_> {
         self.y -= LEAD - SINGLE;
     }
 
+    /// Draw a laid-out equation with its baseline at (x, y), scaled by `k`.
+    fn math_at(&mut self, x: f64, y: f64, b: &math::MathBox, k: f64) -> String {
+        let mut s = String::new();
+        for it in &b.items {
+            match it {
+                math::Item::Glyph {
+                    face,
+                    ch,
+                    unicode,
+                    x: gx,
+                    y: gy,
+                    size,
+                    sx,
+                    sy,
+                } => {
+                    let i = math::Face::ALL.iter().position(|f| f == face).unwrap_or(0);
+                    let f = &font::math_faces()[i];
+                    let gid = f.lookup(*ch).unwrap_or(0);
+                    let cid = self.mfonts.encode(i, gid, unicode);
+                    s.push_str(&format!(
+                        "BT /M{i} 1 Tf {:.3} 0 0 {:.3} {:.2} {:.2} Tm <{cid:04X}> Tj ET\n",
+                        size * sx * k,
+                        size * sy * k,
+                        x + gx * k,
+                        y + gy * k
+                    ));
+                }
+                math::Item::Rule { x: rx, y: ry, w, h } => {
+                    s.push_str(&format!(
+                        "{:.2} {:.2} {:.2} {:.2} re f\n",
+                        x + rx * k,
+                        y + ry * k,
+                        w * k,
+                        h.max(0.4) * k
+                    ));
+                }
+            }
+        }
+        s
+    }
+
+    /// A display equation, centred, its number at the right margin.
+    fn equation(&mut self, latex: &str, number: Option<&str>) {
+        let Ok(eq) = math::parse(latex) else {
+            let p = Para {
+                kind: PKind::Front,
+                align: Align::Center,
+                indent: 0,
+                runs: vec![Run::plain(&format!("[equation not converted: {latex}]"))],
+            };
+            self.para(&p, LEAD);
+            return;
+        };
+        let b = math::layout(&eq, true, SIZE, &font::KatexMetrics);
+        let num_w = number.map(|n| width(n, ROMAN, SIZE) + 18.0).unwrap_or(0.0);
+        let room = TEXT_W - 2.0 * num_w;
+        let k = if b.width > room && b.width > 0.0 {
+            (room / b.width).max(0.4)
+        } else {
+            1.0
+        };
+        let above = (b.height * k - SIZE * 0.75).max(0.0);
+        let below = (b.depth * k - SIZE * 0.25).max(0.0);
+        self.ensure(LEAD + above + below);
+        let y = self.y - above;
+        let x = MARGIN + (TEXT_W - b.width * k) / 2.0;
+        let mut c = self.math_at(x, y, &b, k);
+        if let Some(n) = number {
+            c.push_str(&self.text_at(MARGIN + TEXT_W - width(n, ROMAN, SIZE), y, n, ROMAN, SIZE));
+        }
+        self.page().content.push_str(&c);
+        self.y = y - below - LEAD;
+    }
+
+    /// A code listing: label and caption, then the code in KaTeX Typewriter, 10 pt, single
+    /// spaced, long lines wrapped by character, optional line numbers in a gutter.
+    fn code(&mut self, c: &Code) {
+        if let Some(l) = &c.label {
+            let mut runs = vec![Run {
+                text: l.clone(),
+                bold: true,
+                ..Default::default()
+            }];
+            if let Some(cap) = &c.caption {
+                runs.push(Run {
+                    line_break: true,
+                    ..Default::default()
+                });
+                runs.push(Run {
+                    text: cap.clone(),
+                    italic: true,
+                    ..Default::default()
+                });
+            }
+            let p = Para {
+                kind: PKind::Caption,
+                align: Align::Left,
+                indent: 0,
+                runs,
+            };
+            self.ensure(LEAD * 2.0 + CODE_LEAD * 2.0);
+            self.para(&p, LEAD);
+        }
+        let lines = crate::mathcode::code_lines(&c.code);
+        let cell = MONO_ADVANCE * CODE_SIZE;
+        let digits = lines.len().to_string().len();
+        let gutter = if c.line_numbers {
+            (digits as f64 + 2.0) * cell
+        } else {
+            0.0
+        };
+        let x0 = MARGIN + 18.0 + gutter;
+        let per_line = (((MARGIN + TEXT_W - x0) / cell).floor() as usize).max(8);
+        let tw = font::math_face(math::Face::Typewriter);
+        let ti = math::Face::ALL
+            .iter()
+            .position(|f| *f == math::Face::Typewriter)
+            .unwrap_or(0);
+        // The text above sits on a double-spaced baseline; the code starts a single line lower.
+        self.y += LEAD - CODE_LEAD - (LEAD - SIZE) / 2.0;
+        for (n, line) in lines.iter().enumerate() {
+            let chars: Vec<char> = line.chars().collect();
+            let pieces: Vec<&[char]> = if chars.is_empty() {
+                vec![&chars[..]]
+            } else {
+                chars.chunks(per_line).collect()
+            };
+            for (k, piece) in pieces.into_iter().enumerate() {
+                self.ensure(CODE_LEAD);
+                let y = self.y;
+                let mut s = String::new();
+                if c.line_numbers && k == 0 {
+                    let num = format!("{:>digits$}", n + 1);
+                    s.push_str(&self.mono_at(MARGIN + 18.0, y, &num.chars().collect::<Vec<_>>(), tw, ti));
+                }
+                s.push_str(&self.mono_at(x0, y, piece, tw, ti));
+                self.page().content.push_str(&s);
+                self.y -= CODE_LEAD;
+            }
+        }
+        self.y -= LEAD - CODE_LEAD;
+    }
+
+    /// Monospaced text at fixed cells: KaTeX Typewriter where it has the character, Source
+    /// Serif in the same cell where it does not.
+    fn mono_at(&mut self, x: f64, y: f64, chars: &[char], tw: &Face, ti: usize) -> String {
+        let cell = MONO_ADVANCE * CODE_SIZE;
+        let mut s = String::new();
+        let mut run = String::new();
+        let mut run_x = x;
+        let flush = |s: &mut String, run: &mut String, run_x: f64, me: &mut Self| {
+            if run.is_empty() {
+                return;
+            }
+            let mut hex = String::new();
+            for ch in run.chars() {
+                let g = tw.lookup(ch).unwrap_or(0);
+                let cid = me.mfonts.encode(ti, g, &ch.to_string());
+                hex.push_str(&format!("{cid:04X}"));
+            }
+            s.push_str(&format!(
+                "BT /M{ti} {CODE_SIZE} Tf {run_x:.2} {y:.2} Td <{hex}> Tj ET\n"
+            ));
+            run.clear();
+        };
+        for (i, ch) in chars.iter().enumerate() {
+            let cx = x + i as f64 * cell;
+            if *ch == ' ' || tw.lookup(*ch).is_some() {
+                if run.is_empty() {
+                    run_x = cx;
+                }
+                run.push(*ch);
+            } else {
+                flush(&mut s, &mut run, run_x, self);
+                let t = ch.to_string();
+                let w = width(&t, ROMAN, CODE_SIZE);
+                s.push_str(&self.text_at(cx + (cell - w).max(0.0) / 2.0, y, &t, ROMAN, CODE_SIZE));
+            }
+        }
+        flush(&mut s, &mut run, run_x, self);
+        s
+    }
+
     fn image(&mut self, asset_id: &str, alt: &str) {
         let obj = self
             .assets
@@ -730,6 +986,7 @@ pub fn write(doc: &Doc, assets: &Assets) -> Vec<u8> {
         pages: Vec::new(),
         images: Vec::new(),
         fonts: FontUse::default(),
+        mfonts: MathUse::default(),
         y: TOP,
         carry: Vec::new(),
         placed: HashSet::new(),
@@ -745,6 +1002,8 @@ pub fn write(doc: &Doc, assets: &Assets) -> Vec<u8> {
             Block::P(p) => w.para(p, LEAD),
             Block::Table(t) => w.table(t),
             Block::Image { asset_id, alt } => w.image(asset_id, alt),
+            Block::Equation { latex, number } => w.equation(latex, number.as_deref()),
+            Block::Code(c) => w.code(c),
         }
     }
     // Notes whose reference was never placed (none in practice) and notes still waiting go on
@@ -826,6 +1085,33 @@ fn to_unicode(chars: &[char]) -> String {
             let mut u = String::new();
             for unit in c.encode_utf16(&mut [0; 2]) {
                 u.push_str(&format!("{unit:04X}"));
+            }
+            s.push_str(&format!("<{cid:04X}> <{u}>\n"));
+        }
+        s.push_str("endbfchar\n");
+    }
+    s.push_str("endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n");
+    s
+}
+
+/// A ToUnicode map whose codes (from 1) may each stand for several characters.
+fn to_unicode_strings(strings: &[String]) -> String {
+    let mut s = String::from(
+        "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n\
+         /CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n\
+         /CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n\
+         1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n",
+    );
+    for (k, chunk) in strings.chunks(100).enumerate() {
+        s.push_str(&format!("{} beginbfchar\n", chunk.len()));
+        for (i, text) in chunk.iter().enumerate() {
+            let cid = k * 100 + i + 1;
+            let mut u = String::new();
+            for unit in text.encode_utf16() {
+                u.push_str(&format!("{unit:04X}"));
+            }
+            if u.is_empty() {
+                u.push_str("0020");
             }
             s.push_str(&format!("<{cid:04X}> <{u}>\n"));
         }
@@ -924,6 +1210,70 @@ fn assemble(w: &Writer, title: &str) -> Vec<u8> {
             .into_bytes(),
         );
         font_refs.push_str(&format!("/F{i} {type0} 0 R "));
+    }
+
+    // Math and code faces: only those used, each subset to its glyphs.
+    for (i, used) in w.mfonts.order.iter().enumerate() {
+        if used.is_empty() {
+            continue;
+        }
+        let face = &font::math_faces()[i];
+        let gids: Vec<u16> = used.iter().map(|(g, _)| *g).collect();
+        let keep: BTreeSet<u16> = gids.iter().copied().collect();
+        let tag_chars: Vec<char> = used.iter().flat_map(|(_, u)| u.chars()).collect();
+        let name = format!("{}+{}", subset_tag(face, &tag_chars), face.name);
+        let sub = face.subset(&keep);
+        let file = objs.stream(
+            &format!("/Length1 {} /Filter /FlateDecode", sub.len()),
+            &deflate(&sub),
+        );
+        let mut map = vec![0u8, 0u8];
+        for g in &gids {
+            map.extend_from_slice(&g.to_be_bytes());
+        }
+        let cid_to_gid = objs.stream("/Filter /FlateDecode", &deflate(&map));
+        let strings: Vec<String> = used.iter().map(|(_, u)| u.clone()).collect();
+        let tu = objs.stream(
+            "/Filter /FlateDecode",
+            &deflate(to_unicode_strings(&strings).as_bytes()),
+        );
+        let b = face.bbox;
+        let desc = objs.add(
+            format!(
+                "<< /Type /FontDescriptor /FontName /{name} /Flags 4 /FontBBox [{} {} {} {}] \
+                 /ItalicAngle {:.1} /Ascent {} /Descent {} /CapHeight {} /StemV 80 /FontFile2 {file} 0 R >>",
+                face.k(b[0]),
+                face.k(b[1]),
+                face.k(b[2]),
+                face.k(b[3]),
+                face.italic_angle,
+                face.k(face.ascent),
+                face.k(face.descent),
+                face.k(face.cap_height),
+            )
+            .into_bytes(),
+        );
+        let widths: Vec<String> = gids
+            .iter()
+            .map(|g| format!("{}", face.advance(*g).round() as i64))
+            .collect();
+        let cid_font = objs.add(
+            format!(
+                "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /{name} \
+                 /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> \
+                 /FontDescriptor {desc} 0 R /DW 1000 /W [1 [{}]] /CIDToGIDMap {cid_to_gid} 0 R >>",
+                widths.join(" ")
+            )
+            .into_bytes(),
+        );
+        let type0 = objs.add(
+            format!(
+                "<< /Type /Font /Subtype /Type0 /BaseFont /{name} /Encoding /Identity-H \
+                 /DescendantFonts [{cid_font} 0 R] /ToUnicode {tu} 0 R >>"
+            )
+            .into_bytes(),
+        );
+        font_refs.push_str(&format!("/M{i} {type0} 0 R "));
     }
 
     let mut xobjects = String::new();

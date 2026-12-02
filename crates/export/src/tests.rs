@@ -1244,3 +1244,5 @@ fn figure_captions_and_credits_export_with_their_marks_and_the_source_is_listed(
     assert!(md.contains("**Figure 1**"), "{md}");
     assert!(md.contains("*Note*. From *Machines and blame* (p. 45)"), "{md}");
 }
+
+mod mathcode;

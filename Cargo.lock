@@ -958,6 +958,7 @@ dependencies = [
  "cite",
  "csm",
  "hex",
+ "math",
  "miniz_oxide 0.8.9",
  "pdfium-render",
  "png",

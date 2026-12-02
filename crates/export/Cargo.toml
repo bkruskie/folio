@@ -9,6 +9,7 @@ rust-version.workspace = true
 [dependencies]
 cite = { path = "../cite" }
 csm = { path = "../csm" }
+math = { path = "../math" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 # Flate for PDF streams and embedded fonts (MIT/Zlib/Apache-2.0).

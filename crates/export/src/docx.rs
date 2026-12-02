@@ -12,7 +12,8 @@ const NS: &str = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2
 xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" \
 xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\" \
 xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" \
-xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"";
+xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\" \
+xmlns:m=\"http://schemas.openxmlformats.org/officeDocument/2006/math\"";
 
 const XML: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n";
 
@@ -44,6 +45,9 @@ fn run_xml(r: &Run, links: &mut Links) -> String {
     }
     if let Some(n) = r.note {
         return format!("<w:r><w:rPr><w:rStyle w:val=\"FootnoteReference\"/></w:rPr><w:footnoteReference w:id=\"{n}\"/></w:r>");
+    }
+    if let Some(latex) = &r.math {
+        return crate::mathcode::docx_inline(latex);
     }
     if r.text.is_empty() {
         return String::new();
@@ -241,6 +245,18 @@ pub fn write(doc: &Doc, assets: &Assets) -> Vec<u8> {
                 }
                 body.push_str("</w:tbl>");
             }
+            Block::Equation { latex, number } => {
+                if std::mem::take(&mut pending_break) {
+                    body.push_str("<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>");
+                }
+                body.push_str(&crate::mathcode::docx_equation(latex, number.as_deref()));
+            }
+            Block::Code(c) => {
+                if std::mem::take(&mut pending_break) {
+                    body.push_str("<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>");
+                }
+                body.push_str(&crate::mathcode::docx_code(c));
+            }
             Block::Image { asset_id, alt } => {
                 let brk = if std::mem::take(&mut pending_break) {
                     "<w:pageBreakBefore/>"
@@ -350,7 +366,8 @@ pub fn write(doc: &Doc, assets: &Assets) -> Vec<u8> {
          <w:style w:type=\"paragraph\" w:styleId=\"ListParagraph\"><w:name w:val=\"List Paragraph\"/><w:basedOn w:val=\"Normal\"/><w:qFormat/></w:style>\
          <w:style w:type=\"character\" w:styleId=\"Hyperlink\"><w:name w:val=\"Hyperlink\"/></w:style>\
          <w:style w:type=\"character\" w:styleId=\"FootnoteReference\"><w:name w:val=\"footnote reference\"/><w:rPr><w:vertAlign w:val=\"superscript\"/></w:rPr></w:style>\
-         </w:styles>"
+         {}</w:styles>",
+        crate::mathcode::DOCX_STYLES
     );
     let settings = format!(
         "{XML}<w:settings {NS}><w:footnotePr><w:footnote w:id=\"-1\"/><w:footnote w:id=\"0\"/></w:footnotePr>\
