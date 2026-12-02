@@ -17,7 +17,7 @@ pub struct Planes {
 }
 
 pub fn planes(p: &Picture) -> Planes {
-    let px = p.rgba().chunks_exact(4);
+    let px = p.rgba().as_chunks::<4>().0.iter();
     let grey = px.clone().all(|c| c[0] == c[1] && c[1] == c[2]);
     let opaque = px.clone().all(|c| c[3] == 255);
     let colors: u8 = if grey { 1 } else { 3 };
