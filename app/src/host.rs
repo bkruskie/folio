@@ -191,6 +191,7 @@ impl CoreHost {
         assistant::grant(&mut policy);
         domain::vision::grant(&mut policy);
         domain::annotations::grant(&mut policy);
+        domain::writing::grant(&mut policy);
         let mut core = Core::new(db, policy).with_data_root(&dirs.data);
         settings::register(&mut core);
         project::register(&mut core);
@@ -209,6 +210,7 @@ impl CoreHost {
         assistant::register(&mut core);
         domain::vision::register(&mut core);
         domain::annotations::register(&mut core);
+        domain::writing::register(&mut core);
         // Tidy anything a crash left half-made (never touches registered projects).
         match project::reconcile(core.app_db().conn(), &dirs.data) {
             Ok(r) if r != project::Reconciled::default() => tracing::warn!(
@@ -1087,6 +1089,38 @@ impl CoreHost {
         }
     }
 
+    /// Check the paper's passages as they are in the editor (`writing_check`). The core lock is
+    /// held only to read the paper's settings; the checking itself runs without it.
+    pub fn writing_check(&self, req: csm::WritingCheckRequest) -> Result<csm::WritingReport, ErrorEnvelope> {
+        if req.segments.len() > 20_000
+            || req.segments.iter().map(|s| s.text.len()).sum::<usize>() > 4 * 1024 * 1024
+        {
+            return Err(ErrorEnvelope::new(
+                ErrorCode::ValidationPayload,
+                "The paper is too large to check.",
+                "writing",
+            ));
+        }
+        let id: Id<kinds::Document> = req
+            .document_id
+            .parse()
+            .map_err(|_| ErrorEnvelope::new(ErrorCode::ValidationPayload, "Which document?", "writing"))?;
+        let opts = {
+            let core = self.core.lock().map_err(|_| stopped())?;
+            let db = core.project_db().ok_or_else(no_project)?;
+            let style = domain::documents::get(db.conn(), id)
+                .map_err(|_| internal("Could not read the document."))?
+                .ok_or_else(|| {
+                    ErrorEnvelope::new(ErrorCode::NotFoundRecord, "That paper does not exist.", "writing")
+                })?
+                .settings
+                .style;
+            domain::writing::options(db.conn(), id, style)
+                .map_err(|_| internal("Could not read the checker settings."))?
+        };
+        Ok(prose::Checker::shared().check(&req.segments, &opts, req.deep))
+    }
+
     /// Read-only queries the window may make. Unknown names are refused.
     pub fn query(&self, name: &str, args: &Value) -> Result<Value, ErrorEnvelope> {
         if let Some(r) = self.package_query(name, args) {
@@ -1322,6 +1356,35 @@ impl CoreHost {
                         encode(domain::documents::segment_history(db.conn(), id, seg).map_err(read)?)
                     }
                 }
+            }
+            // The writing checker: a paper's settings and the project's dictionary, Folio's rules,
+            // and the writing summary for Project insights.
+            "writing.settings" | "writing.rules" => {
+                let db = core.project_db().ok_or_else(no_project)?;
+                let id: Id<kinds::Document> = args["document_id"]
+                    .as_str()
+                    .and_then(|s| s.parse().ok())
+                    .ok_or_else(|| {
+                        ErrorEnvelope::new(ErrorCode::ValidationPayload, "Which document?", "query")
+                    })?;
+                if name == "writing.rules" {
+                    let style = domain::documents::get(db.conn(), id)
+                        .map_err(|_| internal("Could not read the document."))?
+                        .map(|d| d.settings.style)
+                        .unwrap_or_default();
+                    return encode(prose::catalogue(style));
+                }
+                encode(
+                    domain::writing::settings(db.conn(), id)
+                        .map_err(|_| internal("Could not read the checker settings."))?,
+                )
+            }
+            "writing.summary" => {
+                let db = core.project_db().ok_or_else(no_project)?;
+                encode(
+                    domain::writing::summary(db.conn())
+                        .map_err(|_| internal("Could not read the writing summary."))?,
+                )
             }
             // The project's assignment details (instructions, question, discipline, style, format).
             "assignment.get" => {

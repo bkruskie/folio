@@ -20,6 +20,7 @@ import type { PackagesApi } from "../data/packages.ts";
 import { ProjectActions } from "./ProjectActions.tsx";
 import { OfflineIndicator } from "./OfflineIndicator.tsx";
 import type { DocumentsApi } from "../data/documents.ts";
+import type { WritingApi } from "../data/writing.ts";
 import { Paper } from "./paper/Paper.tsx";
 import { ProjectDetailsDialog } from "./ProjectDetails.tsx";
 import type { CitationsApi } from "../data/citations.ts";
@@ -61,6 +62,8 @@ export interface AppProps {
   maps?: MapsApi | null;
   /** Source viewer: highlights and notes in a source. */
   annotations?: AnnotationsApi | null;
+  /** Folio's writing check (desktop). */
+  writing?: WritingApi | null | undefined;
   /** Why there is no core (browser preview). */
   unavailable?: string;
 }
@@ -69,7 +72,7 @@ const KIND_WORD: Record<EvidenceKind, string> = {
   quote: "Quote", paraphrase: "Paraphrase", statistic: "Statistic", figure: "Figure", observation: "Your observation",
 };
 
-export function App({ projects, sources, research, provenance, capture, packages, documents, citations, originality, assistant, vision, maps, annotations, unavailable }: AppProps) {
+export function App({ projects, sources, research, provenance, capture, packages, documents, citations, originality, assistant, vision, maps, annotations, writing, unavailable }: AppProps) {
   const [centerTab, setCenterTab] = useState<"paper" | "source">("paper");
   const [rightTab, setRightTab] = useState<"evidence" | "assistant">("evidence");
   const [list, setList] = useState<ProjectSummary[]>([]);
@@ -246,9 +249,9 @@ export function App({ projects, sources, research, provenance, capture, packages
               onOpenSection={(segment) => { setOrigView(false); setCenterTab("paper"); scrollToSegment(segment); }}
               onOpenPassage={(assetId, at) => { const a = assets.find((x) => x.id === assetId); if (a) { setOrigView(false); void read(a).then(() => scrollToPassage(at)); } }} />
             : open && citeView && citations ? <CitationCheck api={citations} projectId={open.id} projectName={open.name} onClose={() => setCiteView(false)} />
-            : open && insights && provenance ? <Insights api={provenance} projectId={open.id} onClose={() => setInsights(false)} />
+            : open && insights && provenance ? <Insights api={provenance} projectId={open.id} onClose={() => setInsights(false)} writing={writing} />
             : !open ? <div className="fo-empty"><p>Open a project or start a new one. Each project keeps its own sources, evidence and record.</p></div>
-            : documents && centerTab === "paper" ? <Paper api={documents} projectId={open.id} evidence={evidence} claims={claims} onProblem={fail} />
+            : documents && centerTab === "paper" ? <Paper api={documents} projectId={open.id} evidence={evidence} claims={claims} onProblem={fail} writing={writing} />
             : !reading ? <div className="fo-empty"><p>Choose a source to read it. Select a passage to save it as evidence, with its exact place.</p></div>
             : <>
               {research && sourceDetails === reading.asset.id ? <SourceDetails api={research} projectId={open.id} asset={reading.asset} style={projectStyle}

@@ -49,6 +49,7 @@ pub mod settings;
 pub mod sourcedetails;
 pub mod tasks;
 pub mod vision;
+pub mod writing;
 
 pub use authz::{ActorClass, Policy};
 pub use outbox::{dispatch_pending, Subscriber};

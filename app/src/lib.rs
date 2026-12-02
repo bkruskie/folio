@@ -114,6 +114,23 @@ async fn assistant_ask(app: tauri::AppHandle, command: Value) -> Result<Value, E
     })?
 }
 
+/// Check the paper's writing (Folio's deterministic checker, ADR-0045) off the window's thread.
+#[tauri::command]
+async fn writing_check(
+    app: tauri::AppHandle,
+    request: csm::WritingCheckRequest,
+) -> Result<csm::WritingReport, ErrorEnvelope> {
+    tauri::async_runtime::spawn_blocking(move || app.state::<CoreHost>().writing_check(request))
+        .await
+        .map_err(|_| {
+            ErrorEnvelope::new(
+                csm::ErrorCode::InternalInvariant,
+                "The check could not be run.",
+                "writing",
+            )
+        })?
+}
+
 /// Test the model assigned to a role with a tiny request (off the window's thread).
 #[tauri::command]
 async fn test_model_role(app: tauri::AppHandle, role: String) -> Result<csm::ModelTestReport, ErrorEnvelope> {
@@ -959,7 +976,8 @@ pub fn run() {
             app_ready,
             smoke_report,
             assistant_ask,
-            test_model_role
+            test_model_role,
+            writing_check
         ])
         .on_window_event(|window, event| {
             // Files dropped on the window go to the core from here; the window only learns that
@@ -990,6 +1008,10 @@ pub fn run() {
             }
         })
         .setup(move |app| {
+            // Load the writing checker's dictionary and grammar models in the background.
+            let _ = std::thread::Builder::new()
+                .name("writing-warm".into())
+                .spawn(prose::Checker::warm);
             // The self-test never touches the user's real data.
             let root = match &smoke_report_path {
                 Some(report) => {

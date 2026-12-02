@@ -143,6 +143,10 @@ export interface Queries {
   // Originality check: the stored report of a paper, and its section for the instructor.
   "originality.report": import("../contracts/OriginalityReport").OriginalityReport | null;
   "originality.export": import("../contracts/RenderedReport").RenderedReport;
+  // The writing checker: a paper's settings, Folio's rules and the writing summary.
+  "writing.settings": import("../contracts/WritingSettingsView").WritingSettingsView;
+  "writing.rules": import("../contracts/WritingRuleInfo").WritingRuleInfo[];
+  "writing.summary": import("../contracts/WritingSummary").WritingSummary;
 }
 
 /** `models.doctor`: each check (ok / warn / fail / unknown) and what will and will not work. */
@@ -192,6 +196,8 @@ export interface QueryArgs {
   "source.detect": { asset_id: string };
   "originality.report": { document_id: string };
   "originality.export": { document_id: string };
+  "writing.settings": { document_id: string };
+  "writing.rules": { document_id: string };
   "reference.preview": { style: CitationStyle; kind: import("../contracts/SourceKind").SourceKind; fields: import("../contracts/SourceFields").SourceFields };
 }
 type ArgsFor<Q extends keyof Queries> = Q extends keyof QueryArgs ? [args: QueryArgs[Q]] : [];
@@ -265,6 +271,8 @@ export interface CoreTransport {
   onAssistantDelta?(cb: (d: import("../contracts/AssistDelta").AssistDelta) => void): Subscription;
   /** Test a role's model off the window's thread (desktop). */
   testModelRole?(role: "writing" | "reasoning" | "vision" | "embeddings"): Promise<import("../contracts/ModelTestReport").ModelTestReport>;
+  /** Check the paper's writing off the window's thread (desktop): Folio's deterministic checker. */
+  writingCheck?(request: import("../contracts/WritingCheckRequest").WritingCheckRequest): Promise<import("../contracts/WritingReport").WritingReport>;
   /** Core events (at-least-once, per-stream sequence). Call the result to unsubscribe. */
   subscribe?(onDelivery: (d: EventDelivery) => void): Subscription;
 }
