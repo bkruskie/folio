@@ -77,7 +77,7 @@ import { checkpointCommands } from "./integrity/wiring.ts";
 import { Ribbon, allKeyPaths, visibleTabs } from "./chrome/Ribbon.tsx";
 import { KeyPathsDialog } from "./chrome/KeyPaths.tsx";
 import { ribbonTabs, type ResearchMenus } from "./chrome/ribbonTabs.tsx";
-import { useInTable } from "./chrome/PaperTools.tsx";
+import { contextual, useObjectContext } from "./chrome/contextTabs.tsx";
 import { paperCommands } from "./chrome/paperCommands.ts";
 import { PAPER_STATUS_SLOT, openSourceManager, paperSnapshot, requestNewPaper, setRibbonHosted, setSourceManager, usePaperChrome } from "./chrome/paperBridge.ts";
 import { Backstage, type BackstageSection } from "./chrome/Backstage.tsx";
@@ -191,7 +191,7 @@ export function App({ projects, sources, research, provenance, capture, packages
   const projectKeys = useRovingFocus(projectList, ".fo-nav");
   // The chrome (ADR-0062): the open paper as the ribbon sees it, the panels and the File page.
   const paper = usePaperChrome();
-  const inTable = useInTable(paper);
+  const objectContext = useObjectContext(paper);
   const layout = useLayout();
   const pins = usePins();
   const outlineShown = useOutlineOpen();
@@ -432,6 +432,9 @@ export function App({ projects, sources, research, provenance, capture, packages
   commands.push(...groupCommands({ people, needProject, openGroup: (m) => setGroup(m === "key" ? "key" : m ? "passing" : "open"), onProblem: setProblem }));
   commands.push(...learningCommands({ learning, needProject, showInsights: () => showView("insights"), showMaps: (t) => { setMapsTab(t); showView("maps"); } }));
   commands.push(...paperCommands(paper));
+  // Contextual tabs (equation, code, Lean, table) while the cursor is in one.
+  const context = contextual(paper, objectContext);
+  commands.push(...context.commands);
   for (const c of commands) if (EDITING.has(c.id)) c.edits = true;
   useGlobalShortcuts(commands);
   const overlays = (
@@ -489,7 +492,7 @@ export function App({ projects, sources, research, provenance, capture, packages
       ["argument", "Argument map", Workflow], ["evidence", "Evidence map", Highlighter], ["sources", "Source map", Library], ["knowledge", "Knowledge map", Share2], ["timeline", "Contribution timeline", GanttChart],
     ] as const).map(([t, l, icon]) => ({ label: l, icon, run: () => { setMapsTab(t); showView("maps"); } })) } : undefined,
   };
-  const tabs = ribbonTabs({ inTable: !!open && inTable, paper, research: researchMenus });
+  const tabs = [...ribbonTabs({ paper, research: researchMenus }), ...(open ? context.tabs : [])];
   // With no project open, the ribbon offers only what needs none (help).
   const shownTabs = open ? tabs : tabs.filter((t) => t.id === "help");
   shownTabsRef.current = shownTabs;

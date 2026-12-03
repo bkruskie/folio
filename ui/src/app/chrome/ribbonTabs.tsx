@@ -24,7 +24,7 @@ const T = RS.tabs;
 /** Research menus drawn by the window (they need its views): Import ▾ and Maps ▾. */
 export interface ResearchMenus { importMenu?: RibbonItem | undefined; mapsMenu?: RibbonItem | undefined; languageMenu?: RibbonItem | undefined }
 
-export function ribbonTabs({ inTable, paper, research }: { inTable: boolean; paper: PaperChrome | null; research: ResearchMenus }): RibbonTab[] {
+export function ribbonTabs({ paper, research }: { paper: PaperChrome | null; research: ResearchMenus }): RibbonTab[] {
   const menus = { ...paperMenus(paper), ...insertMenus(paper), ...referenceMenus(paper) };
   const tabs: RibbonTab[] = [
     { id: "home", label: T.home.label, tip: T.home.tip, groups: [
@@ -88,12 +88,6 @@ export function ribbonTabs({ inTable, paper, research }: { inTable: boolean; pap
       { id: "help", label: G.help, icon: HelpCircle, items: [{ cmd: "guide", short: "Guide", big: true }, { cmd: "palette", short: "Actions", big: true }, { cmd: "keys", short: "Shortcuts", big: true }, { cmd: "tour", short: "Tour", big: true }, { cmd: "keytips-list", short: "KeyTips", big: true }] },
     ] },
   ];
-  if (inTable) {
-    tabs.push({ id: "table", label: T.table.label, tip: T.table.tip, contextual: true, groups: [
-      { id: "rowsCols", label: G.rowsCols, icon: Table2, items: [{ cmd: "p-add-row", short: "Row", big: true }, { cmd: "p-add-col", short: "Column", big: true }, { cmd: "p-del-table", short: "Delete", row: true }] },
-      { id: "tableProps", label: G.tableProps, icon: FileSearch, items: [{ cmd: "p-table-props", short: P.tablePropsShort, big: true }] },
-    ] });
-  }
   return tabs;
 }
 

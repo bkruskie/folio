@@ -79,6 +79,11 @@ async function keytipsClear(label) {
     const boxes = [];
     const add = (r, what) => { if (r.width && r.height) boxes.push({ r, what }); };
     for (const el of document.querySelectorAll(".fo-head svg, .fo-rb-word, .fo-rb-glabel, .fo-head select, .fo-head input")) add(el.getBoundingClientRect(), el.textContent?.trim() || el.getAttribute("aria-label") || el.tagName);
+    // Visible underlines and dividers (a tab's rule, the line under the tab row).
+    for (const el of document.querySelectorAll(".fo-rb-tabs [role=tab], .fo-rb-file, .fo-rb-tabrow")) {
+      const cs = getComputedStyle(el), w = parseFloat(cs.borderBottomWidth);
+      if (w > 0 && cs.borderBottomColor !== "rgba(0, 0, 0, 0)" && cs.borderBottomStyle !== "none") { const r = el.getBoundingClientRect(); add({ left: r.left, right: r.right, top: r.bottom - w, bottom: r.bottom, width: r.width, height: w }, "a rule"); }
+    }
     for (const t of document.querySelectorAll(".fo-rb-tabs [role=tab], .fo-rb-file, .fo-rb-assistant")) {
       const n = [...t.childNodes].find((x) => x.nodeType === 3 && x.textContent.trim());
       if (n) { const r = document.createRange(); r.selectNodeContents(n); add(r.getBoundingClientRect(), n.textContent.trim()); }
@@ -88,7 +93,9 @@ async function keytipsClear(label) {
       const a = k.getBoundingClientRect();
       if (!a.width || getComputedStyle(k).display === "none") continue;
       for (const { r, what } of boxes) {
-        if (a.left < r.right - 0.5 && a.right > r.left + 0.5 && a.top < r.bottom - 0.5 && a.bottom > r.top + 0.5) { out.push(`KeyTip ${k.textContent} covers ${what}`); break; }
+        // At least 3 px of clear space between a chip and any word, icon or rule.
+        const gap = 3;
+        if (a.left < r.right + gap && a.right > r.left - gap && a.top < r.bottom + gap && a.bottom > r.top - gap) { out.push(`KeyTip ${k.textContent} is within ${gap} px of ${what}`); break; }
       }
     }
     return out;

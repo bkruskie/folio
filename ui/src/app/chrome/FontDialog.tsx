@@ -5,13 +5,17 @@
 import { useMemo, useState } from "react";
 import type { Editor } from "@tiptap/react";
 import type { DocumentSettings } from "../../contracts/DocumentSettings";
-import { FONTS, resolveStyles } from "../paper/layout.ts";
+import { FONTS, resolveStyles, withStyle } from "../paper/layout.ts";
 import { Dialog } from "../paper/LayoutBar.tsx";
 import { RS } from "./ribbonStrings.ts";
 
 const F = RS.font;
 
-export function FontDialog({ editor, settings, onClose }: { editor: Editor; settings: DocumentSettings; onClose: () => void }) {
+export function FontDialog({ editor, settings, onClose, onSettings }: {
+  editor: Editor; settings: DocumentSettings; onClose: () => void;
+  /** "Set as default": the paper's Normal style takes these (all text that has no format of its own). */
+  onSettings?: ((s: DocumentSettings) => Promise<void>) | undefined;
+}) {
   const ts = editor.getAttributes("textStyle") as { fontFamily?: string | null; fontSize?: number | null; color?: string | null };
   const styles = useMemo(() => resolveStyles(settings), [settings]);
   const [font, setFont] = useState(ts.fontFamily ?? "");
@@ -47,6 +51,15 @@ export function FontDialog({ editor, settings, onClose }: { editor: Editor; sett
     el.style.fontVariant = marks.smallCaps ? "small-caps" : "normal";
     el.style.verticalAlign = position === "superscript" ? "super" : position === "subscript" ? "sub" : "baseline";
   };
+  const fontStyle = marks.bold && marks.italic ? "bolditalic" : marks.bold ? "bold" : marks.italic ? "italic" : "regular";
+  const setFontStyle = (v: string) => setMarks({ ...marks, bold: v === "bold" || v === "bolditalic", italic: v === "italic" || v === "bolditalic" });
+  const setDefault = async () => {
+    if (!onSettings || !sizeOk) return;
+    const cur = settings.layout?.styles?.normal ?? {};
+    await onSettings({ ...settings, layout: withStyle(settings, "normal", { ...cur, ...(font ? { font: font as never } : {}), ...(size ? { size: Math.round(sizeNum * 2) / 2 } : {}),
+      bold: marks.bold || undefined, italic: marks.italic || undefined, underline: marks.underline || undefined, small_caps: marks.smallCaps || undefined, ...(color ? { color } : {}) } as never) });
+    onClose();
+  };
   const box = (k: keyof typeof marks, label: string) => (
     <label className="fo-check"><input type="checkbox" checked={marks[k]} onChange={(e) => setMarks({ ...marks, [k]: e.target.checked })} />{label}</label>
   );
@@ -58,27 +71,32 @@ export function FontDialog({ editor, settings, onClose }: { editor: Editor; sett
             <option value="">{FONTS.find((f) => f.id === styles.normal.font)?.name ?? ""} {F.asStyle}</option>
             {FONTS.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
           </select></label>
+        <label className="fo-field"><span>{F.fontStyle}</span>
+          <select value={fontStyle} onChange={(e) => setFontStyle(e.target.value)}>
+            {(["regular", "italic", "bold", "bolditalic"] as const).map((v) => <option key={v} value={v}>{F.styles[v]}</option>)}
+          </select></label>
         <label className="fo-field"><span>{F.size}</span>
           <input inputMode="decimal" value={size} placeholder={String(styles.normal.size)} onChange={(e) => setSize(e.target.value)} /></label>
+      </div>
+      <div className="fo-font-grid fo-font-grid-2">
         <label className="fo-field"><span>{F.colour}</span>
           <span className="fo-font-colour">
             <input type="color" aria-label={F.colour} value={color ?? "#000000"} onChange={(e) => setColor(e.target.value)} />
-            <button type="button" className="fo-link" onClick={() => setColor(null)}>{F.asStyle}</button>
+            <button type="button" className="fo-secondary" onClick={() => setColor(null)}>{F.automatic}</button>
           </span></label>
+        <label className="fo-check fo-font-underline"><input type="checkbox" checked={marks.underline} onChange={(e) => setMarks({ ...marks, underline: e.target.checked })} />{F.underline}</label>
       </div>
       <fieldset><legend>{F.effects}</legend>
-        <div className="fo-font-checks">
-          {box("bold", "Bold")}{box("italic", "Italic")}{box("underline", "Underline")}{box("strike", "Strikethrough")}{box("smallCaps", "Small capitals")}
-        </div>
-      </fieldset>
-      <fieldset><legend>{F.position}</legend>
-        <div className="fo-font-checks">
-          {(["normal", "superscript", "subscript"] as const).map((v) => (
-            <label key={v} className="fo-check"><input type="radio" name="fo-font-pos" checked={position === v} onChange={() => setPosition(v)} />{F.positions[v]}</label>
+        <div className="fo-font-checks fo-font-cols">
+          {box("strike", "Strikethrough")}{box("smallCaps", "Small capitals")}
+          {(["superscript", "subscript"] as const).map((v) => (
+            <label key={v} className="fo-check"><input type="checkbox" checked={position === v} onChange={(e) => setPosition(e.target.checked ? v : "normal")} />{F.positions[v]}</label>
           ))}
         </div>
       </fieldset>
       <div className="fo-font-preview" aria-label={F.preview} role="img"><span ref={preview}>{F.sample}</span></div>
+      {onSettings ? <div className="fo-font-default"><button type="button" className="fo-secondary" onClick={() => void setDefault()}>{F.setDefault}</button>
+        <span className="fo-muted">{F.setDefaultWhy}</span></div> : null}
     </Dialog>
   );
 }

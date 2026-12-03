@@ -97,11 +97,15 @@
   border: 1px solid var(--fo-line-strong); border-radius: var(--fo-radius-sm); background: var(--fo-paper); color: var(--fo-ink);
   box-shadow: var(--fo-elev-popover); font: 600 11px/14px var(--fo-font-ui); text-align: center; pointer-events: none; white-space: nowrap;
 }
-.fo-ribbon[data-keytips="tabs"] .fo-rb-tabrow { padding-bottom: 16px; }
-.fo-ribbon[data-keytips="tabs"] .fo-rb-tabrow :is([role="tab"], .fo-rb-file) > .fo-keytip { top: calc(100% - 2px); }
-.fo-ribbon[data-keytips="items"] .fo-rb-items { row-gap: 18px; padding-bottom: 18px; }
+.fo-ribbon[data-keytips="tabs"] .fo-rb-tabrow { padding-bottom: 26px; }
+.fo-ribbon[data-keytips="tabs"] .fo-rb-tabrow :is([role="tab"], .fo-rb-file) > .fo-keytip { top: calc(100% + 4px); }
+/* While the letters show, the chosen tab's rule steps aside so no chip sits on it. */
+.fo-ribbon[data-keytips] .fo-rb-tabs [role="tab"][aria-selected="true"], .fo-ribbon[data-keytips] .fo-rb-file { border-bottom-color: transparent; }
+.fo-ribbon[data-keytips="items"] .fo-rb-items { row-gap: 26px; padding-bottom: 24px; }
+.fo-ribbon[data-keytips="items"] .fo-rb-item > .fo-keytip { top: calc(100% + 4px); }
 .fo-ribbon[data-keytips="items"] .fo-rb-item:is([data-size="big"], [data-size="tall"]) > .fo-keytip { top: 100%; }
-.fo-ribbon[data-keytips="items"] .fo-rb-launchwrap > .fo-keytip { top: auto; bottom: 100%; left: auto; right: 0; translate: none; }
+.fo-ribbon[data-keytips="items"] .fo-rb-launchwrap > .fo-keytip { top: calc(100% + 4px); left: auto; right: 0; translate: none; }
+.fo-ribbon[data-keytips="items"] .fo-rb-group:has(.fo-rb-launch) { padding-bottom: 22px; }
 .fo-ribbon[data-keytips="tabs"] .fo-rb-assistant > .fo-keytip { top: calc(100% + 2px); }
 
 /* The File page. */
@@ -144,7 +148,7 @@
 .fo-paper-panel:has(.fo-side-wide) { flex-basis: 460px; }
 
 /* Outline at the canvas' left edge. */
-.fo-outline { position: absolute; left: 10px; top: 92px; z-index: 6; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; max-height: calc(100% - 120px); }
+.fo-outline { position: absolute; left: 10px; top: 58px; z-index: 6; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; max-height: calc(100% - 120px); }
 .fo-outline-toggle { width: 34px; height: 34px; border-radius: 17px; background: var(--fo-chrome); border: 1px solid var(--fo-line); }
 .fo-outline[data-open] .fo-outline-toggle { background: var(--fo-info-bg); color: var(--fo-info); }
 .fo-outline-panel { width: 210px; max-height: 100%; overflow: auto; padding: 8px 6px; background: var(--fo-chrome); border: 1px solid var(--fo-line); border-radius: var(--fo-radius-lg); box-shadow: var(--fo-elev-popover); }
@@ -217,7 +221,11 @@
 /* Review mode's banner sits under the ribbon: its links keep a 24 px target (WCAG 2.5.8). */
 .fo-review .fo-link { min-height: 24px; display: inline-flex; align-items: center; }
 /* Font dialog. */
-.fo-font-grid { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 10px; }
+.fo-font-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1.2fr) minmax(0, 0.8fr); gap: 10px; }
+.fo-font-grid > .fo-field > select, .fo-font-grid > .fo-field > input { width: 100%; box-sizing: border-box; }
+.fo-font-grid-2 { grid-template-columns: auto auto; align-items: end; justify-content: start; gap: 24px; margin-top: 8px; }
+.fo-font-cols { display: grid; grid-template-columns: 1fr 1fr; }
+.fo-font-default { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
 .fo-font-colour { display: inline-flex; align-items: center; gap: 8px; }
 .fo-font-checks { display: flex; flex-wrap: wrap; gap: 6px 16px; }
 .fo-font-preview { margin-top: 10px; min-height: 64px; display: grid; place-items: center; padding: 10px; background: var(--fo-sheet); color: var(--fo-ink); border: 1px solid var(--fo-line); border-radius: var(--fo-radius-md); overflow: hidden; }
@@ -318,7 +326,8 @@
 .fo-qat .fo-rb-menuwrap > .fo-rb-btn { min-width: 18px; padding: 0 2px; height: 26px; }
 .fo-qat-tip { display: none; }
 :root[data-keytips="tabs"] .fo-qat-tip { display: block; }
-:root[data-keytips="tabs"] .fo-head > .fo-top { padding-bottom: 14px; }
+:root[data-keytips="tabs"] .fo-head > .fo-top { padding-bottom: 26px; }
+:root[data-keytips="tabs"] .fo-qat-tip { top: calc(100% + 4px); }
 .fo-rb-ctx { position: fixed; z-index: 96; }
 .fo-rb-display { display: inline-flex; margin-bottom: 2px; }
 .fo-rb-display .fo-rb-menuwrap > .fo-rb-btn { min-width: 26px; }
@@ -372,3 +381,12 @@
 .fo-welcome-compact .fo-welcome-steps { list-style: none; padding: 0; margin: 8px 0 12px; display: flex; flex-direction: column; gap: 6px; }
 .fo-welcome-compact .fo-welcome-steps li { display: flex; align-items: center; gap: 10px; }
 .fo-start-when { white-space: nowrap; font-size: var(--fo-type-body-sm-size); }
+/* A panel's edge: a slim resize grip, part of the panel, never over the canvas or the ruler. */
+.fo-body > .fo-handle { flex-basis: 6px; background: transparent; }
+.fo-body > .fo-handle .fo-handle-grip { width: 6px; }
+
+.fo-rb-font { width: 150px; max-width: 150px; text-overflow: ellipsis; }
+/* The outline button is quiet: shown while the pointer is over the canvas, on focus, or while open. */
+.fo-outline:not([data-open]) .fo-outline-toggle { opacity: 0; }
+.fo-center:hover .fo-outline-toggle, .fo-outline-toggle:focus-visible { opacity: 1; }
+.fo-rb-status { display: inline-flex; align-items: center; gap: 6px; max-width: 18ch; white-space: normal; font-size: 11.5px; line-height: 1.25; color: var(--fo-ok); }

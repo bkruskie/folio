@@ -101,8 +101,9 @@ function FontControls({ p }: { p: PaperChrome }) {
   return (
     <span className="fo-rb-cluster">
       <span className="fo-rb-line">
-        <select aria-label="Typeface" className="fo-rb-select fo-rb-font" value={s.font} onChange={(ev) => textStyle(e, { fontFamily: ev.target.value || null })}>
-          <option value="">{FONTS.find((f) => f.id === styles.normal.font)?.name ?? "Style's typeface"} (style)</option>
+        <select aria-label="Typeface" className="fo-rb-select fo-rb-font" value={s.font}
+          title={s.font ? FONTS.find((f) => f.id === s.font)?.name : `${FONTS.find((f) => f.id === styles.normal.font)?.name ?? ""} (as the paper's style)`} onChange={(ev) => textStyle(e, { fontFamily: ev.target.value || null })}>
+          <option value="">{FONTS.find((f) => f.id === styles.normal.font)?.name ?? "Style's typeface"}</option>
           {FONTS.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
         </select>
         <input className="fo-size fo-rb-size" aria-label="Font size in points" list="fo-rb-font-sizes" inputMode="decimal"

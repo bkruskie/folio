@@ -203,7 +203,8 @@ export const RS = {
   savedLocal: "Saved on this computer",
 
   font: {
-    title: "Font", typeface: "Typeface", size: "Size (points)", colour: "Colour", asStyle: "(as the style)", effects: "Effects",
+    title: "Font", typeface: "Font", fontStyle: "Font style", styles: { regular: "Regular", italic: "Italic", bold: "Bold", bolditalic: "Bold italic" },
+    automatic: "Automatic", underline: "Underline", setDefault: "Set as default", setDefaultWhy: "for this paper's Normal style", size: "Size (points)", colour: "Colour", asStyle: "(as the style)", effects: "Effects",
     position: "Position", positions: { normal: "Normal", superscript: "Raised (superscript)", subscript: "Lowered (subscript)" },
     preview: "Preview", sample: "The quick brown fox jumps over the lazy dog", sizeRange: "A size from 1 to 400 points.",
   },
@@ -233,6 +234,23 @@ export const RS = {
     lastOpened: (d: string) => `Last opened ${d}`, options: (n: string) => `Options for ${n}`, files: "Save as .folio, duplicate, backups…",
     openFile: "Open a .folio file…", reviewFile: "Review a .folio file (read-only)…", receive: "Receive from a group member…",
     capture: "Folio Capture", captureWhy: "Save pages and passages from your browser into a project, on this computer only.",
+  },
+
+  context: {
+    group: "In the object", rowAbove: "Insert a row above", rowBelow: "Insert a row below", colLeft: "Insert a column to the left", colRight: "Insert a column to the right",
+    delRow: "Delete the row", delCol: "Delete the column", merge: "Merge the selected cells", split: "Split the cell", headerRow: "Header row",
+    rowsCols: "Rows and columns", above: "Above", below: "Below", left: "Left", right: "Right", delete: "Delete", delRowShort: "Row", delColShort: "Column", delTableShort: "Table",
+    mergeGroup: "Merge", mergeShort: "Merge cells", splitShort: "Split cell", tableGroup: "Table", headerRowShort: "Header row", propsShort: "Properties",
+    equationTab: "Equation", eqGroup: "Equation", editEq: "Edit the equation (LaTeX)", editEqShort: "Edit", numberEq: "Number the equation", numberShort: "Numbered",
+    inlineNoNumber: "Equations in the line are not numbered.", refEq: "Refer to a numbered equation", refShort: "Reference",
+    structures: "Structures", fraction: "Fractions", fractionShort: "Fraction", script: "Scripts", scriptShort: "Script", radical: "Radicals", radicalShort: "Radical",
+    integral: "Integrals", integralShort: "Integral", large: "Large operators", largeShort: "Operator", brackets: "Brackets", bracketsShort: "Bracket",
+    functions: "Functions", functionsShort: "Function", accents: "Accents", accentsShort: "Accent", matrix: "Matrices", matrixShort: "Matrix",
+    symbols: "Symbols", symbolsLong: "Maths symbols: Greek, operators, relations, arrows", symbolsShort: "Symbols",
+    codeTab: "Code", leanTab: "Lean", runGroup: "Run", leanGroup: "Proof", run: "Run the code (in Folio's sandbox)", checkProof: "Check the proof with Lean",
+    runShort: "Run", checkShort: "Check proof", stop: "Stop", notRunnable: "Folio does not run this language; choose Python, R, Julia, JavaScript or Lean.",
+    lineNumbers: "Line numbers", language: "Language", languageLong: "Code language", show: "Show", safety: "Isolation",
+    safetyLine: "No network · writes only its folder",
   },
 
   // Status bar and guidance.

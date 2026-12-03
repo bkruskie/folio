@@ -611,7 +611,7 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
       {notice ? <div className="fo-findbar" role="status"><span>{notice}</span><button className="fo-link" onClick={() => setNotice(null)}>Close</button></div> : null}
       {commenting ? <CommentBar quote={commenting.quote} onSubmit={(t) => void addComment(t)} onCancel={() => setCommenting(null)} /> : null}
       {placing ? <FigurePicker api={api} editor={editor} evidence={evidence} style={settings.style} onDone={() => setPlacing(false)} onProblem={onProblem} /> : null}
-      {fontOpen ? <FontDialog editor={editor} settings={settings} onClose={() => setFontOpen(false)} /> : null}
+      {fontOpen ? <FontDialog editor={editor} settings={settings} onSettings={saveSettings} onClose={() => setFontOpen(false)} /> : null}
       {titlePage ? <TitlePageDialog settings={settings} onSave={saveSettings} onClose={() => setTitlePage(false)} /> : null}
       {finding ? <FindBar editor={editor} onClose={() => setFinding(false)} /> : null}
       {citing ? <CitePicker editor={editor} evidence={evidence} claims={claims} sources={api.sources} onDone={() => setCiting(false)}
