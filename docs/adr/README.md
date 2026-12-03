@@ -57,5 +57,6 @@
 | [0053](0053-use-case-follow-ups.md) | Use-case follow-ups: draft journal, recorded exports, review mode, social posts and source cautions, OCR quotations, scenarios in CI, one list of importable types | accepted (built) |
 | [0054](0054-one-visual-language-and-window-sizes.md) | One visual language (shared system.css) and window sizes up to 200% text | accepted (built) |
 | [0055](0055-hardening-sandboxed-reference-files-ocr-boxes-pagination-review-files.md) | Hardening: reference files parsed in the sandbox, ZIM full text, OCR word boxes, live pagination, .odt/.rtf, review from a file | accepted (built) |
+| [0056](0056-capture-end-to-end-receiver-hardening-release-artifacts.md) | Folio Capture tested end to end, receiver hardening, popup, release artifacts for every platform | accepted (built) |
 
 ADRs 0001–0022 and 0026 were written for Blueprint and carry over with its code. ADR-0001 says "Windows first"; Folio targets Windows, macOS and Linux (owner decision, 1 Dec 2026) and needs an amendment.
