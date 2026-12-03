@@ -28,7 +28,7 @@ const theme = async (value) => {
   // File › Options (ADR-0062).
   await page.getByRole("button", { name: "File", exact: true }).click();
   await page.getByRole("tab", { name: "Options" }).click();
-  await page.getByLabel("Theme").selectOption(value);
+  await page.getByRole("combobox", { name: "Theme", exact: true }).selectOption(value);
   await page.keyboard.press("Escape");
   await page.waitForFunction((v) => (v === "system" ? !document.documentElement.hasAttribute("data-theme") : document.documentElement.dataset.theme === v), value);
 };

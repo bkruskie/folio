@@ -39,7 +39,7 @@ export async function evidencePanel(page) {
 export async function theme(page, t) {
   await page.getByRole("button", { name: "File", exact: true }).click();
   await page.getByRole("tab", { name: "Options" }).click();
-  await page.getByLabel("Theme").selectOption(t);
+  await page.getByRole("combobox", { name: "Theme", exact: true }).selectOption(t);
   await page.keyboard.press("Escape");
 }
 /** File › Info (project details, next steps, the record). */

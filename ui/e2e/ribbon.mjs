@@ -221,7 +221,7 @@ try {
   const theme = async (t) => {
     await page.getByRole("button", { name: "File", exact: true }).click();
     await page.getByRole("tab", { name: "Options" }).click();
-    await page.getByLabel("Theme").selectOption(t);
+    await page.getByRole("combobox", { name: "Theme", exact: true }).selectOption(t);
     await page.keyboard.press("Escape");
   };
   await theme("dark");

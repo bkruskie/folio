@@ -403,7 +403,7 @@ await tool(page, "Comment on the selected words");
 await page.getByLabel("Comment", { exact: true }).fill("Say where it moves to. Is the reviewer the same person as the engineer?");
 await page.getByRole("button", { name: "Add comment" }).click();
 // Adding opens the comments beside the page.
-await page.locator("button[aria-label='Comments'][aria-pressed='true']").waitFor();
+await page.getByRole("complementary", { name: "Comments" }).waitFor();
 await page.getByText("Say where it moves to.").first().waitFor();
 await page.getByRole("status").getByRole("button", { name: "Dismiss" }).click().catch(() => {});
 // The page and the comments beside it need the room the side panel takes: it folds away.
