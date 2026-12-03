@@ -17,6 +17,7 @@ import type { Placement } from "../../data/review.ts";
 import { failureText } from "../../data/transport.ts";
 import { ORIGIN_META, UNREPORTED_META } from "./extensions.ts";
 import { figureNumberAt, figurePlace } from "./review.ts";
+import { t, useT } from "../../i18n/index.ts";
 
 type Choice = { kind: "figure"; f: FigureView; label: string } | { kind: "picture"; a: AssetSummary };
 
@@ -37,6 +38,7 @@ export function FigurePicker({ api, editor, evidence, style, onDone, onProblem }
   api: DocumentsApi; editor: Editor; evidence: EvidenceView[]; style: DocumentStyle;
   onDone: () => void; onProblem: (e: unknown) => void;
 }) {
+  const t = useT();
   const [figures, setFigures] = useState<FigureView[] | null>(null);
   const [pictures, setPictures] = useState<AssetSummary[]>([]);
   const [choice, setChoice] = useState<Choice | null>(null);
@@ -84,61 +86,60 @@ export function FigurePicker({ api, editor, evidence, style, onDone, onProblem }
       onDone();
     } catch (e) { onProblem(e); }
   };
-  const labelOf = (f: FigureView) => evidence.find((e) => e.id === f.evidence_id)?.text ?? "Figure";
+  const labelOf = (f: FigureView) => evidence.find((e) => e.id === f.evidence_id)?.text ?? t("paper.figure2");
   const latest = readings[readings.length - 1];
 
   return (
-    <div className="fo-citepick" role="dialog" aria-label="Place a figure">
-      <div className="fo-citepick-head"><strong>Place a figure</strong>
-        <span className="fo-muted">From your saved figures or picture sources. The credit comes from the source's details.</span>
-        <span className="fo-grow" /><button className="fo-link" onClick={onDone}>Close</button></div>
+    <div className="fo-citepick" role="dialog" aria-label={t("paper.placeAFigure")}>
+      <div className="fo-citepick-head"><strong>{t("paper.placeAFigure")}</strong>
+        <span className="fo-muted">{t("paper.fromYourSavedFiguresOr")}</span>
+        <span className="fo-grow" /><button className="fo-link" onClick={onDone}>{t("paper.close")}</button></div>
       {error ? <p className="fo-muted" role="alert">{error}</p> : null}
       {!choice ? (
-        figures == null ? <p className="fo-muted">Loading…</p>
-          : !figures.length && !pictures.length ? <p className="fo-muted">No figures yet. Open a picture or PDF and save a figure with Glass Screen first.</p> : <>
-            {figures.length ? <div className="fo-label">Saved figures</div> : null}
+        figures == null ? <p className="fo-muted">{t("paper.loading")}</p>
+          : !figures.length && !pictures.length ? <p className="fo-muted">{t("paper.noFiguresYetOpenA")}</p> : <>
+            {figures.length ? <div className="fo-label">{t("paper.savedFigures")}</div> : null}
             <ul className="fo-citelist">
               {figures.map((f) => (
-                <li key={f.evidence_id}><span>{labelOf(f)} <span className="fo-muted">{f.your_description ? "has your description" : "no description yet"}</span></span>
-                  <button onClick={() => choose({ kind: "figure", f, label: labelOf(f) })}>Choose</button></li>
+                <li key={f.evidence_id}><span>{labelOf(f)} <span className="fo-muted">{f.your_description ? t("paper.hasYourDescription") : t("paper.noDescriptionYet")}</span></span>
+                  <button onClick={() => choose({ kind: "figure", f, label: labelOf(f) })}>{t("paper.choose")}</button></li>
               ))}
             </ul>
-            {pictures.length ? <div className="fo-label">Whole pictures</div> : null}
+            {pictures.length ? <div className="fo-label">{t("paper.wholePictures")}</div> : null}
             <ul className="fo-citelist">
               {pictures.map((a) => (
-                <li key={a.id}><span>{a.name}</span><button onClick={() => choose({ kind: "picture", a })}>Choose</button></li>
+                <li key={a.id}><span>{a.name}</span><button onClick={() => choose({ kind: "picture", a })}>{t("paper.choose")}</button></li>
               ))}
             </ul>
           </>
       ) : (
         <form className="fo-figure-form" onSubmit={(e) => { e.preventDefault(); void insert(); }}>
-          <div className="fo-muted">{choice.kind === "figure" ? choice.label : choice.a.name} · {preview?.label ?? `Figure ${number}`} here (numbered by its place)
-            {" "}<button type="button" className="fo-link" onClick={() => setChoice(null)}>Choose another</button></div>
-          <label className="fo-field"><span>Title</span>
-            <input value={title} maxLength={500} onChange={(e) => setTitle(e.target.value)} placeholder="What the figure shows" autoFocus /></label>
-          <label className="fo-field"><span>Page in the source, as printed (optional)</span>
+          <div className="fo-muted">{choice.kind === "figure" ? choice.label : choice.a.name} {" "}{t("paper.hereNumberedByItsPlace", { label: preview?.label ?? t("paper.figureN", { number }) })}{" "}<button type="button" className="fo-link" onClick={() => setChoice(null)}>{t("paper.chooseAnother")}</button></div>
+          <label className="fo-field"><span>{t("paper.title")}</span>
+            <input value={title} maxLength={500} onChange={(e) => setTitle(e.target.value)} placeholder={t("paper.whatTheFigureShows")} autoFocus /></label>
+          <label className="fo-field"><span>{t("paper.pageInTheSourceAs")}</span>
             <input value={page} maxLength={40} onChange={(e) => setPage(e.target.value)} />
-            {choice.kind === "figure" && choice.f.area.page ? <span className="fo-muted">It is on page {choice.f.area.page} of the PDF file; the printed page number may differ.</span> : null}</label>
-          <label className="fo-field"><span>Alt text (for readers who cannot see the picture)</span>
+            {choice.kind === "figure" && choice.f.area.page ? <span className="fo-muted">{t("paper.itIsOnPageOf", { page: choice.f.area.page })}</span> : null}</label>
+          <label className="fo-field"><span>{t("paper.altTextForReadersWho")}</span>
             <textarea value={alt} maxLength={4000} rows={2} onChange={(e) => setAlt(e.target.value)} />
-            {!alt.trim() ? <span className="fo-muted">Empty. Write what the figure shows.</span> : null}</label>
+            {!alt.trim() ? <span className="fo-muted">{t("paper.emptyWriteWhatTheFigure")}</span> : null}</label>
           {latest ? (
             <div className="fo-suggested">
-              <div><span className="fo-tag" data-tone="warn">Suggested, not a fact</span> <span className="fo-muted">{latest.model} read:</span></div>
+              <div><span className="fo-tag" data-tone="warn">{t("paper.suggestedNotAFact")}</span> <span className="fo-muted">{t("paper.modelRead", { model: latest.model })}</span></div>
               <div className="fo-hist-text">{latest.text}</div>
-              <button type="button" onClick={() => setAlt(latest.text)}>Copy into alt text</button>
+              <button type="button" onClick={() => setAlt(latest.text)}>{t("paper.copyIntoAltText")}</button>
             </div>
           ) : null}
           {preview ? (
             <div className="fo-figure-preview">
-              <div className="fo-label">Credit</div>
-              {preview.credit ? <div className="fo-hist-text">{style === "ieee" ? `Reproduced from [n] — ${preview.credit}` : preview.credit}</div> : null}
+              <div className="fo-label">{t("paper.credit")}</div>
+              {preview.credit ? <div className="fo-hist-text">{style === "ieee" ? t("paper.reproducedFromN", { credit: preview.credit }) : preview.credit}</div> : null}
               {preview.note ? <p className="fo-muted">{preview.note}</p> : null}
-              {preview.missing.length ? <p className="fo-muted">The source has no {preview.missing.join(", ")}; the credit leaves it out. Add it to the source to complete the credit.</p> : null}
+              {preview.missing.length ? <p className="fo-muted">{t("paper.theSourceHasNoThe", { previewMissingJoin: preview.missing.join(", ") })}</p> : null}
             </div>
           ) : null}
           <div className="fo-dialog-actions">
-            <button type="submit" className="fo-primary" disabled={!preview}>Insert figure</button>
+            <button type="submit" className="fo-primary" disabled={!preview}>{t("paper.insertFigure")}</button>
           </div>
         </form>
       )}

@@ -61,7 +61,7 @@ export default async function run(s) {
   carry(ana, ben, "for-ben-1");
 
   const benPage = await s.page(ben);
-  await benPage.getByRole("button", { name: /Receive a project from a group member/ }).click();
+  await benPage.getByRole("button", { name: /Receive (a project )?from a group member/ }).click();
   const dlg = benPage.getByRole("dialog");
   await dlg.getByText("Signed by the sender's key", { exact: false }).waitFor();
   s.expect(await dlg.getByText(anaMe.fingerprint).count() > 0, "Ben sees Ana's key fingerprint to compare with her");

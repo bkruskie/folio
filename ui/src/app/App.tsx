@@ -40,10 +40,13 @@ import type { VisionApi } from "../data/vision.ts";
 import { GlassScreen, isVisual } from "./GlassScreen.tsx";
 import type { MapsApi } from "../data/maps.ts";
 import { Maps, scrollToPassage, scrollToSegment, type MapTab } from "./Maps.tsx";
+import { mapEditFrom } from "./maps/linkEdit.ts";
 import type { LearningApi } from "../data/learning.ts";
 import { ConceptDialog } from "./learning/ConceptDialog.tsx";
+import { ConceptLayer } from "./learning/ConceptLayer.tsx";
 import { learningRequests } from "./learning/bus.ts";
 import { learningCommands, useAskOpensAssistant } from "./learning/wiring.tsx";
+import { useConceptStore } from "./learning/conceptStore.ts";
 import { PanelHandle, WritingModeToggle, FollowPageWhenStacked } from "./WorkspaceLayout.tsx";
 import { AppearanceMenu } from "./AppearanceMenu.tsx";
 import type { AnnotationsApi } from "../data/annotations.ts";
@@ -60,6 +63,7 @@ import {
 import { Announcer, Badge, EmptyState, IconButton, PanelHeader, announce, useRovingFocus } from "../components/guide.tsx";
 import { CommandPalette, ShortcutSheet, useGlobalShortcuts } from "./CommandPalette.tsx";
 import { AccessibilitySettings } from "./AccessibilitySettings.tsx";
+import { LANGUAGE_SELECT_ID } from "./LanguageSettings.tsx";
 import { keyLabel, type Command } from "./commands.ts";
 import { NextSteps, SkipLinks, Tour, Welcome, Why, cycleRegion, showWelcomeAgain, startTour, useGuide } from "./Guide.tsx";
 import { highContrastActive, setA11y, useA11y } from "./a11y.ts";
@@ -96,6 +100,7 @@ import { requestInsightsTab } from "./chrome/insightsBus.ts";
 import type { WritingDialect } from "../contracts/WritingDialect";
 import { ZoomControl, openZoomMenu } from "./chrome/ZoomControl.tsx";
 import { useLayout } from "./WorkspaceLayout.tsx";
+import { t, useT } from "../i18n/index.ts";
 import "./app.css";
 
 export interface AppProps {
@@ -130,9 +135,8 @@ export interface AppProps {
   unavailable?: string;
 }
 
-const KIND_WORD: Record<EvidenceKind, string> = {
-  quote: "Quote", paraphrase: "Paraphrase", statistic: "Statistic", figure: "Figure", observation: "Your observation",
-};
+/** The word for a kind of evidence in the interface language. */
+export function evidenceKindWord(k: EvidenceKind): string { return t("common.evidenceKind", { kind: k }); }
 const KIND_ICON: Record<EvidenceKind, LucideIcon> = {
   quote: Quote, paraphrase: TextQuote, statistic: ChartColumn, figure: ImageIcon, observation: NotebookPen,
 };
@@ -153,6 +157,7 @@ function tabKeys(e: ReactKeyboardEvent<HTMLElement>) {
 }
 
 export function App({ projects, sources, research, provenance, capture, packages, documents, citations, originality, assistant, vision, maps, annotations, writing, learning, people, integrity, unavailable }: AppProps) {
+  const t = useT();
   const [centerTab, setCenterTab] = useState<"paper" | "source">("paper");
   const [rightTab, setRightTab] = useState<"evidence" | "assistant" | "reference">("evidence");
   useEffect(() => onLookup(() => setRightTab("reference")), []);
@@ -199,6 +204,7 @@ export function App({ projects, sources, research, provenance, capture, packages
   const [fileOpen, setFileOpen] = useState(false);
   // View › Split: the paper and the source being read side by side.
   const [split, setSplit] = useState(false);
+  const conceptLayer = useConceptStore().layer;
   const [keyPathsOpen, setKeyPathsOpen] = useState(false);
   // Ribbon display options › Full-screen writing: the title row and ribbon show when the mouse
   // reaches the top (or focus enters them); Esc leaves.
@@ -224,7 +230,7 @@ export function App({ projects, sources, research, provenance, capture, packages
     return () => window.removeEventListener(GUIDE_EVENT, on);
   }, []);
 
-  const fail = useCallback((e: unknown) => { const t = failureText(e); setProblem(t); announce(t, "assertive"); }, []);
+  const fail = useCallback((e: unknown) => { const msg = failureText(e); setProblem(msg); announce(msg, "assertive"); }, []);
   const open = list.find((p) => p.id === openId) ?? (reviewPkg && reviewPkg.id === openId ? reviewPkg : null);
   useHeartbeat(provenance, openId);
 
@@ -351,87 +357,90 @@ export function App({ projects, sources, research, provenance, capture, packages
     setRightTab("evidence"); setCollapsed("right", false);
     setTimeout(() => document.getElementById("fo-claim-text")?.focus(), 0);
   };
-  const needProject = open ? undefined : "Open a project first.";
+  const needProject = open ? undefined : t("app.openAProjectFirst");
   useAskOpensAssistant(() => { setRightTab("assistant"); setCollapsed("right", false); });
   const openAssistant = () => { setRightTab("assistant"); openPanel("right"); };
   const openLearning = (focusId: string) => { learningRequests.request({ tab: "learning", focusId }); showView("insights"); };
   const look = appearanceSnapshot();
   const commands: Command[] = [
-    { id: "palette", group: "Help", label: "Command palette", shortcut: "Mod+K / Mod+Shift+K", global: true, icon: CommandIcon, keywords: "actions search", run: () => setPaletteOpen(true) },
-    { id: "keys", group: "Help", label: "Keyboard shortcuts", shortcut: "Mod+/", global: true, icon: Keyboard, keywords: "keys help", run: () => setKeysOpen(true) },
-    { id: "tour", group: "Help", label: "Take the tour", icon: Sparkles, keywords: "help guide introduction", run: startTour },
-    { id: "welcome", group: "Help", label: "Show the welcome again", icon: Sparkles, keywords: "help first run", run: () => { showWelcomeAgain(); if (open) void close(); } },
-    { id: "next-region", group: "Help", label: "Move to the next part of the window", shortcut: "F6", global: true, keywords: "focus landmark region", run: () => cycleRegion(false) },
-    { id: "prev-region", group: "Help", label: "Move to the previous part of the window", shortcut: "Shift+F6", global: true, keywords: "focus landmark region", run: () => cycleRegion(true) },
-    { id: "new-project", group: "Project", label: "New project…", icon: FolderPlus, keywords: "create start", run: () => { if (open) void close().then(focusNewProject); else focusNewProject(); } },
-    { id: "review-file", group: "Project", label: "Review a .folio file (read-only)…", icon: FolderOpen, keywords: "instructor open package check record",
-      unavailable: packages?.reviewPackage ? undefined : "Reviewing a project file needs the desktop app.", run: () => void packages?.reviewPackage?.().catch(fail) },
-    { id: "all-projects", group: "Project", label: "All projects", icon: FolderOpen, keywords: "close switch", unavailable: needProject, run: () => void close() },
-    { id: "import", group: "Project", label: "Import files…", shortcut: "Mod+O", global: true, icon: FileUp, keywords: "add sources pdf word open",
-      unavailable: needProject ?? (importFiles ? undefined : "Importing files needs the desktop app."), run: () => importFiles?.() },
-    { id: "details", group: "Project", label: "Project details…", icon: ClipboardList, keywords: "assignment instructions style",
-      unavailable: needProject ?? (documents ? undefined : "Not available here."), run: () => setDetailsOpen(true) },
-    { id: "paper", group: "Go to", label: "Paper", icon: PenLine, keywords: "write draft document",
-      unavailable: needProject ?? (documents ? undefined : "Not available here."), run: () => goCenter("paper") },
-    { id: "source", group: "Go to", label: "Source you are reading", icon: FileText, keywords: "read", unavailable: needProject, run: () => goCenter("source") },
-    { id: "evidence", group: "Go to", label: "Evidence and claims panel", icon: Highlighter, keywords: "quotes", unavailable: needProject,
+    { id: "palette", group: t("app.help"), label: t("app.commandPalette"), shortcut: "Mod+K / Mod+Shift+K", global: true, icon: CommandIcon, keywords: t("app.actionsSearch"), run: () => setPaletteOpen(true) },
+    { id: "keys", group: t("app.help"), label: t("app.keyboardShortcuts"), shortcut: "Mod+/", global: true, icon: Keyboard, keywords: t("app.keysHelp"), run: () => setKeysOpen(true) },
+    { id: "tour", group: t("app.help"), label: t("app.takeTheTour"), icon: Sparkles, keywords: t("app.helpGuideIntroduction"), run: startTour },
+    { id: "welcome", group: t("app.help"), label: t("app.showTheWelcomeAgain"), icon: Sparkles, keywords: t("app.helpFirstRun"), run: () => { showWelcomeAgain(); if (open) void close(); } },
+    { id: "next-region", group: t("app.help"), label: t("app.moveToTheNextPart"), shortcut: "F6", global: true, keywords: t("app.focusLandmarkRegion"), run: () => cycleRegion(false) },
+    { id: "prev-region", group: t("app.help"), label: t("app.moveToThePreviousPart"), shortcut: "Shift+F6", global: true, keywords: t("app.focusLandmarkRegion"), run: () => cycleRegion(true) },
+    { id: "new-project", group: t("app.project"), label: t("app.newProject"), icon: FolderPlus, keywords: t("app.createStart"), run: () => { if (open) void close().then(focusNewProject); else focusNewProject(); } },
+    { id: "review-file", group: t("app.project"), label: t("app.reviewAFolioFileRead"), icon: FolderOpen, keywords: t("app.instructorOpenPackageCheckRecord"),
+      unavailable: packages?.reviewPackage ? undefined : t("app.reviewingAProjectFileNeeds"), run: () => void packages?.reviewPackage?.().catch(fail) },
+    { id: "all-projects", group: t("app.project"), label: t("app.allProjects"), icon: FolderOpen, keywords: t("app.closeSwitch"), unavailable: needProject, run: () => void close() },
+    { id: "import", group: t("app.project"), label: t("app.importFiles"), shortcut: "Mod+O", global: true, icon: FileUp, keywords: t("app.addSourcesPdfWordOpen"),
+      unavailable: needProject ?? (importFiles ? undefined : t("app.importingFilesNeedsTheDesktop")), run: () => importFiles?.() },
+    { id: "details", group: t("app.project"), label: t("app.projectDetails"), icon: ClipboardList, keywords: t("app.assignmentInstructionsStyle"),
+      unavailable: needProject ?? (documents ? undefined : t("app.notAvailableHere")), run: () => setDetailsOpen(true) },
+    { id: "paper", group: t("app.goTo"), label: t("app.paper"), icon: PenLine, keywords: t("app.writeDraftDocument"),
+      unavailable: needProject ?? (documents ? undefined : t("app.notAvailableHere")), run: () => goCenter("paper") },
+    { id: "source", group: t("app.goTo"), label: t("app.sourceYouAreReading"), icon: FileText, keywords: t("app.kwRead"), unavailable: needProject, run: () => goCenter("source") },
+    { id: "evidence", group: t("app.goTo"), label: t("app.evidenceAndClaimsPanel"), icon: Highlighter, keywords: t("app.kwQuotes"), unavailable: needProject,
       run: () => { setRightTab("evidence"); setCollapsed("right", false); } },
-    { id: "add-claim", group: "Go to", label: "Add a claim", icon: Quote, keywords: "statement argument", unavailable: needProject, run: focusClaim },
-    { id: "assistant", group: "Go to", label: "Assistant", icon: Bot, keywords: "ai model ask",
-      unavailable: needProject ?? (assistant ? undefined : "Not available here."), run: () => { setRightTab("assistant"); setCollapsed("right", false); } },
-    { id: "reference", group: "Go to", label: "Reference: dictionary, thesaurus, encyclopedia", icon: BookA, keywords: "define synonym look up wiktionary wikipedia slang",
-      unavailable: needProject ?? (referenceApi() ? undefined : "Not available here."), run: () => { setRightTab("reference"); setCollapsed("right", false); } },
-    { id: "next-steps", group: "Go to", label: "Next steps", icon: ListChecks, keywords: "checklist progress", unavailable: needProject, run: () => showFile("info") },
-    { id: "file", group: "Project", label: "File: info, new, open, export, settings", shortcut: "Alt+F", icon: FolderOpen, keywords: "backstage menu print package", run: () => showFile() },
-    { id: "sources-panel", group: "Go to", label: "Sources panel", icon: Library, keywords: "files list read", unavailable: needProject, pressed: !!open && !layout.left.collapsed,
+    { id: "add-claim", group: t("app.goTo"), label: t("app.addAClaim"), icon: Quote, keywords: t("app.statementArgument"), unavailable: needProject, run: focusClaim },
+    { id: "assistant", group: t("app.goTo"), label: t("app.assistant"), icon: Bot, keywords: t("app.aiModelAsk"),
+      unavailable: needProject ?? (assistant ? undefined : t("app.notAvailableHere")), run: () => { setRightTab("assistant"); setCollapsed("right", false); } },
+    { id: "reference", group: t("app.goTo"), label: t("app.referenceDictionaryThesaurusEncyclopedia"), icon: BookA, keywords: t("app.defineSynonymLookUpWiktionary"),
+      unavailable: needProject ?? (referenceApi() ? undefined : t("app.notAvailableHere")), run: () => { setRightTab("reference"); setCollapsed("right", false); } },
+    { id: "next-steps", group: t("app.goTo"), label: t("app.nextSteps"), icon: ListChecks, keywords: t("app.checklistProgress"), unavailable: needProject, run: () => showFile("info") },
+    { id: "file", group: t("app.project"), label: RS.cmd.file, shortcut: "Alt+F", icon: FolderOpen, keywords: RS.kw["file"], run: () => showFile() },
+    { id: "sources-panel", group: t("app.goTo"), label: RS.cmd.sourcesPanel, icon: Library, keywords: RS.kw["sources-panel"], unavailable: needProject, pressed: !!open && !layout.left.collapsed,
       run: () => { if (layout.left.collapsed) showSources(); else setCollapsed("left", true); } },
-    { id: "export", group: "Project", label: "Export the paper (Word, PDF, web)…", icon: FileOutput, keywords: "docx pdf html print save as",
-      unavailable: needProject ?? (citations ? undefined : "Not available here."), run: () => showView("cite") },
-    { id: "split", group: "View", label: "Split: the paper and the source side by side", icon: Columns2, keywords: "side by side window compare read write", pressed: split,
-      unavailable: needProject ?? (documents ? (reading ? undefined : "Open a source first (Research › Sources).") : "Not available here."),
+    { id: "export", group: t("app.project"), label: RS.cmd.export, icon: FileOutput, keywords: RS.kw["export"],
+      unavailable: needProject ?? (citations ? undefined : t("app.notAvailableHere")), run: () => showView("cite") },
+    { id: "split", group: t("app.view"), label: RS.cmd.split, icon: Columns2, keywords: RS.kw["split"], pressed: split,
+      unavailable: needProject ?? (documents ? (reading ? undefined : RS.cmd.openSourceFirst) : t("app.notAvailableHere")),
       run: () => { const on = !split; setSplit(on); showView(null); setCenterTab(on ? "paper" : centerTab); } },
-    { id: "source-manager", group: "Go to", label: "Sources: manage the project's sources", icon: Library, keywords: "files manage list", unavailable: needProject, run: openSourceManager },
-    { id: "source-details", group: "Go to", label: "Source details of the source you are reading", icon: Info, keywords: "metadata author title year doi",
-      unavailable: needProject ?? (research ? (reading ? undefined : "Open a source first (Research › Sources).") : "Not available here."),
+    { id: "source-manager", group: t("app.goTo"), label: RS.cmd.sourceManager, icon: Library, keywords: RS.kw["source-manager"], unavailable: needProject, run: openSourceManager },
+    { id: "source-details", group: t("app.goTo"), label: RS.cmd.sourceDetails, icon: Info, keywords: RS.kw["source-details"],
+      unavailable: needProject ?? (research ? (reading ? undefined : RS.cmd.openSourceFirst) : t("app.notAvailableHere")),
       run: () => { if (!reading) return; setSourceDetails(reading.asset.id); setCenterTab("source"); documents?.assignment().then((v) => setProjectStyle(citationStyleOf(v.details.citation_style)), () => {}); } },
-    { id: "cite-source", group: "Go to", label: "Cite this source in the paper", icon: TextQuote, keywords: "citation reference",
-      unavailable: needProject ?? (documents && !review ? undefined : "Not available here."),
+    { id: "cite-source", group: t("app.goTo"), label: RS.cmd.citeSource, icon: TextQuote, keywords: RS.kw["cite-source"],
+      unavailable: needProject ?? (documents && !review ? undefined : t("app.notAvailableHere")),
       run: () => { goCenter("paper"); setTimeout(() => paperSnapshot()?.act.cite(), 50); } },
-    { id: "provenance-report", group: "Go to", label: "Provenance report: how the paper was made", icon: FileClock, keywords: "record timeline activity history report",
-      unavailable: needProject ?? (provenance ? undefined : "Not available here."), run: () => { requestInsightsTab("timeline"); showView("insights"); } },
-    { id: "ai-statement", group: "Go to", label: "AI usage statement", icon: BotMessageSquare, keywords: "ai use disclosure statement appendix",
-      unavailable: needProject ?? (provenance ? undefined : "Not available here."), run: () => { requestInsightsTab("ai"); showView("insights"); } },
-    { id: "bibliography", group: "Go to", label: "Bibliography: the reference list as the style writes it", icon: ScrollText, keywords: "references works cited list",
-      unavailable: needProject ?? (citations ? undefined : "Not available here."), run: () => showView("cite") },
-    { id: "zoom", group: "View", label: "Zoom…", icon: ZoomIn, keywords: "size magnify percent", unavailable: needProject ?? (paper ? undefined : RS.paper.notOpen), run: openZoomMenu },
-    { id: "keytips-list", group: "Help", label: "KeyTips: every tab and tool by keyboard", icon: KeySquare, keywords: "alt keys keyboard ribbon letters", run: () => setKeyPathsOpen(true) },
-    { id: "guide", group: "Help", label: "Guide: how Folio works", icon: BookOpen, keywords: "help manual documentation", run: () => showFile("help") },
-    { id: "outline", group: "View", label: "Outline of the paper", icon: ListTree, keywords: "headings navigation", pressed: outlineShown,
-      unavailable: needProject ?? (documents ? undefined : "Not available here."), run: () => { goCenter("paper"); setOutlineOpen(!outlineShown); } },
-    { id: "insights", group: "Go to", label: "Project insights", icon: ChartColumn, keywords: "ai statement record timeline", pressed: insights,
-      unavailable: needProject ?? (provenance ? undefined : "Not available here."), run: () => showView("insights") },
-    { id: "maps", group: "Go to", label: "Maps", icon: Network, keywords: "evidence argument source timeline", pressed: mapsView,
-      unavailable: needProject ?? (maps ? undefined : "Not available here."), run: () => showView("maps") },
-    { id: "cite", group: "Go to", label: "Citation check", icon: BookOpenCheck, keywords: "references apa mla verify bibliography", pressed: citeView,
-      unavailable: needProject ?? (citations ? undefined : "Not available here."), run: () => showView("cite") },
-    { id: "originality", group: "Go to", label: "Originality check", icon: ScanSearch, keywords: "plagiarism similarity matches", pressed: origView,
-      unavailable: needProject ?? (originality ? undefined : "Not available here."), run: () => showView("originality") },
-    { id: "writing", group: "View", label: "Writing mode (hide everything but the paper)", shortcut: "Mod+Shift+F", global: true, icon: Maximize2, keywords: "focus distraction free",
+    { id: "provenance-report", group: t("app.goTo"), label: RS.cmd.provenance, icon: FileClock, keywords: RS.kw["provenance-report"],
+      unavailable: needProject ?? (provenance ? undefined : t("app.notAvailableHere")), run: () => { requestInsightsTab("timeline"); showView("insights"); } },
+    { id: "ai-statement", group: t("app.goTo"), label: RS.cmd.aiStatement, icon: BotMessageSquare, keywords: RS.kw["ai-statement"],
+      unavailable: needProject ?? (provenance ? undefined : t("app.notAvailableHere")), run: () => { requestInsightsTab("ai"); showView("insights"); } },
+    { id: "bibliography", group: t("app.goTo"), label: RS.cmd.bibliography, icon: ScrollText, keywords: RS.kw["bibliography"],
+      unavailable: needProject ?? (citations ? undefined : t("app.notAvailableHere")), run: () => showView("cite") },
+    { id: "zoom", group: t("app.view"), label: RS.cmd.zoom, icon: ZoomIn, keywords: RS.kw["zoom"], unavailable: needProject ?? (paper ? undefined : RS.paper.notOpen), run: openZoomMenu },
+    { id: "keytips-list", group: t("app.help"), label: RS.cmd.keytips, icon: KeySquare, keywords: RS.kw["keytips-list"], run: () => setKeyPathsOpen(true) },
+    { id: "guide", group: t("app.help"), label: RS.cmd.guide, icon: BookOpen, keywords: RS.kw["guide"], run: () => showFile("help") },
+    { id: "outline", group: t("app.view"), label: RS.cmd.outline, icon: ListTree, keywords: RS.kw["outline"], pressed: outlineShown,
+      unavailable: needProject ?? (documents ? undefined : t("app.notAvailableHere")), run: () => { goCenter("paper"); setOutlineOpen(!outlineShown); } },
+    { id: "insights", group: t("app.goTo"), label: t("app.projectInsights"), icon: ChartColumn, keywords: t("app.aiStatementRecordTimeline"), pressed: insights,
+      unavailable: needProject ?? (provenance ? undefined : t("app.notAvailableHere")), run: () => showView(insights ? null : "insights") },
+    { id: "maps", group: t("app.goTo"), label: t("app.maps"), icon: Network, keywords: t("app.evidenceArgumentSourceTimeline"), pressed: mapsView,
+      unavailable: needProject ?? (maps ? undefined : t("app.notAvailableHere")), run: () => showView(mapsView ? null : "maps") },
+    { id: "cite", group: t("app.goTo"), label: t("app.citationCheck"), icon: BookOpenCheck, keywords: t("app.referencesApaMlaVerify"), pressed: citeView,
+      unavailable: needProject ?? (citations ? undefined : t("app.notAvailableHere")), run: () => showView(citeView ? null : "cite") },
+    { id: "originality", group: t("app.goTo"), label: t("app.originalityCheck"), icon: ScanSearch, keywords: t("app.plagiarismSimilarityMatches"), pressed: origView,
+      unavailable: needProject ?? (originality ? undefined : t("app.notAvailableHere")), run: () => showView(origView ? null : "originality") },
+    { id: "writing", group: t("app.view"), label: RS.cmd.writingMode, shortcut: "Mod+Shift+F", global: true, icon: Maximize2, keywords: RS.kw["writing"],
       unavailable: needProject, pressed: layout.writing, run: () => setWriting(!layoutSnapshot().writing) },
-    { id: "left", group: "View", label: "Hide or show the sources panel", icon: PanelLeft, unavailable: needProject, run: () => setCollapsed("left", !layoutSnapshot().left.collapsed) },
-    { id: "right", group: "View", label: "Hide or show the side panel", icon: PanelRight, unavailable: needProject, pressed: !!open && !layout.right.collapsed, run: () => setCollapsed("right", !layoutSnapshot().right.collapsed) },
-    { id: "a11y", group: "View", label: "Accessibility settings…", shortcut: "Mod+,", global: true, icon: Accessibility, keywords: "text size font contrast motion dyslexia zoom settings", run: () => setA11yOpen(true) },
-    { id: "contrast", group: "View", label: highContrastActive(a11y) ? "Turn high contrast off" : "Turn high contrast on", icon: Contrast, keywords: "accessibility",
-      run: () => { const on = !highContrastActive(a11y); setA11y({ contrast: on ? "high" : "standard" }); announce(on ? "High contrast on." : "High contrast off."); } },
-    ...(["light", "dark", "system"] as const).map((t): Command => ({
-      id: `theme-${t}`, group: "View", label: t === "system" ? "Theme: match system" : `Theme: ${t}`, icon: SunMoon, keywords: "appearance colour",
-      unavailable: look.canSave && look.saved ? (look.saved.theme === t ? "This theme is showing." : undefined) : "The theme is saved by the Folio core, which is not connected.",
-      run: () => { void chooseTheme(t); announce(`Theme: ${t === "system" ? "match system" : t}.`); },
+    { id: "left", group: t("app.view"), label: RS.cmd.left, icon: PanelLeft, unavailable: needProject, run: () => setCollapsed("left", !layoutSnapshot().left.collapsed) },
+    { id: "right", group: t("app.view"), label: RS.cmd.right, icon: PanelRight, unavailable: needProject, pressed: !!open && !layout.right.collapsed, run: () => setCollapsed("right", !layoutSnapshot().right.collapsed) },
+    { id: "a11y", group: t("app.view"), label: t("app.accessibilitySettings"), shortcut: "Mod+,", global: true, icon: Accessibility, keywords: t("app.textSizeFontContrastMotion"), run: () => setA11yOpen(true) },
+    { id: "language", group: t("app.view"), label: t("app.interfaceLanguage"), icon: Languages, keywords: t("app.kwLanguage"),
+      run: () => { setA11yOpen(true); setTimeout(() => document.getElementById(LANGUAGE_SELECT_ID)?.focus(), 50); } },
+    { id: "contrast", group: t("app.view"), label: highContrastActive(a11y) ? t("app.turnHighContrastOff") : t("app.turnHighContrastOn"), icon: Contrast, keywords: t("app.kwAccessibility"),
+      run: () => { const on = !highContrastActive(a11y); setA11y({ contrast: on ? "high" : "standard" }); announce(on ? t("app.highContrastOn") : t("app.highContrastOff")); } },
+    ...(["light", "dark", "system"] as const).map((theme): Command => ({
+      id: `theme-${theme}`, group: t("app.view"), label: t("app.themeChoice", { theme }), icon: SunMoon, keywords: t("app.appearanceColour"),
+      unavailable: look.canSave && look.saved ? (look.saved.theme === theme ? t("app.thisThemeIsShowing") : undefined) : t("app.theThemeIsSavedBy"),
+      run: () => { void chooseTheme(theme); announce(t("app.themeChosen", { theme })); },
     })),
   ];
   commands.push(...checkpointCommands({ integrity, needProject, open: () => setCheckpointOpen(true) }));
   commands.push(...groupCommands({ people, needProject, openGroup: (m) => setGroup(m === "key" ? "key" : m ? "passing" : "open"), onProblem: setProblem }));
-  commands.push(...learningCommands({ learning, needProject, showInsights: () => showView("insights"), showMaps: (t) => { setMapsTab(t); showView("maps"); } }));
+  // Research › Learning shows the concept layer as a check box (ADR-0062).
+  commands.push(...learningCommands({ learning, needProject, showInsights: () => showView("insights"), showMaps: (tab) => { setMapsTab(tab); showView("maps"); } }).map((c) => (c.id === "concept-layer" ? { ...c, pressed: conceptLayer } : c)));
   commands.push(...paperCommands(paper));
   // Contextual tabs (equation, code, Lean, table) while the cursor is in one.
   const context = contextual(paper, objectContext);
@@ -477,7 +486,7 @@ export function App({ projects, sources, research, provenance, capture, packages
         files={open && packages ? <ProjectActions projects={list} api={packages} onChanged={() => void loadProjects()} onProblem={setProblem} onNotice={setNotice} /> : null}
         keys={<ShortcutsEditor commands={commands} />}
         theme={<><AppearanceMenu /> <button type="button" className="fo-secondary" aria-pressed={highContrastActive(a11y)}
-          onClick={() => { const on = !highContrastActive(a11y); setA11y({ contrast: on ? "high" : "standard" }); announce(on ? "High contrast on." : "High contrast off."); }}>
+          onClick={() => { const on = !highContrastActive(a11y); setA11y({ contrast: on ? "high" : "standard" }); announce(on ? t("app.highContrastOn") : t("app.highContrastOff")); }}>
           <Contrast size={14} aria-hidden="true" />{RS.file.contrast}</button></>} capture={open && capture ? <CaptureControl api={capture} /> : null} />
       <CommandPalette commands={commands} open={paletteOpen} onClose={() => setPaletteOpen(false)} />
       <ShortcutSheet commands={commands} open={keysOpen} onClose={() => setKeysOpen(false)} onTour={startTour} />
@@ -487,15 +496,15 @@ export function App({ projects, sources, research, provenance, capture, packages
   );
   const topTools = { onPalette: () => setPaletteOpen(true), onKeys: () => setKeysOpen(true), onA11y: () => setA11yOpen(true) };
   const researchMenus: ResearchMenus = {
-    importMenu: importFiles || capture ? { menu: "import", label: "Import sources", short: "Import", icon: FileUp, big: true, edits: true, unavailable: needProject, entries: () => [
-      ...(importFiles ? [{ label: "Files: PDF, Word, slides, pictures, web pages, BibTeX, RIS…", icon: FileUp, run: importFiles }] : []),
-      ...(capture ? [{ label: "From your browser (Folio Capture)…", icon: Globe, run: () => showFile("settings") }] : []),
+    importMenu: importFiles || capture ? { menu: "import", label: RS.rb.importLong, short: RS.rb.import, icon: FileUp, big: true, edits: true, unavailable: needProject, entries: () => [
+      ...(importFiles ? [{ label: RS.rb.importFiles, icon: FileUp, run: importFiles }] : []),
+      ...(capture ? [{ label: RS.rb.importCapture, icon: Globe, run: () => showFile("settings") }] : []),
     ] } : undefined,
-    languageMenu: writing && paper ? { menu: "language", label: "Paper language (the spelling dictionary)", short: dialect === "uk" ? "English (UK)" : dialect === "us" ? "English (US)" : "English", icon: Languages, big: true, edits: true,
-      unavailable: review ? RS.paper.readOnly : undefined, entries: () => ([["auto", "English (as the paper is written)"], ["us", "English (United States)"], ["uk", "English (United Kingdom)"]] as const)
+    languageMenu: writing && paper ? { menu: "language", label: RS.rb.paperLanguage, short: dialect === "uk" ? RS.rb.englishUK : dialect === "us" ? RS.rb.englishUS : RS.rb.english, icon: Languages, big: true, edits: true,
+      unavailable: review ? RS.paper.readOnly : undefined, entries: () => ([["auto", RS.rb.englishAuto], ["us", RS.rb.englishUnitedStates], ["uk", RS.rb.englishUnitedKingdom]] as const)
         .map(([d, l]) => ({ label: l, checked: dialect === d, run: () => { if (open && paper) void writing.setDialect(open.id, paper.documentId, d).then(() => setDialect(d), fail); } })) } : undefined,
-    mapsMenu: maps ? { menu: "maps", label: "Maps", short: "Maps", icon: Network, big: true, unavailable: needProject, entries: () => ([
-      ["argument", "Argument map", Workflow], ["evidence", "Evidence map", Highlighter], ["sources", "Source map", Library], ["knowledge", "Knowledge map", Share2], ["timeline", "Contribution timeline", GanttChart],
+    mapsMenu: maps ? { menu: "maps", label: RS.rb.maps, short: RS.rb.maps, icon: Network, big: true, unavailable: needProject, entries: () => ([
+      ["argument", RS.rb.argumentMap, Workflow], ["evidence", RS.rb.evidenceMap, Highlighter], ["sources", RS.rb.sourceMap, Library], ["knowledge", RS.rb.knowledgeMap, Share2], ["timeline", RS.rb.timeline, GanttChart],
     ] as const).map(([t, l, icon]) => ({ label: l, icon, run: () => { setMapsTab(t); showView("maps"); } })) } : undefined,
   };
   const tabs = [...ribbonTabs({ paper, research: researchMenus }), ...(open ? context.tabs : [])];
@@ -533,7 +542,7 @@ export function App({ projects, sources, research, provenance, capture, packages
       <div className="shell fo-app">
         <SkipLinks hasLeft={false} hasRight={false} />
         {head}
-        <main className="fo-empty fo-center" id="fo-main"><p>{unavailable ?? "The Folio core is not connected."} Nothing here is invented, so there is nothing to show.</p></main>
+        <main className="fo-empty fo-center" id="fo-main"><p>{t("app.nothingHereIsInventedSo", { why: unavailable ?? t("app.theFolioCoreIsNot") })}</p></main>
         {overlays}
       </div>
     );
@@ -545,8 +554,8 @@ export function App({ projects, sources, research, provenance, capture, packages
       <FollowPageWhenStacked />
       {fullScreen ? <div className="fo-fullscreen-zone" aria-hidden="true" /> : null}
       {head}
-      {problem ? <div className="fo-banner" role="alert"><OctagonAlert size={16} aria-hidden="true" /><span>{problem}</span> <IconButton icon={X} label="Dismiss" onClick={() => setProblem(null)} /></div> : null}
-      {notice ? <div className="fo-banner fo-banner--ok" role="status"><CircleCheck size={16} aria-hidden="true" /><span>{notice}</span> <IconButton icon={X} label="Dismiss" onClick={() => setNotice(null)} /></div> : null}
+      {problem ? <div className="fo-banner" role="alert"><OctagonAlert size={16} aria-hidden="true" /><span>{problem}</span> <IconButton icon={X} label={t("app.dismiss")} onClick={() => setProblem(null)} /></div> : null}
+      {notice ? <div className="fo-banner fo-banner--ok" role="status"><CircleCheck size={16} aria-hidden="true" /><span>{notice}</span> <IconButton icon={X} label={t("app.dismiss")} onClick={() => setNotice(null)} /></div> : null}
       {comparing && vision && research?.confirmOcr && openId ? <OcrCompare e={comparing} onClose={() => setComparing(null)}
         picture={() => { const a = assets.find((x) => x.id === comparing.asset_id); return a?.media_type.startsWith("image/") ? vision.image(a.id) : vision.pageImage(comparing.asset_id ?? "", comparing.locator?.page ?? 1); }}
         {...(vision.ocrCrop ? { crop: () => vision.ocrCrop!(comparing.id) } : {})}
@@ -555,19 +564,19 @@ export function App({ projects, sources, research, provenance, capture, packages
       {integrity && checkpointOpen && open ? <CheckpointDialog api={integrity} projectId={open.id} readOnly={review} onClose={() => setCheckpointOpen(false)} /> : null}
       {review && open ? <ReviewBanner research={research} integrity={integrity} onShowCheckpoints={() => setCheckpointOpen(true)} onOpenNormally={() => void openProject(open.id)} onClose={() => void close()} /> : null}
       <div className="fo-body">
-        {!open || layout.left.collapsed ? null : <nav className="fo-left" id="fo-left" aria-label="Sources">
+        {!open || layout.left.collapsed ? null : <nav className="fo-left" id="fo-left" aria-label={t("app.sources")}>
           {open ? (
             <PanelFrame name={RS.panel.sources} title={RS.panel.sourcesTitle} onClose={() => setCollapsed("left", true)} pinned={pins.left} onPin={(on) => setPinned("left", on)}
               tools={<>
                 <InfoTip title={RS.panel.sourcesTitle} text={RS.info.sources} anchor="sources" />
-                {importFiles ? <IconButton icon={FileUp} label="Import files" shortcut={keyLabel("Mod+O")} onClick={importFiles} /> : null}
+                {importFiles ? <IconButton icon={FileUp} label={t("app.importFiles2")} shortcut={keyLabel("Mod+O")} onClick={importFiles} /> : null}
               </>}>
               {sources ? <ImportProblems api={sources} projectId={open.id} /> : null}
               {assets.length === 0 ? (
                 <EmptyState icon={FileUp} title={RS.empty.sources} action={importFiles ? { label: RS.empty.sourcesAction, onClick: importFiles, icon: FileUp } : undefined} />
               ) : null}
               {sourceFacts ? <SourceFilter q={sq} onChange={setSq} shown={shownAssets.length} total={assets.length} citedKnown={!!sourceFacts.cited} /> : null}
-              <ul className="fo-list" ref={sourceList} onKeyDown={sourceKeys} aria-label="Sources">
+              <ul className="fo-list" ref={sourceList} onKeyDown={sourceKeys} aria-label={t("app.sources")}>
                 {shownAssets.map((a) => (
                   <li key={a.id} className="fo-source-item">
                     <button className="fo-nav" aria-current={reading?.asset.id === a.id ? "true" : undefined} onClick={() => void read(a)} title={a.name}>
@@ -575,8 +584,8 @@ export function App({ projects, sources, research, provenance, capture, packages
                       <span className="fo-muted">{stateWord(a)}</span>
                     </button>
                     {a.extraction === "failed" && a.extraction_error ? <span className="fo-asset-why">{a.extraction_error}</span> : null}
-                    {research ? <button className="fo-quiet fo-nav-details" aria-label="Source details" aria-describedby={`fo-asset-${a.id}`} aria-pressed={sourceDetails === a.id}
-                      onClick={() => { setSourceDetails(sourceDetails === a.id ? null : a.id); documents?.assignment().then((v) => setProjectStyle(citationStyleOf(v.details.citation_style)), () => {}); if (reading?.asset.id !== a.id || centerTab !== "source") void read(a); }}><Info size={14} aria-hidden="true" />Details</button> : null}
+                    {research ? <button className="fo-quiet fo-nav-details" aria-label={t("app.sourceDetails")} aria-describedby={`fo-asset-${a.id}`} aria-pressed={sourceDetails === a.id}
+                      onClick={() => { setSourceDetails(sourceDetails === a.id ? null : a.id); documents?.assignment().then((v) => setProjectStyle(citationStyleOf(v.details.citation_style)), () => {}); if (reading?.asset.id !== a.id || centerTab !== "source") void read(a); }}><Info size={14} aria-hidden="true" />{t("app.details")}</button> : null}
                   </li>
                 ))}
               </ul>
@@ -589,16 +598,18 @@ export function App({ projects, sources, research, provenance, capture, packages
           {/* Files that could not be imported are said even while the sources panel is closed. */}
           {open && sources && layout.left.collapsed ? <ImportProblems api={sources} projectId={open.id} /> : null}
           {open && people && group !== "closed" ? <GroupDialog api={people} projectId={open.id} isOpen onClose={() => setGroup("closed")} startPassing={group === "passing"} startOnKey={group === "key"}
-            onNotice={(t) => { setNotice(t); void loadProjects(); }} onProblem={setProblem} /> : null}
+            onNotice={(text) => { setNotice(text); void loadProjects(); }} onProblem={setProblem} /> : null}
           {open && documents && detailsOpen ? <ProjectDetailsDialog api={documents} projectId={open.id} onClose={() => setDetailsOpen(false)} /> : null}
           {open && documents && reading && !(insights && provenance) && !(citeView && citations) && !(mapsView && maps) && !(origView && originality) ? (
-            <div className="fo-center-tabs" role="tablist" aria-label="Workspace" onKeyDown={tabKeys}>
-              <button role="tab" aria-selected={centerTab === "paper"} tabIndex={centerTab === "paper" ? 0 : -1} onClick={() => setCenterTab("paper")} title={paper?.name}><PenLine size={14} aria-hidden="true" /><span className="fo-doc-tabname">{paper?.name ?? "Paper"}</span></button>
-              <button role="tab" aria-selected={centerTab === "source"} tabIndex={centerTab === "source" ? 0 : -1} onClick={() => setCenterTab("source")} title={reading?.asset.name}><FileText size={14} aria-hidden="true" /><span className="fo-doc-tabname">{reading?.asset.name ?? "Source"}</span></button>
+            <div className="fo-center-tabs" role="tablist" aria-label={t("app.workspace")} onKeyDown={tabKeys}>
+              <button role="tab" aria-selected={centerTab === "paper"} tabIndex={centerTab === "paper" ? 0 : -1} onClick={() => setCenterTab("paper")} title={paper?.name}><PenLine size={14} aria-hidden="true" /><span className="fo-doc-tabname">{paper?.name ?? t("app.paper")}</span></button>
+              <button role="tab" aria-selected={centerTab === "source"} tabIndex={centerTab === "source" ? 0 : -1} onClick={() => setCenterTab("source")} title={reading?.asset.name}><FileText size={14} aria-hidden="true" /><span className="fo-doc-tabname">{reading?.asset.name ?? t("app.source")}</span></button>
             </div>
           ) : null}
           {open && learning ? <ConceptDialog api={learning} projectId={open.id} onSaved={(id) => openLearning(id)} /> : null}
+          {open && learning ? <ConceptLayer api={learning} projectId={open.id} onOpenInsights={() => showView("insights")} /> : null}
           {open && mapsView && maps ? <Maps api={maps} projectId={open.id} onClose={() => { setMapsView(false); setMapsTab(undefined); }} initialTab={mapsTab}
+              edit={review ? undefined : mapEditFrom(research, learning, open.id)}
               onOpenConcept={learning ? openLearning : undefined} onOpenQuestion={learning ? openLearning : undefined}
               onOpenClaim={(id) => { setRightTab("evidence"); scrollToSegment(null, `fo-claim-${id}`); }}
               onOpenPassage={(assetId, at) => { const a = assets.find((x) => x.id === assetId); if (a) { setMapsView(false); void read(a).then(() => scrollToPassage(at)); } }}
@@ -611,6 +622,7 @@ export function App({ projects, sources, research, provenance, capture, packages
             : open && citeView && citations ? <CitationCheck api={citations} projectId={open.id} projectName={open.name} onClose={() => setCiteView(false)} />
             : open && insights && provenance ? <Insights api={provenance} projectId={open.id} onClose={() => setInsights(false)} writing={writing}
               learning={learning} research={research}
+              onOpenSection={(segment) => { setInsights(false); setCenterTab("paper"); scrollToSegment(segment); }}
               onOpenClaim={(id) => { setRightTab("evidence"); setCollapsed("right", false); scrollToSegment(null, `fo-claim-${id}`); }}
               onOpenPassage={(assetId, at) => { const a = assets.find((x) => x.id === assetId); if (a) { setInsights(false); void read(a).then(() => scrollToPassage(at)); } }} />
             : !open ? <StartPage projects={list} onOpen={(id) => void openProject(id)} onReview={projects.review ? (id) => void reviewProject(id) : undefined}
@@ -624,9 +636,9 @@ export function App({ projects, sources, research, provenance, capture, packages
                 files={packages ? <ProjectActions projects={list} api={packages} onChanged={() => void loadProjects()} onProblem={setProblem} onNotice={setNotice} /> : null} />
             : documents && centerTab === "paper" && !(split && reading) ? <><Outline />{paperEl}</>
             : !reading ? <div className="fo-empty">
-                <EmptyState icon={BookOpenText} title={assets.length ? "Choose a source to read it" : "No sources to read yet"}
-                  action={assets.length ? { label: "Go to the sources", onClick: readFirstSource, icon: FileText } : importFiles ? { label: "Import files", onClick: importFiles, icon: FileUp } : undefined}>
-                  <p>Select a passage to save it as evidence, with its exact place.</p>
+                <EmptyState icon={BookOpenText} title={assets.length ? t("app.chooseASourceToRead") : t("app.noSourcesToReadYet")}
+                  action={assets.length ? { label: t("app.goToTheSources"), onClick: readFirstSource, icon: FileText } : importFiles ? { label: t("app.importFiles2"), onClick: importFiles, icon: FileUp } : undefined}>
+                  <p>{t("app.selectAPassageToSave")}</p>
                 </EmptyState>
               </div>
             : split && documents ? <div className="fo-split">
@@ -638,7 +650,7 @@ export function App({ projects, sources, research, provenance, capture, packages
 
         {open && !layout.right.collapsed ? <PanelHandle side="right" /> : null}
         {open && !layout.right.collapsed ? (
-          <aside className="fo-right" id="fo-right" aria-label={rightTab === "assistant" ? "Assistant panel" : rightTab === "reference" ? "Reference" : "Evidence"}>
+          <aside className="fo-right" id="fo-right" aria-label={rightTab === "assistant" ? t("app.assistantPanel") : rightTab === "reference" ? t("app.reference") : t("app.evidence")}>
             <PanelFrame name={RS.panel.side} title={rightTab === "assistant" ? RS.panel.assistantTitle : rightTab === "reference" ? RS.panel.referenceTitle : RS.panel.evidenceTitle}
               onClose={() => setCollapsed("right", true)} pinned={pins.right} onPin={(on) => setPinned("right", on)}
               tools={rightTab === "evidence" ? <InfoTip title={RS.panel.evidenceTitle} text={RS.info.evidence} anchor="evidence" /> : null}>
@@ -655,15 +667,15 @@ export function App({ projects, sources, research, provenance, capture, packages
                 <li key={e.id} className="fo-ev" data-state={e.state}>
                   <div className="fo-ev-words" data-folio-source={`evidence:${e.id}`}>{e.kind === "observation" ? e.text : `“${e.text}”`}</div>
                   <div className="fo-ev-meta">
-                    <Badge kind="info" icon={KIND_ICON[e.kind]}>{KIND_WORD[e.kind]}</Badge>
-                    {e.quote_check === "found" && !e.ocr ? <Badge kind="found">Found word for word</Badge> : null}
+                    <Badge kind="info" icon={KIND_ICON[e.kind]}>{evidenceKindWord(e.kind)}</Badge>
+                    {e.quote_check === "found" && !e.ocr ? <Badge kind="found">{t("app.foundWordForWord")}</Badge> : null}
                     <OcrBadge e={e} />
-                    {e.quote_check === "not_found" ? <Badge kind="notFound">Not in the source</Badge> : null}
-                    {e.state !== "accepted" ? <Badge kind={e.state === "proposed" ? "waiting" : "rejected"}>{e.state === "proposed" ? "Waiting for you" : "Rejected"}</Badge> : null}
-                    {e.author.type === "assistant" ? <Badge kind="ai">Assistant</Badge> : null}
+                    {e.quote_check === "not_found" ? <Badge kind="notFound">{t("app.notInTheSource")}</Badge> : null}
+                    {e.state !== "accepted" ? <Badge kind={e.state === "proposed" ? "waiting" : "rejected"}>{e.state === "proposed" ? t("app.waitingForYou") : t("app.rejected")}</Badge> : null}
+                    {e.author.type === "assistant" ? <Badge kind="ai">{t("app.assistant")}</Badge> : null}
                   </div>
-                  {e.ocr === "unconfirmed" && vision && research?.confirmOcr && !review ? <button className="fo-link" onClick={() => setComparing(e)}>Compare with the picture</button> : null}
-                  {e.kind !== "observation" ? <div className="fo-muted">{placeOf(e)}{e.author.type === "assistant" ? " · proposed by the assistant" : e.author.type === "capture" ? " · selected in your browser" : ""}</div> : null}
+                  {e.ocr === "unconfirmed" && vision && research?.confirmOcr && !review ? <button className="fo-link" onClick={() => setComparing(e)}>{t("app.compareWithThePicture")}</button> : null}
+                  {e.kind !== "observation" ? <div className="fo-muted">{placeOf(e)}{e.author.type === "assistant" ? t("app.proposedByTheAssistant") : e.author.type === "capture" ? t("app.selectedInYourBrowser") : ""}</div> : null}
                 </li>
               ))}
             </ul>
@@ -679,13 +691,13 @@ export function App({ projects, sources, research, provenance, capture, packages
       <footer className="fo-status">
         <span id={PAPER_STATUS_SLOT} className="fo-status-paper" />
         <span className="fo-grow" />
-        {open ? <span className="fo-sr-only">{`${assets.length} sources · ${evidence.length} evidence · ${claims.length} claims`}</span> : <span className="fo-muted">{new Intl.PluralRules().select(list.length) === "one" ? "1 project" : `${list.length} projects`}</span>}
+        {open ? <span className="fo-sr-only">{t("app.sourcesEvidenceClaims", { assetsCount: assets.length, evidenceCount: evidence.length, claimsCount: claims.length })}</span> : <span className="fo-muted">{t("app.projects2", { listCount: list.length })}</span>}
         {open && provenance ? <RecordingControl api={provenance} projectId={open.id} /> : null}
         {record ? <>
           <span data-testid="record" className="fo-status-icon" data-broken={record.broken_at != null || undefined}
-            data-tip={record.broken_at == null ? `Record intact · ${record.events} events` : `Record altered at event ${record.broken_at}`} tabIndex={0}>
+            data-tip={record.broken_at == null ? t("app.recordIntactEvents", { events: record.events }) : t("app.recordAlteredAtEvent", { broken_at: record.broken_at })} tabIndex={0}>
             {record.broken_at == null ? <ShieldCheck size={14} aria-hidden="true" /> : <ShieldAlert size={14} aria-hidden="true" />}
-            <span className="fo-sr-only">{record.broken_at == null ? `Record intact · ${record.events} events` : `Record altered at event ${record.broken_at}`}</span>
+            <span className="fo-sr-only">{record.broken_at == null ? t("app.recordIntactEvents", { events: record.events }) : t("app.recordAlteredAtEvent", { broken_at: record.broken_at })}</span>
           </span>
           <InfoTip title={RS.file.record} text={RS.info.record} anchor="record" />
         </> : null}
@@ -698,11 +710,11 @@ export function App({ projects, sources, research, provenance, capture, packages
 }
 
 function stateWord(a: AssetSummary): string {
-  if (a.retention === "missing") return "Stored copy missing";
+  if (a.retention === "missing") return t("app.storedCopyMissing");
   switch (a.extraction) {
-    case "extracted": return a.segments === 1 ? "1 passage" : `${a.segments} passages`;
-    case "failed": return "Saved · text not read";
-    case "unsupported": return "Saved · no reader yet";
-    default: return "Reading…";
+    case "extracted": return t("app.passages", { count: a.segments });
+    case "failed": return t("app.savedTextNotRead");
+    case "unsupported": return t("app.savedNoReaderYet");
+    default: return t("app.reading");
   }
 }

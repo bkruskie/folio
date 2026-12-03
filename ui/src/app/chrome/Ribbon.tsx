@@ -155,7 +155,7 @@ export function Ribbon({ tabs: allTabs, commands, review, onFile, fileOpen, assi
   // Codes for the chosen tab's tools (a folded group is one code).
   const units = useMemo(() => [...groups.flatMap((g, i) => (levelOf(i) === 4 ? [] : levelOf(i) === 3 ? [{ key: `g:${g.id}`, label: g.label }]
     : [...g.items.map((it) => ({ key: itemKey(it), label: "cmd" in it ? it.short ?? byId.get(it.cmd)?.label ?? it.cmd : "menu" in it ? it.short ?? it.label : it.label })),
-      ...(g.launcher && byId.get(g.launcher.cmd) ? [{ key: `l:${g.id}`, label: `${g.label} more` }] : [])])), ...(groups.some((_, i) => levelOf(i) === 4) ? [{ key: "g:__more", label: "More" }] : [])],
+      ...(g.launcher && byId.get(g.launcher.cmd) ? [{ key: `l:${g.id}`, label: `${g.label} more` }] : [])])), ...(groups.some((_, i) => levelOf(i) === 4) ? [{ key: "g:__more", label: RS.moreShort }] : [])],
   [groups, folded, byId]);
   const unitTips = useMemo(() => {
     const codes = assignKeyTips(units.map((u) => u.label));
@@ -346,7 +346,7 @@ export function Ribbon({ tabs: allTabs, commands, review, onFile, fileOpen, assi
               aria-keyshortcuts={`Alt+${t.tip}`} data-tip={`${t.contextual ? RS.contextual : t.label} · ${keyPath(t.tip)}`}
               onClick={() => { if (collapsed && peek && t.id === active?.id) setPeek(false); else chooseTab(t.id); }}
               onDoubleClick={() => setCollapsed(!collapsed)}>
-              {t.label}{tabTip(t.tip)}
+              <span className="fo-rb-tablabel">{t.label}</span>{tabTip(t.tip)}
             </button>
           ))}
         </div>
@@ -357,7 +357,7 @@ export function Ribbon({ tabs: allTabs, commands, review, onFile, fileOpen, assi
               aria-keyshortcuts={`Alt+${RS.assistantTip}`} {...(assistant.unavailable ? { "aria-disabled": true } : {})}
               {...(assistant.pressed !== undefined ? { "aria-pressed": assistant.pressed } : {})}
               onClick={() => { if (assistant.unavailable) announce(assistant.unavailable); else assistant.run(); }}>
-              <Bot size={15} aria-hidden="true" focusable="false" />{RS.assistant}{tabTip(RS.assistantTip)}
+              <Bot size={15} aria-hidden="true" focusable="false" /><span className="fo-rb-tablabel">{RS.assistant}</span>{tabTip(RS.assistantTip)}
             </button>
           </span>
         ) : null}

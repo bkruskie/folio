@@ -7,11 +7,14 @@ import type { DocumentsApi } from "../../data/documents.ts";
 import type { ProvenanceApi } from "../../data/provenance.ts";
 import { announce } from "../../components/guide.tsx";
 import { usePaperChrome, usePaperList } from "./paperBridge.ts";
+import { formatDateTime } from "../../i18n/index.ts";
 import { RS } from "./ribbonStrings.ts";
 
 const I = RS.info2;
-const when = (ms: number | null | undefined) => (ms ? new Date(ms).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : null);
-const hours = (ms: number) => { const m = Math.round(ms / 60000); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`; };
+const when = (ms: number | null | undefined) => (ms ? formatDateTime(ms) : null);
+const hours = (ms: number) => { const m = Math.round(ms / 60000); return m < 60 ? RS.info2.minutes(m) : RS.info2.hoursMinutes(Math.floor(m / 60), m % 60); };
+/** A date shown as a value, marked as one. */
+const at = (ms: number | null | undefined) => (ms ? <time dateTime={new Date(ms).toISOString()}>{formatDateTime(ms)}</time> : null);
 
 export interface InfoPageProps {
   project: ProjectSummary;
@@ -49,10 +52,10 @@ export function InfoPage({ project, counts, record, documents, provenance, go, n
       </section>
     );
   };
-  const props: [string, string | null][] = [
+  const props: [string, ReactNode][] = [
     [I.papers, papers ? String(papers.count) : null],
     [I.sources, String(counts.sources)], [I.evidence, String(counts.evidence)], [I.claims, String(counts.claims)],
-    [I.style, style], [I.created, when(project.created_at)], [I.modified, when(project.updated_at)],
+    [I.style, style], [I.created, at(project.created_at)], [I.modified, at(project.updated_at)],
     [I.active, work ? hours(work.active) : null], [I.versions, versions ? String(versions.n) : null],
   ];
   const fp = record?.fingerprint ? record.fingerprint.slice(0, 16) : null;

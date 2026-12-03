@@ -3,4 +3,4 @@
 /**
  * Where the student marked a term as a concept.
  */
-export type ConceptOrigin = { "type": "source", asset_id: string, char_start: number, char_end: number, page: number | null, } | { "type": "paper", document_id: string, segment_id: string, };
+export type ConceptOrigin = { "type": "source", asset_id: string, char_start: number, char_end: number, page: number | null, } | { "type": "paper", document_id: string, segment_id: string, } | { "type": "assistant", session_id: string, message_id: string, } | { "type": "lecture", note: string, } | { "type": "own_idea", note: string | null, };

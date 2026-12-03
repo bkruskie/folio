@@ -10,6 +10,7 @@ import type { FontFamily } from "../../contracts/FontFamily";
 import type { PaperLayout } from "../../contracts/PaperLayout";
 import type { ParagraphStyle } from "../../contracts/ParagraphStyle";
 import type { SectionSetup } from "../../contracts/SectionSetup";
+import { t } from "../../i18n/index.ts";
 
 export type Full<T> = { [K in keyof T]-?: Exclude<T[K], undefined> };
 export type ResolvedStyle = Full<ParagraphStyle>;
@@ -20,11 +21,9 @@ export const PRESETS = presetsJson as unknown as Record<"apa7" | "mla9" | "chica
 export const STYLE_IDS = ["normal", "title", "heading1", "heading2", "heading3", "heading4", "heading5", "heading6",
   "quote", "caption", "abstract", "references", "toc"] as const;
 export type StyleId = (typeof STYLE_IDS)[number];
-export const STYLE_NAMES: Record<StyleId, string> = {
-  normal: "Normal", title: "Title", heading1: "Heading 1", heading2: "Heading 2", heading3: "Heading 3",
-  heading4: "Heading 4", heading5: "Heading 5", heading6: "Heading 6", quote: "Block quote", caption: "Caption",
-  abstract: "Abstract", references: "References", toc: "Contents entries",
-};
+/** The styles' names, in the interface language (read when shown). */
+export const STYLE_NAMES: Record<StyleId, string> = Object.defineProperties({} as Record<StyleId, string>,
+  Object.fromEntries(STYLE_IDS.map((id) => [id, { enumerable: true, get: () => t(`ribbon.styleNames.${id}`) }])));
 
 export const FONTS: { id: FontFamily; name: string; css: string }[] = [
   { id: "times", name: "Times New Roman", css: "\"Times New Roman\", \"Liberation Serif\", Tinos, Times, serif" },

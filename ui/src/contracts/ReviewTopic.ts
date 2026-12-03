@@ -3,4 +3,4 @@
 /**
  * The spec's learning-review questions.
  */
-export type ReviewTopic = "learned" | "concepts" | "conclusions" | "assumptions" | "independent" | "open" | "further_study";
+export type ReviewTopic = "learned" | "concepts" | "conclusions" | "assumptions" | "independent" | "open" | "further_study" | "concepts_used" | "concepts_unused" | "own_links";

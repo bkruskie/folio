@@ -433,7 +433,7 @@ const menu = async (top, item) => {
   if (item === "Styles and presets…") return tool(page, "Change the styles of the whole paper");
   if (item === "Cross-reference…") return tool(page, "Cross-reference…");
   if (item.startsWith("Section break")) return ribbonMenu(page, "Layout", "Breaks", item);
-  if (item === "Table of contents") return ribbonMenu(page, "References", "Table of Contents", "Table of contents");
+  if (item === "Table of contents") return ribbonMenu(page, "References", "Table of contents, figures or tables", "Table of contents");
   throw new Error(`no ribbon place for ${top} › ${item}`);
 };
 const dialog = (title) => page.getByRole("dialog", { name: title });
@@ -509,7 +509,8 @@ if (process.env.STOP === "layout") { await browser.close(); process.exit(0); }
 step("equations");
 // The paper's tools are on the ribbon now (`tool()` from ui.mjs).
 const equation = async (latex, { inline = false, label = "" } = {}) => {
-  await tool(page, "Insert an equation");
+  // Insert › Equation ▾: in the line, or on its own line (numbered).
+  await ribbonMenu(page, "Insert", "Insert an equation", inline ? "Equation in the line…" : "Display equation (numbered)…");
   const eq = page.getByRole("dialog", { name: "Insert equation" });
   if (inline) await eq.getByRole("radio", { name: "In the text" }).check();
   await eq.getByLabel("LaTeX").fill(latex);
@@ -543,7 +544,7 @@ await type("With ");
 eq = await equation("d_0 = 19", { inline: true });
 await eq.getByRole("button", { name: "Insert", exact: true }).click();
 await type(" days in 2021 and 11 in 2024, Equation ");
-await tool(page, "Refer to a numbered equation");
+await ribbonMenu(page, "Insert", "Insert an equation", "Refer to a numbered equation");
 await page.getByRole("group", { name: "Equation to refer to" }).getByRole("button", { name: /eq:decay/ }).click();
 await type(" gives ");
 eq = await equation("r = (11/19)^{1/3} \\approx 0.83", { inline: true });
@@ -1031,6 +1032,7 @@ await page.locator("#fo-map-panel svg").first().waitFor();
 await shot("92-dark-evidence-map");
 await contrast("dark evidence map");
 await page.getByRole("button", { name: "Back to the paper" }).click();
+await sourcesPanel(page);
 await page.getByRole("button", { name: /attribution-chart\.png/ }).click();
 await toSource(page);
 await page.getByRole("article", { name: "Figure" }).waitFor();
@@ -1046,13 +1048,17 @@ await toPaper(page);
 await page.locator(".fo-prose").waitFor();
 // Next steps, ticked from the project: sources, evidence, claims, the draft, the citation check,
 // originality and the first export are all in the record by now.
-await page.locator("[data-tour='next-steps'] .fo-next-all > summary").click();
+// Next steps are on File › Info (ADR-0062).
+await fileInfo(page);
+const nextAll = page.locator("[data-tour='next-steps'] .fo-next-all > summary");
+if (await nextAll.count()) await nextAll.click();
 await page.locator("[data-tour='next-steps']").scrollIntoViewIfNeeded();
 await page.locator("[data-tour='next-steps']").screenshot({ path: `${out}/126-next-steps-from-the-project.png` }); shots.push("126-next-steps-from-the-project");
-// A "Why?" explanation beside a panel header.
-await evidencePanel(page).catch(() => {});
-await page.getByRole("button", { name: "Why? Evidence, not just sources" }).click();
-await page.getByRole("note", { name: "Evidence, not just sources" }).waitFor();
+await page.locator(".fo-backstage").getByRole("button", { name: "Back to the paper" }).click();
+// An ⓘ note beside a panel's title: one or two sentences and the guide.
+await sourcesPanel(page);
+await page.locator("nav.fo-left .fo-infotip-btn").first().click();
+await page.locator("nav.fo-left .fo-infotip-box").first().waitFor();
 await shot("127-why-evidence-explained");
 await contrast("why popover");
 await page.keyboard.press("Escape");
@@ -1086,7 +1092,9 @@ await contrast("high contrast citation check");
 await tool(page, "Citation check");
 await setTheme(page, "dark");
 await page.waitForFunction(() => document.documentElement.dataset.theme === "dark");
+await sourcesPanel(page);
 await page.getByRole("button", { name: /attribution-chart\.png/ }).click();
+await toSource(page);
 await page.getByRole("article", { name: "Figure" }).waitFor();
 await shot("133-high-contrast-dark-glass-screen");
 await contrast("high contrast dark glass screen");
@@ -1098,7 +1106,7 @@ await page.getByRole("dialog", { name: "Accessibility" }).getByRole("button", { 
 await page.keyboard.press("Control+K");
 await page.getByRole("combobox", { name: "Search actions" }).fill("tour");
 await page.keyboard.press("Enter");
-await page.getByRole("dialog", { name: "Projects and sources" }).waitFor();
+await page.getByRole("dialog", { name: "Tools on top" }).waitFor();
 await page.getByRole("button", { name: "Next", exact: true }).click();
 await page.getByRole("button", { name: "Next", exact: true }).click();
 await shot("134-tour-step");

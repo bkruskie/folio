@@ -130,8 +130,16 @@ window.
 
 ## Consequences
 
-- New UI actions are commands. They are drawn on a ribbon tab by id in `ribbonTabs.tsx`. Words
-  for the chrome are in `chrome/ribbonStrings.ts`, ready for the message catalogue.
+- New UI actions are commands. They are drawn on a ribbon tab by id in `ribbonTabs.tsx`. Every
+  word of the chrome is in the message catalogue (ADR-0063) under `ribbon.*` in `src/i18n/en.ts`
+  and `es.ts`; `chrome/ribbonStrings.ts` reads them as getters (`RS.paper.cite`), so the ribbon
+  follows the interface language whenever it is drawn. KeyTip letters stay the same in every
+  language (they are keys, not words). The chrome's CSS uses logical properties, so the ribbon,
+  title row and status bar mirror in a right-to-left language; the page and its ruler keep the
+  paper's own direction.
+- Concepts (from the concepts work) are on Research › Learning: Concept (mark the selected words
+  in one step, `p-concept`), Learning review, Show concepts (the concept layer, a check box),
+  Concepts and Question.
 - `ui/e2e/ribbon.mjs` checks the window against the real core and fails on:
   - any axe finding, a window that scrolls, or a ribbon row that overflows;
   - a ruler more than 1 px off the page (at four zooms, four widths, with panels and the
@@ -139,6 +147,9 @@ window.
   - a blank control, cut-off text, or two tools on one tab with the same icon (every tab at
     1920–500 px);
   - a KeyTip covering a word or icon.
+  - in Spanish and in the right-to-left pseudo-locale: words on any tab or in the title row and
+    status bar that are not from the catalogue, cut-off or blank controls, a title row that
+    overflows (1440 and 900 px), and a window that is not mirrored.
 
   The journeys and scenarios use `ui/e2e/ui.mjs` to reach tools and panels.
 - The project panel is gone except as the library with no project open. Its source list, filters,

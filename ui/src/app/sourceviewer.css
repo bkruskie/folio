@@ -32,7 +32,7 @@
 .fo-marks summary { cursor: pointer; font-weight: 600; font-size: 12px; color: var(--fo-ink-soft); padding: 2px 0; }
 .fo-marks-list { list-style: none; margin: 6px 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .fo-marks-list > li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.fo-mark-item { display: flex; align-items: center; gap: 8px; background: none; border: 0; padding: 3px 4px; border-radius: var(--fo-radius-sm); color: var(--fo-ink); text-align: left; font: 13px/1.4 var(--fo-font-serif); }
+.fo-mark-item { display: flex; align-items: center; gap: 8px; background: none; border: 0; padding: 3px 4px; border-radius: var(--fo-radius-sm); color: var(--fo-ink); text-align: start; font: 13px/1.4 var(--fo-font-serif); }
 .fo-mark-item:hover { background: var(--fo-sunken); }
 .fo-notes { list-style: none; margin: 0 0 0 22px; padding: 0; display: flex; flex-direction: column; gap: 2px; width: 100%; }
 .fo-note { display: flex; gap: 8px; align-items: baseline; font-size: 12px; color: var(--fo-ink-soft); }
@@ -42,7 +42,7 @@
 
 /* Two sources side by side. */
 .fo-compare { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
-.fo-compare > .fo-reader { padding: 16px 12px 32px; border-right: 1px solid var(--fo-line); min-width: 0; }
-.fo-compare > .fo-reader:last-child { border-right: 0; }
+.fo-compare > .fo-reader { padding: 16px 12px 32px; border-inline-end: 1px solid var(--fo-line); min-width: 0; }
+.fo-compare > .fo-reader:last-child { border-inline-end: 0; }
 .fo-compare .fo-page { padding: 28px 26px; }
 @media (max-width: 900px) { .fo-compare { grid-template-columns: 1fr; } }

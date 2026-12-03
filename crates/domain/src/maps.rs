@@ -25,10 +25,10 @@ use rusqlite::Connection;
 use serde_json::Value;
 
 use csm::{
-    Basis, ChangeOrigin, ClaimLinkView, ClaimRelation, ClaimView, EvidenceAuthor, EvidenceKind,
-    EvidenceState, EvidenceView, LinkTarget, MapEdge, MapFlag, MapGraph, MapLane, MapNode, MapNodeKind,
-    MapRelation, MapTimeline, MapTimelineItem, OriginCount, SegmentChange, SourceView, TimestampMs,
-    WritingOrigin,
+    Basis, ChangeOrigin, ClaimLinkView, ClaimRelation, ClaimView, EdgeAuthor, EvidenceAuthor, EvidenceKind,
+    EvidenceState, EvidenceView, LinkTarget, MapEdge, MapFlag, MapGraph, MapLane, MapLinkKind, MapNode,
+    MapNodeKind, MapRelation, MapTimeline, MapTimelineItem, OriginCount, SegmentChange, SourceView,
+    TimestampMs, WritingOrigin,
 };
 
 /// Writing changes kept on the timeline by default (the newest).
@@ -348,6 +348,13 @@ fn claim_edges(claims: &[ClaimView], keep: impl Fn(bool, &str) -> bool) -> Vec<M
                 count: 1,
                 via: None,
                 unanswered,
+                drawn_by: Some(match (l.suggested_by.is_some(), l.state) {
+                    (false, _) => EdgeAuthor::Student,
+                    (true, EvidenceState::Accepted) => EdgeAuthor::AssistantAccepted,
+                    (true, _) => EdgeAuthor::Assistant,
+                }),
+                link_kind: Some(MapLinkKind::Claim),
+                concept_relation: None,
             });
         }
     }
@@ -459,6 +466,9 @@ pub fn evidence_map(conn: &Connection) -> rusqlite::Result<MapGraph> {
                 count: 1,
                 via: None,
                 unanswered: false,
+                drawn_by: (basis == Basis::Observed).then_some(EdgeAuthor::Folio),
+                link_kind: None,
+                concept_relation: None,
             });
             if !keys.contains(&k) {
                 keys.push(k);
@@ -718,6 +728,9 @@ pub fn source_map(conn: &Connection) -> rusqlite::Result<MapGraph> {
                 count: 1,
                 via: None,
                 unanswered: false,
+                drawn_by: Some(EdgeAuthor::Folio),
+                link_kind: None,
+                concept_relation: None,
             });
             nodes.push(n);
             for (k, (count, via)) in reached {
@@ -734,6 +747,9 @@ pub fn source_map(conn: &Connection) -> rusqlite::Result<MapGraph> {
                     count,
                     via: Some(VIA[via].into()),
                     unanswered: false,
+                    drawn_by: Some(EdgeAuthor::Folio),
+                    link_kind: None,
+                    concept_relation: None,
                 });
             }
         }

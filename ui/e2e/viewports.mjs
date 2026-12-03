@@ -15,6 +15,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { sourcesPanel, closeSources, ribbonMenu } from "./ui.mjs";
 import { Bridge, UI, sleep } from "./scenarios/lib.mjs";
 
 const out = process.argv[2] || "/tmp/folio-viewports";
@@ -36,85 +37,70 @@ await page.addInitScript(() => { try { localStorage.setItem("folio.guide.v1", JS
 page.on("pageerror", (e) => console.error("page error:", e.message));
 await page.goto(b.url);
 
-// --- one project with sources, evidence, a claim and a paper -----------------------------------
-await page.getByLabel("New project").fill("Who Decides? Responsibility in Autonomous Cyber Defense");
+// --- one project with sources and a paper ---------------------------------------------------------
+const projectName = "Who Decides? Responsibility in Autonomous Cyber Defense";
+await page.getByLabel("New project").fill(projectName);
 await page.getByRole("button", { name: "Create" }).click();
-await page.getByText("No sources yet").waitFor();
+await page.locator(".fo-ribbon").waitFor();
 await b.call("journey_import", { names: ["lindqvist-2024.pdf", "attribution-chart.png", "field-notes.md", "okafor-2025-oversight.docx", "review-of-thresholds.html", "reading-list.bib"] });
-await page.waitForFunction(() => document.querySelectorAll(".fo-nav").length >= 6 && !document.body.innerText.includes("Reading…"), null, { timeout: 120000 });
-await page.getByRole("tablist", { name: "Workspace" }).getByRole("tab", { name: "Paper" }).click();
-await page.getByRole("button", { name: "Start a paper" }).click();
+await sourcesPanel(page);
+await page.waitForFunction(() => document.querySelectorAll(".fo-source-item").length >= 6 && !document.body.innerText.includes("Reading…"), null, { timeout: 120000 });
+await closeSources(page);
+if (!(await page.locator(".fo-prose").count())) await page.getByRole("button", { name: "Start a paper" }).click();
 await page.locator(".fo-prose").click();
 await page.keyboard.type("Autonomous cyber defense seems to take the human out of the decision: a defensive system acts within milliseconds, faster than any review. The engineer who sets the threshold has made the decision.");
 await page.locator("[data-save='saved']").waitFor({ timeout: 15000 });
-const projectName = "Who Decides? Responsibility in Autonomous Cyber Defense";
+// Back to the paper alone: the window reopens the project with no view or panel open.
 const reopen = async () => {
   await page.reload();
   // The window may reopen the last project by itself: wait until it has settled either way.
-  await page.waitForFunction(() => document.querySelectorAll(".fo-nav").length >= 6 || document.querySelector(".fo-list[aria-label=Projects] .fo-nav"), null, { timeout: 30000 });
+  await page.waitForSelector(".fo-ribbon, .fo-list[aria-label=Projects] .fo-nav", { timeout: 30000 });
   await sleep(1500);
-  if (!(await page.getByRole("button", { name: "All projects" }).count())) {
-    await page.locator(".fo-list[aria-label=Projects] .fo-nav").first().click();
-  }
-  await page.waitForFunction(() => document.querySelectorAll(".fo-nav").length >= 6, null, { timeout: 30000 });
+  if (!(await page.locator(".fo-ribbon").count())) await page.locator(".fo-list[aria-label=Projects] .fo-nav").first().click();
+  await page.locator(".fo-prose").waitFor({ timeout: 30000 });
 };
 
-// --- the screens ---------------------------------------------------------------------------------
-const left = () => page.getByRole("navigation", { name: "Project" });
-const tool = async (name) => {
-  const t = left().getByRole("button", { name, exact: true });
-  if ((await t.getAttribute("aria-pressed")) !== "true") await t.click();
+// --- the screens (tools by their ribbon ids, ADR-0062) ---------------------------------------------
+const byId = async (tab, id) => {
+  await page.locator(`#fo-rb-tab-${tab}`).click();
+  await page.locator(`.fo-rb-btn[data-id="${id}"]`).first().click();
 };
-const home = async () => {
-  await page.keyboard.press("Escape");
-  for (const name of ["Project insights", "Maps", "Citation check", "Originality"]) {
-    const t = left().getByRole("button", { name, exact: true });
-    if ((await t.getAttribute("aria-pressed").catch(() => null)) === "true") await t.click();
-  }
-};
-const rightTab = (name) => page.getByRole("tablist", { name: "Right panel" }).getByRole("tab", { name }).click();
+const home = reopen;
 const SCREENS = {
   source: async () => {
     await home();
-    await rightTab("Evidence");
-    await page.getByRole("tablist", { name: "Workspace" }).getByRole("tab", { name: "Source" }).click();
-    await left().getByRole("button", { name: /lindqvist-2024\.pdf/ }).click();
+    await sourcesPanel(page);
+    await page.locator("nav.fo-left").getByRole("button", { name: /lindqvist-2024\.pdf/ }).first().click();
     await page.locator(".fo-page").first().waitFor();
   },
   "source-details": async () => {
-    await home();
-    await page.getByRole("button", { name: "Source details", description: "lindqvist-2024.pdf" }).click();
+    await SCREENS.source();
+    await byId("research", "source-details");
     await page.getByRole("region", { name: "Source details" }).waitFor();
   },
-  paper: async () => {
-    await home();
-    await page.getByRole("tablist", { name: "Workspace" }).getByRole("tab", { name: "Paper" }).click();
-    await page.locator(".fo-prose").waitFor();
-  },
+  paper: async () => { await home(); },
   reference: async () => {
     await home();
-    await rightTab("Reference");
-    const q = page.getByLabel("Look up", { exact: true }).first();
+    await byId("research", "reference");
+    const q = page.locator(".fo-right").getByRole("searchbox", { name: "Look up", exact: true }).or(page.locator(".fo-right").getByRole("textbox", { name: "Look up", exact: true })).first();
     await q.fill("contest");
     await page.getByRole("button", { name: "Look up" }).click();
     await page.getByRole("region", { name: /Dictionary and thesaurus/ }).waitFor({ timeout: 15000 }).catch(() => {});
   },
   packs: async () => {
-    await rightTab("Reference");
     await page.getByRole("button", { name: /^Packs/ }).click();
     await page.getByRole("dialog", { name: "Reference packs" }).waitFor();
   },
-  assistant: async () => {
-    await home();
-    await rightTab("Assistant");
-  },
-  maps: async () => { await home(); await tool("Maps"); await page.getByRole("tab", { name: "Source map" }).click(); },
-  "citation-check": async () => { await home(); await tool("Citation check"); },
-  originality: async () => { await home(); await tool("Originality"); },
-  insights: async () => { await home(); await tool("Project insights"); },
+  assistant: async () => { await home(); await page.locator(".fo-rb-assistant").click(); await page.locator(".fo-right").waitFor(); },
+  maps: async () => { await home(); await ribbonMenu(page, "Research", "Maps", "Source map"); },
+  "citation-check": async () => { await home(); await byId("references", "cite"); },
+  originality: async () => { await home(); await byId("review", "originality"); },
+  insights: async () => { await home(); await byId("research", "insights"); },
   "project-details": async () => {
     await home();
-    await left().getByRole("button", { name: "Project details" }).click();
+    await page.locator(".fo-rb-file").click();
+    await page.locator("#fo-bs-tab-info").click();
+    await page.locator("#fo-bs-panel").getByRole("region", { name: "Project details" }).getByRole("button").first().click();
     await page.getByRole("dialog").first().waitFor();
   },
   palette: async () => { await home(); await page.keyboard.press("Control+k"); await page.getByRole("dialog").first().waitFor(); },
@@ -130,7 +116,7 @@ const check = async (label) => {
     const overX = document.scrollingElement.scrollWidth - innerWidth;
     if (overX > 1) found.push(`the window scrolls sideways by ${overX}px`);
     // A panel should never need sideways scrolling (only wide things inside it may scroll).
-    for (const sel of [".fo-left", ".fo-center", ".fo-right", ".fo-toolbar", ".fo-paper-main"]) {
+    for (const sel of [".fo-left", ".fo-center", ".fo-right", ".fo-toolbar", ".fo-paper-main", ".fo-head > .fo-top", ".fo-rb-row"]) {
       for (const el of document.querySelectorAll(sel)) {
         if (el.checkVisibility && !el.checkVisibility()) continue;
         const wide = el.scrollWidth - el.clientWidth;

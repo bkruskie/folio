@@ -121,7 +121,7 @@ export function Backstage(p: BackstageProps) {
           <div className="fo-bs-actions">
             {p.project ? act(F.newPaper, F.newPaperWhy, p.onNewPaper, FilePlus2) : null}
             {act(F.newProject, F.newProjectWhy, p.onNewProject, FolderPlus)}
-            {p.project ? act("Import files…", undefined, p.onImport, FileUp) : null}
+            {p.project ? act(RS.rb.importFilesMenu, undefined, p.onImport, FileUp) : null}
             {papers && !papers.readOnly && papers.count ? act(F.archivePaper, F.archiveWhy, papers.archive, Archive) : null}
           </div>
           {papers?.archived.length ? <>
@@ -141,7 +141,7 @@ export function Backstage(p: BackstageProps) {
             ))}
           </ul>
           <div className="fo-bs-actions">
-            {act("Review a .folio file (read-only)…", undefined, p.onReviewFile, FolderOpen)}
+            {act(RS.rb.reviewFile, undefined, p.onReviewFile, FolderOpen)}
             {p.project ? act(F.allProjects, undefined, p.onAllProjects, FolderOpen) : null}
           </div>
         </> : null}

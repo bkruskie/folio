@@ -68,7 +68,7 @@
 /* Links: the size of the text around them, underlined, accent. */
 .fo-link {
   display: inline; background: none; border: 0; padding: 0; color: var(--fo-accent); font: inherit; font-size: inherit;
-  text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; text-align: left; cursor: pointer;
+  text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; text-align: start; cursor: pointer;
 }
 .fo-link:hover:not(:disabled) { text-decoration-thickness: 2px; }
 .fo-link:disabled { color: var(--fo-muted); text-decoration: none; cursor: not-allowed; }

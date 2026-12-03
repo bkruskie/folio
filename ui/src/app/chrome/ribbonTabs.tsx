@@ -38,10 +38,10 @@ export function ribbonTabs({ paper, research }: { paper: PaperChrome | null; res
       { id: "pages", label: G.pages, icon: PanelTop, items: [{ cmd: "p-titlepage", short: P.titlePageShort, big: true }, { cmd: "p-blankpage", short: P.blankPage, row: true }, { cmd: "p-pagebreak", short: P.pageBreak, row: true }] },
       { id: "tables", label: G.tables, icon: Table2, items: [{ custom: "table", label: G.tables, edits: true, big: true, render: () => <TableTool /> }] },
       { id: "illustrations", label: G.illustrations, icon: ImageIcon, items: [{ cmd: "p-figure", short: P.figureShort, big: true }] },
-      { id: "links", label: G.links, icon: Link, items: [{ cmd: "p-link", short: P.linkShort, big: true }, { cmd: "p-bookmark", short: "Bookmark", row: true }, { cmd: "p-xref", short: P.xrefShort, row: true }] },
+      { id: "links", label: G.links, icon: Link, items: [{ cmd: "p-link", short: P.linkShort, big: true }, { cmd: "p-bookmark", short: RS.rb.bookmark, row: true }, { cmd: "p-xref", short: P.xrefShort, row: true }] },
       { id: "comments", label: G.comments, icon: MessageSquare, items: [{ cmd: "p-comment", short: P.commentShort, big: true }] },
       { id: "headers", label: G.headers, icon: PanelTop, items: [{ cmd: "p-headers", short: P.header, row: true }, { cmd: "p-footer", short: P.footer, row: true }, { cmd: "p-pagenum", short: P.pageNumber, row: true }] },
-      { id: "text", label: G.text, icon: Bookmark, items: [{ cmd: "p-footnote", short: P.footnoteShort, row: true }, { cmd: "p-date", short: P.dateShort, row: true }, { cmd: "p-hr", short: "Line", row: true }, { cmd: "p-code", short: P.codeShort, row: true }, { cmd: "p-lean", short: P.leanShort, row: true }] },
+      { id: "text", label: G.text, icon: Bookmark, items: [{ cmd: "p-footnote", short: P.footnoteShort, row: true }, { cmd: "p-date", short: P.dateShort, row: true }, { cmd: "p-hr", short: RS.rb.line, row: true }, { cmd: "p-code", short: P.codeShort, row: true }, { cmd: "p-lean", short: P.leanShort, row: true }] },
       { id: "symbols", label: G.symbols, icon: Omega, items: [menus.equation!, menus.symbol!] },
       { id: "cite", label: G.citations, icon: Quote, items: [{ cmd: "p-cite", short: P.citeShort, big: true }] },
     ] },
@@ -55,37 +55,38 @@ export function ribbonTabs({ paper, research }: { paper: PaperChrome | null; res
       { id: "footnotes", label: G.footnotes, icon: Bookmark, items: [{ cmd: "p-footnote", short: P.insertFootnote, big: true }, { cmd: "p-next-footnote", short: P.nextFootnote, row: true }] },
       { id: "citations", label: G.citationsBib, icon: Quote, items: [{ cmd: "p-cite", short: P.insertCitation, big: true }, { cmd: "sources-panel", short: P.manageSources, row: true },
         { ...menus.citeStyle!, big: false }, { cmd: "bibliography", short: P.bibliography, row: true }] },
-      { id: "check", label: G.check, icon: BookOpen, items: [{ cmd: "cite", short: "Citation check", big: true }] },
+      { id: "check", label: G.check, icon: BookOpen, items: [{ cmd: "cite", short: RS.rb.citationCheck, big: true }] },
       { id: "captions", label: G.captions, icon: ImageIcon, items: [{ cmd: "p-toc-figures", short: P.tableOfFigures, big: true }, { cmd: "p-toc-tables", short: P.listOfTables, row: true }, { cmd: "p-xref", short: P.xrefShort, row: true }] },
     ] },
     { id: "research", label: T.research.label, tip: T.research.tip, groups: [
-      { id: "sources", label: G.sources, icon: Library, items: [{ cmd: "source-manager", short: "Sources", big: true }, research.importMenu!,
-        { cmd: "source-details", short: "Source details", row: true }, { cmd: "source", short: "Read source", row: true }, { cmd: "cite-source", short: "Cite this source", row: true }] },
-      { id: "evidence", label: G.evidence, icon: Highlighter, items: [{ cmd: "evidence", short: "Evidence", big: true }, { cmd: "add-claim", short: "Claims", big: true }] },
-      { id: "maps", label: G.maps, icon: Network, items: [research.mapsMenu!, { cmd: "insights", short: "Insights", row: true }] },
-      { id: "learning", label: G.learning, icon: GraduationCap, items: [{ cmd: "learning-review", short: "Learning review", big: true }, { cmd: "learning", short: "Concepts", row: true }, { cmd: "mark-concept", short: "Mark concept", row: true }, { cmd: "add-question", short: "Questions", row: true }] },
-      { id: "lookup", label: G.lookup, icon: BookA, items: [{ cmd: "reference", short: "Reference", big: true }, { cmd: "p-synonyms", short: "Synonyms", row: true }] },
+      { id: "sources", label: G.sources, icon: Library, items: [{ cmd: "source-manager", short: RS.rb.sources, big: true }, research.importMenu!,
+        { cmd: "source-details", short: RS.rb.sourceDetails, row: true }, { cmd: "source", short: RS.rb.readSource, row: true }, { cmd: "cite-source", short: RS.rb.citeSource, row: true }] },
+      { id: "evidence", label: G.evidence, icon: Highlighter, items: [{ cmd: "evidence", short: RS.rb.evidence, big: true }, { cmd: "add-claim", short: RS.rb.claims, big: true }] },
+      { id: "maps", label: G.maps, icon: Network, items: [research.mapsMenu!, { cmd: "insights", short: RS.rb.insights, row: true }] },
+      { id: "learning", label: G.learning, icon: GraduationCap, items: [{ cmd: "p-concept", short: RS.rb.concept, big: true }, { cmd: "learning-review", short: RS.rb.learningReview, big: true },
+        { cmd: "concept-layer", short: RS.rb.showConcepts, check: true }, { cmd: "learning", short: RS.rb.concepts, row: true }, { cmd: "add-question", short: RS.rb.question, row: true }] },
+      { id: "lookup", label: G.lookup, icon: BookA, items: [{ cmd: "reference", short: RS.rb.reference, big: true }, { cmd: "p-synonyms", short: RS.rb.synonyms, row: true }] },
     ] },
     { id: "review", label: T.review.label, tip: T.review.tip, groups: [
       { id: "proofing", label: G.proofing, icon: SpellCheck, launcher: { cmd: "p-writing-settings", label: RS.launcher.proofing },
-        items: [{ cmd: "p-writing", short: P.writingShort, big: true }, { cmd: "p-synonyms", short: "Thesaurus", row: true }, { cmd: "p-wordcount", short: "Word count", row: true }] },
+        items: [{ cmd: "p-writing", short: P.writingShort, big: true }, { cmd: "p-synonyms", short: RS.rb.thesaurus, row: true }, { cmd: "p-wordcount", short: RS.rb.wordCount, row: true }] },
       { id: "language", label: G.language, icon: Languages, items: research.languageMenu ? [research.languageMenu] : [] },
-      { id: "comments", label: G.comments, icon: MessageSquare, items: [{ cmd: "p-comment", short: "New Comment", big: true }, { cmd: "p-comments", short: "Show comments", row: true }] },
-      { id: "tracking", label: G.tracking, icon: History, items: [{ cmd: "p-history", short: "Passage History", big: true }, { cmd: "p-versions", short: P.versions, big: true }, { cmd: "p-compare", short: P.compareShort, row: true }] },
-      { id: "integrity", label: G.integrity, icon: ShieldCheck, items: [{ cmd: "originality", short: "Originality", big: true }, { cmd: "checkpoint", short: "Checkpoint", big: true },
-        { cmd: "provenance-report", short: "Provenance report", row: true }, { cmd: "ai-statement", short: "AI usage statement", row: true }] },
-      { id: "group", label: G.group, icon: Users, items: [{ cmd: "group", short: "Group", big: true }, { cmd: "pass-on", short: "Pass to member", row: true }, { cmd: "receive", short: "Receive", row: true }] },
+      { id: "comments", label: G.comments, icon: MessageSquare, items: [{ cmd: "p-comment", short: RS.rb.newComment, big: true }, { cmd: "p-comments", short: RS.rb.showComments, row: true }] },
+      { id: "tracking", label: G.tracking, icon: History, items: [{ cmd: "p-history", short: RS.rb.passageHistory, big: true }, { cmd: "p-versions", short: P.versions, big: true }, { cmd: "p-compare", short: P.compareShort, row: true }] },
+      { id: "integrity", label: G.integrity, icon: ShieldCheck, items: [{ cmd: "originality", short: RS.rb.originality, big: true }, { cmd: "checkpoint", short: RS.rb.checkpoint, big: true },
+        { cmd: "provenance-report", short: RS.rb.provenance, row: true }, { cmd: "ai-statement", short: RS.rb.aiStatement, row: true }] },
+      { id: "group", label: G.group, icon: Users, items: [{ cmd: "group", short: RS.rb.group, big: true }, { cmd: "pass-on", short: RS.rb.passOn, row: true }, { cmd: "receive", short: RS.rb.receive, row: true }] },
     ] },
     // As Word's View tab: how you look at the paper, nothing else (settings are in File › Options).
     { id: "view", label: T.view.label, tip: T.view.tip, groups: [
-      { id: "views", label: G.views, icon: Eye, items: [{ cmd: "p-print", short: "Print Layout", big: true }, { cmd: "p-web", short: "Web Layout", big: true }, { cmd: "outline", short: "Outline", row: true }] },
-      { id: "immersive", label: G.immersive, icon: Maximize2, items: [{ cmd: "writing", short: "Focus", big: true }] },
-      { id: "show", label: G.show, icon: SquareCheck, items: [{ cmd: "p-ruler", short: P.ruler, check: true }, { cmd: "outline", short: "Navigation pane", check: true }] },
-      { id: "zoom", label: G.zoom, icon: ZoomIn, items: [{ cmd: "zoom", short: "Zoom", big: true }, { cmd: "p-zoom-100", short: P.zoom100Short, big: true }, { cmd: "p-zoom-page", short: "One page", row: true }, { cmd: "p-zoom-width", short: "Page width", row: true }] },
-      { id: "window", label: G.window, icon: Columns2, items: [{ cmd: "split", short: "Split", big: true }, { cmd: "sources-panel", short: "Sources panel", row: true }, { cmd: "right", short: "Side panel", row: true }] },
+      { id: "views", label: G.views, icon: Eye, items: [{ cmd: "p-print", short: RS.rb.printLayout, big: true }, { cmd: "p-web", short: RS.rb.webLayout, big: true }, { cmd: "outline", short: RS.rb.outline, row: true }] },
+      { id: "immersive", label: G.immersive, icon: Maximize2, items: [{ cmd: "writing", short: RS.rb.focus, big: true }] },
+      { id: "show", label: G.show, icon: SquareCheck, items: [{ cmd: "p-ruler", short: P.ruler, check: true }, { cmd: "outline", short: RS.rb.navPane, check: true }] },
+      { id: "zoom", label: G.zoom, icon: ZoomIn, items: [{ cmd: "zoom", short: RS.rb.zoom, big: true }, { cmd: "p-zoom-100", short: P.zoom100Short, big: true }, { cmd: "p-zoom-page", short: RS.rb.onePage, row: true }, { cmd: "p-zoom-width", short: RS.rb.pageWidth, row: true }] },
+      { id: "window", label: G.window, icon: Columns2, items: [{ cmd: "split", short: RS.rb.split, big: true }, { cmd: "sources-panel", short: RS.rb.sourcesPanel, row: true }, { cmd: "right", short: RS.rb.sidePanel, row: true }] },
     ] },
     { id: "help", label: T.help.label, tip: T.help.tip, groups: [
-      { id: "help", label: G.help, icon: HelpCircle, items: [{ cmd: "guide", short: "Guide", big: true }, { cmd: "palette", short: "Actions", big: true }, { cmd: "keys", short: "Shortcuts", big: true }, { cmd: "tour", short: "Tour", big: true }, { cmd: "keytips-list", short: "KeyTips", big: true }] },
+      { id: "help", label: G.help, icon: HelpCircle, items: [{ cmd: "guide", short: RS.rb.guide, big: true }, { cmd: "palette", short: RS.rb.actions, big: true }, { cmd: "keys", short: RS.rb.shortcuts, big: true }, { cmd: "tour", short: RS.rb.tour, big: true }, { cmd: "keytips-list", short: RS.rb.keytips, big: true }] },
     ] },
   ];
   return tabs;
@@ -96,12 +97,12 @@ function insertMenus(p: PaperChrome | null): Record<string, RibbonItem> {
   const why = p ? (p.readOnly ? P.readOnly : undefined) : P.notOpen;
   const ins = (ch: string) => { p?.editor.chain().focus().insertContent(ch).run(); };
   const formulas: [string, string, typeof Radical][] = [
-    ["Quadratic formula", "x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}", Radical],
-    ["Pythagorean theorem", "a^2 + b^2 = c^2", Triangle],
-    ["Sum", "\\sum_{i=1}^{n} x_i", SigmaIcon],
-    ["Mean", "\\bar{x} = \\frac{1}{n} \\sum_{i=1}^{n} x_i", Divide],
-    ["Integral", "\\int_{a}^{b} f(x)\\,dx", InfinityIcon],
-    ["Exponential growth", "N(t) = N_0 e^{rt}", Superscript],
+    [RS.eqn.quadratic, "x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}", Radical],
+    [RS.eqn.pythagoras, "a^2 + b^2 = c^2", Triangle],
+    [RS.eqn.sum, "\\sum_{i=1}^{n} x_i", SigmaIcon],
+    [RS.eqn.mean, "\\bar{x} = \\frac{1}{n} \\sum_{i=1}^{n} x_i", Divide],
+    [RS.eqn.integral, "\\int_{a}^{b} f(x)\\,dx", InfinityIcon],
+    [RS.eqn.growth, "N(t) = N_0 e^{rt}", Superscript],
   ];
   const common = "§¶†…–—°±×÷≈≠≤≥→αβπΣ€£".split("");
   return {
@@ -112,18 +113,18 @@ function insertMenus(p: PaperChrome | null): Record<string, RibbonItem> {
       { sep: true, label: "", run: () => {} },
       ...formulas.map(([l, latex, icon]) => ({ label: l, icon, run: () => p?.act.formula(latex) })),
     ] },
-    symbol: { menu: "symbol", label: P.symbolLong, short: "Symbol", icon: Omega, big: true, edits: true, unavailable: why, entries: () => [
-      ...common.filter((ch) => SYMBOLS.includes(ch)).map((ch) => ({ label: `${ch}  ${SYMBOL_NAMES[ch] ?? ""}`.trim(), run: () => ins(ch) })),
+    symbol: { menu: "symbol", label: P.symbolLong, short: RS.rb.symbol, icon: Omega, big: true, edits: true, unavailable: why, entries: () => [
+      ...common.filter((ch) => SYMBOLS.includes(ch)).map((ch) => ({ label: `${ch}  ${SYMBOL_NAMES()[ch] ?? ""}`.trim(), run: () => ins(ch) })),
       { sep: true, label: "", run: () => {} },
       { label: P.moreSymbols, icon: Omega, run: () => p?.act.dialog("symbol") },
     ] },
   };
 }
-const SYMBOL_NAMES: Record<string, string> = {
-  "§": "section", "¶": "paragraph", "†": "dagger", "…": "ellipsis", "–": "en dash", "—": "em dash", "°": "degree", "±": "plus or minus", "×": "times",
-  "÷": "divided by", "≈": "approximately", "≠": "not equal", "≤": "less or equal", "≥": "greater or equal", "→": "arrow", "α": "alpha", "β": "beta",
-  "π": "pi", "Σ": "sigma", "€": "euro", "£": "pound",
-};
+const SYMBOL_NAMES = (): Record<string, string> => ({
+  "§": RS.sym.section, "¶": RS.sym.paragraph, "†": RS.sym.dagger, "…": RS.sym.ellipsis, "–": RS.sym.endash, "—": RS.sym.emdash, "°": RS.sym.degree, "±": RS.sym.pm, "×": RS.sym.times,
+  "÷": RS.sym.divided, "≈": RS.sym.approx, "≠": RS.sym.ne, "≤": RS.sym.le, "≥": RS.sym.ge, "→": RS.sym.arrow, "α": RS.sym.alpha, "β": RS.sym.beta,
+  "π": RS.sym.pi, "Σ": RS.sym.sigma, "€": RS.sym.euro, "£": RS.sym.pound,
+});
 
 /** References › Table of contents ▾ (the lists Folio builds and keeps up to date) and Add text ▾
  *  (the heading level of the current paragraph, which is what the contents list reads). */
@@ -133,7 +134,7 @@ function referenceMenus(p: PaperChrome | null): Record<string, RibbonItem> {
   const level = (l: 0 | 1 | 2 | 3) => { if (!ed) return; const c = ed.chain().focus(); if (l === 0) c.setParagraph().run(); else c.setHeading({ level: l }).run(); };
   const cur = ed ? (ed.isActive("heading") ? Number(ed.getAttributes("heading").level) : 0) : -1;
   return {
-    toc: { menu: "toc", label: P.tocLong, short: "Table of Contents", icon: ListTree, big: true, edits: true, unavailable: why, entries: () => [
+    toc: { menu: "toc", label: P.tocLong, short: RS.rb.toc, icon: ListTree, big: true, edits: true, unavailable: why, entries: () => [
       { label: P.toc, icon: ListTree, run: () => { if (ed) insertBlockAtCaret(ed, "tableOfContents", { kind: "contents", levels: 3, title: null }); } },
       { label: P.lof, icon: ImageIcon, run: () => { if (ed) insertBlockAtCaret(ed, "tableOfContents", { kind: "figures", levels: 3, title: null }); } },
       { label: P.lot, icon: Table2, run: () => { if (ed) insertBlockAtCaret(ed, "tableOfContents", { kind: "tables", levels: 3, title: null }); } },
@@ -142,9 +143,9 @@ function referenceMenus(p: PaperChrome | null): Record<string, RibbonItem> {
     ] },
     addText: { menu: "addText", label: P.addTextLong, short: P.addText, icon: Heading, edits: true, unavailable: why, entries: () => [
       { label: P.notInContents, icon: Pilcrow, checked: cur === 0, run: () => level(0) },
-      { label: "Level 1", icon: Heading1, checked: cur === 1, run: () => level(1) },
-      { label: "Level 2", icon: Heading2, checked: cur === 2, run: () => level(2) },
-      { label: "Level 3", icon: Heading3, checked: cur === 3, run: () => level(3) },
+      { label: RS.rb.level(1), icon: Heading1, checked: cur === 1, run: () => level(1) },
+      { label: RS.rb.level(2), icon: Heading2, checked: cur === 2, run: () => level(2) },
+      { label: RS.rb.level(3), icon: Heading3, checked: cur === 3, run: () => level(3) },
     ] },
   };
 }

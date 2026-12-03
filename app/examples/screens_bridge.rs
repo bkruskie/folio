@@ -239,6 +239,7 @@ fn invoke(cmd: &str, args: &Value, root: &Path) -> Result<Value, Value> {
             let id = args["documentId"].as_str().unwrap_or("").to_string();
             // "instructor": the instructor report, one PDF (as the app's dialog).
             let instructor = args["format"].as_str() == Some("instructor");
+            let lang = csm::ReportLang::from_tag(args["lang"].as_str().unwrap_or("en"));
             let fmt = if instructor {
                 export::Format::Pdf
             } else {
@@ -246,7 +247,7 @@ fn invoke(cmd: &str, args: &Value, root: &Path) -> Result<Value, Value> {
                     .ok_or_else(|| json!("Folio cannot export to that format."))?
             };
             let (name, _) = if instructor {
-                host.export_instructor_report(&id)
+                host.export_instructor_report_in(&id, lang)
             } else {
                 host.export_document(&id, fmt)
             }
@@ -271,7 +272,7 @@ fn invoke(cmd: &str, args: &Value, root: &Path) -> Result<Value, Value> {
             let file_name = format!("{}.{}", safe.trim(), fmt.extension());
             let path = dir.join(&file_name);
             let written = if instructor {
-                host.export_instructor_report_to(&id, &path)
+                host.export_instructor_report_to_in(&id, &path, lang)
             } else {
                 host.export_document_to(&id, fmt, &path)
             };

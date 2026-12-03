@@ -9,7 +9,7 @@ export function KeyPathsDialog({ open, onClose, paths }: { open: boolean; onClos
       <div className="fo-keypaths">
         {paths.map((t) => (
           <table key={t.tab} aria-label={t.tab}>
-            <caption>{t.tab} <kbd>Alt, {t.tip}</kbd></caption>
+            <caption>{t.tab} <kbd>{`Alt, ${t.tip}`}</kbd></caption>
             <tbody>{t.tools.map((x, i) => <tr key={i}><th scope="row">{x.label}</th><td><kbd>{x.path}</kbd></td></tr>)}</tbody>
           </table>
         ))}

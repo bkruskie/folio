@@ -51,7 +51,7 @@ export function TitleRow({ project, onRename, review, record, commands, onPalett
               onBlur={(e) => { setRenaming(false); const v = e.currentTarget.value.trim(); if (v && v !== project.name) onRename(v); }}
               onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") { e.preventDefault(); setRenaming(false); } }} />
           ) : (
-            <button type="button" className="fo-title-name fo-top-project" title={project.name} disabled={!onRename || review}
+            <button type="button" className="fo-title-name fo-top-project" dir="auto" title={project.name} disabled={!onRename || review}
               aria-label={`${RS.title.project}: ${project.name}${onRename && !review ? `. ${RS.title.renameProject}` : ""}`}
               onClick={() => setRenaming(true)}>{project.name}</button>
           )}
@@ -61,14 +61,14 @@ export function TitleRow({ project, onRename, review, record, commands, onPalett
               onBlur={(e) => { setRenamingPaper(false); const v = e.currentTarget.value.trim(); if (v && v !== paper.name) papers.rename(v); }}
               onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") { e.preventDefault(); setRenamingPaper(false); } }} />
           ) : paper ? (
-            <button type="button" className="fo-title-name fo-title-paper" title={paper.name} disabled={!papers || papers.readOnly}
+            <button type="button" className="fo-title-name fo-title-paper" dir="auto" title={paper.name} disabled={!papers || papers.readOnly}
               aria-label={`${RS.title.paperName}: ${paper.name}${papers && !papers.readOnly ? `. ${RS.title.renamePaper}` : ""}`}
               onClick={() => setRenamingPaper(true)}>{paper.name}</button>
           ) : null}
           {paper && papers ? <PaperSwitcher papers={papers} /> : null}
           {review ? <span className="fo-tag" data-tone="info"><Eye size={12} aria-hidden="true" focusable="false" />{RS.title.reviewing}</span> : null}
         </span>
-      ) : <span className="fo-muted fo-tagline">Research. Reason. Record.</span>}
+      ) : <span className="fo-muted fo-tagline">{RS.rb.tagline}</span>}
       <span className="fo-grow" />
       <span data-tour="palette">
         <button type="button" className="fo-title-search" aria-label={RS.searchActions} onClick={onPalette} aria-keyshortcuts="Control+K" data-tip={`${RS.searchActions} (${keyLabel("Mod+K")})`}>
@@ -82,7 +82,7 @@ export function TitleRow({ project, onRename, review, record, commands, onPalett
           {record.broken_at == null ? <ShieldCheck size={16} aria-hidden="true" focusable="false" /> : <ShieldAlert size={16} aria-hidden="true" focusable="false" />}
         </button>
       ) : null}
-      <span data-tour="a11y"><IconButton icon={Accessibility} label="Accessibility settings" shortcut={keyLabel("Mod+,")} onClick={onA11y} /></span>
+      <span data-tour="a11y"><IconButton icon={Accessibility} label={RS.rb.a11y} shortcut={keyLabel("Mod+,")} onClick={onA11y} /></span>
       {end}
       {project && !review ? cmd("pass-on", RS.title.pass) : null}
       {project ? cmd("export", RS.title.export, true) : null}

@@ -5,18 +5,19 @@ import { Maximize2, Minimize2 } from "lucide-react";
 import {
   PANEL_LIMITS, layoutSnapshot, setCollapsed, setPanelWidth, setWriting, subscribeLayout, type Side,
 } from "./layout.ts";
+import { t, useT } from "../i18n/index.ts";
 import "./layout.css";
 
 export function useLayout() {
   return useSyncExternalStore(subscribeLayout, layoutSnapshot, layoutSnapshot);
 }
 
-const NAME: Record<Side, string> = { left: "project panel", right: "side panel" };
 const STEP = 16;
 
 /** Sits between a side panel and the page: a button to hide or show the panel, and a separator
  *  that resizes it by dragging or with the arrow keys (Home/End for smallest/largest). */
 export function PanelHandle({ side }: { side: Side }) {
+  const t = useT();
   const layout = useLayout();
   const panel = layout[side];
   const drag = useRef<{ x: number; w: number } | null>(null);
@@ -50,12 +51,12 @@ export function PanelHandle({ side }: { side: Side }) {
 
   return (
     // A small landmark of its own, so its two controls are not loose between the panels.
-    <section className="fo-handle" data-side={side} data-collapsed={panel.collapsed || undefined} aria-label={`${NAME[side][0]!.toUpperCase()}${NAME[side].slice(1)} size`}>
+    <section className="fo-handle" data-side={side} data-collapsed={panel.collapsed || undefined} aria-label={t("shell.panelSize", { side })}>
 {/* Panels open and close from their own head (ADR-0062); the edge is only for resizing. */}
       {panel.collapsed ? null : (
         <div className="fo-handle-grip" role="separator" tabIndex={0} aria-orientation="vertical"
-          aria-label={`Resize the ${NAME[side]}`} aria-valuemin={min} aria-valuemax={max} aria-valuenow={panel.width}
-          aria-valuetext={`${panel.width} pixels wide`}
+          aria-label={t("shell.resizePanel", { side })} aria-valuemin={min} aria-valuemax={max} aria-valuenow={panel.width}
+          aria-valuetext={t("shell.pixelsWide", { width: panel.width })}
           onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
           onKeyDown={onKeyDown} />
       )}
@@ -65,6 +66,7 @@ export function PanelHandle({ side }: { side: Side }) {
 
 /** Distraction-free writing: hides the side panels and keeps the paper. Esc leaves it. */
 export function WritingModeToggle() {
+  const t = useT();
   const { writing } = useLayout();
   useEffect(() => {
     if (!writing) return;
@@ -79,10 +81,10 @@ export function WritingModeToggle() {
   const Icon = writing ? Minimize2 : Maximize2;
   return (
     <button type="button" className="fo-writing-toggle" aria-pressed={writing}
-      title={writing ? "Leave writing mode (Esc)" : "Writing mode: hide the side panels"}
+      title={writing ? t("shell.leaveWritingModeEsc") : t("shell.writingModeHideTheSide")}
       onClick={() => setWriting(!writing)}>
       <Icon size={14} aria-hidden="true" />
-      <span>{writing ? "Leave writing mode" : "Writing mode"}</span>
+      <span>{writing ? t("shell.leaveWritingMode") : t("shell.writingMode")}</span>
     </button>
   );
 }
@@ -94,10 +96,10 @@ export function WritingModeToggle() {
 export function FollowPageWhenStacked() {
   useEffect(() => {
     const onClick = (e: MouseEvent) => {
-      const t = e.target as Element | null;
+      const tx = e.target as Element | null;
       const left = document.getElementById("fo-left");
       const main = document.getElementById("fo-main");
-      const btn = t?.closest?.("button");
+      const btn = tx?.closest?.("button");
       if (!left || !main || !btn || !left.contains(btn)) return;
       if (btn.closest(".fo-help, .fo-more, .fo-srcfilter, .fo-pkg, .fo-capture, .fo-new") || btn.hasAttribute("aria-expanded")) return;
       const body = main.parentElement;

@@ -19,6 +19,8 @@ async function check(label) {
   if (over > 0) problems.push(`${label}: the window is ${over}px taller than the screen`);
   const row = await page.evaluate(() => { const r = document.querySelector(".fo-rb-row"); return r ? r.scrollWidth - r.clientWidth : 0; });
   if (row > 1) problems.push(`${label}: the ribbon row overflows by ${row}px`);
+  const title = await page.evaluate(() => { const r = document.querySelector(".fo-head > .fo-top"); return r ? r.scrollWidth - r.clientWidth : 0; });
+  if (title > 1) problems.push(`${label}: the title row overflows by ${title}px`);
   await page.evaluate(axeSource);
   const found = await page.evaluate(async () => {
     const r = await window.axe.run(document, { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"] } });
@@ -85,7 +87,7 @@ async function keytipsClear(label) {
       if (w > 0 && cs.borderBottomColor !== "rgba(0, 0, 0, 0)" && cs.borderBottomStyle !== "none") { const r = el.getBoundingClientRect(); add({ left: r.left, right: r.right, top: r.bottom - w, bottom: r.bottom, width: r.width, height: w }, "a rule"); }
     }
     for (const t of document.querySelectorAll(".fo-rb-tabs [role=tab], .fo-rb-file, .fo-rb-assistant")) {
-      const n = [...t.childNodes].find((x) => x.nodeType === 3 && x.textContent.trim());
+      const n = t.querySelector(".fo-rb-tablabel")?.firstChild ?? [...t.childNodes].find((x) => x.nodeType === 3 && x.textContent.trim());
       if (n) { const r = document.createRange(); r.selectNodeContents(n); add(r.getBoundingClientRect(), n.textContent.trim()); }
     }
     const out = [];
@@ -228,6 +230,55 @@ try {
   await tab("Home");
   await shot("02-writing-dark");
   await theme("light");
+  // The ribbon in Spanish and in the right-to-left pseudo-locale (ADR-0063): every tab's words come
+  // from the catalogue, nothing is cut off or blank, the window is mirrored, axe finds nothing.
+  for (const [lang, label] of [["es", "Spanish"], ["qps-plocm", "right to left"]]) {
+    await page.evaluate((c) => localStorage.setItem("folio.language.v1", JSON.stringify({ choice: c })), lang);
+    await page.reload();
+    await page.locator(".fo-rb-tabs [role=tab]").first().waitFor();
+    await page.locator(".fo-prose").waitFor({ timeout: 15000 });
+    const tabs = page.locator(".fo-rb-tabs [role=tab]");
+    const n = await tabs.count();
+    for (let i = 0; i < n; i += 1) {
+      await tabs.nth(i).click();
+      await sleep(150);
+      await ribbonControls(`${label}, tab ${i + 1}`);
+      const left = await page.evaluate((names) => {
+        const out = [];
+        for (const root of document.querySelectorAll(".fo-head, .fo-status")) {
+          const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+          for (let t = w.nextNode(); t; t = w.nextNode()) {
+            if (t.parentElement.closest("kbd, .fo-keytip, [aria-hidden=true] svg")) continue;
+            let x = t.textContent;
+            for (const v of names) x = x.replaceAll(v, "");
+            x = x.replace(/\b(Folio|APA|MLA|IEEE|Chicago|Word|PDF|Lean|Alt|Ctrl|Esc)\b/g, "");
+            if (/\b[A-Za-z]{3,}\b/.test(x) && t.parentElement.getClientRects().length) out.push(t.textContent.trim());
+          }
+        }
+        return [...new Set(out)];
+      }, ["Autonomous Cyber Defense", "Who decides when a machine defends", "Times New Roman", "Normal"]);
+      if (lang !== "es") for (const w of left) problems.push(`${label}, tab ${i + 1}: words not from the catalogue: ${w}`);
+      if (i === 0 || i === 2) await shot(`16-${lang}-tab${i + 1}`);
+    }
+    await page.setViewportSize({ width: 900, height: 800 });
+    await tabs.first().click();
+    await shot(`16-${lang}-900`);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    if (lang === "qps-plocm") {
+      const dir = await page.evaluate(() => document.documentElement.dir);
+      const mirrored = await page.evaluate(() => {
+        const f = document.querySelector(".fo-rb-file")?.getBoundingClientRect();
+        const t = [...document.querySelectorAll(".fo-rb-tabs [role=tab]")].at(-1)?.getBoundingClientRect();
+        return f && t ? f.left > t.left : false;
+      });
+      if (dir !== "rtl" || !mirrored) problems.push(`right to left: the window is not mirrored (dir ${dir})`);
+      else console.log("ok right to left: the ribbon is mirrored");
+      await rulerOnPage("right to left");
+    }
+  }
+  await page.evaluate(() => localStorage.setItem("folio.language.v1", JSON.stringify({ choice: "en" })));
+  await page.reload();
+  await page.locator(".fo-prose").waitFor({ timeout: 15000 });
   await page.getByRole("button", { name: "File", exact: true }).click();
   await page.getByRole("tab", { name: "Open" }).click();
   await page.getByRole("button", { name: "Close this project and show all projects" }).click();

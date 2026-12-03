@@ -27,6 +27,7 @@ import { failureText } from "../data/transport.ts";
 import { MoreMenu } from "./MoreMenu.tsx";
 import "./sourcedetails.css";
 import { SourceMarks } from "./SourceMarks.tsx";
+import { formatDateTime } from "../i18n/index.ts";
 
 export type FieldName = keyof SourceFields;
 type TextField = Exclude<FieldName, "authors">;
@@ -324,7 +325,7 @@ export function SourceDetails({ api, projectId, asset, style: initialStyle, onCl
             <div className="fo-sd-found-head">
               <span className="fo-label">Found in the file</span>
               <span className="fo-muted">
-                {found.looking ? "Reading the file again…" : found.detected_at != null ? `Read ${new Date(Number(found.detected_at)).toLocaleString()}` : "Not read with the current detection yet"}
+                {found.looking ? "Reading the file again…" : found.detected_at != null ? `Read ${formatDateTime(new Date(Number(found.detected_at)))}` : "Not read with the current detection yet"}
               </span>
               <span className="fo-grow" />
               {api.lookAgain ? <button type="button" className="fo-link" disabled={found.looking} onClick={() => void lookAgain()}>Look again</button> : null}
@@ -384,7 +385,7 @@ export function SourceDetails({ api, projectId, asset, style: initialStyle, onCl
             <ul className="fo-history">
               {history.changes.map((c, i) => c.changes.filter((x) => x.field === history.field).map((x) => (
                 <li key={`${i}-${x.field}`}>
-                  {new Date(Number(c.at)).toLocaleString()} · {c.actor === "user" ? "you" : c.actor === "system" ? "Folio" : "the assistant"}:{" "}
+                  {formatDateTime(new Date(Number(c.at)))} · {c.actor === "user" ? "you" : c.actor === "system" ? "Folio" : "the assistant"}:{" "}
                   {x.before !== x.after ? <>{x.before != null ? <><del>{showValue(x.before)}</del> → </> : null}{showValue(x.after)}</> : null}
                   {x.verified_before !== x.verified_after ? (x.verified_after ? " marked verified" : " check taken back") : null}
                 </li>

@@ -20,6 +20,11 @@ import { duration } from "../data/provenance.ts";
 import { failureText } from "../data/transport.ts";
 import { NODE_H, NODE_W, PAD_TOP, edgePath, layoutColumns, step, timeScale, wrap, type Box, type Layout } from "./mapLayout.ts";
 import "./maps.css";
+import { formatDate } from "../i18n/index.ts";
+import { announce } from "../components/guide.tsx";
+import { AUTHOR_WORD, RELATION_BACK, RELATION_WORD } from "./learning/relations.ts";
+import { EdgeControls, LinkChooser, MapLinksPanel } from "./maps/MapLinkEditor.tsx";
+import { linkChoices, type MapEditApi } from "./maps/linkEdit.ts";
 
 export type MapTab = "evidence" | "argument" | "sources" | "knowledge" | "timeline";
 
@@ -41,6 +46,8 @@ export interface MapsProps {
   onOpenQuestion?: ((questionId: string) => void) | undefined;
   /** The tab to open first. */
   initialTab?: MapTab | undefined;
+  /** Draw, relabel and remove links on the evidence, argument and knowledge maps (ADR-0062). */
+  edit?: MapEditApi | undefined;
 }
 
 // Colours: every one is used for text or a 3px+ mark on white or the cream panel, and passes
@@ -238,9 +245,30 @@ function GraphView({ tab, g, p }: { tab: Exclude<MapTab, "timeline">; g: MapGrap
     setFocus(id);
     refs.current.get(id)?.focus();
   };
+  // Drawing a link (ADR-0062): choose an item, press L (or the button), then choose what it
+  // links to (arrow keys and Enter, or a click). Escape stops.
+  const editTab = tab === "sources" ? null : tab;
+  const edit = editTab && p.edit ? p.edit : null;
+  const [drawFrom, setDrawFrom] = useState<string | null>(null);
+  const [pending, setPending] = useState<{ from: MapNode; to: MapNode } | null>(null);
+  const [editProblem, setEditProblem] = useState<string | null>(null);
+  const startDrawing = (n: MapNode) => {
+    if (!edit) return;
+    setDrawFrom(n.id);
+    announce(`Drawing a link from “${n.label}”. Move to what it links to and press Enter, or click it. Escape stops.`);
+  };
+  const finishDrawing = (n: MapNode) => {
+    const from = drawFrom ? byId.get(drawFrom) : null;
+    setDrawFrom(null);
+    if (!from || from.id === n.id || !editTab) { announce("No link drawn."); return; }
+    setPending({ from, to: n });
+  };
   const onKey = (e: KeyboardEvent, n: MapNode) => {
+    if (e.key === "Escape" && drawFrom) { e.preventDefault(); setDrawFrom(null); announce("No link drawn."); return; }
+    if (edit && !drawFrom && (e.key === "l" || e.key === "L") && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); startDrawing(n); return; }
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
+      if (drawFrom) { finishDrawing(n); return; }
       opener(n, p)?.();
       return;
     }
@@ -256,9 +284,15 @@ function GraphView({ tab, g, p }: { tab: Exclude<MapTab, "timeline">; g: MapGrap
     : `${counts(["section"])} sections, ${counts(["source", "file"])} sources`;
   const name = tab === "evidence" ? "Evidence map" : tab === "argument" ? "Argument map" : tab === "knowledge" ? "Knowledge map" : "Source map";
   const focused = current ? byId.get(current) ?? null : null;
+  const drawing = drawFrom ? byId.get(drawFrom) ?? null : null;
 
   return (
     <div className="fo-map-wrap">
+      {drawing ? (
+        <p className="fo-map-drawing" role="status">Drawing a link from “{drawing.label}”: choose what it links to (Enter or click). <button className="fo-link" onClick={() => setDrawFrom(null)}>Stop</button></p>
+      ) : null}
+      {pending && edit && editTab ? <LinkChooser tab={editTab} from={pending.from} to={pending.to} api={edit} onClose={() => { setPending(null); move(pending.to.id); }} /> : null}
+      {editProblem ? <p className="fo-map-problem" role="alert">{editProblem}</p> : null}
       {g.notes.length ? <ul className="fo-map-notes">{g.notes.map((n) => <li key={n}>{n}</li>)}</ul> : null}
       <Legend tab={tab} />
       {g.nodes.length ? (
@@ -296,36 +330,42 @@ function GraphView({ tab, g, p }: { tab: Exclude<MapTab, "timeline">; g: MapGrap
                 if (!b) return null;
                 return (
                   <NodeShape key={n.id} n={n} b={b} focused={current === n.id} tabbable={tabStop === n.id}
+                    drawFrom={drawFrom === n.id} target={drawing != null && editTab != null && linkChoices(editTab, drawing, n).length > 0}
                     refFn={(el) => { if (el) refs.current.set(n.id, el); else refs.current.delete(n.id); }}
-                    onFocus={() => setFocus(n.id)} onClick={() => { setFocus(n.id); opener(n, p)?.(); }} onKey={(e) => onKey(e, n)} />
+                    onFocus={() => setFocus(n.id)} onClick={() => { setFocus(n.id); if (drawFrom) finishDrawing(n); else opener(n, p)?.(); }} onKey={(e) => onKey(e, n)} />
                 );
               })}
             </svg>
           </div>
-          <Details n={focused} g={g} byId={byId} p={p} onFocus={move} />
+          <Details n={focused} g={g} byId={byId} p={p} onFocus={move}
+            edit={edit} onDraw={edit ? startDrawing : undefined} onProblem={setEditProblem} />
         </div>
       ) : null}
+      {edit && editTab ? <MapLinksPanel tab={editTab} g={g} api={edit} words={(e) => edgeWords(e, byId, false)} /> : null}
     </div>
   );
 }
 
-function edgeWords(e: MapEdge, byId: Map<string, MapNode>): string {
+function edgeWords(e: MapEdge, byId: Map<string, MapNode>, withWho = true): string {
   const a = byId.get(e.from), b = byId.get(e.to);
   const count = e.relation === "cites" && e.count > 1 ? ` (${e.count} citations)` : "";
   const via = e.via === "claim" ? ", through a cited claim" : e.via === "evidence" ? ", through cited evidence" : "";
-  return `${a?.label ?? e.from} ${REL_OUT[e.relation]} ${b?.label ?? e.to}${count}${via} — ${BASIS_WORD[e.basis]}`;
+  const verb = e.concept_relation ? RELATION_WORD[e.concept_relation] : REL_OUT[e.relation];
+  const who = e.drawn_by ? AUTHOR_WORD[e.drawn_by] : BASIS_WORD[e.basis];
+  return withWho ? `${a?.label ?? e.from} ${verb} ${b?.label ?? e.to}${count}${via} — ${who}` : `${a?.label ?? e.from} ${verb} ${b?.label ?? e.to}${count}${via}`;
 }
 
-function NodeShape({ n, b, focused, tabbable, refFn, onFocus, onClick, onKey }: {
-  n: MapNode; b: Box; focused: boolean; tabbable: boolean;
+function NodeShape({ n, b, focused, tabbable, drawFrom, target, refFn, onFocus, onClick, onKey }: {
+  n: MapNode; b: Box; focused: boolean; tabbable: boolean; drawFrom?: boolean; target?: boolean;
   refFn: (el: SVGGElement | null) => void; onFocus: () => void; onClick: () => void; onKey: (e: KeyboardEvent) => void;
 }) {
   const lines = wrap(n.label, 34, 2);
   const flags = n.flags.filter((f) => f !== "gap").map((f) => FLAG_WORD[f]);
   const meta = [n.kind === "claim" && n.claim_kind ? claimLabel(n.claim_kind) : KIND_WORD[n.kind], ...flags].join(" · ");
   return (
-    <g ref={refFn} role="button" tabIndex={tabbable ? 0 : -1} aria-label={nodeName(n)} className="fo-map-node"
+    <g ref={refFn} role="button" tabIndex={tabbable ? 0 : -1} aria-label={drawFrom ? `Drawing a link from here. ${nodeName(n)}` : target ? `${nodeName(n)} Can be linked: press Enter.` : nodeName(n)} className="fo-map-node"
       data-kind={n.kind} data-basis={n.basis ?? undefined} data-focused={focused ? "true" : undefined}
+      data-drawfrom={drawFrom ? "true" : undefined} data-target={target ? "true" : undefined}
       data-tentative={n.flags.includes("tentative") ? "true" : undefined}
       data-alert={n.flags.includes("unanswered_challenge") || n.flags.includes("contested") ? "true" : undefined}
       transform={`translate(${b.x} ${b.y})`} onFocus={onFocus} onClick={onClick} onKeyDown={onKey}>
@@ -337,7 +377,10 @@ function NodeShape({ n, b, focused, tabbable, refFn, onFocus, onClick, onKey }: 
   );
 }
 
-function Details({ n, g, byId, p, onFocus }: { n: MapNode | null; g: MapGraph; byId: Map<string, MapNode>; p: MapsProps; onFocus: (id: string) => void }) {
+function Details({ n, g, byId, p, onFocus, edit, onDraw, onProblem }: {
+  n: MapNode | null; g: MapGraph; byId: Map<string, MapNode>; p: MapsProps; onFocus: (id: string) => void;
+  edit?: MapEditApi | null; onDraw?: ((n: MapNode) => void) | undefined; onProblem?: (t: string) => void;
+}) {
   if (!n) return <section className="fo-map-details fo-muted" aria-label="Selected item">Move to an item (Tab, then the arrow keys) to see what it connects to. Click or press Enter to open it.</section>;
   const open = opener(n, p);
   const links = g.edges.filter((e) => e.from === n.id || e.to === n.id);
@@ -346,27 +389,31 @@ function Details({ n, g, byId, p, onFocus }: { n: MapNode | null; g: MapGraph; b
       <div className="fo-label">{KIND_WORD[n.kind]}{n.claim_kind ? ` · ${claimLabel(n.claim_kind)}` : ""}</div>
       <p className="fo-map-words">{n.label}</p>
       {n.detail ? <p className="fo-muted">{n.detail}</p> : null}
-      {n.basis ? <p className="fo-muted">{n.kind === "claim" ? "Kind: " : "Basis: "}{BASIS_WORD[n.basis]}</p> : null}
+      {n.basis && !(n.kind === "concept" || n.kind === "definition" || n.kind === "question")
+        ? <p className="fo-muted">{n.kind === "claim" ? "Kind: " : "Basis: "}{BASIS_WORD[n.basis]}</p> : null}
       {n.flags.length ? <div className="fo-ev-meta">{n.flags.map((f) => <span key={f} className="fo-tag" data-tone={tone(f)}>{FLAG_WORD[f]}</span>)}</div> : null}
       {n.gaps.length ? <ul className="fo-gaps">{n.gaps.map((x) => <li key={x}>{x}</li>)}</ul> : null}
       {open ? <button className="fo-primary" onClick={open}>{openWord(n)}</button>
         : <p className="fo-muted">{n.kind === "evidence" ? "Your own observation: there is no file to open."
           : n.kind === "concept" || n.kind === "definition" || n.kind === "question" ? "Open Learning in Project insights to see it." : "No file to open for this source."}</p>}
+      {onDraw ? <button className="fo-secondary" onClick={() => onDraw(n)}>Draw a link from here <span className="fo-muted">(L)</span></button> : null}
       <div className="fo-label">Connections</div>
       {links.length === 0 ? <p className="fo-muted">None yet.</p> : (
         <ul className="fo-map-links">
           {links.map((e) => {
             const other = byId.get(e.from === n.id ? e.to : e.from);
-            const verb = e.from === n.id ? REL_OUT[e.relation] : REL_IN[e.relation];
+            const verb = e.concept_relation ? (e.from === n.id ? RELATION_WORD[e.concept_relation] : RELATION_BACK[e.concept_relation])
+              : e.from === n.id ? REL_OUT[e.relation] : REL_IN[e.relation];
             return (
               <li key={e.id} data-basis={e.basis}>
                 <span className="fo-map-verb" style={{ color: RELATION_COLOUR[e.relation] }}>{verb}</span>{" "}
                 {other ? <button className="fo-link" onClick={() => onFocus(other.id)}>{other.label}</button> : <span>{e.from === n.id ? e.to : e.from}</span>}
                 {e.relation === "cites" && e.count > 1 ? <span className="fo-muted"> · {e.count} citations</span> : null}
                 {e.via === "claim" ? <span className="fo-muted"> · through a cited claim</span> : e.via === "evidence" ? <span className="fo-muted"> · through cited evidence</span> : null}
-                <span className={e.basis === "suggested" ? "fo-tag" : "fo-muted"} data-tone={e.basis === "suggested" ? "warn" : undefined}> {e.basis === "suggested" ? "Suggested, not accepted" : `· ${BASIS_WORD[e.basis]}`}</span>
+                <span className={e.basis === "suggested" ? "fo-tag" : "fo-muted"} data-tone={e.basis === "suggested" ? "warn" : undefined}> {e.basis === "suggested" ? "Suggested by the assistant, not accepted" : `· ${e.drawn_by ? AUTHOR_WORD[e.drawn_by] : BASIS_WORD[e.basis]}`}</span>
+                {edit && e.link_kind ? <EdgeControls e={e} label={edgeWords(e, byId)} api={edit} onProblem={onProblem ?? (() => {})} /> : null}
                 {e.unanswered ? <span className="fo-tag" data-tone="danger"> Not answered yet</span> : null}
-                {e.reason ? <div className="fo-muted">{e.relation === "mentions" ? "Counted by Folio: " : e.relation === "connected" ? "The assistant's statement: " : "Reason given: "}{e.reason}</div> : null}
+                {e.reason ? <div className="fo-muted">{e.relation === "mentions" ? "Counted by Folio: " : e.relation === "connected" ? "The assistant's statement: " : e.drawn_by === "assistant" || e.drawn_by === "assistant_accepted" ? "The assistant's words: " : "Reason given: "}{e.reason}</div> : null}
               </li>
             );
           })}
@@ -415,7 +462,7 @@ function originOf(i: MapTimelineItem): WritingOrigin | "mixed" {
 }
 
 function when(t: number): string {
-  return new Date(t).toLocaleString(undefined, { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  return formatDate(new Date(t), { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 }
 
 function itemName(i: MapTimelineItem, names?: Map<string, string>): string {
@@ -492,7 +539,7 @@ function TimelineView({ t: full, p }: { t: MapTimeline; p: MapsProps }) {
           <g aria-hidden="true">
             {ticks.map((tk, k) => (
               <text key={k} x={x(tk)} y={LANES.length * LANE_H + 20} className="fo-map-meta" textAnchor={k === 0 ? "start" : k === ticks.length - 1 ? "end" : "middle"}>
-                {new Date(tk).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
+                {formatDate(new Date(tk), { month: "short", day: "numeric" })}
               </text>
             ))}
           </g>

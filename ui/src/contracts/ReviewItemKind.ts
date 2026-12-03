@@ -3,4 +3,4 @@
 /**
  * What a review item stands for, so the window can open it.
  */
-export type ReviewItemKind = "concept" | "claim" | "question" | "source" | "entry";
+export type ReviewItemKind = "concept" | "claim" | "question" | "source" | "entry" | "link";

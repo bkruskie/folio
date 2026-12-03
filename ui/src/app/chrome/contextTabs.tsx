@@ -91,20 +91,20 @@ export function contextual(p: PaperChrome | null, ctx: ObjectContext): { command
     return { commands, tabs: [{ id: "equation", label: X.equationTab, tip: "J", contextual: true, groups: [
       { id: "edit", label: X.eqGroup, icon: Radical, items: [{ cmd: "eq-edit", short: X.editEqShort, big: true }, { cmd: "eq-number", short: X.numberShort, row: true }, { cmd: "eq-ref", short: X.refShort, row: true }] },
       { id: "structures", label: X.structures, icon: Sigma, items: [
-        gallery("eq-frac", X.fraction, X.fractionShort, Radical, [["Fraction", "\\frac{a}{b}"], ["Inline fraction", "a/b"], ["Binomial", "\\binom{n}{k}"]]),
-        gallery("eq-script", X.script, X.scriptShort, Hash, [["Superscript", "x^{2}"], ["Subscript", "x_{i}"], ["Both", "x_{i}^{2}"]]),
-        gallery("eq-radical", X.radical, X.radicalShort, Radical, [["Square root", "\\sqrt{x}"], ["Nth root", "\\sqrt[n]{x}"]]),
-        gallery("eq-integral", X.integral, X.integralShort, Sigma, [["Integral", "\\int_{a}^{b} f(x)\\,dx"], ["Double integral", "\\iint_{D} f\\,dA"], ["Contour integral", "\\oint_{C} f\\,ds"]]),
-        gallery("eq-large", X.large, X.largeShort, Sigma, [["Sum", "\\sum_{i=1}^{n}"], ["Product", "\\prod_{i=1}^{n}"], ["Union", "\\bigcup_{i}"]]),
-        gallery("eq-brackets", X.brackets, X.bracketsShort, Code2, [["Parentheses", "\\left( x \\right)"], ["Square brackets", "\\left[ x \\right]"], ["Absolute value", "\\left| x \\right|"], ["Cases", "\\begin{cases} a & x > 0 \\\\ b & x \\le 0 \\end{cases}"]]),
-        gallery("eq-func", X.functions, X.functionsShort, Sigma, [["Sine", "\\sin\\theta"], ["Natural log", "\\ln x"], ["Limit", "\\lim_{x \\to \\infty}"], ["Exponential", "e^{x}"]]),
-        gallery("eq-accent", X.accents, X.accentsShort, Pencil, [["Bar", "\\bar{x}"], ["Hat", "\\hat{x}"], ["Vector", "\\vec{v}"], ["Dot", "\\dot{x}"]]),
-        gallery("eq-matrix", X.matrix, X.matrixShort, TableProperties, [["2 × 2 matrix", "\\begin{pmatrix} a & b \\\\ c & d \\end{pmatrix}"], ["3 × 1 vector", "\\begin{pmatrix} x \\\\ y \\\\ z \\end{pmatrix}"]]),
+        gallery("eq-frac", X.fraction, X.fractionShort, Radical, [[RS.eqn.fraction, "\\frac{a}{b}"], [RS.eqn.inlineFraction, "a/b"], [RS.eqn.binomial, "\\binom{n}{k}"]]),
+        gallery("eq-script", X.script, X.scriptShort, Hash, [[RS.eqn.superscript, "x^{2}"], [RS.eqn.subscript, "x_{i}"], [RS.eqn.both, "x_{i}^{2}"]]),
+        gallery("eq-radical", X.radical, X.radicalShort, Radical, [[RS.eqn.sqrt, "\\sqrt{x}"], [RS.eqn.nthRoot, "\\sqrt[n]{x}"]]),
+        gallery("eq-integral", X.integral, X.integralShort, Sigma, [[RS.eqn.integral, "\\int_{a}^{b} f(x)\\,dx"], [RS.eqn.doubleIntegral, "\\iint_{D} f\\,dA"], [RS.eqn.contour, "\\oint_{C} f\\,ds"]]),
+        gallery("eq-large", X.large, X.largeShort, Sigma, [[RS.eqn.sum, "\\sum_{i=1}^{n}"], [RS.eqn.product, "\\prod_{i=1}^{n}"], [RS.eqn.union, "\\bigcup_{i}"]]),
+        gallery("eq-brackets", X.brackets, X.bracketsShort, Code2, [[RS.eqn.parens, "\\left( x \\right)"], [RS.eqn.square, "\\left[ x \\right]"], [RS.eqn.abs, "\\left| x \\right|"], [RS.eqn.cases, "\\begin{cases} a & x > 0 \\\\ b & x \\le 0 \\end{cases}"]]),
+        gallery("eq-func", X.functions, X.functionsShort, Sigma, [[RS.eqn.sine, "\\sin\\theta"], [RS.eqn.ln, "\\ln x"], [RS.eqn.limit, "\\lim_{x \\to \\infty}"], [RS.eqn.exp, "e^{x}"]]),
+        gallery("eq-accent", X.accents, X.accentsShort, Pencil, [[RS.eqn.bar, "\\bar{x}"], [RS.eqn.hat, "\\hat{x}"], [RS.eqn.vector, "\\vec{v}"], [RS.eqn.dot, "\\dot{x}"]]),
+        gallery("eq-matrix", X.matrix, X.matrixShort, TableProperties, [[RS.eqn.matrix22, "\\begin{pmatrix} a & b \\\\ c & d \\end{pmatrix}"], [RS.eqn.vector31, "\\begin{pmatrix} x \\\\ y \\\\ z \\end{pmatrix}"]]),
       ] },
       { id: "symbols", label: X.symbols, icon: Omega, items: [gallery("eq-symbols", X.symbolsLong, X.symbolsShort, Omega, [
-        ["alpha", "\\alpha"], ["beta", "\\beta"], ["theta", "\\theta"], ["lambda", "\\lambda"], ["sigma", "\\sigma"], ["pi", "\\pi"],
-        ["plus or minus", "\\pm"], ["times", "\\times"], ["less or equal", "\\le"], ["greater or equal", "\\ge"], ["not equal", "\\ne"], ["approximately", "\\approx"],
-        ["right arrow", "\\rightarrow"], ["implies", "\\Rightarrow"], ["infinity", "\\infty"], ["partial", "\\partial"], ["element of", "\\in"], ["for all", "\\forall"],
+        [RS.sym.alpha, "\\alpha"], [RS.sym.beta, "\\beta"], [RS.sym.theta, "\\theta"], [RS.sym.lambda, "\\lambda"], [RS.sym.sigma, "\\sigma"], [RS.sym.pi, "\\pi"],
+        [RS.sym.pm, "\\pm"], [RS.sym.times, "\\times"], [RS.sym.le, "\\le"], [RS.sym.ge, "\\ge"], [RS.sym.ne, "\\ne"], [RS.sym.approx, "\\approx"],
+        [RS.sym.rightarrow, "\\rightarrow"], [RS.sym.implies, "\\Rightarrow"], [RS.sym.infinity, "\\infty"], [RS.sym.partial, "\\partial"], [RS.sym.in, "\\in"], [RS.sym.forall, "\\forall"],
       ])] },
     ] }] };
   }

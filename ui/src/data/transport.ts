@@ -236,7 +236,9 @@ export interface QueryArgs {
   "document.old_figures": { document_id: string };
   "citations.check": { style?: CitationStyle };
   "references.list": { style?: CitationStyle; cited_only?: boolean };
-  "citations.report": { style?: CitationStyle; format?: "markdown" | "html"; title?: string };
+  "citations.report": { style?: CitationStyle; format?: "markdown" | "html"; title?: string; lang?: string };
+  "provenance.ai_statement": { lang?: string };
+  "provenance.report": { lang?: string };
   "runtime.connections": { backend: "ollama" | "lm_studio"; address?: string };
   "models.test": { role: "writing" | "reasoning" | "vision" | "embeddings" };
   "models.doctor": { model_id: string };

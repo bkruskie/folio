@@ -3,7 +3,7 @@
    Maps.test.tsx); suggestions are dashed, never told apart by colour alone. */
 .fo-maps .fo-ins-body { padding: 12px 14px; }
 .fo-map-wrap { display: flex; flex-direction: column; gap: 10px; }
-.fo-map-notes { margin: 0; padding-left: 18px; color: var(--fo-muted); font-size: 12.5px; }
+.fo-map-notes { margin: 0; padding-inline-start: 18px; color: var(--fo-muted); font-size: 12.5px; }
 .fo-map-problem { margin: 0 0 8px; }
 /* The keys are drawn in the map's own colours, so they sit on the map's light card in both themes. */
 .fo-map-legend { list-style: none; margin: 0; padding: 6px 10px; display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12px; color: var(--fo-ink); background: var(--fo-paper); border: 1px solid var(--fo-line); border-radius: 8px; }
@@ -42,9 +42,25 @@
 .fo-map-details p { margin: 0; }
 .fo-map-details .fo-primary { align-self: flex-start; }
 .fo-map-links { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-.fo-map-links .fo-link { font-size: 12.5px; text-align: left; }
+.fo-map-links .fo-link { font-size: 12.5px; text-align: start; }
 .fo-map-verb { font-weight: 600; }
 .fo-tl-lane { stroke: var(--fo-line); stroke-width: 1; }
 .fo-tl-item { cursor: pointer; outline: none; }
 .fo-tl-item:focus-visible rect, .fo-tl-item[data-focused="true"] rect { stroke: var(--fo-focus); stroke-width: 3; }
 .fo-map-focus { margin: 0; min-height: 1.5em; font-size: 12.5px; }
+
+/* ADR-0062: drawing and changing links on the map. */
+.fo-map-drawing { margin: 0; padding: 6px 10px; border: 1px dashed var(--fo-accent); border-radius: 8px; background: var(--fo-paper); color: var(--fo-ink); font-size: 12.5px; }
+.fo-map-node[data-drawfrom="true"] .fo-map-box { stroke: var(--fo-accent); stroke-width: 3; stroke-dasharray: 6 3; }
+.fo-map-node[data-target="true"] .fo-map-box { stroke: var(--fo-accent); stroke-width: 2; }
+.fo-map-edge-tools { display: inline-flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; margin-left: 6px; }
+.fo-map-edge-tools select { font-size: 12px; }
+.fo-map-linkpanel { background: var(--fo-paper); color: var(--fo-ink); border: 1px solid var(--fo-line); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; font-size: 12.5px; }
+.fo-map-linkpanel h3 { margin: 0; font-size: 14px; }
+.fo-map-linkpanel p { margin: 0; }
+.fo-map-linklist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.fo-map-linklist li[data-basis="suggested"] { border-left: 2px dashed var(--fo-warn); padding-left: 8px; }
+.fo-map-addlink { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 10px; align-items: center; }
+.fo-map-addlink > button, .fo-map-addlink > .bp-field, .fo-map-addlink > div { grid-column: 1 / -1; justify-self: start; }
+.fo-map-choose { border: 0; padding: 0; margin: 0 0 8px; display: flex; flex-direction: column; gap: 6px; }
+.fo-map-choose legend { font-weight: 600; margin-bottom: 4px; }

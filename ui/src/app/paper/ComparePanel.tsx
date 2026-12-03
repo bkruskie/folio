@@ -9,13 +9,14 @@ import type { DocumentVersionSummary } from "../../contracts/DocumentVersionSumm
 import type { DocumentsApi } from "../../data/documents.ts";
 import type { Comparison, PassageCompare, Piece } from "../../data/review.ts";
 import { failureText } from "../../data/transport.ts";
+import { t, useT } from "../../i18n/index.ts";
 
 /** What rejecting a change to this passage does, in words (None: nothing to reject). */
 export function restoreAction(p: PassageCompare): string | null {
   switch (p.status) {
-    case "changed": return "Restore the older text";
-    case "deleted": return "Put this passage back";
-    case "inserted": return "Take this passage out";
+    case "changed": return t("paper.restoreTheOlderText");
+    case "deleted": return t("paper.putThisPassageBack");
+    case "inserted": return t("paper.takeThisPassageOut");
     default: return null;
   }
 }
@@ -24,7 +25,7 @@ export function restoreAction(p: PassageCompare): string | null {
 let lastFrom: number | null = null;
 
 const STATUS_WORD: Record<PassageCompare["status"], string> = {
-  same: "", inserted: "Added", deleted: "Removed", changed: "Edited",
+  same: "", get inserted() { return t("paper.added"); }, get deleted() { return t("paper.removed3"); }, get changed() { return t("paper.edited2"); },
 };
 
 export function Pieces({ pieces, side }: { pieces: Piece[]; side?: "old" | "new" }) {
@@ -40,6 +41,7 @@ export function ComparePanel({ api, documentId, revision, onRestorePassage }: {
   /** Bring one passage back as it was in version `from` (only offered against the current version). */
   onRestorePassage?: ((from: number, segmentId: string) => Promise<void>) | undefined;
 }) {
+  const t = useT();
   const [versions, setVersions] = useState<DocumentVersionSummary[]>([]);
   const [from, setFrom] = useState<number | null>(null);
   const [to, setTo] = useState<number | null>(null);
@@ -55,7 +57,7 @@ export function ComparePanel({ api, documentId, revision, onRestorePassage }: {
       if (!live) return;
       setVersions(v);
       // "To" follows the paper while it was the current version.
-      setTo((t) => (t == null || t === followed.current ? v[0]?.revision ?? null : t));
+      setTo((tx) => (tx == null || tx === followed.current ? v[0]?.revision ?? null : tx));
       followed.current = v[0]?.revision ?? null;
       setFrom((f) => f ?? (lastFrom != null && v.some((x) => x.revision === lastFrom) ? lastFrom : null) ?? v[1]?.revision ?? v[0]?.revision ?? null);
     }, (e) => { if (live) setError(failureText(e)); });
@@ -72,7 +74,7 @@ export function ComparePanel({ api, documentId, revision, onRestorePassage }: {
   const pick = (label: string, value: number | null, set: (n: number) => void) => (
     <label className="fo-compare-pick">{label}
       <select value={value ?? ""} onChange={(e) => set(Number(e.target.value))}>
-        {versions.map((v) => <option key={v.revision} value={v.revision}>Version {v.revision}{v.revision === revision ? " (current)" : ""}</option>)}
+        {versions.map((v) => <option key={v.revision} value={v.revision}>{t("paper.version", { revision: v.revision })}{v.revision === revision ? t("paper.current2") : ""}</option>)}
       </select>
     </label>
   );
@@ -88,44 +90,44 @@ export function ComparePanel({ api, documentId, revision, onRestorePassage }: {
   };
   const shown = c ? c.passages.filter((p) => !onlyChanges || p.status !== "same" || p.moved) : [];
   return (
-    <aside className="fo-side fo-side-wide" aria-label="Compare versions">
-      <div className="fo-label">Compare versions</div>
+    <aside className="fo-side fo-side-wide" aria-label={t("paper.compareVersions")}>
+      <div className="fo-label">{t("paper.compareVersions")}</div>
       <div className="fo-compare-head">
-        {pick("From", from, setFrom)}
-        {pick("To", to, setTo)}
+        {pick(t("paper.from"), from, setFrom)}
+        {pick(t("paper.to"), to, setTo)}
       </div>
-      <div className="fo-compare-head" role="group" aria-label="Layout">
-        <button aria-pressed={layout === "inline"} onClick={() => setLayout("inline")}>Inline</button>
-        <button aria-pressed={layout === "side"} onClick={() => setLayout("side")}>Side by side</button>
-        <label className="fo-compare-pick"><input type="checkbox" checked={onlyChanges} onChange={(e) => setOnlyChanges(e.target.checked)} /> Changes only</label>
+      <div className="fo-compare-head" role="group" aria-label={t("paper.layout")}>
+        <button aria-pressed={layout === "inline"} onClick={() => setLayout("inline")}>{t("paper.inline")}</button>
+        <button aria-pressed={layout === "side"} onClick={() => setLayout("side")}>{t("paper.sideBySide")}</button>
+        <label className="fo-compare-pick"><input type="checkbox" checked={onlyChanges} onChange={(e) => setOnlyChanges(e.target.checked)} />{" "}{t("paper.changesOnly")}</label>
       </div>
-      {error ? <p className="fo-muted">{error}</p> : !c ? <p className="fo-muted">{versions.length ? "Comparing…" : "No versions yet."}</p> : <>
-        {canRestore ? <p className="fo-muted">To undo a change, use the button under it: the older words come back as a new version, and the passage history says they were restored.</p>
-          : c.from < c.to && c.to !== revision ? <p className="fo-muted">Compare with the current version to undo changes passage by passage.</p> : null}
+      {error ? <p className="fo-muted">{error}</p> : !c ? <p className="fo-muted">{versions.length ? t("paper.comparing") : t("paper.noVersionsYet")}</p> : <>
+        {canRestore ? <p className="fo-muted">{t("paper.toUndoAChangeUse")}</p>
+          : c.from < c.to && c.to !== revision ? <p className="fo-muted">{t("paper.compareWithTheCurrentVersion")}</p> : null}
         <p className="fo-muted" aria-live="polite">
-          {c.from === c.to ? "The same version on both sides." :
-            `${c.changed} edited · ${c.inserted} added · ${c.deleted} removed · ${c.moved} moved · ${c.from_words} → ${c.to_words} words`}
+          {c.from === c.to ? t("paper.theSameVersionOnBoth") :
+            t("paper.editedAddedRemovedMovedWords", { changed: c.changed, inserted: c.inserted, deleted: c.deleted, moved: c.moved, from_words: c.from_words, to_words: c.to_words })}
         </p>
-        {!shown.length ? <p className="fo-muted">No passage changed.</p> : (
+        {!shown.length ? <p className="fo-muted">{t("paper.noPassageChanged")}</p> : (
           <ol className="fo-compare">
             {shown.map((p) => (
               <li key={`${p.segment_id}:${p.status}`} data-status={p.status} data-kind={p.kind}>
                 <div className="fo-ev-meta">
                   {p.status !== "same" ? <span className="fo-tag" data-tone={p.status === "deleted" ? "warn" : "info"}>{STATUS_WORD[p.status]}</span> : null}
-                  {p.moved ? <span className="fo-tag">Moved</span> : null}
-                  {p.kind !== "paragraph" ? <span className="fo-muted">{p.kind === "heading" ? "Heading" : "Caption"}</span> : null}
+                  {p.moved ? <span className="fo-tag">{t("paper.moved2")}</span> : null}
+                  {p.kind !== "paragraph" ? <span className="fo-muted">{p.kind === "heading" ? t("paper.heading") : t("paper.caption")}</span> : null}
                   {p.note ? <span className="fo-muted">{p.note}</span> : null}
                 </div>
                 {layout === "inline" ? <div className="fo-hist-text"><Pieces pieces={p.pieces} /></div> : (
                   <div className="fo-compare-sides">
-                    <div className="fo-hist-text" aria-label={`Version ${c.from}`}>{p.old_text == null ? <span className="fo-muted">(not there)</span> : <Pieces pieces={p.pieces} side="old" />}</div>
-                    <div className="fo-hist-text" aria-label={`Version ${c.to}`}>{p.new_text == null ? <span className="fo-muted">(removed)</span> : <Pieces pieces={p.pieces} side="new" />}</div>
+                    <div className="fo-hist-text" aria-label={t("paper.version2", { from: c.from })}>{p.old_text == null ? <span className="fo-muted">{t("paper.notThere")}</span> : <Pieces pieces={p.pieces} side="old" />}</div>
+                    <div className="fo-hist-text" aria-label={t("paper.version3", { to: c.to })}>{p.new_text == null ? <span className="fo-muted">{t("paper.removed2")}</span> : <Pieces pieces={p.pieces} side="new" />}</div>
                   </div>
                 )}
                 {canRestore && restoreAction(p) ? (
                   <button className="fo-link" disabled={restoring != null} onClick={() => void restore(p)}
-                    aria-label={`${restoreAction(p)} (from version ${c.from})`}>
-                    {restoring === p.segment_id ? "Restoring…" : restoreAction(p)}
+                    aria-label={t("paper.fromVersion", { restoreActionP: restoreAction(p), from: c.from })}>
+                    {restoring === p.segment_id ? t("paper.restoring") : restoreAction(p)}
                   </button>
                 ) : null}
               </li>

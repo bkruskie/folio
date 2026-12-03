@@ -21,8 +21,9 @@ import type { ProvenanceApi } from "../data/provenance.ts";
 import type { CitationStyle } from "../contracts/CitationStyle";
 import { keyLabel } from "./commands.ts";
 import { citationStyleOf } from "./SourceDetails.tsx";
-import { CONCEPTS, type ConceptId } from "./concepts.ts";
+import { concept as conceptText, type ConceptId } from "./concepts.ts";
 import { HelpPopover } from "../components/guide.tsx";
+import { formatNumber, t, useT } from "../i18n/index.ts";
 import "./guide.css";
 
 /* ------------------------------------------------------------ Remembered */
@@ -54,7 +55,7 @@ export const reloadGuide = () => { guide = null; for (const l of listeners) l();
 
 /** "Why?" beside a header: the concept in plain language. */
 export function Why({ concept, label }: { concept: ConceptId; label?: string }) {
-  const c = CONCEPTS[concept];
+  const c = conceptText(concept);
   return (
     <HelpPopover title={c.title} {...(label ? { label } : {})}>
       {c.body.map((p, i) => <p key={i}>{p}</p>)}
@@ -66,29 +67,30 @@ export function Why({ concept, label }: { concept: ConceptId; label?: string }) 
 /* ---------------------------------------------------------------- Welcome */
 
 export function Welcome({ onStart, hasProjects }: { onStart: () => void; hasProjects: boolean }) {
+  const t = useT();
   const g = useGuide();
   if (g.welcomeDismissed) return null;
   // A compact card (ADR-0062): three lines, the tour, the guide; the guide says the rest.
   const steps: [LucideIcon, string][] = [
-    [FileText, "Bring in your sources; they stay on this computer, exactly as they are."],
-    [Highlighter, "Save the passages you need, and cite each from its exact place."],
-    [ShieldCheck, "Check, then export, with a record of how the paper was made."],
+    [FileText, t("ribbon.welcome.step1")],
+    [Highlighter, t("ribbon.welcome.step2")],
+    [ShieldCheck, t("ribbon.welcome.step3")],
   ];
   return (
     <section className="fo-welcome fo-welcome-compact" aria-labelledby="fo-welcome-title">
       <div className="fo-welcome-head">
-        <h2 id="fo-welcome-title">Welcome to Folio</h2>
-        <button type="button" className="fo-iconbtn" aria-label="Don't show this again" data-tip="Don't show this again" onClick={() => setGuide({ welcomeDismissed: true })}>
+        <h2 id="fo-welcome-title">{t("guide.welcomeToFolio")}</h2>
+        <button type="button" className="fo-iconbtn" aria-label={t("guide.donTShowThisAgain")} data-tip={t("guide.donTShowThisAgain")} onClick={() => setGuide({ welcomeDismissed: true })}>
           <X size={15} aria-hidden="true" focusable="false" />
         </button>
       </div>
       <ul className="fo-welcome-steps">
-        {steps.map(([Icon, t]) => <li key={t}><Icon size={16} aria-hidden="true" focusable="false" /><span>{t}</span></li>)}
+        {steps.map(([Icon, line]) => <li key={line}><Icon size={16} aria-hidden="true" focusable="false" /><span>{line}</span></li>)}
       </ul>
-      <p className="fo-sr-only">Everything stays on this computer; nothing is sent anywhere.</p>
+      <p className="fo-sr-only">{t("ribbon.welcome.private")}</p>
       <div className="fo-welcome-actions">
-        <button type="button" className="fo-primary" onClick={onStart}><Sparkles size={14} aria-hidden="true" />{hasProjects ? "Start here" : "Start your first project"}</button>
-        <button type="button" className="fo-secondary" onClick={() => setGuide({ touring: true })}><Compass size={14} aria-hidden="true" />Take the 1-minute tour</button>
+        <button type="button" className="fo-primary" onClick={onStart}><Sparkles size={14} aria-hidden="true" />{hasProjects ? t("ribbon.welcome.startHere") : t("guide.startYourFirstProject")}</button>
+        <button type="button" className="fo-secondary" onClick={() => setGuide({ touring: true })}><Compass size={14} aria-hidden="true" />{t("guide.takeThe1MinuteTour")}</button>
       </div>
     </section>
   );
@@ -98,17 +100,18 @@ export function Welcome({ onStart, hasProjects }: { onStart: () => void; hasProj
 
 interface TourStep { target: string; title: string; text: string }
 const TOUR: TourStep[] = [
-  { target: ".fo-ribbon", title: "Tools on top", text: "Every tool is on a tab of the ribbon, as in Word. Press Alt to see a letter for each; Ctrl+F1 folds the ribbon away. Panels open only when a tool needs one." },
-  { target: ".fo-start, .fo-left", title: "Projects and sources", text: "Each project keeps its own sources, evidence, claims and record. Import files here; choose one to read it." },
-  { target: ".fo-center", title: "The page", text: "Your paper, or the source you are reading. Select a passage in a source to save it as evidence with its exact place." },
-  { target: ".fo-right", title: "Evidence, claims and the assistant", text: "What you saved, the claims it supports, and the optional assistant, which only proposes." },
-  { target: "[data-tour='next-steps']", title: "Next steps", text: "What is done and what comes next, ticked from what is really in the project." },
-  { target: ".fo-status", title: "The record", text: "Every change is recorded on this computer in a chain that shows if anything was altered. It is how Folio can show how your paper was made." },
-  { target: "[data-tour='palette']", title: "Every action, by keyboard", text: `Press ${keyLabel("Mod+K")} to find any action, ${keyLabel("Mod+/")} for the shortcuts, F6 to move between the parts of the window.` },
-  { target: "[data-tour='a11y']", title: "Make it comfortable", text: "Text size, high contrast, an easier-to-read typeface, less motion: Settings › Accessibility." },
+  { target: ".fo-ribbon", get title() { return t("ribbon.tour.title"); }, get text() { return t("ribbon.tour.text"); } },
+  { target: ".fo-start, .fo-left", get title() { return t("guide.projectsAndSources"); }, get text() { return t("guide.eachProjectKeepsItsOwn"); } },
+  { target: ".fo-center", get title() { return t("guide.thePage"); }, get text() { return t("guide.yourPaperOrTheSource"); } },
+  { target: ".fo-right", get title() { return t("guide.evidenceClaimsAndTheAssistant"); }, get text() { return t("guide.whatYouSavedTheClaims"); } },
+  { target: "[data-tour='next-steps']", get title() { return t("guide.nextSteps"); }, get text() { return t("guide.whatIsDoneAndWhat"); } },
+  { target: ".fo-status", get title() { return t("guide.theRecord"); }, get text() { return t("guide.everyChangeIsRecordedOn"); } },
+  { target: "[data-tour='palette']", get title() { return t("guide.everyActionByKeyboard"); }, get text() { return t("guide.pressToFindAnyAction", { keyLabelModK: keyLabel("Mod+K"), keyLabelMod: keyLabel("Mod+/") }); } },
+  { target: "[data-tour='a11y']", get title() { return t("guide.makeItComfortable"); }, get text() { return t("guide.textSizeHighContrastAn"); } },
 ];
 
 export function Tour() {
+  const t = useT();
   const g = useGuide();
   const [at, setAt] = useState(0);
   const card = useRef<HTMLDivElement>(null);
@@ -134,18 +137,18 @@ export function Tour() {
   return (
     <div className="fo-tour" role="dialog" aria-modal="false" aria-labelledby="fo-tour-title" aria-describedby="fo-tour-text" tabIndex={-1} ref={card}>
       <div className="fo-tour-head">
-        <span className="fo-muted">Tour · {i + 1} of {steps.length}</span>
-        <button type="button" className="fo-iconbtn" aria-label="End the tour" data-tip="End the tour (Esc)" onClick={end}><X size={15} aria-hidden="true" /></button>
+        <span className="fo-muted">{t("guide.tourOf", { i: i + 1, stepsCount: steps.length })}</span>
+        <button type="button" className="fo-iconbtn" aria-label={t("guide.endTheTour")} data-tip={t("guide.endTheTourEsc")} onClick={end}><X size={15} aria-hidden="true" /></button>
       </div>
       <h2 id="fo-tour-title">{step.title}</h2>
       <p id="fo-tour-text">{step.text}</p>
       <div className="fo-tour-actions">
-        <button type="button" className="fo-link" onClick={end}>Skip the tour</button>
+        <button type="button" className="fo-link" onClick={end}>{t("guide.skipTheTour")}</button>
         <span className="fo-grow" />
-        <button type="button" className="fo-secondary" disabled={i === 0} onClick={() => setAt(i - 1)}><ArrowLeft size={14} aria-hidden="true" /> Back</button>
+        <button type="button" className="fo-secondary" disabled={i === 0} onClick={() => setAt(i - 1)}><ArrowLeft size={14} aria-hidden="true" />{" "}{t("guide.back")}</button>
         {i < steps.length - 1
-          ? <button type="button" className="fo-primary" onClick={() => setAt(i + 1)}>Next <ArrowRight size={14} aria-hidden="true" /></button>
-          : <button type="button" className="fo-primary" onClick={end}>Finish</button>}
+          ? <button type="button" className="fo-primary" onClick={() => setAt(i + 1)}>{t("guide.next")}{" "}<ArrowRight size={14} aria-hidden="true" /></button>
+          : <button type="button" className="fo-primary" onClick={end}>{t("guide.finish")}</button>}
       </div>
     </div>
   );
@@ -177,6 +180,7 @@ interface Checked { words: number | null; citeProblems: number | null; citeUnits
 
 /** The steps of a research paper, each ticked from the project's real state. */
 export function NextSteps(p: NextStepsProps) {
+  const t = useT();
   const [c, setC] = useState<Checked>({ words: null, citeProblems: null, citeUnits: null, citeWaiting: null, originality: null, exported: null });
   const { documents, citations, originality, provenance, projectId, pulse } = p;
   useEffect(() => {
@@ -206,33 +210,33 @@ export function NextSteps(p: NextStepsProps) {
 
   type Row = { id: string; icon: LucideIcon; label: string; done: boolean | null; detail: string; action?: { label: string; run: () => void } | undefined };
   const rows: Row[] = [
-    { id: "sources", icon: FileText, label: "Add sources", done: p.sources > 0,
-      detail: p.sources ? `${p.sources} ${p.sources === 1 ? "file" : "files"}` : "No files yet",
-      action: p.onImport ? { label: "Import files", run: p.onImport } : undefined },
-    { id: "evidence", icon: Highlighter, label: "Save evidence", done: p.evidence > 0,
-      detail: p.evidence ? `${p.evidence} saved` : p.sources ? "Select a passage in a source" : "Add a source first",
-      action: p.sources ? { label: "Read a source", run: p.onReadSource } : undefined },
-    { id: "claims", icon: MessageSquareQuote, label: "State your claims", done: p.claims > 0,
-      detail: p.claims ? `${p.claims} ${p.claims === 1 ? "claim" : "claims"}` : p.evidence ? "Say what your evidence supports" : "Save evidence first",
-      action: { label: "Add a claim", run: p.onClaim } },
-    { id: "draft", icon: PenLine, label: "Write the draft", done: c.words == null ? null : c.words > 0,
-      detail: c.words == null ? "Not known" : c.words ? `${c.words.toLocaleString()} words` : "Nothing written yet",
-      action: { label: "Open the paper", run: p.onPaper } },
+    { id: "sources", icon: FileText, label: t("guide.addSources"), done: p.sources > 0,
+      detail: p.sources ? t("guide.files", { count: p.sources }) : t("guide.noFilesYet"),
+      action: p.onImport ? { label: t("guide.importFiles"), run: p.onImport } : undefined },
+    { id: "evidence", icon: Highlighter, label: t("guide.saveEvidence"), done: p.evidence > 0,
+      detail: p.evidence ? t("guide.saved", { evidence: p.evidence }) : p.sources ? t("guide.selectAPassageInA") : t("guide.addASourceFirst"),
+      action: p.sources ? { label: t("guide.readASource"), run: p.onReadSource } : undefined },
+    { id: "claims", icon: MessageSquareQuote, label: t("guide.stateYourClaims"), done: p.claims > 0,
+      detail: p.claims ? t("guide.claims", { count: p.claims }) : p.evidence ? t("guide.sayWhatYourEvidenceSupports") : t("guide.saveEvidenceFirst"),
+      action: { label: t("guide.addAClaim"), run: p.onClaim } },
+    { id: "draft", icon: PenLine, label: t("guide.writeTheDraft"), done: c.words == null ? null : c.words > 0,
+      detail: c.words == null ? t("guide.notKnown") : c.words ? t("guide.words", { cWordsToLocaleString: formatNumber(c.words) }) : t("guide.nothingWrittenYet"),
+      action: { label: t("guide.openThePaper"), run: p.onPaper } },
     // Done when the check finds no problem to fix and no citation waits for the student's own
     // relevance decision (step 5 is theirs alone).
-    { id: "cite", icon: BookOpenText, label: "Check citations", done: c.citeProblems == null ? null : c.citeUnits! > 0 && c.citeProblems === 0 && !c.citeWaiting,
-      detail: c.citeProblems == null ? (citations ? "Checking…" : "Not available here") : c.citeUnits === 0 ? "Nothing cited yet"
-        : c.citeProblems ? `${c.citeProblems} ${c.citeProblems === 1 ? "problem" : "problems"} to fix`
-        : c.citeWaiting ? `${c.citeWaiting} waiting for your decision` : "No problems found",
-      action: p.onCitations ? { label: "Open the check", run: p.onCitations } : undefined },
-    { id: "originality", icon: ScanSearch, label: "Check originality", done: c.originality == null ? null : c.originality === "current",
-      detail: c.originality == null ? (originality ? "Write something first" : "Not available here") : c.originality === "current" ? "Checked for the latest version" : c.originality === "stale" ? "The paper changed since: check again" : "Not checked yet",
-      action: p.onOriginality ? { label: "Open the check", run: p.onOriginality } : undefined },
+    { id: "cite", icon: BookOpenText, label: t("guide.checkCitations"), done: c.citeProblems == null ? null : c.citeUnits! > 0 && c.citeProblems === 0 && !c.citeWaiting,
+      detail: c.citeProblems == null ? (citations ? t("guide.checking") : t("guide.notAvailableHere")) : c.citeUnits === 0 ? t("guide.nothingCitedYet")
+        : c.citeProblems ? t("guide.toFix", { citeProblems: c.citeProblems })
+        : c.citeWaiting ? t("guide.waitingForYourDecision", { citeWaiting: c.citeWaiting }) : t("guide.noProblemsFound"),
+      action: p.onCitations ? { label: t("guide.openTheCheck"), run: p.onCitations } : undefined },
+    { id: "originality", icon: ScanSearch, label: t("guide.checkOriginality"), done: c.originality == null ? null : c.originality === "current",
+      detail: c.originality == null ? (originality ? t("guide.writeSomethingFirst") : t("guide.notAvailableHere")) : c.originality === "current" ? t("guide.checkedForTheLatestVersion") : c.originality === "stale" ? t("guide.thePaperChangedSinceCheck") : t("guide.notCheckedYet"),
+      action: p.onOriginality ? { label: t("guide.openTheCheck"), run: p.onOriginality } : undefined },
     // Every export Folio writes is in the record (`document.exported`); the step is ticked from
     // the record's first-export milestone, never guessed.
-    { id: "export", icon: FileOutput, label: "Export", done: c.exported == null ? null : c.exported,
-      detail: c.exported == null ? (provenance ? "Checking…" : "Not available here") : c.exported ? "Exported at least once (in the record)" : "Not exported yet: use File › Export in the paper",
-      action: { label: "Open the paper", run: p.onPaper } },
+    { id: "export", icon: FileOutput, label: t("guide.export"), done: c.exported == null ? null : c.exported,
+      detail: c.exported == null ? (provenance ? t("guide.checking") : t("guide.notAvailableHere")) : c.exported ? t("guide.exportedAtLeastOnceIn") : t("guide.notExportedYetUseFile"),
+      action: { label: t("guide.openThePaper"), run: p.onPaper } },
   ];
   const done = rows.filter((r) => r.done === true).length;
   const next = rows.find((r) => r.done !== true);
@@ -242,9 +246,9 @@ export function NextSteps(p: NextStepsProps) {
     <section className="fo-next" data-tour="next-steps" aria-labelledby="fo-next-title">
       <div className="fo-next-head">
         <ListChecks size={14} aria-hidden="true" focusable="false" />
-        <h2 className="fo-next-title" id="fo-next-title">Next steps</h2>
-        <span className="fo-muted">{done} of {rows.length} done</span>
-        <InfoTip title="Next steps" text={RS.info.nextSteps} anchor="next-steps" />
+        <h2 className="fo-next-title" id="fo-next-title">{t("guide.nextSteps")}</h2>
+        <span className="fo-muted">{t("guide.doneOf", { done, total: rows.length })}</span>
+        <InfoTip title={t("guide.nextSteps")} text={RS.info.nextSteps} anchor="next-steps" />
       </div>
       {next ? (
         <div className="fo-next-now" data-next="">
@@ -255,9 +259,9 @@ export function NextSteps(p: NextStepsProps) {
           </span>
           {next.action ? <button type="button" className="fo-link fo-next-go" onClick={next.action.run}>{next.action.label}</button> : null}
         </div>
-      ) : <p className="fo-muted fo-next-now">Every step is done.</p>}
+      ) : <p className="fo-muted fo-next-now">{t("guide.everyStepIsDone")}</p>}
       <details className="fo-next-all">
-        <summary>All steps</summary>
+        <summary>{t("guide.allSteps")}</summary>
         <ol className="fo-next-list">
           {rows.map((r) => {
             const Icon = mark(r);
@@ -265,7 +269,7 @@ export function NextSteps(p: NextStepsProps) {
               <li key={r.id} data-done={r.done === true ? "" : undefined} data-next={r === next ? "" : undefined}>
                 <Icon size={15} aria-hidden="true" focusable="false" className="fo-next-mark" />
                 <span className="fo-next-text">
-                  <span className="fo-next-label">{r.label}<span className="fo-sr-only">: {r.done === true ? "done" : r.done === false ? "not done" : "not known"}.</span></span>
+                  <span className="fo-next-label">{r.label}<span className="fo-sr-only">: {r.done === true ? t("guide.done") : r.done === false ? t("guide.notDone") : t("guide.notKnown2")}.</span></span>
                   <span className="fo-muted fo-next-detail">{r.detail}</span>
                 </span>
                 {r !== next && r.done !== true && r.action ? <button type="button" className="fo-link fo-next-go" onClick={r.action.run}>{r.action.label}</button> : null}
@@ -301,6 +305,7 @@ export function focusInside(el: HTMLElement): void {
 }
 
 export function SkipLinks({ hasLeft = true, hasRight }: { hasLeft?: boolean; hasRight: boolean }) {
+  const t = useT();
   const go = (sel: string) => (e: MouseEvent) => {
     e.preventDefault();
     const el = document.querySelector<HTMLElement>(sel);
@@ -308,9 +313,9 @@ export function SkipLinks({ hasLeft = true, hasRight }: { hasLeft?: boolean; has
   };
   return (
     <div className="fo-skip">
-      <a href="#fo-main" onClick={go(".fo-center")}>Skip to the page</a>
-      {hasLeft ? <a href="#fo-left" onClick={go(".fo-left")}>Skip to the project panel</a> : null}
-      {hasRight ? <a href="#fo-right" onClick={go(".fo-right")}>Skip to the side panel</a> : null}
+      <a href="#fo-main" onClick={go(".fo-center")}>{t("guide.skipToThePage")}</a>
+      {hasLeft ? <a href="#fo-left" onClick={go(".fo-left")}>{t("guide.skipToTheProjectPanel")}</a> : null}
+      {hasRight ? <a href="#fo-right" onClick={go(".fo-right")}>{t("guide.skipToTheSidePanel")}</a> : null}
     </div>
   );
 }

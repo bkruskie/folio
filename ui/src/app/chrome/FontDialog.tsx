@@ -88,7 +88,7 @@ export function FontDialog({ editor, settings, onClose, onSettings }: {
       </div>
       <fieldset><legend>{F.effects}</legend>
         <div className="fo-font-checks fo-font-cols">
-          {box("strike", "Strikethrough")}{box("smallCaps", "Small capitals")}
+          {box("strike", RS.tools.strike)}{box("smallCaps", RS.tools.smallCaps)}
           {(["superscript", "subscript"] as const).map((v) => (
             <label key={v} className="fo-check"><input type="checkbox" checked={position === v} onChange={(e) => setPosition(e.target.checked ? v : "normal")} />{F.positions[v]}</label>
           ))}

@@ -3,6 +3,7 @@
 // (waiting for a pause, refused, or failed). A change made during a save is saved after it.
 
 import { registerSaver } from "../closeGuard.ts";
+import { t, useT } from "../../i18n/index.ts";
 
 export type SaveState =
   | { kind: "saved" }
@@ -12,10 +13,10 @@ export type SaveState =
 
 export function saveLabel(s: SaveState): string {
   switch (s.kind) {
-    case "saved": return "Saved";
-    case "saving": return "Saving…";
-    case "pending": return "Not saved yet";
-    case "failed": return s.conflict ? "Not saved: this paper changed elsewhere" : `Not saved: ${s.reason}`;
+    case "saved": return t("data.saved");
+    case "saving": return t("data.saving");
+    case "pending": return t("data.notSavedYet");
+    case "failed": return s.conflict ? t("data.notSavedThisPaperChanged") : `Not saved: ${s.reason}`;
   }
 }
 
@@ -66,7 +67,7 @@ export class Autosaver {
       (e: unknown) => {
         this.dirty = true;
         const env = e as { code?: string; summary?: string } | null;
-        this.set({ kind: "failed", reason: env?.summary ?? "Folio could not save.", conflict: env?.code === "CONFLICT_STALE_REVISION" });
+        this.set({ kind: "failed", reason: env?.summary ?? t("data.folioCouldNotSave"), conflict: env?.code === "CONFLICT_STALE_REVISION" });
       },
     ).finally(() => { this.inFlight = null; });
     await this.inFlight;

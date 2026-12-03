@@ -9,7 +9,7 @@
 .fo-prose .fo-math-block.is-selected, .fo-prose .fo-computed.is-selected { outline: 2px solid var(--fo-accent); }
 .fo-math-body { text-align: center; overflow-x: auto; cursor: pointer; }
 .fo-math-body .katex-display { margin: 0; }
-.fo-math-number { min-width: 3em; text-align: right; }
+.fo-math-number { min-width: 3em; text-align: end; }
 .fo-math-label { grid-column: 1 / -1; justify-self: end; font: var(--fo-type-micro-size)/1.2 var(--fo-font-ui); color: var(--fo-muted); }
 .fo-prose .fo-eqref { color: var(--fo-info); }
 .fo-prose .fo-eqref-missing { color: var(--fo-danger); }
@@ -31,7 +31,7 @@
 .fo-code-head select, .fo-code-head button { font: inherit; padding: 2px 8px; border: 1px solid var(--fo-field-line); border-radius: var(--fo-radius-sm); background: var(--fo-paper); color: var(--fo-ink); }
 .fo-code-head .fo-primary { background: var(--fo-accent); border-color: var(--fo-accent); color: var(--fo-accent-ink); }
 .fo-prose .fo-code pre { display: flex; margin: 0; padding: 8px 10px; background: var(--fo-sunken); border: 1px solid var(--fo-line); border-radius: var(--fo-radius-md); font: 13px/1.5 var(--fo-font-mono); white-space: pre; overflow-x: auto; color: var(--fo-ink); }
-.fo-code-gutter { display: flex; flex-direction: column; padding-right: 10px; margin-right: 10px; border-right: 1px solid var(--fo-line); color: var(--fo-muted); text-align: right; user-select: none; }
+.fo-code-gutter { display: flex; flex-direction: column; padding-inline-end: 10px; margin-inline-end: 10px; border-inline-end: 1px solid var(--fo-line); color: var(--fo-muted); text-align: end; user-select: none; }
 .fo-code-text { flex: 1; outline: none; white-space: pre; }
 .fo-tok-comment { color: var(--fo-muted); font-style: italic; }
 .fo-tok-string, .fo-tok-template-string { color: var(--fo-ok); }
@@ -55,10 +55,10 @@
 .fo-run-output { border-top: 1px solid var(--fo-line-faint); padding-top: 4px; margin-top: 4px; }
 .fo-run-output-head { display: flex; justify-content: space-between; align-items: center; }
 .fo-run img, .fo-computed img { max-width: 100%; display: block; margin: 4px auto; }
-.fo-lean-messages { margin: 4px 0; padding-left: 18px; }
+.fo-lean-messages { margin: 4px 0; padding-inline-start: 18px; }
 .fo-lean-error > span { color: var(--fo-danger); font-weight: 600; }
 .fo-lean-warning > span { color: var(--fo-info); font-weight: 600; }
-.fo-lean-goals { border-left: 3px solid var(--fo-accent); }
+.fo-lean-goals { border-inline-start: 3px solid var(--fo-accent); }
 
 .fo-prose .fo-computed { margin: 6pt 0; padding: 6px 8px; border: 1px dashed var(--fo-rule); border-radius: var(--fo-radius-md); line-height: 1.4; text-indent: 0; }
 .fo-computed-head { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; font: var(--fo-type-micro-size)/1.4 var(--fo-font-ui); color: var(--fo-muted); }

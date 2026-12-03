@@ -8,6 +8,7 @@ import type { ProjectSummary } from "../../contracts/ProjectSummary";
 import { EmptyState, useRovingFocus } from "../../components/guide.tsx";
 import { MoreMenu } from "../MoreMenu.tsx";
 import { InfoTip } from "./InfoTip.tsx";
+import { formatDate } from "../../i18n/index.ts";
 import { RS } from "./ribbonStrings.ts";
 
 export type StartStyle = "apa7" | "mla9" | "chicago17" | "ieee" | null;
@@ -38,16 +39,16 @@ export function StartPage(p: StartPageProps) {
     [null, S.blank, S.blankWhy, Plus], ["apa7", "APA 7", S.apaWhy, GraduationCap], ["mla9", "MLA 9", S.mlaWhy, BookOpen],
     ["chicago17", "Chicago 17", S.chicagoWhy, ScrollText], ["ieee", "IEEE", S.ieeeWhy, Microscope],
   ];
-  const when = (ms: number | null) => (ms ? new Date(ms).toLocaleDateString(undefined, { dateStyle: "medium" }) : null);
+  const when = (ms: number | null) => (ms ? formatDate(ms) : null);
   return (
     <div className="fo-start">
       {p.welcome}
       <section className="fo-start-sec" aria-labelledby="fo-start-new">
         <h2 id="fo-start-new">{S.new}</h2>
         <form className="fo-start-name" onSubmit={(e) => { e.preventDefault(); if (name.trim()) void p.onCreate(name.trim(), null).then(() => setName("")); }}>
-          <label htmlFor="fo-new-name">New project</label>
+          <label htmlFor="fo-new-name">{RS.rb.newProject}</label>
           <input id="fo-new-name" value={name} onChange={(e) => setName(e.target.value)} placeholder={S.titlePlaceholder} maxLength={200} />
-          <button type="submit" className="fo-primary" disabled={!name.trim()} aria-describedby={name.trim() ? undefined : "fo-new-why"}><Plus size={14} aria-hidden="true" />Create</button>
+          <button type="submit" className="fo-primary" disabled={!name.trim()} aria-describedby={name.trim() ? undefined : "fo-new-why"}><Plus size={14} aria-hidden="true" />{RS.rb.create}</button>
           {name.trim() ? null : <span id="fo-new-why" className="fo-muted">{S.typeTitle}</span>}
         </form>
         <ul className="fo-start-tiles" aria-label={S.templates}>
@@ -56,7 +57,7 @@ export function StartPage(p: StartPageProps) {
               <button type="button" className="fo-start-tile" aria-describedby={`fo-tile-${label.replace(/\W/g, "")}`}
                 onClick={() => void p.onCreate(name.trim() || S.untitled, style).then(() => setName(""))}>
                 <span className="fo-start-tile-page" aria-hidden="true"><Icon size={26} focusable="false" /></span>
-                <span className="fo-start-tile-label">{label}</span>
+                <span className="fo-start-tile-label" translate={style ? "no" : undefined}>{label}</span>
                 <span id={`fo-tile-${label.replace(/\W/g, "")}`} className="fo-muted fo-start-tile-why">{why}</span>
               </button>
             </li>
@@ -66,7 +67,7 @@ export function StartPage(p: StartPageProps) {
       <section className="fo-start-sec" aria-labelledby="fo-start-recent">
         <h2 id="fo-start-recent">{S.recent}</h2>
         {active.length === 0 ? <EmptyState icon={FolderOpen} title={RS.empty.noProjects} /> : (
-          <ul className="fo-list fo-start-list" ref={list} onKeyDown={keys} aria-label="Projects">
+          <ul className="fo-list fo-start-list" ref={list} onKeyDown={keys} aria-label={RS.rb.projects}>
             {active.map((x) => (
               <li key={x.id} className="fo-project-item">
                 <button className="fo-nav" onClick={() => p.onOpen(x.id)} title={x.name} aria-describedby={`fo-when-${x.id}`}>
@@ -75,7 +76,7 @@ export function StartPage(p: StartPageProps) {
                 </button>
                 <span id={`fo-when-${x.id}`} className="fo-muted fo-start-when">{when(x.last_opened_at ?? x.updated_at) ? S.lastOpened(when(x.last_opened_at ?? x.updated_at)!) : ""}</span>
                 <MoreMenu label={S.options(x.name)} items={[
-                  ...(p.onReview ? [{ label: "Open for review (read-only)", onSelect: () => p.onReview!(x.id) }] : []),
+                  ...(p.onReview ? [{ label: RS.rb.openForReview, onSelect: () => p.onReview!(x.id) }] : []),
                   ...(p.onFiles ? [{ label: S.files, onSelect: p.onFiles }] : []),
                 ]} />
               </li>

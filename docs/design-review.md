@@ -219,3 +219,12 @@ and 500 px. The journeys and the 17 scenarios run on the new window (`ui/e2e/ui.
 The ribbon folds to its tabs (11-collapsed.png) and shrinks one step at a time in narrow windows
 (13-home-700.png); KeyTips show as chips (10-keytips-home.png); File › Info is Word's Info page
 (08-file-info.png).
+
+In the interface languages (ADR-0063), the ribbon, title row, File page, panels and status bar
+read every word from the catalogue's `ribbon.*` area, with complete Spanish (Word's own Spanish
+names where Word has the tool: Inicio, Disposición, Portapapeles, Copiar formato…). Checked in
+`ribbon.mjs` in Spanish and in the right-to-left pseudo-locale on every tab, at 1440 and 900 px
+(16-es-tab1.png, 16-qps-plocm-tab1.png, 16-es-900.png): nothing untranslated, cut off or
+overflowing, the window mirrored and the ruler still on the page. Longer words (German-length
+pseudo-locale) wrap in big buttons up to 16 characters; the title row gives way names first, then
+the search box's words, then Pass to member's label.
