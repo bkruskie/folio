@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { TaskSummary } from "../contracts/TaskSummary";
 import type { SourcesApi } from "../data/sources.ts";
+import { t, useT } from "../i18n/index.ts";
 
 const key = (projectId: string) => `folio.import-problems.dismissed.${projectId}`;
 
@@ -13,18 +14,19 @@ function dismissed(projectId: string): Set<string> {
 }
 
 /** The file name in a task label such as "Import notes.md". */
-export function fileOf(t: TaskSummary): string {
-  return t.label.replace(/^Import /, "");
+export function fileOf(tx: TaskSummary): string {
+  return tx.label.replace(/^Import /, "");
 }
 
 /** Failed imports of this project that the student has not dismissed, newest first. */
 export function importProblems(tasks: TaskSummary[], projectId: string, hidden: Set<string>): TaskSummary[] {
   return tasks
-    .filter((t) => t.project_id === projectId && t.kind === "asset.import" && t.state === "failed" && !hidden.has(t.id))
+    .filter((tx) => tx.project_id === projectId && tx.kind === "asset.import" && tx.state === "failed" && !hidden.has(tx.id))
     .sort((a, b) => b.created_at - a.created_at);
 }
 
 export function ImportProblems({ api, projectId }: { api: SourcesApi; projectId: string }) {
+  const t = useT();
   const [list, setList] = useState<TaskSummary[]>([]);
   const load = useCallback(() => {
     api.tasks().then((all) => setList(importProblems(all, projectId, dismissed(projectId))), () => {});
@@ -42,17 +44,17 @@ export function ImportProblems({ api, projectId }: { api: SourcesApi; projectId:
     load();
   };
   return (
-    <div className="fo-import-problems" role="region" aria-label="Files not imported">
-      <div className="fo-label">Not imported</div>
+    <div className="fo-import-problems" role="region" aria-label={t("shell.filesNotImported")}>
+      <div className="fo-label">{t("shell.notImported")}</div>
       <ul>
-        {list.map((t) => (
-          <li key={t.id}>
-            <strong>{fileOf(t)}</strong>: {t.error ?? "Folio could not import this file."}
-            {" "}<button className="fo-link" aria-label={`Dismiss the notice about ${fileOf(t)}`} onClick={() => dismiss([t.id])}>Dismiss</button>
+        {list.map((tx) => (
+          <li key={tx.id}>
+            <strong>{fileOf(tx)}</strong>: {tx.error ?? t("shell.folioCouldNotImportThis")}
+            {" "}<button className="fo-link" aria-label={t("shell.dismissTheNoticeAbout", { fileOfTx: fileOf(tx) })} onClick={() => dismiss([tx.id])}>{t("shell.dismiss")}</button>
           </li>
         ))}
       </ul>
-      {list.length > 1 ? <button className="fo-link" onClick={() => dismiss(list.map((t) => t.id))}>Dismiss all</button> : null}
+      {list.length > 1 ? <button className="fo-link" onClick={() => dismiss(list.map((tx) => tx.id))}>{t("shell.dismissAll")}</button> : null}
     </div>
   );
 }

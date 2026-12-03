@@ -3,6 +3,7 @@
 import { useState } from "react";
 import type { DocumentSettings } from "../../contracts/DocumentSettings";
 import type { DocumentStyle } from "../../contracts/DocumentStyle";
+import { t, useT } from "../../i18n/index.ts";
 
 export const STYLE_NAMES: Record<DocumentStyle, string> = {
   apa7: "APA 7", mla9: "MLA 9", chicago17: "Chicago 17 (author-date)", ieee: "IEEE",
@@ -24,6 +25,7 @@ export function TitlePageDialog({ settings, onSave, onClose }: {
   onSave: (s: DocumentSettings) => Promise<void>;
   onClose: () => void;
 }) {
+  const t = useT();
   const [s, setS] = useState<DocumentSettings>(settings);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -38,7 +40,7 @@ export function TitlePageDialog({ settings, onSave, onClose }: {
     setSaving(true);
     setError(null);
     try { await onSave(cleanSettings(s)); onClose(); }
-    catch (e) { setError(e instanceof Error ? e.message : (e as { summary?: string }).summary ?? "Not saved."); }
+    catch (e) { setError(e instanceof Error ? e.message : (e as { summary?: string }).summary ?? t("paper.notSaved")); }
     finally { setSaving(false); }
   };
   return (
@@ -46,10 +48,10 @@ export function TitlePageDialog({ settings, onSave, onClose }: {
       <div role="dialog" aria-modal="true" aria-labelledby="fo-titlepage-h">
       <form className="fo-dialog"
         onSubmit={(e) => { e.preventDefault(); void save(); }}>
-        <h2 id="fo-titlepage-h">Title page and style</h2>
-        <p className="fo-muted">What you leave empty stays empty in the paper and its exports.</p>
+        <h2 id="fo-titlepage-h">{t("paper.titlePageAndStyle")}</h2>
+        <p className="fo-muted">{t("paper.whatYouLeaveEmptyStays")}</p>
         <label className="fo-field">
-          <span>Citation style</span>
+          <span>{t("paper.citationStyle")}</span>
           <select value={s.style} onChange={(e) => setS({ ...s, style: e.target.value as DocumentStyle })} autoFocus>
             {(Object.keys(STYLE_NAMES) as DocumentStyle[]).map((k) => <option key={k} value={k}>{STYLE_NAMES[k]}</option>)}
           </select>
@@ -60,14 +62,14 @@ export function TitlePageDialog({ settings, onSave, onClose }: {
         {field("instructor", "Instructor")}
         {field("date", "Date", "As it should be printed, e.g. December 1, 2026.")}
         <label className="fo-field">
-          <span>Running head (optional)</span>
+          <span>{t("paper.runningHeadOptional")}</span>
           <input value={s.running_head ?? ""} maxLength={100} onChange={(e) => setS({ ...s, running_head: e.target.value })} />
-          <span className="fo-muted">APA 7 student papers need none.</span>
+          <span className="fo-muted">{t("paper.apa7StudentPapersNeed")}</span>
         </label>
         {error ? <p className="fo-muted" role="alert">{error}</p> : null}
         <div className="fo-dialog-actions">
-          <button type="button" className="fo-link" onClick={onClose}>Cancel</button>
-          <button type="submit" className="fo-primary" disabled={saving}>{saving ? "Saving…" : "Save"}</button>
+          <button type="button" className="fo-link" onClick={onClose}>{t("paper.cancel")}</button>
+          <button type="submit" className="fo-primary" disabled={saving}>{saving ? t("paper.saving") : t("paper.save")}</button>
         </div>
       </form>
       </div>

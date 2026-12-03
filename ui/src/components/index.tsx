@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Button as AriaButton, Dialog as AriaDialog, Heading, Input, Label, Modal, ModalOverlay, Text, TextField as AriaTextField } from "react-aria-components";
 import { AlertOctagon, AlertTriangle, CheckCircle2, CircleDashed, Info, X } from "lucide-react";
 import { motion } from "../motion/manager.ts";
+import { t, useT } from "../i18n/index.ts";
 import "./components.css";
 
 /* ------------------------------------------------------------------ Button */
@@ -19,6 +20,7 @@ export interface ButtonProps {
 }
 
 export function Button({ children, onPress, variant = "secondary", disabledReason, isPending, ...rest }: ButtonProps) {
+  const t = useT();
   const reasonId = useId();
   const disabled = Boolean(disabledReason) || Boolean(isPending);
   return (
@@ -30,7 +32,7 @@ export function Button({ children, onPress, variant = "secondary", disabledReaso
         {...(disabledReason ? { "aria-describedby": reasonId } : {})}
         {...(rest["aria-label"] ? { "aria-label": rest["aria-label"] } : {})}
       >
-        <span className="bp-button-content">{isPending ? "Working…" : children}</span>
+        <span className="bp-button-content">{isPending ? t("ui.working") : children}</span>
       </AriaButton>
       {disabledReason ? (
         <span id={reasonId} className="bp-sr-only">{disabledReason}</span>
@@ -53,6 +55,7 @@ const statusIcon: Record<Status, ReactNode> = {
 
 /** Status is always icon + text, never colour alone. */
 export function StatusChip({ status, label }: { status: Status; label: string }) {
+  const t = useT();
   return (
     <span className={`bp-chip bp-chip--${status}`}>
       {statusIcon[status]}
@@ -75,6 +78,7 @@ export interface ActivityIndicatorProps {
 const TICKS = 6;
 
 export function ActivityIndicator({ label, done, total, eventCount = 0 }: ActivityIndicatorProps) {
+  const t = useT();
   const tickRef = useRef<HTMLSpanElement>(null);
   const last = useRef(eventCount);
   useEffect(() => {
@@ -87,22 +91,22 @@ export function ActivityIndicator({ label, done, total, eventCount = 0 }: Activi
     return (
       <span className="bp-activity">
         <span role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={total} aria-valuenow={done}
-          aria-valuetext={`${done} of ${total}`} className="bp-activity-bar">
+          aria-valuetext={t("ui.of", { done, total })} className="bp-activity-bar">
           <span className="bp-activity-fill" style={{ width: `${pct}%` }} />
         </span>
-        <span>{label} · {done} of {total}</span>
+        <span>{label} · {t("ui.of", { done, total })}</span>
       </span>
     );
   }
   const on = eventCount % TICKS;
   return (
-    <span className="bp-activity" role="status" aria-label={`${label}: working`}>
+    <span className="bp-activity" role="status" aria-label={t("ui.working2", { label })}>
       <span className="bp-activity-ticks" ref={tickRef} aria-hidden>
         {Array.from({ length: TICKS }, (_, i) => (
           <span key={i} className="bp-activity-tick" {...(i === on ? { "data-on": "" } : {})} />
         ))}
       </span>
-      <span>{label} · working</span>
+      <span>{t("ui.working3", { label })}</span>
     </span>
   );
 }
@@ -116,7 +120,7 @@ export interface ToastItem { id: string; kind: ToastKind; title: string; detail?
 export function ToastStack({ toasts, onDismiss }: { toasts: ToastItem[]; onDismiss: (id: string) => void }) {
   return (
     <div className="bp-toasts">
-      {toasts.map((t) => <Toast key={t.id} toast={t} onDismiss={onDismiss} />)}
+      {toasts.map((tx) => <Toast key={tx.id} toast={tx} onDismiss={onDismiss} />)}
     </div>
   );
 }
@@ -129,13 +133,14 @@ export function Tag({ tone = "neutral", children, className }: { tone?: "ok" | "
 }
 
 function Toast({ toast, onDismiss }: { toast: ToastItem; onDismiss: (id: string) => void }) {
+  const t = useT();
   const ref = useRef<HTMLDivElement>(null);
   const [paused, setPaused] = useState(false);
   useEffect(() => { if (ref.current) motion.play(ref.current, "toast.enter"); }, []);
   useEffect(() => {
     if (toast.kind !== "confirmation" || paused) return;
-    const t = setTimeout(() => onDismiss(toast.id), 4000);
-    return () => clearTimeout(t);
+    const tx = setTimeout(() => onDismiss(toast.id), 4000);
+    return () => clearTimeout(tx);
   }, [toast, paused, onDismiss]);
   // The tag says what kind of message this is in a word; the title says what happened.
   const word = TOAST_WORD[toast.kind];
@@ -149,7 +154,7 @@ function Toast({ toast, onDismiss }: { toast: ToastItem; onDismiss: (id: string)
         <div className="bp-toast-title">{toast.title}</div>
         {toast.detail ? <div className="bp-toast-detail">{toast.detail}</div> : null}
       </div>
-      <AriaButton className="bp-button bp-button--ghost bp-toast-dismiss" aria-label="Dismiss notification" onPress={() => onDismiss(toast.id)}>
+      <AriaButton className="bp-button bp-button--ghost bp-toast-dismiss" aria-label={t("ui.dismissNotification")} onPress={() => onDismiss(toast.id)}>
         <X size={14} aria-hidden />
       </AriaButton>
     </div>
@@ -172,6 +177,7 @@ export interface DialogProps {
 /** Modal dialog: focus is trapped, Escape closes, focus returns to the trigger. One housing for
  *  every dialog: a header plate with the title, the body in a well, the actions on a bottom plate. */
 export function Dialog({ title, isOpen, onClose, children, actions, caution }: DialogProps) {
+  const t = useT();
   return (
     <ModalOverlay className="bp-modal-overlay" isOpen={isOpen} onOpenChange={(o) => { if (!o) onClose(); }} isDismissable>
       <Modal className="bp-modal">
@@ -182,7 +188,7 @@ export function Dialog({ title, isOpen, onClose, children, actions, caution }: D
           </div>
           <div className="bp-dialog-body">{children}</div>
           <div className="bp-dialog-actions">
-            <span className="bp-dialog-hint" aria-hidden><kbd className="bp-keycap">Esc</kbd> closes</span>
+            <span className="bp-dialog-hint" aria-hidden><kbd className="bp-keycap">Esc</kbd> {t("ui.closes")}</span>
             {actions}
           </div>
         </AriaDialog>

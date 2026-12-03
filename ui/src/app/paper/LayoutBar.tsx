@@ -26,6 +26,7 @@ import {
 import {
   clearFormatting, copyFormat, pasteFormat, selectionLook, setBlockAttrs, setParentAttrs, targets, type PaintedFormat,
 } from "./layoutExtensions.ts";
+import { t, useT } from "../../i18n/index.ts";
 
 export type View = { print: boolean; zoom: number; ruler: boolean };
 type DialogName = "paragraph" | "page" | "styles" | "table" | "link" | "bookmark" | "xref" | "symbol" | "count" | "shortcuts" | null;
@@ -58,6 +59,7 @@ export const SYMBOLS = "§¶†‡•…–—‘’“”«»‹›°±×÷≈�
 type Item = { label: string; run?: () => void; key?: string; checked?: boolean; disabled?: boolean; sep?: boolean };
 
 export function LayoutBar({ editor, settings, onSettings, view, onView, commands, references }: LayoutBarProps) {
+  const t = useT();
   const [dialog, setDialog] = useState<DialogName>(null);
   const [painter, setPainter] = useState<PaintedFormat | null>(null);
   const s = useEditorState({
@@ -143,65 +145,65 @@ export function LayoutBar({ editor, settings, onSettings, view, onView, commands
 
   const menus: [string, Item[]][] = [
     ["File", [
-      { label: "Title page and citation style…", run: commands.titlePage },
-      { label: "Page setup…", run: () => setDialog("page") },
-      { label: "Save now", key: "Mod+S", run: commands.save },
-      { label: "Word count…", run: () => setDialog("count") },
+      { label: t("layout.titlePageAndCitationStyle"), run: commands.titlePage },
+      { label: t("layout.pageSetup"), run: () => setDialog("page") },
+      { label: t("layout.saveNow"), key: "Mod+S", run: commands.save },
+      { label: t("layout.wordCount"), run: () => setDialog("count") },
     ]],
     ["Edit", [
-      { label: "Undo", key: "Mod+Z", run: () => c().undo().run(), disabled: !s.undo },
-      { label: "Redo", key: "Mod+Shift+Z", run: () => c().redo().run(), disabled: !s.redo },
+      { label: t("layout.undo"), key: "Mod+Z", run: () => c().undo().run(), disabled: !s.undo },
+      { label: t("layout.redo"), key: "Mod+Shift+Z", run: () => c().redo().run(), disabled: !s.redo },
       { sep: true, label: "" },
-      { label: "Select all", key: "Mod+A", run: () => c().selectAll().run() },
-      { label: "Find…", key: "Mod+F", run: commands.find },
+      { label: t("layout.selectAll"), key: "Mod+A", run: () => c().selectAll().run() },
+      { label: t("layout.find"), key: "Mod+F", run: commands.find },
     ]],
     ["View", [
-      { label: "Print layout", checked: view.print, run: () => onView({ ...view, print: true }) },
-      { label: "Web layout", checked: !view.print, run: () => onView({ ...view, print: false }) },
-      { label: "Ruler", checked: view.ruler, run: () => onView({ ...view, ruler: !view.ruler }) },
+      { label: t("layout.printLayout"), checked: view.print, run: () => onView({ ...view, print: true }) },
+      { label: t("layout.webLayout"), checked: !view.print, run: () => onView({ ...view, print: false }) },
+      { label: t("layout.ruler"), checked: view.ruler, run: () => onView({ ...view, ruler: !view.ruler }) },
       { sep: true, label: "" },
-      { label: "Zoom in", key: "Mod+=", run: () => zoom(view.zoom + 0.1) },
-      { label: "Zoom out", key: "Mod+-", run: () => zoom(view.zoom - 0.1) },
-      { label: "Actual size (100%)", run: () => zoom(1) },
+      { label: t("layout.zoomIn"), key: "Mod+=", run: () => zoom(view.zoom + 0.1) },
+      { label: t("layout.zoomOut"), key: "Mod+-", run: () => zoom(view.zoom - 0.1) },
+      { label: t("layout.actualSize100"), run: () => zoom(1) },
     ]],
     ["Insert", [
-      { label: "Table…", run: () => c().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() },
-      { label: "Figure…", run: commands.figure },
-      { label: "Citation…", run: commands.cite },
-      { label: "Footnote…", run: commands.note },
-      { label: "Link…", key: "Mod+K", run: () => setDialog("link") },
-      { label: "Bookmark…", run: () => setDialog("bookmark") },
-      { label: "Cross-reference…", run: () => setDialog("xref") },
-      { label: "Symbol…", run: () => setDialog("symbol") },
+      { label: t("layout.table"), run: () => c().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() },
+      { label: t("layout.figure"), run: commands.figure },
+      { label: t("layout.citation"), run: commands.cite },
+      { label: t("layout.footnote"), run: commands.note },
+      { label: t("layout.link"), key: "Mod+K", run: () => setDialog("link") },
+      { label: t("layout.bookmark"), run: () => setDialog("bookmark") },
+      { label: t("layout.crossReference"), run: () => setDialog("xref") },
+      { label: t("layout.symbol"), run: () => setDialog("symbol") },
       { sep: true, label: "" },
-      { label: "Horizontal line", run: () => c().setHorizontalRule().run() },
-      { label: "Page break", key: "Mod+Enter", run: pageBreak },
-      { label: "Section break (next page)", run: () => sectionBreak("nextPage") },
-      { label: "Section break (continuous)", run: () => sectionBreak("continuous") },
-      { label: "Section break (odd page)", run: () => sectionBreak("oddPage") },
-      { label: "Section break (even page)", run: () => sectionBreak("evenPage") },
+      { label: t("layout.horizontalLine"), run: () => c().setHorizontalRule().run() },
+      { label: t("layout.pageBreak"), key: "Mod+Enter", run: pageBreak },
+      { label: t("layout.sectionBreakNextPage"), run: () => sectionBreak("nextPage") },
+      { label: t("layout.sectionBreakContinuous"), run: () => sectionBreak("continuous") },
+      { label: t("layout.sectionBreakOddPage"), run: () => sectionBreak("oddPage") },
+      { label: t("layout.sectionBreakEvenPage"), run: () => sectionBreak("evenPage") },
       { sep: true, label: "" },
-      { label: "Table of contents", run: () => contents("contents") },
-      { label: "List of figures", run: () => contents("figures") },
-      { label: "List of tables", run: () => contents("tables") },
-      { label: "Comment", run: commands.comment },
+      { label: t("layout.tableOfContents"), run: () => contents("contents") },
+      { label: t("layout.listOfFigures"), run: () => contents("figures") },
+      { label: t("layout.listOfTables"), run: () => contents("tables") },
+      { label: t("layout.comment"), run: commands.comment },
     ]],
     ["Format", [
-      { label: "Paragraph…", run: () => setDialog("paragraph") },
-      { label: "Styles and presets…", run: () => setDialog("styles") },
-      { label: "Table properties…", run: () => setDialog("table"), disabled: !s.inTable },
-      { label: "Page setup, columns, headers and footers…", run: () => setDialog("page") },
+      { label: t("layout.paragraph"), run: () => setDialog("paragraph") },
+      { label: t("layout.stylesAndPresets"), run: () => setDialog("styles") },
+      { label: t("layout.tableProperties"), run: () => setDialog("table"), disabled: !s.inTable },
+      { label: t("layout.pageSetupColumnsHeadersAnd"), run: () => setDialog("page") },
       { sep: true, label: "" },
-      { label: "Strikethrough", key: "Mod+Shift+X", checked: s.strike, run: () => c().toggleStrike().run() },
-      { label: "Superscript", key: "Mod+.", checked: s.sup, run: () => c().toggleMark("superscript").run() },
-      { label: "Subscript", key: "Mod+,", checked: s.sub, run: () => c().toggleMark("subscript").run() },
-      { label: "Small capitals", checked: s.caps, run: () => c().toggleMark("smallCaps").run() },
-      { label: "Clear formatting", key: "Mod+\\", run: () => clearFormatting(editor) },
-      { label: painter ? "Paste formatting" : "Copy formatting", run: applyPainter },
+      { label: t("layout.strikethrough"), key: "Mod+Shift+X", checked: s.strike, run: () => c().toggleStrike().run() },
+      { label: t("layout.superscript"), key: "Mod+.", checked: s.sup, run: () => c().toggleMark("superscript").run() },
+      { label: t("layout.subscript"), key: "Mod+,", checked: s.sub, run: () => c().toggleMark("subscript").run() },
+      { label: t("layout.smallCapitals"), checked: s.caps, run: () => c().toggleMark("smallCaps").run() },
+      { label: t("layout.clearFormatting"), key: "Mod+\\", run: () => clearFormatting(editor) },
+      { label: painter ? t("layout.pasteFormatting") : t("layout.copyFormatting"), run: applyPainter },
     ]],
     ["Tools", [
-      { label: "Word count…", run: () => setDialog("count") },
-      { label: "Keyboard shortcuts…", key: "Mod+/", run: () => setDialog("shortcuts") },
+      { label: t("layout.wordCount"), run: () => setDialog("count") },
+      { label: t("layout.keyboardShortcuts"), key: "Mod+/", run: () => setDialog("shortcuts") },
     ]],
   ];
 
@@ -216,15 +218,15 @@ export function LayoutBar({ editor, settings, onSettings, view, onView, commands
   return (
     <>
       <MenuBar menus={menus} />
-      <div className="fo-toolbar fo-formatbar" role="toolbar" aria-label="Text and paragraph formatting" ref={formatBar}>
-        <select aria-label="Paragraph style" value={s.style} onChange={(e) => setStyle(e.target.value)}>
+      <div className="fo-toolbar fo-formatbar" role="toolbar" aria-label={t("layout.textAndParagraphFormatting")} ref={formatBar}>
+        <select aria-label={t("layout.paragraphStyle")} value={s.style} onChange={(e) => setStyle(e.target.value)}>
           {STYLE_IDS.filter((id) => id !== "toc").map((id) => <option key={id} value={id}>{STYLE_NAMES[id]}</option>)}
         </select>
-        <select aria-label="Typeface" value={s.font} onChange={(e) => textStyle({ fontFamily: e.target.value || null })}>
-          <option value="">{FONTS.find((f) => f.id === styles.normal.font)?.name ?? "Style's typeface"} (style)</option>
+        <select aria-label={t("layout.typeface")} value={s.font} onChange={(e) => textStyle({ fontFamily: e.target.value || null })}>
+          <option value="">{t("layout.style", { FONTSFindF: FONTS.find((f) => f.id === styles.normal.font)?.name ?? "Style's typeface" })}</option>
           {FONTS.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
         </select>
-        <input className="fo-size" aria-label="Font size in points" list="fo-font-sizes" inputMode="decimal"
+        <input className="fo-size" aria-label={t("layout.fontSizeInPoints")} list="fo-font-sizes" inputMode="decimal"
           value={s.size ?? ""} placeholder={String(styles.normal.size)}
           onChange={(e) => {
             const v = Number(e.target.value);
@@ -239,8 +241,8 @@ export function LayoutBar({ editor, settings, onSettings, view, onView, commands
         {btn("Superscript", s.sup, () => c().toggleMark("superscript").run(), <Superscript {...ICON} />, false, "Mod+.")}
         {btn("Subscript", s.sub, () => c().toggleMark("subscript").run(), <Subscript {...ICON} />, false, "Mod+,")}
         {btn("Small capitals", s.caps, () => c().toggleMark("smallCaps").run(), <CaseSensitive {...ICON} />)}
-        <Swatches label="Text colour" palette={documentText} value={s.color} onPick={(v) => textStyle({ color: v })} glyph={<Baseline {...ICON} />} />
-        <Swatches label="Highlight" palette={documentHighlight} value={null}
+        <Swatches label={t("layout.textColour")} palette={documentText} value={s.color} onPick={(v) => textStyle({ color: v })} glyph={<Baseline {...ICON} />} />
+        <Swatches label={t("layout.highlight")} palette={documentHighlight} value={null}
           onPick={(v) => (v ? c().setMark("highlight", { color: v }).run() : c().unsetMark("highlight").run())} glyph={<Highlighter {...ICON} />} />
         {btn("Clear formatting", undefined, () => clearFormatting(editor), <RemoveFormatting {...ICON} />, false, "Mod+\\")}
         {btn(painter ? "Paste formatting on the selection" : "Copy formatting (format painter)", !!painter, applyPainter, <Paintbrush {...ICON} />)}
@@ -249,25 +251,25 @@ export function LayoutBar({ editor, settings, onSettings, view, onView, commands
         {btn("Centre", s.align === "center", () => align("center"), <AlignCenter {...ICON} />, false, "Mod+Shift+E")}
         {btn("Align right", s.align === "right", () => align("right"), <AlignRight {...ICON} />, false, "Mod+Shift+R")}
         {btn("Justify", s.align === "justify", () => align("justify"), <AlignJustify {...ICON} />, false, "Mod+Shift+J")}
-        <select aria-label="Line spacing" value={lineValue} onChange={(e) => {
+        <select aria-label={t("layout.lineSpacing")} value={lineValue} onChange={(e) => {
           if (e.target.value === "custom") { setDialog("paragraph"); return; }
           setBlockAttrs(editor, { lineHeight: e.target.value ? Number(e.target.value) : null });
         }}>
-          <option value="">Spacing (style)</option>
-          {["1", "1.15", "1.5", "2"].map((v) => <option key={v} value={v}>{v === "1" ? "Single" : v === "2" ? "Double" : v}</option>)}
+          <option value="">{t("layout.spacingStyle")}</option>
+          {["1", "1.15", "1.5", "2"].map((v) => <option key={v} value={v}>{v === "1" ? t("layout.single") : v === "2" ? t("layout.double") : v}</option>)}
           {s.line !== null && !["1", "1.15", "1.5", "2"].includes(lineValue) ? <option value={lineValue}>{lineValue}</option> : null}
-          <option value="custom">Custom…</option>
+          <option value="custom">{t("layout.custom")}</option>
         </select>
         {btn("Decrease indent", undefined, () => indent(-36), <IndentDecrease {...ICON} />)}
         {btn("Increase indent", undefined, () => indent(36), <IndentIncrease {...ICON} />)}
         <span className="fo-sep" />
         <ListStyle editor={editor} bullet={s.bullet} ordered={s.ordered} />
         <TablePicker onPick={(r, k) => c().insertTable({ rows: r, cols: k, withHeaderRow: true }).run()} />
-        {s.inTable ? btn("Table properties", undefined, () => setDialog("table"), <><Table2 {...ICON} /><span className="fo-tw fo-tw-2">Table…</span></>) : null}
-        {btn("Insert link", s.link, () => setDialog("link"), <><Link {...ICON} /><span className="fo-tw fo-tw-2">Link</span></>, false, "Mod+K")}
-        {btn("Paragraph settings", undefined, () => setDialog("paragraph"), <><Pilcrow {...ICON} /><span className="fo-tw fo-tw-2">Paragraph…</span></>)}
-        {btn("Page setup", undefined, () => setDialog("page"), <><FileCog {...ICON} /><span className="fo-tw fo-tw-2">Page…</span></>)}
-        {btn("Styles", undefined, () => setDialog("styles"), <><Type {...ICON} /><span className="fo-tw fo-tw-2">Styles…</span></>)}
+        {s.inTable ? btn("Table properties", undefined, () => setDialog("table"), <><Table2 {...ICON} /><span className="fo-tw fo-tw-2">{t("layout.table")}</span></>) : null}
+        {btn("Insert link", s.link, () => setDialog("link"), <><Link {...ICON} /><span className="fo-tw fo-tw-2">{t("layout.link2")}</span></>, false, "Mod+K")}
+        {btn("Paragraph settings", undefined, () => setDialog("paragraph"), <><Pilcrow {...ICON} /><span className="fo-tw fo-tw-2">{t("layout.paragraph")}</span></>)}
+        {btn("Page setup", undefined, () => setDialog("page"), <><FileCog {...ICON} /><span className="fo-tw fo-tw-2">{t("layout.page")}</span></>)}
+        {btn("Styles", undefined, () => setDialog("styles"), <><Type {...ICON} /><span className="fo-tw fo-tw-2">{t("layout.styles")}</span></>)}
       </div>
       {view.ruler ? <Ruler editor={editor} settings={settings} zoom={view.zoom} /> : null}
       {dialog === "paragraph" ? <ParagraphDialog editor={editor} onClose={() => setDialog(null)} /> : null}
@@ -286,6 +288,7 @@ export function LayoutBar({ editor, settings, onSettings, view, onView, commands
 
 /** A menu bar: arrow keys move between menus and items, Escape closes, Enter runs. */
 export function MenuBar({ menus }: { menus: [string, Item[]][] }) {
+  const t = useT();
   const [open, setOpen] = useState<number | null>(null);
   const bar = useRef<HTMLDivElement>(null);
   const focusItem = (i: number) => {
@@ -303,7 +306,7 @@ export function MenuBar({ menus }: { menus: [string, Item[]][] }) {
   }, [open]);
   const tops = () => bar.current?.querySelectorAll<HTMLButtonElement>(".fo-menu-top") ?? [];
   return (
-    <div className="fo-menubar" role="menubar" aria-label="Paper menus" ref={bar}>
+    <div className="fo-menubar" role="menubar" aria-label={t("layout.paperMenus")} ref={bar}>
       {menus.map(([name, items], i) => (
         <div key={name} className="fo-menu" data-menu={i}>
           <button type="button" role="menuitem" className="fo-menu-top" aria-haspopup="menu" aria-expanded={open === i}
@@ -349,6 +352,7 @@ export function MenuBar({ menus }: { menus: [string, Item[]][] }) {
 function Swatches({ label, palette, value, onPick, glyph }: {
   label: string; palette: Record<string, string>; value: string | null; onPick: (v: string | null) => void; glyph: React.ReactNode;
 }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   return (
     <span className="fo-swatches">
@@ -362,9 +366,9 @@ function Swatches({ label, palette, value, onPick, glyph }: {
               data-colour={hex} ref={(el) => { if (el) el.style.setProperty("--swatch", hex); }}
               onMouseDown={(e) => e.preventDefault()} onClick={() => { onPick(hex); setOpen(false); }} />
           ))}
-          <label className="fo-swatch-custom">Custom <input type="color" aria-label={`Custom ${label.toLowerCase()}`}
+          <label className="fo-swatch-custom">{t("layout.custom2")}{" "}<input type="color" aria-label={t("layout.custom3", { labelToLowerCase: label.toLowerCase() })}
             onChange={(e) => onPick(e.target.value)} /></label>
-          <button type="button" className="fo-link" onClick={() => { onPick(null); setOpen(false); }}>None (as the style)</button>
+          <button type="button" className="fo-link" onClick={() => { onPick(null); setOpen(false); }}>{t("layout.noneAsTheStyle")}</button>
         </div>
       ) : null}
     </span>
@@ -376,6 +380,7 @@ const NUMBERS: [string, string][] = [["decimal", "1. 2. 3."], ["decimalParen", "
   ["upperAlpha", "A. B. C."], ["lowerRoman", "i. ii. iii."], ["lowerRomanParen", "i) ii) iii)"], ["upperRoman", "I. II. III."], ["outline", "1. 1.1. 1.1.1."]];
 
 function ListStyle({ editor, bullet, ordered }: { editor: Editor; bullet: boolean; ordered: boolean }) {
+  const t = useT();
   const c = () => editor.chain().focus();
   const pickBullet = (v: string) => {
     if (!editor.isActive("bulletList")) c().toggleBulletList().run();
@@ -388,19 +393,19 @@ function ListStyle({ editor, bullet, ordered }: { editor: Editor; bullet: boolea
   };
   return (
     <>
-      <button type="button" aria-label="Bulleted list" data-tip={`Bulleted list (${keys("Mod+Shift+8")})`} aria-pressed={bullet}
+      <button type="button" aria-label={t("layout.bulletedList")} data-tip={t("layout.bulletedList2", { keysModShift: keys("Mod+Shift+8") })} aria-pressed={bullet}
         onMouseDown={(e) => e.preventDefault()} onClick={() => c().toggleBulletList().run()}><List {...ICON} /></button>
-      <select aria-label="Bullet style" value="" onChange={(e) => pickBullet(e.target.value)}>
-        <option value="" disabled>Bullets</option>
+      <select aria-label={t("layout.bulletStyle")} value="" onChange={(e) => pickBullet(e.target.value)}>
+        <option value="" disabled>{t("layout.bullets")}</option>
         {BULLETS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
       </select>
-      <button type="button" aria-label="Numbered list" data-tip={`Numbered list (${keys("Mod+Shift+7")})`} aria-pressed={ordered}
+      <button type="button" aria-label={t("layout.numberedList")} data-tip={t("layout.numberedList2", { keysModShift: keys("Mod+Shift+7") })} aria-pressed={ordered}
         onMouseDown={(e) => e.preventDefault()} onClick={() => c().toggleOrderedList().run()}><ListOrdered {...ICON} /></button>
-      <select aria-label="Numbering style" value="" onChange={(e) => pickNumber(e.target.value)}>
-        <option value="" disabled>Numbering</option>
+      <select aria-label={t("layout.numberingStyle")} value="" onChange={(e) => pickNumber(e.target.value)}>
+        <option value="" disabled>{t("layout.numbering")}</option>
         {NUMBERS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-        <option value="restart" disabled={!ordered}>Restart at the list's first number</option>
-        <option value="continue" disabled={!ordered}>Continue from the list before</option>
+        <option value="restart" disabled={!ordered}>{t("layout.restartAtTheListS")}</option>
+        <option value="continue" disabled={!ordered}>{t("layout.continueFromTheListBefore")}</option>
       </select>
     </>
   );
@@ -408,13 +413,14 @@ function ListStyle({ editor, bullet, ordered }: { editor: Editor; bullet: boolea
 
 /** A grid to choose a new table's size. */
 function TablePicker({ onPick }: { onPick: (rows: number, cols: number) => void }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const [at, setAt] = useState<[number, number]>([2, 2]);
   return (
     <span className="fo-swatches">
-      <button type="button" aria-label="Insert table" aria-expanded={open} onMouseDown={(e) => e.preventDefault()} onClick={() => setOpen(!open)}><Table2 {...ICON} /><span className="fo-tw fo-tw-2">Table</span></button>
+      <button type="button" aria-label={t("layout.insertTable")} aria-expanded={open} onMouseDown={(e) => e.preventDefault()} onClick={() => setOpen(!open)}><Table2 {...ICON} /><span className="fo-tw fo-tw-2">{t("layout.table2")}</span></button>
       {open ? (
-        <div className="fo-swatch-pop fo-tablegrid" role="grid" aria-label={`Table size: ${at[0]} rows by ${at[1]} columns`}
+        <div className="fo-swatch-pop fo-tablegrid" role="grid" aria-label={t("layout.tableSizeRowsByColumns", { at: at[0], at2: at[1] })}
           onKeyDown={(e) => {
             const [r, k] = at;
             if (e.key === "ArrowDown") setAt([Math.min(10, r + 1), k]);
@@ -427,7 +433,7 @@ function TablePicker({ onPick }: { onPick: (rows: number, cols: number) => void 
           {Array.from({ length: 10 }, (_, r) => (
             <div role="row" key={r}>
               {Array.from({ length: 10 }, (_, k) => (
-                <button key={k} type="button" role="gridcell" aria-label={`${r + 1} by ${k + 1}`} tabIndex={r === 0 && k === 0 ? 0 : -1}
+                <button key={k} type="button" role="gridcell" aria-label={t("layout.by", { r: r + 1, k: k + 1 })} tabIndex={r === 0 && k === 0 ? 0 : -1}
                   aria-selected={r < at[0] && k < at[1]} onMouseEnter={() => setAt([r + 1, k + 1])}
                   onMouseDown={(e) => e.preventDefault()} onClick={() => { onPick(r + 1, k + 1); setOpen(false); }} />
               ))}
@@ -443,6 +449,7 @@ function TablePicker({ onPick }: { onPick: (rows: number, cols: number) => void 
 /** The ruler: the current paragraph's indents (drag or arrow keys) and its tab stops (click to
  *  add, double-click a stop to remove it). */
 export function Ruler({ editor, settings, zoom }: { editor: Editor; settings: DocumentSettings; zoom: number }) {
+  const t = useT();
   const look = useEditorState({ editor, selector: ({ editor: e }) => selectionLook(e).block });
   const page = resolvePage(settings);
   const [w] = pageSize(page);
@@ -470,7 +477,7 @@ export function Ruler({ editor, settings, zoom }: { editor: Editor; settings: Do
   const clamp = (v: number) => Math.max(-144, Math.min(width - 36, v));
   const marker = (label: string, value: number, x: number, set: (v: number) => void, cls: string) => (
     <span role="slider" tabIndex={0} aria-label={label} aria-valuemin={-144} aria-valuemax={Math.round(width)} aria-valuenow={Math.round(value)}
-      aria-valuetext={`${(value / 72).toFixed(2)} inches`} className={`fo-ruler-mark ${cls}`}
+      aria-valuetext={t("layout.inches", { valueToFixed: (value / 72).toFixed(2) })} className={`fo-ruler-mark ${cls}`}
       ref={(el) => { if (el) el.style.setProperty("--at", `${(x / width) * 100}%`); }}
       onPointerDown={drag((pt) => set(clamp(pt)))}
       onKeyDown={(e) => {
@@ -479,7 +486,7 @@ export function Ruler({ editor, settings, zoom }: { editor: Editor; settings: Do
       }} />
   );
   return (
-    <div className="fo-ruler" aria-label="Ruler" role="group" ref={(el) => { if (el) el.style.setProperty("--zoom", String(zoom)); }}>
+    <div className="fo-ruler" aria-label={t("layout.ruler")} role="group" ref={(el) => { if (el) el.style.setProperty("--zoom", String(zoom)); }}>
       <div className="fo-ruler-track" ref={(el) => { ref.current = el; if (el) el.style.setProperty("--w", `${width}pt`); }}
         onClick={(e) => {
           if ((e.target as HTMLElement).classList.contains("fo-ruler-mark")) return;
@@ -493,11 +500,11 @@ export function Ruler({ editor, settings, zoom }: { editor: Editor; settings: Do
         {marker("Left indent", indL, indL, (v) => setBlockAttrs(editor, { indentLeft: v }), "fo-ruler-left")}
         {marker("First-line indent", first, indL + first, (v) => setBlockAttrs(editor, { indentFirst: v - indL }), "fo-ruler-first")}
         {marker("Right indent", indR, width - indR, (v) => setBlockAttrs(editor, { indentRight: Math.max(0, width - v) }), "fo-ruler-right")}
-        {tabs.map((t) => (
-          <span key={t} className="fo-ruler-tab" role="button" tabIndex={0} aria-label={`Tab stop at ${(t / 72).toFixed(2)} inches; press Delete to remove`}
-            ref={(el) => { if (el) el.style.setProperty("--at", `${(t / width) * 100}%`); }}
-            onDoubleClick={(e) => { e.stopPropagation(); setBlockAttrs(editor, { tabs: tabs.filter((x) => x !== t) }); }}
-            onKeyDown={(e) => { if (e.key === "Delete" || e.key === "Backspace") setBlockAttrs(editor, { tabs: tabs.filter((x) => x !== t) }); }} />
+        {tabs.map((tx) => (
+          <span key={tx} className="fo-ruler-tab" role="button" tabIndex={0} aria-label={t("layout.tabStopAtInchesPress", { txToFixed: (tx / 72).toFixed(2) })}
+            ref={(el) => { if (el) el.style.setProperty("--at", `${(tx / width) * 100}%`); }}
+            onDoubleClick={(e) => { e.stopPropagation(); setBlockAttrs(editor, { tabs: tabs.filter((x) => x !== tx) }); }}
+            onKeyDown={(e) => { if (e.key === "Delete" || e.key === "Backspace") setBlockAttrs(editor, { tabs: tabs.filter((x) => x !== tx) }); }} />
         ))}
       </div>
     </div>
@@ -509,6 +516,7 @@ export function Ruler({ editor, settings, zoom }: { editor: Editor; settings: Do
 function Dialog({ title, children, onClose, onSubmit, submit = "Apply", error }: {
   title: string; children: React.ReactNode; onClose: () => void; onSubmit?: () => void | Promise<void>; submit?: string; error?: string | null;
 }) {
+  const t = useT();
   const id = useMemo(() => `fo-dlg-${Math.random().toString(36).slice(2)}`, []);
   return (
     <div className="fo-dialog-backdrop" onKeyDown={(e) => { if (e.key === "Escape") onClose(); }}>
@@ -518,7 +526,7 @@ function Dialog({ title, children, onClose, onSubmit, submit = "Apply", error }:
         {children}
         {error ? <p className="fo-muted" role="alert">{error}</p> : null}
         <div className="fo-dialog-actions">
-          <button type="button" className="fo-link" onClick={onClose}>{onSubmit ? "Cancel" : "Close"}</button>
+          <button type="button" className="fo-link" onClick={onClose}>{onSubmit ? t("layout.cancel") : t("layout.close")}</button>
           {onSubmit ? <button type="submit" className="fo-primary">{submit}</button> : null}
         </div>
       </form>
@@ -527,7 +535,7 @@ function Dialog({ title, children, onClose, onSubmit, submit = "Apply", error }:
   );
 }
 
-const failure = (e: unknown) => (e instanceof Error ? e.message : (e as { summary?: string }).summary ?? "Not saved.");
+const failure = (e: unknown) => (e instanceof Error ? e.message : (e as { summary?: string }).summary ?? t("layout.notSaved"));
 
 /** A number field in points (empty: as the style sets it). */
 function Pt({ label, value, onChange, min = -144, max = 720, step = 1, unit = "pt", hint }: {
@@ -536,7 +544,7 @@ function Pt({ label, value, onChange, min = -144, max = 720, step = 1, unit = "p
   return (
     <label className="fo-field fo-field-inline">
       <span>{label}</span>
-      <input type="number" aria-label={label} value={value ?? ""} min={min} max={max} step={step} placeholder={hint ?? "style"}
+      <input type="number" aria-label={label} value={value ?? ""} min={min} max={max} step={step} placeholder={hint ?? t("layout.hintStyle")}
         onChange={(e) => onChange(e.target.value === "" ? null : Number(e.target.value))} />
       <span className="fo-muted">{unit}</span>
     </label>
@@ -544,17 +552,19 @@ function Pt({ label, value, onChange, min = -144, max = 720, step = 1, unit = "p
 }
 
 function Tri({ label, value, onChange }: { label: string; value: boolean | null | undefined; onChange: (v: boolean | null) => void }) {
+  const t = useT();
   return (
     <label className="fo-field fo-field-inline">
       <span>{label}</span>
       <select value={value === null || value === undefined ? "" : value ? "yes" : "no"} onChange={(e) => onChange(e.target.value === "" ? null : e.target.value === "yes")}>
-        <option value="">As the style</option><option value="yes">Yes</option><option value="no">No</option>
+        <option value="">{t("layout.asTheStyle")}</option><option value="yes">{t("layout.yes")}</option><option value="no">{t("layout.no")}</option>
       </select>
     </label>
   );
 }
 
 export function ParagraphDialog({ editor, onClose }: { editor: Editor; onClose: () => void }) {
+  const t = useT();
   const start = selectionLook(editor).block;
   const [a, setA] = useState<Record<string, unknown>>(() => ({ ...start }));
   const set = (k: string) => (v: unknown) => setA({ ...a, [k]: v });
@@ -573,46 +583,46 @@ export function ParagraphDialog({ editor, onClose }: { editor: Editor; onClose: 
     onClose();
   };
   return (
-    <Dialog title="Paragraph" onClose={onClose} onSubmit={apply}>
-      <p className="fo-muted">Empty fields follow the paragraph's style. This is formatting: it is recorded as formatting, not as writing.</p>
-      <fieldset><legend>Alignment and spacing</legend>
-        <label className="fo-field fo-field-inline"><span>Alignment</span>
+    <Dialog title={t("layout.paragraph2")} onClose={onClose} onSubmit={apply}>
+      <p className="fo-muted">{t("layout.emptyFieldsFollowTheParagraph")}</p>
+      <fieldset><legend>{t("layout.alignmentAndSpacing")}</legend>
+        <label className="fo-field fo-field-inline"><span>{t("layout.alignment")}</span>
           <select value={(a.textAlign as string | null) ?? ""} onChange={(e) => set("textAlign")(e.target.value || null)} autoFocus>
-            <option value="">As the style</option><option value="left">Left</option><option value="center">Centred</option>
-            <option value="right">Right</option><option value="justify">Justified</option>
+            <option value="">{t("layout.asTheStyle")}</option><option value="left">{t("layout.left")}</option><option value="center">{t("layout.centred")}</option>
+            <option value="right">{t("layout.right")}</option><option value="justify">{t("layout.justified")}</option>
           </select></label>
-        <label className="fo-field fo-field-inline"><span>Line spacing</span>
+        <label className="fo-field fo-field-inline"><span>{t("layout.lineSpacing")}</span>
           <select value={n("lineHeight") === null ? "" : [1, 1.15, 1.5, 2].includes(n("lineHeight")!) ? String(n("lineHeight")) : "custom"}
             onChange={(e) => set("lineHeight")(e.target.value === "" ? null : e.target.value === "custom" ? (n("lineHeight") ?? 1.25) : Number(e.target.value))}>
-            <option value="">As the style</option><option value="1">Single</option><option value="1.15">1.15</option>
-            <option value="1.5">1.5 lines</option><option value="2">Double</option><option value="custom">Multiple…</option>
+            <option value="">{t("layout.asTheStyle")}</option><option value="1">{t("layout.single")}</option><option value="1.15">1.15</option>
+            <option value="1.5">{t("layout.15Lines")}</option><option value="2">{t("layout.double")}</option><option value="custom">{t("layout.multiple")}</option>
           </select></label>
         {n("lineHeight") !== null && ![1, 1.15, 1.5, 2].includes(n("lineHeight")!) ?
-          <Pt label="Multiple of single" value={n("lineHeight")} onChange={set("lineHeight")} min={0.5} max={5} step={0.05} unit="×" /> : null}
-        <Pt label="Space before" value={n("spaceBefore")} onChange={set("spaceBefore")} min={0} />
-        <Pt label="Space after" value={n("spaceAfter")} onChange={set("spaceAfter")} min={0} />
+          <Pt label={t("layout.multipleOfSingle")} value={n("lineHeight")} onChange={set("lineHeight")} min={0.5} max={5} step={0.05} unit="×" /> : null}
+        <Pt label={t("layout.spaceBefore")} value={n("spaceBefore")} onChange={set("spaceBefore")} min={0} />
+        <Pt label={t("layout.spaceAfter")} value={n("spaceAfter")} onChange={set("spaceAfter")} min={0} />
       </fieldset>
-      <fieldset><legend>Indents</legend>
-        <Pt label="Left" value={n("indentLeft")} onChange={set("indentLeft")} />
-        <Pt label="Right" value={n("indentRight")} onChange={set("indentRight")} />
-        <label className="fo-field fo-field-inline"><span>Special</span>
+      <fieldset><legend>{t("layout.indents")}</legend>
+        <Pt label={t("layout.left")} value={n("indentLeft")} onChange={set("indentLeft")} />
+        <Pt label={t("layout.right")} value={n("indentRight")} onChange={set("indentRight")} />
+        <label className="fo-field fo-field-inline"><span>{t("layout.special")}</span>
           <select value={firstKind} onChange={(e) => {
             const v = Math.abs(n("indentFirst") ?? 36) || 36;
             set("indentFirst")(e.target.value === "" ? null : e.target.value === "none" ? 0 : e.target.value === "hanging" ? -v : v);
           }}>
-            <option value="">As the style</option><option value="none">None</option><option value="first">First line</option><option value="hanging">Hanging</option>
+            <option value="">{t("layout.asTheStyle")}</option><option value="none">{t("layout.none")}</option><option value="first">{t("layout.firstLine")}</option><option value="hanging">{t("layout.hanging")}</option>
           </select></label>
         {n("indentFirst") !== null && n("indentFirst") !== 0 ?
-          <Pt label="By" value={Math.abs(n("indentFirst")!)} min={0} onChange={(v) => set("indentFirst")(v === null ? null : firstKind === "hanging" ? -v : v)} /> : null}
-        <label className="fo-field fo-field-inline"><span>Tab stops</span>
-          <input aria-label="Tab stops" value={tabText} onChange={(e) => setTabText(e.target.value)} placeholder="e.g. 72, 216" aria-describedby="fo-tabs-hint" />
-          <span className="fo-muted" id="fo-tabs-hint">points from the left margin (72 pt = 1 in)</span></label>
+          <Pt label={t("layout.by2")} value={Math.abs(n("indentFirst")!)} min={0} onChange={(v) => set("indentFirst")(v === null ? null : firstKind === "hanging" ? -v : v)} /> : null}
+        <label className="fo-field fo-field-inline"><span>{t("layout.tabStops")}</span>
+          <input aria-label={t("layout.tabStops")} value={tabText} onChange={(e) => setTabText(e.target.value)} placeholder="e.g. 72, 216" aria-describedby="fo-tabs-hint" />
+          <span className="fo-muted" id="fo-tabs-hint">{t("layout.pointsFromTheLeftMargin")}</span></label>
       </fieldset>
-      <fieldset><legend>Line and page breaks</legend>
-        <Tri label="Widow and orphan control" value={b("widowControl")} onChange={set("widowControl")} />
-        <Tri label="Keep with next" value={b("keepNext")} onChange={set("keepNext")} />
-        <Tri label="Keep lines together" value={b("keepLines")} onChange={set("keepLines")} />
-        <Tri label="Page break before" value={b("pageBreakBefore")} onChange={set("pageBreakBefore")} />
+      <fieldset><legend>{t("layout.lineAndPageBreaks")}</legend>
+        <Tri label={t("layout.widowAndOrphanControl")} value={b("widowControl")} onChange={set("widowControl")} />
+        <Tri label={t("layout.keepWithNext")} value={b("keepNext")} onChange={set("keepNext")} />
+        <Tri label={t("layout.keepLinesTogether")} value={b("keepLines")} onChange={set("keepLines")} />
+        <Tri label={t("layout.pageBreakBefore")} value={b("pageBreakBefore")} onChange={set("pageBreakBefore")} />
       </fieldset>
     </Dialog>
   );
@@ -634,14 +644,15 @@ const SIZE_NAMES: [string, string][] = [["letter", "US Letter (8.5 × 11 in)"], 
 const MARGINS: [string, number[]][] = [["Normal (1 in)", [72, 72, 72, 72]], ["Narrow (0.5 in)", [36, 36, 36, 36]], ["Moderate", [72, 72, 54, 54]], ["Wide", [72, 72, 144, 144]]];
 
 function HfFields({ label, value, onChange }: { label: string; value: HeaderFooterText | undefined; onChange: (v: HeaderFooterText | undefined) => void }) {
+  const t = useT();
   const v = value ?? { left: "", center: "", right: "" };
   const set = (k: keyof HeaderFooterText) => (e: React.ChangeEvent<HTMLInputElement>) => onChange({ ...v, [k]: e.target.value });
   return (
     <div className="fo-hf-row" role="group" aria-label={label}>
       <span>{label}</span>
-      <input aria-label={`${label}, left`} value={v.left} maxLength={200} onChange={set("left")} />
-      <input aria-label={`${label}, centre`} value={v.center} maxLength={200} onChange={set("center")} />
-      <input aria-label={`${label}, right`} value={v.right} maxLength={200} onChange={set("right")} />
+      <input aria-label={t("layout.left2", { label })} value={v.left} maxLength={200} onChange={set("left")} />
+      <input aria-label={t("layout.centre", { label })} value={v.center} maxLength={200} onChange={set("center")} />
+      <input aria-label={t("layout.right2", { label })} value={v.right} maxLength={200} onChange={set("right")} />
     </div>
   );
 }
@@ -649,6 +660,7 @@ function HfFields({ label, value, onChange }: { label: string; value: HeaderFoot
 export function PageSetupDialog({ editor, settings, onSettings, onClose }: {
   editor: Editor; settings: DocumentSettings; onSettings: (s: DocumentSettings) => Promise<void>; onClose: () => void;
 }) {
+  const t = useT();
   const section = useMemo(() => sectionAt(editor), [editor]);
   const [scope, setScope] = useState<"paper" | "section">(section ? "section" : "paper");
   const base = resolvePage(settings);
@@ -673,84 +685,84 @@ export function PageSetupDialog({ editor, settings, onSettings, onClose }: {
     } catch (e) { setError(failure(e)); }
   };
   return (
-    <Dialog title="Page setup" onClose={onClose} onSubmit={apply} error={error}>
+    <Dialog title={t("layout.pageSetup2")} onClose={onClose} onSubmit={apply} error={error}>
       {section ? (
-        <label className="fo-field fo-field-inline"><span>Apply to</span>
+        <label className="fo-field fo-field-inline"><span>{t("layout.applyTo")}</span>
           <select value={scope} onChange={(e) => { const sc = e.target.value as "paper" | "section"; setScope(sc); setP(sc === "section" ? { ...section.setup } : { ...(settings.layout?.page ?? {}) }); }}>
-            <option value="section">This section (from the section break before the cursor)</option>
-            <option value="paper">The first section and what later sections inherit</option>
+            <option value="section">{t("layout.thisSectionFromTheSection")}</option>
+            <option value="paper">{t("layout.theFirstSectionAndWhat")}</option>
           </select></label>
-      ) : <p className="fo-muted">These settings apply to the whole paper; insert a section break to change them for part of it.</p>}
+      ) : <p className="fo-muted">{t("layout.theseSettingsApplyToThe")}</p>}
       {scope === "section" && section ? (
-        <label className="fo-field fo-field-inline"><span>Section starts</span>
+        <label className="fo-field fo-field-inline"><span>{t("layout.sectionStarts")}</span>
           <select value={kind} onChange={(e) => setKind(e.target.value)}>
-            <option value="nextPage">On the next page</option><option value="continuous">On the same page (continuous)</option>
-            <option value="oddPage">On the next odd page</option><option value="evenPage">On the next even page</option>
+            <option value="nextPage">{t("layout.onTheNextPage")}</option><option value="continuous">{t("layout.onTheSamePageContinuous")}</option>
+            <option value="oddPage">{t("layout.onTheNextOddPage")}</option><option value="evenPage">{t("layout.onTheNextEvenPage")}</option>
           </select></label>
       ) : null}
-      <fieldset><legend>Paper</legend>
-        <label className="fo-field fo-field-inline"><span>Size</span>
+      <fieldset><legend>{t("layout.paper")}</legend>
+        <label className="fo-field fo-field-inline"><span>{t("layout.size")}</span>
           <select value={shown.size ?? "letter"} onChange={(e) => set("size")(e.target.value as SectionSetup["size"] & string)} autoFocus>
             {SIZE_NAMES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
           </select></label>
         {shown.size === "custom" ? <>
-          <Pt label="Width" value={p.width ?? null} onChange={(v) => set("width")(v)} min={144} max={1728} unit="pt" hint="612" />
-          <Pt label="Height" value={p.height ?? null} onChange={(v) => set("height")(v)} min={144} max={1728} unit="pt" hint="792" />
+          <Pt label={t("layout.width")} value={p.width ?? null} onChange={(v) => set("width")(v)} min={144} max={1728} unit="pt" hint="612" />
+          <Pt label={t("layout.height")} value={p.height ?? null} onChange={(v) => set("height")(v)} min={144} max={1728} unit="pt" hint="792" />
         </> : null}
-        <label className="fo-field fo-field-inline"><span>Orientation</span>
+        <label className="fo-field fo-field-inline"><span>{t("layout.orientation")}</span>
           <select value={shown.orientation ?? "portrait"} onChange={(e) => set("orientation")(e.target.value as "portrait" | "landscape")}>
-            <option value="portrait">Portrait</option><option value="landscape">Landscape</option>
+            <option value="portrait">{t("layout.portrait")}</option><option value="landscape">{t("layout.landscape")}</option>
           </select></label>
       </fieldset>
-      <fieldset><legend>Margins</legend>
-        <label className="fo-field fo-field-inline"><span>Preset</span>
+      <fieldset><legend>{t("layout.margins")}</legend>
+        <label className="fo-field fo-field-inline"><span>{t("layout.preset")}</span>
           <select value="" onChange={(e) => {
             const m = MARGINS.find(([l]) => l === e.target.value)?.[1];
             if (m) setP({ ...p, margin_top: m[0]!, margin_bottom: m[1]!, margin_left: m[2]!, margin_right: m[3]! });
           }}>
-            <option value="">Choose…</option>{MARGINS.map(([l]) => <option key={l}>{l}</option>)}
+            <option value="">{t("layout.choose")}</option>{MARGINS.map(([l]) => <option key={l}>{l}</option>)}
           </select></label>
-        <Pt label="Top" value={p.margin_top ?? null} onChange={set("margin_top")} min={0} max={288} hint={String(shown.margin_top)} />
-        <Pt label="Bottom" value={p.margin_bottom ?? null} onChange={set("margin_bottom")} min={0} max={288} hint={String(shown.margin_bottom)} />
-        <Pt label={shown.mirror_margins ? "Inside" : "Left"} value={p.margin_left ?? null} onChange={set("margin_left")} min={0} max={288} hint={String(shown.margin_left)} />
-        <Pt label={shown.mirror_margins ? "Outside" : "Right"} value={p.margin_right ?? null} onChange={set("margin_right")} min={0} max={288} hint={String(shown.margin_right)} />
-        <Pt label="Gutter" value={p.gutter ?? null} onChange={set("gutter")} min={0} max={144} hint="0" />
-        <label className="fo-check"><input type="checkbox" checked={!!shown.mirror_margins} onChange={(e) => set("mirror_margins")(e.target.checked)} /> Mirror margins (facing pages)</label>
+        <Pt label={t("layout.top")} value={p.margin_top ?? null} onChange={set("margin_top")} min={0} max={288} hint={String(shown.margin_top)} />
+        <Pt label={t("layout.bottom")} value={p.margin_bottom ?? null} onChange={set("margin_bottom")} min={0} max={288} hint={String(shown.margin_bottom)} />
+        <Pt label={shown.mirror_margins ? t("layout.inside") : t("layout.left")} value={p.margin_left ?? null} onChange={set("margin_left")} min={0} max={288} hint={String(shown.margin_left)} />
+        <Pt label={shown.mirror_margins ? t("layout.outside") : t("layout.right")} value={p.margin_right ?? null} onChange={set("margin_right")} min={0} max={288} hint={String(shown.margin_right)} />
+        <Pt label={t("layout.gutter")} value={p.gutter ?? null} onChange={set("gutter")} min={0} max={144} hint="0" />
+        <label className="fo-check"><input type="checkbox" checked={!!shown.mirror_margins} onChange={(e) => set("mirror_margins")(e.target.checked)} />{" "}{t("layout.mirrorMarginsFacingPages")}</label>
       </fieldset>
-      <fieldset><legend>Columns</legend>
-        <label className="fo-field fo-field-inline"><span>Columns</span>
+      <fieldset><legend>{t("layout.columns")}</legend>
+        <label className="fo-field fo-field-inline"><span>{t("layout.columns")}</span>
           <select value={shown.columns ?? 1} onChange={(e) => set("columns")(Number(e.target.value))}>
-            <option value={1}>One</option><option value={2}>Two</option><option value={3}>Three</option>
+            <option value={1}>{t("layout.one")}</option><option value={2}>{t("layout.two")}</option><option value={3}>{t("layout.three")}</option>
           </select></label>
-        <Pt label="Space between" value={p.column_gap ?? null} onChange={set("column_gap")} min={0} max={144} hint="36" />
+        <Pt label={t("layout.spaceBetween")} value={p.column_gap ?? null} onChange={set("column_gap")} min={0} max={144} hint="36" />
       </fieldset>
-      <fieldset><legend>Headers and footers</legend>
-        <p className="fo-muted">Left, centre and right. Fields: {"{page}"}, {"{pages}"}, {"{title}"}, {"{author}"}, {"{running_head}"}. Leave the header unset to keep your style guide's page number.</p>
-        <HfFields label="Header" value={p.header} onChange={(v) => set("header")(v ?? null)} />
-        <HfFields label="Footer" value={p.footer} onChange={(v) => set("footer")(v ?? null)} />
-        <label className="fo-check"><input type="checkbox" checked={!!shown.different_first_page} onChange={(e) => set("different_first_page")(e.target.checked)} /> Different first page</label>
+      <fieldset><legend>{t("layout.headersAndFooters")}</legend>
+        <p className="fo-muted">{t("layout.leftCentreAndRightFields")}</p>
+        <HfFields label={t("layout.header")} value={p.header} onChange={(v) => set("header")(v ?? null)} />
+        <HfFields label={t("layout.footer")} value={p.footer} onChange={(v) => set("footer")(v ?? null)} />
+        <label className="fo-check"><input type="checkbox" checked={!!shown.different_first_page} onChange={(e) => set("different_first_page")(e.target.checked)} />{" "}{t("layout.differentFirstPage")}</label>
         {shown.different_first_page ? <>
-          <HfFields label="First-page header" value={p.first_header} onChange={(v) => set("first_header")(v ?? null)} />
-          <HfFields label="First-page footer" value={p.first_footer} onChange={(v) => set("first_footer")(v ?? null)} />
+          <HfFields label={t("layout.firstPageHeader")} value={p.first_header} onChange={(v) => set("first_header")(v ?? null)} />
+          <HfFields label={t("layout.firstPageFooter")} value={p.first_footer} onChange={(v) => set("first_footer")(v ?? null)} />
         </> : null}
-        <label className="fo-check"><input type="checkbox" checked={!!shown.different_odd_even} onChange={(e) => set("different_odd_even")(e.target.checked)} /> Different odd and even pages</label>
+        <label className="fo-check"><input type="checkbox" checked={!!shown.different_odd_even} onChange={(e) => set("different_odd_even")(e.target.checked)} />{" "}{t("layout.differentOddAndEvenPages")}</label>
         {shown.different_odd_even ? <>
-          <HfFields label="Even-page header" value={p.even_header} onChange={(v) => set("even_header")(v ?? null)} />
-          <HfFields label="Even-page footer" value={p.even_footer} onChange={(v) => set("even_footer")(v ?? null)} />
+          <HfFields label={t("layout.evenPageHeader")} value={p.even_header} onChange={(v) => set("even_header")(v ?? null)} />
+          <HfFields label={t("layout.evenPageFooter")} value={p.even_footer} onChange={(v) => set("even_footer")(v ?? null)} />
         </> : null}
       </fieldset>
-      <fieldset><legend>Page numbers and line numbers</legend>
-        <label className="fo-field fo-field-inline"><span>Number format</span>
+      <fieldset><legend>{t("layout.pageNumbersAndLineNumbers")}</legend>
+        <label className="fo-field fo-field-inline"><span>{t("layout.numberFormat")}</span>
           <select value={shown.page_number_format ?? "decimal"} onChange={(e) => set("page_number_format")(e.target.value as SectionSetup["page_number_format"] & string)}>
-            <option value="decimal">1, 2, 3</option><option value="lower_roman">i, ii, iii</option><option value="upper_roman">I, II, III</option>
+            <option value="decimal">1, 2, 3</option><option value="lower_roman">{t("layout.iIiIii")}</option><option value="upper_roman">{t("layout.iIiIii2")}</option>
             <option value="lower_letter">a, b, c</option><option value="upper_letter">A, B, C</option>
           </select></label>
-        <Pt label="Restart at" value={p.page_number_start ?? null} onChange={(v) => set("page_number_start")(v === null ? null : Math.max(0, Math.round(v)))} min={0} max={100000} unit="" hint="continue" />
-        <label className="fo-check"><input type="checkbox" checked={!!shown.line_numbers} onChange={(e) => set("line_numbers")(e.target.checked)} /> Line numbers</label>
+        <Pt label={t("layout.restartAt")} value={p.page_number_start ?? null} onChange={(v) => set("page_number_start")(v === null ? null : Math.max(0, Math.round(v)))} min={0} max={100000} unit="" hint={t("layout.hintContinue")} />
+        <label className="fo-check"><input type="checkbox" checked={!!shown.line_numbers} onChange={(e) => set("line_numbers")(e.target.checked)} />{" "}{t("layout.lineNumbers")}</label>
         {shown.line_numbers ? (
-          <label className="fo-field fo-field-inline"><span>Restart line numbers</span>
+          <label className="fo-field fo-field-inline"><span>{t("layout.restartLineNumbers")}</span>
             <select value={shown.line_number_restart ?? "page"} onChange={(e) => set("line_number_restart")(e.target.value as SectionSetup["line_number_restart"] & string)}>
-              <option value="page">Each page</option><option value="section">Each section</option><option value="continuous">Never</option>
+              <option value="page">{t("layout.eachPage")}</option><option value="section">{t("layout.eachSection")}</option><option value="continuous">{t("layout.never")}</option>
             </select></label>
         ) : null}
       </fieldset>
@@ -759,18 +771,19 @@ export function PageSetupDialog({ editor, settings, onSettings, onClose }: {
 }
 
 const STYLE_FIELDS: { key: keyof ParagraphStyle; label: string; kind: "pt" | "bool" | "align" | "font" | "colour" | "line" | "size" }[] = [
-  { key: "font", label: "Typeface", kind: "font" }, { key: "size", label: "Size", kind: "size" }, { key: "bold", label: "Bold", kind: "bool" },
-  { key: "italic", label: "Italic", kind: "bool" }, { key: "underline", label: "Underline", kind: "bool" }, { key: "small_caps", label: "Small capitals", kind: "bool" },
-  { key: "color", label: "Colour", kind: "colour" }, { key: "align", label: "Alignment", kind: "align" }, { key: "line_spacing", label: "Line spacing", kind: "line" },
-  { key: "space_before", label: "Space before", kind: "pt" }, { key: "space_after", label: "Space after", kind: "pt" }, { key: "indent_left", label: "Left indent", kind: "pt" },
-  { key: "indent_right", label: "Right indent", kind: "pt" }, { key: "indent_first", label: "First line (negative: hanging)", kind: "pt" },
-  { key: "keep_next", label: "Keep with next", kind: "bool" }, { key: "keep_lines", label: "Keep lines together", kind: "bool" },
-  { key: "page_break_before", label: "Page break before", kind: "bool" }, { key: "widow_control", label: "Widow and orphan control", kind: "bool" },
+  { key: "font", get label() { return t("layout.typeface"); }, kind: "font" }, { key: "size", get label() { return t("layout.size"); }, kind: "size" }, { key: "bold", get label() { return t("layout.bold"); }, kind: "bool" },
+  { key: "italic", get label() { return t("layout.italic"); }, kind: "bool" }, { key: "underline", get label() { return t("layout.underline"); }, kind: "bool" }, { key: "small_caps", get label() { return t("layout.smallCapitals"); }, kind: "bool" },
+  { key: "color", get label() { return t("layout.colour"); }, kind: "colour" }, { key: "align", get label() { return t("layout.alignment"); }, kind: "align" }, { key: "line_spacing", get label() { return t("layout.lineSpacing"); }, kind: "line" },
+  { key: "space_before", get label() { return t("layout.spaceBefore"); }, kind: "pt" }, { key: "space_after", get label() { return t("layout.spaceAfter"); }, kind: "pt" }, { key: "indent_left", get label() { return t("layout.leftIndent"); }, kind: "pt" },
+  { key: "indent_right", get label() { return t("layout.rightIndent"); }, kind: "pt" }, { key: "indent_first", get label() { return t("layout.firstLineNegativeHanging"); }, kind: "pt" },
+  { key: "keep_next", get label() { return t("layout.keepWithNext"); }, kind: "bool" }, { key: "keep_lines", get label() { return t("layout.keepLinesTogether"); }, kind: "bool" },
+  { key: "page_break_before", get label() { return t("layout.pageBreakBefore"); }, kind: "bool" }, { key: "widow_control", get label() { return t("layout.widowAndOrphanControl"); }, kind: "bool" },
 ];
 
 export function StylesDialog({ editor, settings, onSettings, onClose }: {
   editor: Editor; settings: DocumentSettings; onSettings: (s: DocumentSettings) => Promise<void>; onClose: () => void;
 }) {
+  const t = useT();
   const [layout, setLayout] = useState(settings.layout ?? { page: {}, styles: {} });
   const [id, setId] = useState<StyleId>(() => {
     const look = selectionLook(editor);
@@ -800,22 +813,22 @@ export function StylesDialog({ editor, settings, onSettings, onClose }: {
     try { await onSettings({ ...settings, layout }); onClose(); } catch (e) { setError(failure(e)); }
   };
   return (
-    <Dialog title="Styles and presets" onClose={onClose} onSubmit={save} submit="Save styles" error={error}>
-      <label className="fo-field fo-field-inline"><span>Style guide preset</span>
+    <Dialog title={t("layout.stylesAndPresets2")} onClose={onClose} onSubmit={save} submit={t("layout.saveStyles")} error={error}>
+      <label className="fo-field fo-field-inline"><span>{t("layout.styleGuidePreset")}</span>
         <select value="" onChange={(e) => e.target.value && preset(e.target.value)}>
-          <option value="">Apply a preset…</option><option value="apa7">APA 7</option><option value="mla9">MLA 9</option>
-          <option value="chicago17">Chicago 17</option><option value="ieee">IEEE (student paper)</option><option value="ieee_conference">IEEE conference (two columns, 10 pt)</option>
+          <option value="">{t("layout.applyAPreset")}</option><option value="apa7">{t("layout.apa7")}</option><option value="mla9">{t("layout.mla9")}</option>
+          <option value="chicago17">{t("layout.chicago17")}</option><option value="ieee">{t("layout.ieeeStudentPaper")}</option><option value="ieee_conference">{t("layout.ieeeConferenceTwoColumns10")}</option>
         </select></label>
-      <p className="fo-muted">A preset replaces your style changes and page setup when you save.</p>
-      <label className="fo-field fo-field-inline"><span>Style</span>
+      <p className="fo-muted">{t("layout.aPresetReplacesYourStyle")}</p>
+      <label className="fo-field fo-field-inline"><span>{t("layout.style2")}</span>
         <select value={id} onChange={(e) => setId(e.target.value as StyleId)} autoFocus>
-          {STYLE_IDS.map((s) => <option key={s} value={s}>{STYLE_NAMES[s]}{layout.styles?.[s] ? " (changed)" : ""}</option>)}
+          {STYLE_IDS.map((s) => <option key={s} value={s}>{STYLE_NAMES[s]}{layout.styles?.[s] ? t("layout.changed") : ""}</option>)}
         </select></label>
       <div className="fo-dialog-row">
-        <button type="button" onClick={fromSelection}>Update to match the selection</button>
-        <button type="button" onClick={() => setLayout(withStyle(draft, id, {}))} disabled={!layout.styles?.[id]}>Reset to the style guide</button>
+        <button type="button" onClick={fromSelection}>{t("layout.updateToMatchTheSelection")}</button>
+        <button type="button" onClick={() => setLayout(withStyle(draft, id, {}))} disabled={!layout.styles?.[id]}>{t("layout.resetToTheStyleGuide")}</button>
       </div>
-      <p className="fo-muted">Fields show the style as it is now; what you change applies to every paragraph in this style, in this paper only. Normal's changes reach every style that does not set its own.</p>
+      <p className="fo-muted">{t("layout.fieldsShowTheStyleAs")}</p>
       <div className="fo-style-grid">
         {STYLE_FIELDS.map((f) => {
           const v = resolved[f.key];
@@ -823,7 +836,7 @@ export function StylesDialog({ editor, settings, onSettings, onClose }: {
           const lab = `${f.label}${changed ? " (changed)" : ""}`;
           if (f.kind === "bool") return <label key={f.key} className="fo-check"><input type="checkbox" checked={!!v} onChange={(e) => setField(f.key, e.target.checked)} /> {lab}</label>;
           if (f.kind === "font") return <label key={f.key} className="fo-field fo-field-inline"><span>{lab}</span><select value={String(v)} onChange={(e) => setField(f.key, e.target.value)}>{FONTS.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>;
-          if (f.kind === "align") return <label key={f.key} className="fo-field fo-field-inline"><span>{lab}</span><select value={String(v)} onChange={(e) => setField(f.key, e.target.value)}><option value="left">Left</option><option value="center">Centred</option><option value="right">Right</option><option value="justify">Justified</option></select></label>;
+          if (f.kind === "align") return <label key={f.key} className="fo-field fo-field-inline"><span>{lab}</span><select value={String(v)} onChange={(e) => setField(f.key, e.target.value)}><option value="left">{t("layout.left")}</option><option value="center">{t("layout.centred")}</option><option value="right">{t("layout.right")}</option><option value="justify">{t("layout.justified")}</option></select></label>;
           if (f.kind === "colour") return <label key={f.key} className="fo-field fo-field-inline"><span>{lab}</span><select value={String(v).toUpperCase()} onChange={(e) => setField(f.key, e.target.value)}>{Object.entries(documentText).map(([n, h]) => <option key={h} value={h.toUpperCase()}>{n}</option>)}{!Object.values(documentText).map((h) => h.toUpperCase()).includes(String(v).toUpperCase()) ? <option value={String(v).toUpperCase()}>{String(v)}</option> : null}</select></label>;
           const range = f.kind === "size" ? { min: 1, max: 400, step: 0.5 } : f.kind === "line" ? { min: 0.5, max: 5, step: 0.05 } : { min: f.key === "indent_first" ? -720 : f.key.startsWith("space") ? 0 : -144, max: 720, step: 1 };
           return <Pt key={f.key} label={lab} value={v as number} onChange={(x) => setField(f.key, x)} {...range} unit={f.kind === "line" ? "×" : "pt"} />;
@@ -834,6 +847,7 @@ export function StylesDialog({ editor, settings, onSettings, onClose }: {
 }
 
 export function TableDialog({ editor, onClose }: { editor: Editor; onClose: () => void }) {
+  const t = useT();
   const tableAttrs = () => {
     const { $from } = editor.state.selection;
     for (let d = $from.depth; d > 0; d -= 1) if ($from.node(d).type.name === "table") return $from.node(d).attrs;
@@ -844,11 +858,11 @@ export function TableDialog({ editor, onClose }: { editor: Editor; onClose: () =
     for (let d = $from.depth; d > 0; d -= 1) if (["tableCell", "tableHeader"].includes($from.node(d).type.name)) return $from.node(d).attrs;
     return {};
   };
-  const t = tableAttrs();
+  const tx = tableAttrs();
   const cell = cellAttrs();
-  const [title, setTitle] = useState((t.tableTitle as string | null) ?? "");
-  const [borders, setBorders] = useState((t.borders as string | null) ?? "academic");
-  const [repeat, setRepeat] = useState(t.repeatHeader !== false);
+  const [title, setTitle] = useState((tx.tableTitle as string | null) ?? "");
+  const [borders, setBorders] = useState((tx.borders as string | null) ?? "academic");
+  const [repeat, setRepeat] = useState(tx.repeatHeader !== false);
   const [width, setWidth] = useState<number | null>(((cell.colwidth as number[] | null) ?? [])[0] ?? null);
   const c = () => editor.chain().focus();
   const apply = () => {
@@ -858,17 +872,17 @@ export function TableDialog({ editor, onClose }: { editor: Editor; onClose: () =
   };
   const cellBtn = (label: string, run: () => void) => <button type="button" onClick={run}>{label}</button>;
   return (
-    <Dialog title="Table" onClose={onClose} onSubmit={apply}>
-      <label className="fo-field"><span>Title (numbered like figures: "Table 1")</span>
+    <Dialog title={t("layout.table2")} onClose={onClose} onSubmit={apply}>
+      <label className="fo-field"><span>{t("layout.titleNumberedLikeFiguresTable")}</span>
         <input value={title} maxLength={500} onChange={(e) => setTitle(e.target.value)} autoFocus /></label>
-      <label className="fo-field fo-field-inline"><span>Borders</span>
+      <label className="fo-field fo-field-inline"><span>{t("layout.borders")}</span>
         <select value={borders} onChange={(e) => setBorders(e.target.value)}>
-          <option value="academic">Academic (rules above, below and under the header)</option><option value="all">All cells</option>
-          <option value="outer">Outside only</option><option value="horizontal">Between rows</option><option value="none">None</option>
+          <option value="academic">{t("layout.academicRulesAboveBelowAnd")}</option><option value="all">{t("layout.allCells")}</option>
+          <option value="outer">{t("layout.outsideOnly")}</option><option value="horizontal">{t("layout.betweenRows")}</option><option value="none">{t("layout.none")}</option>
         </select></label>
-      <label className="fo-check"><input type="checkbox" checked={repeat} onChange={(e) => setRepeat(e.target.checked)} /> Repeat the header row on each page</label>
-      <Pt label="This column's width" value={width} onChange={setWidth} min={20} max={2000} unit="px" hint="even" />
-      <fieldset><legend>Rows, columns and cells</legend>
+      <label className="fo-check"><input type="checkbox" checked={repeat} onChange={(e) => setRepeat(e.target.checked)} />{" "}{t("layout.repeatTheHeaderRowOn")}</label>
+      <Pt label={t("layout.thisColumnSWidth")} value={width} onChange={setWidth} min={20} max={2000} unit="px" hint={t("layout.hintEven")} />
+      <fieldset><legend>{t("layout.rowsColumnsAndCells")}</legend>
         <div className="fo-dialog-row">
           {cellBtn("Row above", () => c().addRowBefore().run())}{cellBtn("Row below", () => c().addRowAfter().run())}{cellBtn("Delete row", () => c().deleteRow().run())}
           {cellBtn("Column left", () => c().addColumnBefore().run())}{cellBtn("Column right", () => c().addColumnAfter().run())}{cellBtn("Delete column", () => c().deleteColumn().run())}
@@ -878,15 +892,15 @@ export function TableDialog({ editor, onClose }: { editor: Editor; onClose: () =
           {cellBtn("Header row on/off", () => c().toggleHeaderRow().run())}{cellBtn("Delete table", () => { c().deleteTable().run(); onClose(); })}
         </div>
         <div className="fo-dialog-row">
-          <label className="fo-field fo-field-inline"><span>Cell alignment</span>
+          <label className="fo-field fo-field-inline"><span>{t("layout.cellAlignment")}</span>
             <select defaultValue={(cell.align as string | null) ?? ""} onChange={(e) => c().setCellAttribute("align", e.target.value || null).run()}>
-              <option value="">Left</option><option value="center">Centred</option><option value="right">Right</option></select></label>
-          <label className="fo-field fo-field-inline"><span>Vertical</span>
+              <option value="">{t("layout.left")}</option><option value="center">{t("layout.centred")}</option><option value="right">{t("layout.right")}</option></select></label>
+          <label className="fo-field fo-field-inline"><span>{t("layout.vertical")}</span>
             <select defaultValue={(cell.valign as string | null) ?? ""} onChange={(e) => c().setCellAttribute("valign", e.target.value || null).run()}>
-              <option value="">Top</option><option value="middle">Middle</option><option value="bottom">Bottom</option></select></label>
-          <label className="fo-field fo-field-inline"><span>Shading</span>
+              <option value="">{t("layout.top")}</option><option value="middle">{t("layout.middle")}</option><option value="bottom">{t("layout.bottom")}</option></select></label>
+          <label className="fo-field fo-field-inline"><span>{t("layout.shading")}</span>
             <select defaultValue={(cell.background as string | null) ?? ""} onChange={(e) => c().setCellAttribute("background", e.target.value || null).run()}>
-              <option value="">None</option>{Object.entries(documentHighlight).map(([n, h]) => <option key={h} value={h}>{n}</option>)}</select></label>
+              <option value="">{t("layout.none")}</option>{Object.entries(documentHighlight).map(([n, h]) => <option key={h} value={h}>{n}</option>)}</select></label>
         </div>
       </fieldset>
     </Dialog>
@@ -894,6 +908,7 @@ export function TableDialog({ editor, onClose }: { editor: Editor; onClose: () =
 }
 
 export function LinkDialog({ editor, style, onClose }: { editor: Editor; style: string; onClose: () => void }) {
+  const t = useT();
   const { from, to } = editor.state.selection;
   const [text, setText] = useState(editor.state.doc.textBetween(from, to, " "));
   const [href, setHref] = useState((editor.getAttributes("link").href as string | undefined) ?? "");
@@ -902,7 +917,7 @@ export function LinkDialog({ editor, style, onClose }: { editor: Editor; style: 
   const ok = (h: string) => /^(https?:\/\/|mailto:)/i.test(h) || /^#(seg_[0-9a-f]{32}|[A-Za-z][A-Za-z0-9_-]{0,39})$/.test(h);
   const apply = () => {
     const h = href.trim();
-    if (!ok(h)) { setError("A link goes to an https://, http:// or mailto: address, or to a place in the paper."); return; }
+    if (!ok(h)) { setError(t("layout.aLinkGoesToAn")); return; }
     const words = text || h;
     const c = editor.chain().focus();
     if (from === to || words !== editor.state.doc.textBetween(from, to, " ")) {
@@ -911,39 +926,41 @@ export function LinkDialog({ editor, style, onClose }: { editor: Editor; style: 
     onClose();
   };
   return (
-    <Dialog title="Link" onClose={onClose} onSubmit={apply} error={error}>
-      <label className="fo-field"><span>Text to show</span><input value={text} onChange={(e) => setText(e.target.value)} autoFocus /></label>
-      <label className="fo-field"><span>Address</span><input value={href} onChange={(e) => setHref(e.target.value)} placeholder="https://…" /></label>
+    <Dialog title={t("layout.link2")} onClose={onClose} onSubmit={apply} error={error}>
+      <label className="fo-field"><span>{t("layout.textToShow")}</span><input value={text} onChange={(e) => setText(e.target.value)} autoFocus /></label>
+      <label className="fo-field"><span>{t("layout.address")}</span><input value={href} onChange={(e) => setHref(e.target.value)} placeholder={t("layout.https")} /></label>
       {places.length ? (
-        <label className="fo-field"><span>Or a place in this paper</span>
+        <label className="fo-field"><span>{t("layout.orAPlaceInThis")}</span>
           <select value="" onChange={(e) => setHref(e.target.value)}>
-            <option value="">Choose…</option>
+            <option value="">{t("layout.choose")}</option>
             {places.map((p) => <option key={p.segmentId} value={`#${p.segmentId}`}>{p.label}{p.text && p.text !== p.label ? ` — ${p.text}` : ""}</option>)}
           </select></label>
       ) : null}
-      {editor.isActive("link") ? <button type="button" className="fo-link" onClick={() => { editor.chain().focus().extendMarkRange("link").unsetLink().run(); onClose(); }}>Remove link</button> : null}
+      {editor.isActive("link") ? <button type="button" className="fo-link" onClick={() => { editor.chain().focus().extendMarkRange("link").unsetLink().run(); onClose(); }}>{t("layout.removeLink")}</button> : null}
     </Dialog>
   );
 }
 
 export function BookmarkDialog({ editor, onClose }: { editor: Editor; onClose: () => void }) {
+  const t = useT();
   const [name, setName] = useState((selectionLook(editor).block.bookmark as string | null) ?? "");
   const [error, setError] = useState<string | null>(null);
   const apply = () => {
     const n = name.trim();
-    if (n && !/^[A-Za-z][A-Za-z0-9_-]{0,39}$/.test(n)) { setError("A bookmark name starts with a letter and has up to 40 letters, digits, - or _."); return; }
+    if (n && !/^[A-Za-z][A-Za-z0-9_-]{0,39}$/.test(n)) { setError(t("layout.aBookmarkNameStartsWith")); return; }
     setBlockAttrs(editor, { bookmark: n || null });
     onClose();
   };
   return (
-    <Dialog title="Bookmark this passage" onClose={onClose} onSubmit={apply} error={error}>
-      <p className="fo-muted">Links and cross-references can point at a bookmarked passage.</p>
-      <label className="fo-field"><span>Name (empty removes it)</span><input value={name} maxLength={40} onChange={(e) => setName(e.target.value)} autoFocus /></label>
+    <Dialog title={t("layout.bookmarkThisPassage")} onClose={onClose} onSubmit={apply} error={error}>
+      <p className="fo-muted">{t("layout.linksAndCrossReferencesCan")}</p>
+      <label className="fo-field"><span>{t("layout.nameEmptyRemovesIt")}</span><input value={name} maxLength={40} onChange={(e) => setName(e.target.value)} autoFocus /></label>
     </Dialog>
   );
 }
 
 export function CrossRefDialog({ editor, style, onClose }: { editor: Editor; style: string; onClose: () => void }) {
+  const t = useT();
   const places = targets(editor.state.doc, style);
   const [target, setTarget] = useState(places[0]?.segmentId ?? "");
   const [show, setShow] = useState("label");
@@ -953,40 +970,41 @@ export function CrossRefDialog({ editor, style, onClose }: { editor: Editor; sty
     onClose();
   };
   return (
-    <Dialog title="Cross-reference" onClose={onClose} {...(places.length ? { onSubmit: apply } : {})} submit="Insert">
-      {!places.length ? <p className="fo-muted">Add a heading, figure, table or bookmark first; a cross-reference points at something in the paper.</p> : <>
-        <label className="fo-field"><span>Refer to</span>
+    <Dialog title={t("layout.crossReference2")} onClose={onClose} {...(places.length ? { onSubmit: apply } : {})} submit="Insert">
+      {!places.length ? <p className="fo-muted">{t("layout.addAHeadingFigureTable")}</p> : <>
+        <label className="fo-field"><span>{t("layout.referTo")}</span>
           <select value={target} onChange={(e) => setTarget(e.target.value)} autoFocus>
-            {places.map((p) => <option key={p.segmentId} value={p.segmentId}>{p.kind === "heading" ? "Heading" : p.kind === "bookmark" ? "Bookmark" : ""} {p.label}{p.text && p.text !== p.label ? ` — ${p.text}` : ""}</option>)}
+            {places.map((p) => <option key={p.segmentId} value={p.segmentId}>{p.kind === "heading" ? t("layout.heading") : p.kind === "bookmark" ? t("layout.bookmark2") : ""} {p.label}{p.text && p.text !== p.label ? ` — ${p.text}` : ""}</option>)}
           </select></label>
-        <label className="fo-field"><span>Show</span>
+        <label className="fo-field"><span>{t("layout.show")}</span>
           <select value={show} onChange={(e) => setShow(e.target.value)}>
-            <option value="label">Its label ("Figure 2", "Table 1") or heading</option><option value="text">Its title</option>
-            <option value="page">Its page number</option><option value="labelPage">Label and page ("Table 1 on page 4")</option>
+            <option value="label">{t("layout.itsLabelFigure2Table")}</option><option value="text">{t("layout.itsTitle")}</option>
+            <option value="page">{t("layout.itsPageNumber")}</option><option value="labelPage">{t("layout.labelAndPageTable1")}</option>
           </select></label>
-        <p className="fo-muted">Numbers follow the paper's order and update as it changes; page numbers are filled in when you export.</p>
+        <p className="fo-muted">{t("layout.numbersFollowThePaperS")}</p>
       </>}
     </Dialog>
   );
 }
 
 export function SymbolDialog({ onPick, onClose }: { onPick: (ch: string) => void; onClose: () => void }) {
+  const t = useT();
   const [code, setCode] = useState("");
   const fromCode = () => {
     const n = parseInt(code.replace(/^U\+/i, ""), 16);
     if (n > 31 && n < 0x110000) onPick(String.fromCodePoint(n));
   };
   return (
-    <Dialog title="Symbols and special characters" onClose={onClose}>
-      <div className="fo-symbols" role="group" aria-label="Symbols">
+    <Dialog title={t("layout.symbolsAndSpecialCharacters")} onClose={onClose}>
+      <div className="fo-symbols" role="group" aria-label={t("layout.symbols")}>
         {SYMBOLS.map((ch) => (
-          <button key={ch} type="button" aria-label={`Insert ${ch} (U+${ch.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")})`}
+          <button key={ch} type="button" aria-label={t("layout.insertU", { ch, chCodePointAtToString: ch.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0") })}
             onMouseDown={(e) => e.preventDefault()} onClick={() => onPick(ch)}>{ch}</button>
         ))}
       </div>
-      <label className="fo-field fo-field-inline"><span>By Unicode code</span>
+      <label className="fo-field fo-field-inline"><span>{t("layout.byUnicodeCode")}</span>
         <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="U+00A7" />
-        <button type="button" onClick={fromCode}>Insert</button></label>
+        <button type="button" onClick={fromCode}>{t("layout.insert")}</button></label>
     </Dialog>
   );
 }
@@ -1009,13 +1027,14 @@ export function countText(editor: Editor) {
     }
     return true;
   });
-  const words = (t: string) => (t.match(/\S+/g) ?? []).length;
+  const words = (tx: string) => (tx.match(/\S+/g) ?? []).length;
   return { words: words(body), chars: body.replace(/\n/g, "").length, charsNoSpaces: body.replace(/\s/g, "").length, paragraphs, noteWords: words(notes) };
 }
 
 export function WordCountDialog({ editor, settings, references, onClose }: {
   editor: Editor; settings: DocumentSettings; references?: ((s: DocumentSettings["style"]) => Promise<ReferenceEntry[]>) | undefined; onClose: () => void;
 }) {
+  const t = useT();
   const n = countText(editor);
   const [refs, setRefs] = useState<number | null | "none">(references ? null : "none");
   useEffect(() => {
@@ -1027,30 +1046,31 @@ export function WordCountDialog({ editor, settings, references, onClose }: {
     return () => { live = false; };
   }, [references, settings.style]);
   return (
-    <Dialog title="Word count" onClose={onClose}>
+    <Dialog title={t("layout.wordCount2")} onClose={onClose}>
       <table className="fo-count">
         <tbody>
-          <tr><th scope="row">Words (text, without references)</th><td>{n.words}</td></tr>
-          <tr><th scope="row">Words in footnotes</th><td>{n.noteWords}</td></tr>
-          <tr><th scope="row">Words in the reference list</th><td>{refs === null ? "Counting…" : refs === "none" ? "Not available here" : refs}</td></tr>
-          <tr><th scope="row">Words with references</th><td>{typeof refs === "number" ? n.words + refs : "—"}</td></tr>
-          <tr><th scope="row">Characters (with spaces)</th><td>{n.chars}</td></tr>
-          <tr><th scope="row">Characters (no spaces)</th><td>{n.charsNoSpaces}</td></tr>
-          <tr><th scope="row">Paragraphs</th><td>{n.paragraphs}</td></tr>
+          <tr><th scope="row">{t("layout.wordsTextWithoutReferences")}</th><td>{n.words}</td></tr>
+          <tr><th scope="row">{t("layout.wordsInFootnotes")}</th><td>{n.noteWords}</td></tr>
+          <tr><th scope="row">{t("layout.wordsInTheReferenceList")}</th><td>{refs === null ? t("layout.counting") : refs === "none" ? t("layout.notAvailableHere") : refs}</td></tr>
+          <tr><th scope="row">{t("layout.wordsWithReferences")}</th><td>{typeof refs === "number" ? n.words + refs : "—"}</td></tr>
+          <tr><th scope="row">{t("layout.charactersWithSpaces")}</th><td>{n.chars}</td></tr>
+          <tr><th scope="row">{t("layout.charactersNoSpaces")}</th><td>{n.charsNoSpaces}</td></tr>
+          <tr><th scope="row">{t("layout.paragraphs")}</th><td>{n.paragraphs}</td></tr>
         </tbody>
       </table>
-      <p className="fo-muted">Citations and cross-references are not counted as words; the reference list is the one your exports print.</p>
+      <p className="fo-muted">{t("layout.citationsAndCrossReferencesAre")}</p>
     </Dialog>
   );
 }
 
 export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
+  const t = useT();
   return (
-    <Dialog title="Keyboard shortcuts" onClose={onClose}>
+    <Dialog title={t("layout.keyboardShortcuts2")} onClose={onClose}>
       <table className="fo-count"><tbody>
         {SHORTCUTS.map(([what, k]) => <tr key={what}><th scope="row">{what}</th><td><kbd>{keys(k)}</kbd></td></tr>)}
       </tbody></table>
-      <p className="fo-muted">Menus: Tab to the menu bar, then arrow keys; Escape closes a menu. Tab in a paragraph types a tab; in lists and tables it moves.</p>
+      <p className="fo-muted">{t("layout.menusTabToTheMenu")}</p>
     </Dialog>
   );
 }

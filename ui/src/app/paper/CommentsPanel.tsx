@@ -7,6 +7,7 @@ import type { Editor } from "@tiptap/core";
 import type { DocumentsApi } from "../../data/documents.ts";
 import type { CommentView } from "../../data/review.ts";
 import { commentKey, rangeOf, type Mark } from "./review.ts";
+import { t, useT } from "../../i18n/index.ts";
 
 const when = (ms: number) => new Date(ms).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 
@@ -26,6 +27,7 @@ export function CommentsPanel({ api, projectId, documentId, editor, refresh, onP
   refresh: number;
   onProblem: (e: unknown) => void;
 }) {
+  const t = useT();
   const [list, setList] = useState<CommentView[] | null>(null);
   const [active, setActive] = useState<string | null>(null);
   const [showResolved, setShowResolved] = useState(false);
@@ -61,30 +63,30 @@ export function CommentsPanel({ api, projectId, documentId, editor, refresh, onP
     (el instanceof Element ? el : el.parentElement)?.scrollIntoView?.({ block: "center" });
   };
 
-  if (!list) return <aside className="fo-side" aria-label="Comments"><div className="fo-label">Comments</div><p className="fo-muted">Loading…</p></aside>;
+  if (!list) return <aside className="fo-side" aria-label={t("paper.comments")}><div className="fo-label">{t("paper.comments")}</div><p className="fo-muted">{t("paper.loading")}</p></aside>;
   const suggested = list.filter((c) => c.status === "suggested");
   const open = list.filter((c) => c.status === "open");
   const resolved = list.filter((c) => c.status === "resolved");
   const dismissed = list.filter((c) => c.status === "dismissed").length;
-  const item = (c: CommentView) => <CommentItem key={c.id} c={c} active={c.id === active} onGo={() => go(c)} onAct={(a) => void act(c, a)} onReply={(t) => void reply(c, t)} />;
+  const item = (c: CommentView) => <CommentItem key={c.id} c={c} active={c.id === active} onGo={() => go(c)} onAct={(a) => void act(c, a)} onReply={(tx) => void reply(c, tx)} />;
   return (
-    <aside className="fo-side" aria-label="Comments">
-      <div className="fo-label">Comments</div>
-      <p className="fo-muted">Select words in the paper and choose Comment. Comments are resolved, never deleted.</p>
+    <aside className="fo-side" aria-label={t("paper.comments")}>
+      <div className="fo-label">{t("paper.comments")}</div>
+      <p className="fo-muted">{t("paper.selectWordsInThePaper")}</p>
       {suggested.length ? <>
-        <div className="fo-label">Suggested by the assistant</div>
-        <p className="fo-muted">Not yours until you keep them.</p>
+        <div className="fo-label">{t("paper.suggestedByTheAssistant")}</div>
+        <p className="fo-muted">{t("paper.notYoursUntilYouKeep")}</p>
         <ol className="fo-hist">{suggested.map(item)}</ol>
       </> : null}
-      {open.length ? <ol className="fo-hist" aria-label="Open comments">{open.map(item)}</ol>
-        : !suggested.length ? <p className="fo-muted">No open comments.</p> : null}
+      {open.length ? <ol className="fo-hist" aria-label={t("paper.openComments")}>{open.map(item)}</ol>
+        : !suggested.length ? <p className="fo-muted">{t("paper.noOpenComments")}</p> : null}
       {resolved.length ? <>
         <button className="fo-link" aria-expanded={showResolved} onClick={() => setShowResolved((s) => !s)}>
-          {showResolved ? "Hide" : "Show"} {resolved.length} resolved
+          {showResolved ? t("paper.hideResolved", { count: resolved.length }) : t("paper.showResolved", { count: resolved.length })}
         </button>
-        {showResolved ? <ol className="fo-hist" aria-label="Resolved comments">{resolved.map(item)}</ol> : null}
+        {showResolved ? <ol className="fo-hist" aria-label={t("paper.resolvedComments")}>{resolved.map(item)}</ol> : null}
       </> : null}
-      {dismissed ? <p className="fo-muted">{dismissed === 1 ? "1 dismissed suggestion is" : `${dismissed} dismissed suggestions are`} kept on record.</p> : null}
+      {dismissed ? <p className="fo-muted">{dismissed === 1 ? t("paper.1DismissedSuggestionIs") : t("paper.dismissedSuggestionsAre", { dismissed })}{" "}{t("paper.keptOnRecord")}</p> : null}
     </aside>
   );
 }
@@ -95,15 +97,16 @@ const ANCHOR_WORDS: Record<string, string> = {
 
 function CommentItem({ c, active, onGo, onAct, onReply }: {
   c: CommentView; active: boolean; onGo: () => void;
-  onAct: (a: "resolve" | "reopen" | "keep" | "dismiss") => void; onReply: (t: string) => void;
+  onAct: (a: "resolve" | "reopen" | "keep" | "dismiss") => void; onReply: (tx: string) => void;
 }) {
+  const t = useT();
   const [replying, setReplying] = useState(false);
   const [text, setText] = useState("");
   const gone = c.anchor.state === "detached";
   return (
     <li className="fo-comment" data-active={active || undefined} data-status={c.status}>
       <button className="fo-comment-quote" onClick={onGo} disabled={gone}
-        aria-label={gone ? `Comment on words that are gone: ${c.quote}` : `Go to “${c.quote}”`}>
+        aria-label={gone ? t("paper.commentOnWordsThatAre", { quote: c.quote }) : t("paper.goTo", { quote: c.quote })}>
         “{c.quote.length > 80 ? `${c.quote.slice(0, 80)}…` : c.quote}”
       </button>
       {c.anchor.state !== "exact" ? (
@@ -111,25 +114,25 @@ function CommentItem({ c, active, onGo, onAct, onReply }: {
           <span className="fo-muted">{c.anchor.note}</span></div>
       ) : null}
       <div className="fo-hist-text">{c.text}</div>
-      <div className="fo-muted">{c.author === "assistant" ? (c.status === "suggested" ? "Suggested by the assistant" : "Suggested by the assistant, kept by you") : "You"} · {when(c.created_at)}</div>
+      <div className="fo-muted">{c.author === "assistant" ? (c.status === "suggested" ? t("paper.suggestedByTheAssistant") : t("paper.suggestedByTheAssistantKept")) : t("paper.you")} · {when(c.created_at)}</div>
       {c.replies.length ? (
         <ol className="fo-replies">{c.replies.map((r) => <li key={r.seq}><span>{r.text}</span> <span className="fo-muted">{when(r.at)}</span></li>)}</ol>
       ) : null}
       <div className="fo-comment-actions">
         {c.status === "suggested" ? <>
-          <button onClick={() => onAct("keep")}>Keep</button>
-          <button onClick={() => onAct("dismiss")}>Dismiss</button>
+          <button onClick={() => onAct("keep")}>{t("paper.keep")}</button>
+          <button onClick={() => onAct("dismiss")}>{t("paper.dismiss")}</button>
         </> : null}
         {c.status === "open" ? <>
-          <button onClick={() => setReplying((r) => !r)}>Reply</button>
-          <button onClick={() => onAct("resolve")}>Resolve</button>
+          <button onClick={() => setReplying((r) => !r)}>{t("paper.reply")}</button>
+          <button onClick={() => onAct("resolve")}>{t("paper.resolve")}</button>
         </> : null}
-        {c.status === "resolved" ? <button onClick={() => onAct("reopen")}>Reopen</button> : null}
+        {c.status === "resolved" ? <button onClick={() => onAct("reopen")}>{t("paper.reopen")}</button> : null}
       </div>
       {replying ? (
         <form className="fo-reply" onSubmit={(e) => { e.preventDefault(); if (text.trim()) { onReply(text.trim()); setText(""); setReplying(false); } }}>
-          <textarea aria-label="Reply" value={text} maxLength={4000} rows={2} onChange={(e) => setText(e.target.value)} autoFocus />
-          <button type="submit" disabled={!text.trim()}>Reply</button>
+          <textarea aria-label={t("paper.reply")} value={text} maxLength={4000} rows={2} onChange={(e) => setText(e.target.value)} autoFocus />
+          <button type="submit" disabled={!text.trim()}>{t("paper.reply")}</button>
         </form>
       ) : null}
     </li>
@@ -138,14 +141,15 @@ function CommentItem({ c, active, onGo, onAct, onReply }: {
 
 /** The bar under the toolbar where a new comment is written for the selected words. */
 export function CommentBar({ quote, onSubmit, onCancel }: { quote: string; onSubmit: (text: string) => void; onCancel: () => void }) {
+  const t = useT();
   const [text, setText] = useState("");
   return (
     <form className="fo-findbar" onSubmit={(e) => { e.preventDefault(); if (text.trim()) onSubmit(text.trim()); }}>
-      <span className="fo-muted">On “{quote.length > 40 ? `${quote.slice(0, 40)}…` : quote}”</span>
-      <input aria-label="Comment" autoFocus value={text} maxLength={4000} placeholder="Your comment" onChange={(e) => setText(e.target.value)}
+      <span className="fo-muted">{t("paper.on")}{quote.length > 40 ? `${quote.slice(0, 40)}…` : quote}”</span>
+      <input aria-label={t("paper.comment")} autoFocus value={text} maxLength={4000} placeholder={t("paper.yourComment")} onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => { if (e.key === "Escape") onCancel(); }} />
-      <button type="submit" disabled={!text.trim()}>Add comment</button>
-      <button type="button" className="fo-link" onClick={onCancel}>Cancel</button>
+      <button type="submit" disabled={!text.trim()}>{t("paper.addComment")}</button>
+      <button type="button" className="fo-link" onClick={onCancel}>{t("paper.cancel")}</button>
     </form>
   );
 }

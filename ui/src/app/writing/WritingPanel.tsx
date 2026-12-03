@@ -13,6 +13,7 @@ import type { WritingSettingsView } from "../../contracts/WritingSettingsView";
 import { CATEGORY_LINE, CATEGORY_WORDS, type WritingApi } from "../../data/writing.ts";
 import { failureText } from "../../data/transport.ts";
 import { applySuggestion, issueElement, issueRange, paperSegments, writingKey, type CheckedState } from "./writingText.ts";
+import { t, useT } from "../../i18n/index.ts";
 import "./writing.css";
 
 const ORDER: WritingCategory[] = ["spelling", "grammar", "punctuation", "evidence", "style", "consistency", "readability"];
@@ -86,8 +87,8 @@ export function useWritingCheck(editor: Editor, api: WritingApi | null | undefin
     if (!api) return;
     const record = () => { void api.record(projectId, documentId).catch(() => {}); };
     record();
-    const t = setInterval(record, 3 * 60_000);
-    return () => { clearInterval(t); record(); };
+    const tx = setInterval(record, 3 * 60_000);
+    return () => { clearInterval(tx); record(); };
   }, [api, projectId, documentId]);
 
   // Clicking an underline opens its issue.
@@ -114,6 +115,7 @@ export function WritingPanel({ editor, api, check, projectId, documentId, segmen
   editor: Editor; api: WritingApi; check: WritingCheck; projectId: string; documentId: string; segment: string | null;
   onProblem: (e: unknown) => void;
 }) {
+  const t = useT();
   const { report } = check;
   const [filter, setFilter] = useState<WritingCategory | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -137,11 +139,11 @@ export function WritingPanel({ editor, api, check, projectId, documentId, segmen
   const apply = (i: WritingIssue, text: string) => {
     const st = writingKey.getState(editor.state);
     const tr = st ? applySuggestion(editor.state, st, i, text) : null;
-    if (!tr) { setNotice("The passage changed since it was checked. Checking again…"); check.recheck(); return; }
+    if (!tr) { setNotice(t("writing.thePassageChangedSinceIt")); check.recheck(); return; }
     editor.view.dispatch(tr);
     editor.commands.focus();
     check.setActive(null);
-    setNotice(text ? `Changed to “${text}”. Undo puts it back.` : "Removed. Undo puts it back.");
+    setNotice(text ? t("writing.changedToUndoPutsIt", { text }) : t("writing.removedUndoPutsItBack"));
   };
   const select = (i: WritingIssue) => {
     check.setActive(check.active === i.key ? null : i.key);
@@ -152,24 +154,24 @@ export function WritingPanel({ editor, api, check, projectId, documentId, segmen
   };
 
   return (
-    <aside className="fo-side fo-wc-panel" aria-label="Writing check">
+    <aside className="fo-side fo-wc-panel" aria-label={t("writing.writingCheck")}>
       <div className="fo-wc-head">
-        <div className="fo-label">Writing check</div>
+        <div className="fo-label">{t("writing.writingCheck")}</div>
         <span className="fo-grow" />
         <button className="fo-link" aria-pressed={check.hidden} onClick={() => check.setHidden(!check.hidden)}>
-          {check.hidden ? "Show underlines" : "Hide underlines"}</button>
-        <button className="fo-link" aria-expanded={settingsOpen} onClick={() => setSettingsOpen((o) => !o)}>Settings</button>
+          {check.hidden ? t("writing.showUnderlines") : t("writing.hideUnderlines")}</button>
+        <button className="fo-link" aria-expanded={settingsOpen} onClick={() => setSettingsOpen((o) => !o)}>{t("writing.settings")}</button>
       </div>
       <p className="fo-muted fo-wc-note" role="status" aria-live="polite">
-        {check.status === "failed" ? `Could not check: ${check.error ?? "unknown reason"}`
-          : check.status === "checking" && !report ? "Checking on this computer…"
-          : report ? `${issues.length === 1 ? "1 thing" : `${issues.length} things`} to look at${maybeCount ? ` (${maybeCount} only worth a look)` : ""}${report.hidden ? ` (${report.hidden} hidden by your choices)` : ""}. ${report.deep ? "Grammar checked in depth." : "Checking grammar in depth…"}` : ""}
+        {check.status === "failed" ? t("writing.couldNotCheck", { checkErrorUnknown: check.error ?? "unknown reason" })
+          : check.status === "checking" && !report ? t("writing.checkingOnThisComputer")
+          : report ? t("writing.toLookAt", { issuesLengthThing: issues.length === 1 ? "1 thing" : `${issues.length} things`, maybeCountMaybeCountOnly: maybeCount ? ` (${maybeCount} only worth a look)` : "", reportHiddenReport: report.hidden ? ` (${report.hidden} hidden by your choices)` : "", reportDeepGrammar: report.deep ? "Grammar checked in depth." : "Checking grammar in depth…" }) : ""}
       </p>
-      <p className="fo-muted fo-wc-note">Folio's own rules on this computer, not AI. Nothing changes unless you apply a suggestion.</p>
-      {notice ? <p className="fo-wc-notice" role="status">{notice} <button className="fo-link" onClick={() => setNotice(null)}>Close</button></p> : null}
+      <p className="fo-muted fo-wc-note">{t("writing.folioSOwnRulesOn")}</p>
+      {notice ? <p className="fo-wc-notice" role="status">{notice} <button className="fo-link" onClick={() => setNotice(null)}>{t("writing.close")}</button></p> : null}
       {settingsOpen ? <WritingSettings api={api} projectId={projectId} documentId={documentId} onChanged={check.recheck} onProblem={onProblem} /> : null}
-      <div className="fo-wc-filters" role="group" aria-label="Show issues of one kind">
-        <button aria-pressed={filter === null} onClick={() => setFilter(null)}>All {issues.length}</button>
+      <div className="fo-wc-filters" role="group" aria-label={t("writing.showIssuesOfOneKind")}>
+        <button aria-pressed={filter === null} onClick={() => setFilter(null)}>{t("writing.all", { issuesCount: issues.length })}</button>
         {ORDER.filter((c) => counts.get(c)).map((c) => (
           <button key={c} aria-pressed={filter === c} onClick={() => setFilter(filter === c ? null : c)}>
             <span className={`fo-wc-swatch fo-wc-${c}`} aria-hidden="true">ab</span> {CATEGORY_WORDS[c]} {counts.get(c)}
@@ -177,16 +179,14 @@ export function WritingPanel({ editor, api, check, projectId, documentId, segmen
         ))}
       </div>
       {paragraph ? (
-        <div className="fo-wc-para" aria-label="This paragraph">
-          <div className="fo-label">This paragraph</div>
+        <div className="fo-wc-para" aria-label={t("writing.thisParagraph")}>
+          <div className="fo-label">{t("writing.thisParagraph")}</div>
           <p className="fo-muted">
-            {paragraph.sentences} {paragraph.sentences === 1 ? "sentence" : "sentences"}, {paragraph.words} words,
-            {" "}{paragraph.average_sentence_words} words a sentence on average, longest {paragraph.longest_sentence_words}.
-            {paragraph.grade_level != null ? ` Reading level about grade ${paragraph.grade_level} (Flesch–Kincaid; a rough guide, not a score).` : ""}
+            {t("writing.sentences", { count: paragraph.sentences })}{t("writing.wordsWordsASentenceOn", { words: paragraph.words, average_sentence_words: paragraph.average_sentence_words, longest_sentence_words: paragraph.longest_sentence_words })}{paragraph.grade_level != null ? t("writing.readingLevelAboutGradeFlesch", { grade_level: paragraph.grade_level }) : ""}
           </p>
         </div>
       ) : null}
-      {report && !shown.length ? <p className="fo-muted">{issues.length ? "Nothing of this kind." : "Nothing found. The checker can miss things; reading aloud still helps."}</p> : null}
+      {report && !shown.length ? <p className="fo-muted">{issues.length ? t("writing.nothingOfThisKind") : t("writing.nothingFoundTheCheckerCan")}</p> : null}
       <ol className="fo-wc-list">
         {shown.map((i) => {
           const r = rules.get(i.rule);
@@ -194,35 +194,35 @@ export function WritingPanel({ editor, api, check, projectId, documentId, segmen
           return (
             <li key={i.key} className="fo-wc-item" data-open={open}>
               <button className="fo-wc-summary" aria-expanded={open} onClick={() => select(i)}>
-                <span className="fo-wc-cat"><span className={`fo-wc-swatch fo-wc-${i.category}`} aria-hidden="true">ab</span>{CATEGORY_WORDS[i.category]}{i.severity === "info" ? " (information)" : ""}{i.confidence === "low" ? <span className="fo-wc-maybe-tag"> · worth a look</span> : null}</span>
+                <span className="fo-wc-cat"><span className={`fo-wc-swatch fo-wc-${i.category}`} aria-hidden="true">ab</span>{CATEGORY_WORDS[i.category]}{i.severity === "info" ? t("writing.information") : ""}{i.confidence === "low" ? <span className="fo-wc-maybe-tag">{" "}{t("writing.worthALook")}</span> : null}</span>
                 <span className="fo-wc-msg">{i.message}</span>
               </button>
               {open ? (
                 <div className="fo-wc-detail">
-                  {i.confidence === "low" ? <p className="fo-muted">Folio is not sure here: the words can be read more than one way. Look, and decide.</p> : null}
+                  {i.confidence === "low" ? <p className="fo-muted">{t("writing.folioIsNotSureHere")}</p> : null}
                   {r ? <>
                     <p><strong>{r.title}.</strong> {r.explanation}</p>
-                    <p className="fo-wc-why"><strong>Why it matters:</strong> {r.why}</p>
-                    {r.engine === "harper" ? <p className="fo-muted">Rule from Harper (open-source grammar checker), run on this computer.</p> : null}
+                    <p className="fo-wc-why"><strong>{t("writing.whyItMatters")}</strong> {r.why}</p>
+                    {r.engine === "harper" ? <p className="fo-muted">{t("writing.ruleFromHarperOpenSource")}</p> : null}
                   </> : null}
                   {i.suggestions.length ? (
                     // At most three fixes, best first; each shows the whole sentence it makes.
-                    <ol className="fo-wc-fixes" aria-label={i.suggestions.length > 1 ? "Fixes, best first" : "Fix"}>
+                    <ol className="fo-wc-fixes" aria-label={i.suggestions.length > 1 ? t("writing.fixesBestFirst") : t("writing.fix")}>
                       {i.suggestions.map((s, n) => (
                         <li key={n}>
                           <button className={n === 0 ? "fo-primary" : "fo-secondary"} onClick={() => apply(i, s)}
-                            aria-describedby={i.previews?.[n] ? `${i.key}-fix-${n}` : undefined}>{s ? `Use “${s}”` : "Remove"}</button>
+                            aria-describedby={i.previews?.[n] ? `${i.key}-fix-${n}` : undefined}>{s ? t("writing.use", { s }) : t("writing.remove")}</button>
                           {i.previews?.[n] ? <span id={`${i.key}-fix-${n}`} className="fo-wc-preview">{i.previews[n]}</span> : null}
                         </li>
                       ))}
                     </ol>
                   ) : null}
                   <div className="fo-wc-actions">
-                    {!i.suggestions.length && i.category === "evidence" ? <span className="fo-muted">Use Cite… in the toolbar to link it to your evidence.</span> : null}
-                    <button onClick={() => void act(() => api.ignore(projectId, documentId, i), "Ignored here. It comes back if these words change.")}>Ignore once</button>
-                    <button onClick={() => void act(() => api.setRule(projectId, documentId, i.rule, false), `“${r?.title ?? i.rule}” is off for this paper. Turn it back on in Settings.`)}>Turn off this rule</button>
+                    {!i.suggestions.length && i.category === "evidence" ? <span className="fo-muted">{t("writing.useCiteInTheToolbar")}</span> : null}
+                    <button onClick={() => void act(() => api.ignore(projectId, documentId, i), "Ignored here. It comes back if these words change.")}>{t("writing.ignoreOnce")}</button>
+                    <button onClick={() => void act(() => api.setRule(projectId, documentId, i.rule, false), `“${r?.title ?? i.rule}” is off for this paper. Turn it back on in Settings.`)}>{t("writing.turnOffThisRule")}</button>
                     {i.rule === "spelling" ? (
-                      <button onClick={() => void act(() => api.addWord(projectId, i.flagged), `“${i.flagged}” added to this project's dictionary.`)}>Add to dictionary</button>
+                      <button onClick={() => void act(() => api.addWord(projectId, i.flagged), `“${i.flagged}” added to this project's dictionary.`)}>{t("writing.addToDictionary")}</button>
                     ) : null}
                   </div>
                 </div>
@@ -232,10 +232,10 @@ export function WritingPanel({ editor, api, check, projectId, documentId, segmen
         })}
       </ol>
       <details className="fo-wc-legend">
-        <summary>What the underlines mean</summary>
+        <summary>{t("writing.whatTheUnderlinesMean")}</summary>
         <ul>
           {ORDER.map((c) => <li key={c}><span className={`fo-wc-swatch fo-wc-${c}`} aria-hidden="true">ab</span> {CATEGORY_WORDS[c]}: {CATEGORY_LINE[c]}</li>)}
-          <li><span className="fo-wc-swatch fo-wc-grammar fo-wc-maybe" aria-hidden="true">ab</span> A thin line: worth a look. Folio is less sure, so it does not count it as a problem.</li>
+          <li><span className="fo-wc-swatch fo-wc-grammar fo-wc-maybe" aria-hidden="true">ab</span>{" "}{t("writing.aThinLineWorthA")}</li>
         </ul>
         {report ? <p className="fo-muted">{report.engine}.</p> : null}
       </details>
@@ -244,14 +244,15 @@ export function WritingPanel({ editor, api, check, projectId, documentId, segmen
 }
 
 const DIALECTS: { value: WritingDialect; label: string }[] = [
-  { value: "auto", label: "Follow the paper (whichever it mostly uses)" },
-  { value: "us", label: "US English" },
-  { value: "uk", label: "UK English" },
+  { value: "auto", get label() { return t("writing.followThePaperWhicheverIt"); } },
+  { value: "us", get label() { return t("writing.usEnglish"); } },
+  { value: "uk", get label() { return t("writing.ukEnglish"); } },
 ];
 
 function WritingSettings({ api, projectId, documentId, onChanged, onProblem }: {
   api: WritingApi; projectId: string; documentId: string; onChanged: () => void; onProblem: (e: unknown) => void;
 }) {
+  const t = useT();
   const [s, setS] = useState<WritingSettingsView | null>(null);
   const [rules, setRules] = useState<WritingRuleInfo[]>([]);
   const load = useCallback(async () => {
@@ -265,37 +266,37 @@ function WritingSettings({ api, projectId, documentId, onChanged, onProblem }: {
   const run = async (f: () => Promise<unknown>) => {
     try { await f(); await load(); onChanged(); } catch (e) { onProblem(e); }
   };
-  if (!s) return <p className="fo-muted">Opening settings…</p>;
+  if (!s) return <p className="fo-muted">{t("writing.openingSettings")}</p>;
   const isOn = (r: WritingRuleInfo) => (s.rules_off.includes(r.id) ? false : s.rules_on.includes(r.id) ? true : r.default_on);
   const harperOff = s.rules_off.filter((r) => r.startsWith("harper:"));
   return (
     <div className="fo-wc-settings">
-      <label className="fo-label" htmlFor="fo-wc-dialect">English</label>
+      <label className="fo-label" htmlFor="fo-wc-dialect">{t("writing.english")}</label>
       <select id="fo-wc-dialect" value={s.dialect} onChange={(e) => void run(() => api.setDialect(projectId, documentId, e.target.value as WritingDialect))}>
         {DIALECTS.map((d) => <option key={d.value} value={d.value}>{d.label}</option>)}
       </select>
       <fieldset className="fo-wc-rules">
-        <legend className="fo-label">Rules for this paper</legend>
+        <legend className="fo-label">{t("writing.rulesForThisPaper")}</legend>
         {rules.map((r) => (
           <label key={r.id} className="fo-wc-rule">
             <input type="checkbox" checked={isOn(r)} onChange={(e) => void run(() => api.setRule(projectId, documentId, r.id, e.target.checked))} />
-            <span>{r.title}<span className="fo-muted"> · {CATEGORY_WORDS[r.category]}{r.default_on ? "" : r.id === "learner_tip" ? " · off unless you turn it on" : " · off by default for this style"}</span></span>
+            <span>{r.title}<span className="fo-muted"> · {CATEGORY_WORDS[r.category]}{r.default_on ? "" : r.id === "learner_tip" ? t("writing.offUnlessYouTurnIt") : t("writing.offByDefaultForThis")}</span></span>
           </label>
         ))}
         {harperOff.map((id) => (
           <label key={id} className="fo-wc-rule">
             <input type="checkbox" checked={false} onChange={() => void run(() => api.setRule(projectId, documentId, id, true))} />
-            <span>{id.slice(7).replace(/([a-z])([A-Z])/g, "$1 $2")}<span className="fo-muted"> · Harper grammar rule</span></span>
+            <span>{id.slice(7).replace(/([a-z])([A-Z])/g, "$1 $2")}<span className="fo-muted">{" "}{t("writing.harperGrammarRule")}</span></span>
           </label>
         ))}
       </fieldset>
-      <div className="fo-label">This project's dictionary</div>
-      <p className="fo-muted">{s.source_words} words from your sources are accepted too.</p>
+      <div className="fo-label">{t("writing.thisProjectSDictionary")}</div>
+      <p className="fo-muted">{t("writing.wordsFromYourSourcesAre", { source_words: s.source_words })}</p>
       {s.words.length ? (
         <ul className="fo-wc-words">
-          {s.words.map((w) => <li key={w}>{w} <button className="fo-link" aria-label={`Remove ${w} from the dictionary`} onClick={() => void run(() => api.removeWord(projectId, w))}>Remove</button></li>)}
+          {s.words.map((w) => <li key={w}>{w} <button className="fo-link" aria-label={t("writing.removeFromTheDictionary", { w })} onClick={() => void run(() => api.removeWord(projectId, w))}>{t("writing.remove")}</button></li>)}
         </ul>
-      ) : <p className="fo-muted">No words added yet.</p>}
+      ) : <p className="fo-muted">{t("writing.noWordsAddedYet")}</p>}
     </div>
   );
 }

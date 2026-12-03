@@ -9,6 +9,7 @@ import type { Relevance } from "../contracts/Relevance";
 import type { StepStatus } from "../contracts/StepStatus";
 import { makeCommand } from "./contractCheck.ts";
 import type { CoreTransport, ExportFormat, Subscription } from "./transport.ts";
+import { t, useT } from "../i18n/index.ts";
 
 /** What the desktop app says after a paper export: the file name chosen, or why it failed. */
 export type ExportOutcome = { ok: true; file_name: string; bytes: number; format: string } | { ok: false; summary: string };
@@ -16,26 +17,26 @@ export type ExportOutcome = { ok: true; file_name: string; bytes: number; format
 export const STYLES: { id: CitationStyle; label: string }[] = [
   { id: "apa7", label: "APA 7" },
   { id: "mla9", label: "MLA 9" },
-  { id: "chicago17_author_date", label: "Chicago 17 (author-date)" },
-  { id: "chicago17_notes", label: "Chicago 17 (notes)" },
+  { id: "chicago17_author_date", get label() { return t("data.chicago17AuthorDate"); } },
+  { id: "chicago17_notes", get label() { return t("data.chicago17Notes"); } },
   { id: "ieee", label: "IEEE" },
 ];
 
 export const EXPORT_FORMATS: { id: ExportFormat; label: string }[] = [
-  { id: "docx", label: "Word (.docx)" },
+  { id: "docx", get label() { return t("data.wordDocx"); } },
   { id: "pdf", label: "PDF" },
-  { id: "html", label: "Web page" },
+  { id: "html", get label() { return t("data.webPage"); } },
   { id: "md", label: "Markdown" },
-  { id: "txt", label: "Plain text" },
-  { id: "instructor", label: "instructor report (PDF)" },
+  { id: "txt", get label() { return t("data.plainText"); } },
+  { id: "instructor", get label() { return t("data.instructorReportPdf"); } },
 ];
 
 /** The mark and the words for a step's state; the words go to screen readers and tooltips. */
 export const STEP_MARK: Record<StepStatus, { mark: string; word: string; tone: string }> = {
-  done: { mark: "✓", word: "Done", tone: "ok" },
-  attention: { mark: "!", word: "Needs attention", tone: "warn" },
-  problem: { mark: "!", word: "Problem to fix", tone: "danger" },
-  waiting: { mark: "○", word: "Waiting", tone: "info" },
+  done: { mark: "✓", get word() { return t("data.done"); }, tone: "ok" },
+  attention: { mark: "!", get word() { return t("data.needsAttention"); }, tone: "warn" },
+  problem: { mark: "!", get word() { return t("data.problemToFix"); }, tone: "danger" },
+  waiting: { mark: "○", get word() { return t("data.waiting"); }, tone: "info" },
 };
 
 export interface CitationsApi {
@@ -55,20 +56,20 @@ export interface CitationsApi {
   styles?: ((documentId: string | null) => Promise<{ paper: DocumentStyle | null; assignment: DocumentStyle | null }>) | undefined;
 }
 
-export function citationsFrom(t: CoreTransport): CitationsApi {
+export function citationsFrom(tr: CoreTransport): CitationsApi {
   return {
-    check: (style) => t.query("citations.check", { style }),
-    references: (style, citedOnly = false) => t.query("references.list", { style, cited_only: citedOnly }),
-    report: async (style, format, title) => (await t.query("citations.report", title ? { style, format, title } : { style, format })).text,
+    check: (style) => tr.query("citations.check", { style }),
+    references: (style, citedOnly = false) => tr.query("references.list", { style, cited_only: citedOnly }),
+    report: async (style, format, title) => (await tr.query("citations.report", title ? { style, format, title } : { style, format })).text,
     decide: (projectId, claim_id, evidence_id, relevance, note) =>
-      t.execute(makeCommand("citation.relevance.decide", projectId, note ? { claim_id, evidence_id, relevance, note } : { claim_id, evidence_id, relevance })),
-    exportDocument: t.exportDocumentDialog ? (id, f) => t.exportDocumentDialog!(id, f) : undefined,
-    papers: () => t.query("documents.list"),
-    onExported: t.onDocumentExported ? (cb) => t.onDocumentExported!(cb) : undefined,
+      tr.execute(makeCommand("citation.relevance.decide", projectId, note ? { claim_id, evidence_id, relevance, note } : { claim_id, evidence_id, relevance })),
+    exportDocument: tr.exportDocumentDialog ? (id, f) => tr.exportDocumentDialog!(id, f) : undefined,
+    papers: () => tr.query("documents.list"),
+    onExported: tr.onDocumentExported ? (cb) => tr.onDocumentExported!(cb) : undefined,
     styles: async (documentId) => {
       const [paper, assignment] = await Promise.all([
-        documentId ? t.query("document.get", { document_id: documentId }).then((d) => d.settings.style, () => null) : Promise.resolve(null),
-        t.query("assignment.get").then((a) => a.details.citation_style, () => null),
+        documentId ? tr.query("document.get", { document_id: documentId }).then((d) => d.settings.style, () => null) : Promise.resolve(null),
+        tr.query("assignment.get").then((a) => a.details.citation_style, () => null),
       ]);
       return { paper, assignment };
     },

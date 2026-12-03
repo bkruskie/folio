@@ -5,8 +5,10 @@ import { useCallback, useEffect, useState } from "react";
 import type { NetworkStatus } from "../contracts/NetworkStatus";
 import type { PackagesApi } from "../data/packages.ts";
 import { failureText } from "../data/transport.ts";
+import { t, useT } from "../i18n/index.ts";
 
 export function OfflineIndicator({ api, watch }: { api?: PackagesApi | null | undefined; watch?: unknown }) {
+  const t = useT();
   const [status, setStatus] = useState<NetworkStatus | null>(null);
   const [open, setOpen] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -16,30 +18,30 @@ export function OfflineIndicator({ api, watch }: { api?: PackagesApi | null | un
   }, [api]);
   useEffect(() => { void load(); }, [load, watch]);
 
-  if (!api) return <span className="fo-offline" title="Folio works without the internet. Nothing leaves this computer.">Offline · Local only</span>;
+  if (!api) return <span className="fo-offline" title={t("shell.folioWorksWithoutTheInternet")}>{t("shell.offlineLocalOnly")}</span>;
   const label = status ? (status.strict_isolation ? "Offline · Strict isolation" : "Offline · Local only") : "Offline · Local only";
   return (
     <span className="fo-offline-wrap">
       <button className="fo-offline" aria-expanded={open} aria-controls="fo-net" onClick={() => { setOpen(!open); void load(); }}
-        title={status?.summary ?? "Folio works without the internet."}>{label}</button>
+        title={status?.summary ?? t("shell.folioWorksWithoutTheInternet2")}>{label}</button>
       {open ? (
-        <div id="fo-net" className="fo-net" role="dialog" aria-label="Network">
+        <div id="fo-net" className="fo-net" role="dialog" aria-label={t("shell.network")}>
           {problem ? <p className="fo-warn" role="alert">{problem}</p> : null}
           {status ? (
             <>
               <p>{status.summary}</p>
-              <p className="fo-muted">Requests to the internet this session: {status.outbound_requests}</p>
-              <p className="fo-muted">{status.loopback_services.length ? `Running on this computer only: ${status.loopback_services.join(", ")}` : "Nothing is listening for connections."}</p>
+              <p className="fo-muted">{t("shell.requestsToTheInternetThis", { outbound_requests: status.outbound_requests })}</p>
+              <p className="fo-muted">{status.loopback_services.length ? t("shell.runningOnThisComputerOnly", { statusLoopbackServices: status.loopback_services.join(", ") }) : t("shell.nothingIsListeningForConnections")}</p>
               <p className="fo-muted" data-testid="net-capture">
                 {status.capture_listening
-                  ? `Folio Capture receiver: listening on 127.0.0.1${status.capture_port != null ? `:${status.capture_port}` : ""}, for this computer only.`
-                  : "Folio Capture receiver: off."}
+                  ? t("shell.folioCaptureReceiverListeningOn", { statusCapturePort: status.capture_port != null ? `:${status.capture_port}` : "" })
+                  : t("shell.folioCaptureReceiverOff")}
               </p>
               <label className="fo-check">
                 <input type="checkbox" checked={status.strict_isolation} onChange={async (e) => {
                   try { await api.setStrict(status, e.target.checked); await load(); } catch (err) { setProblem(failureText(err)); void load(); }
                 }} />
-                <span>Strict network isolation</span>
+                <span>{t("shell.strictNetworkIsolation")}</span>
               </label>
             </>
           ) : null}

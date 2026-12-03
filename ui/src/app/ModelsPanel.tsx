@@ -9,17 +9,19 @@ import { BACKEND_WORD, type AssistantApi, type Connection } from "../data/assist
 import { RoleTest } from "./RoleTest.tsx";
 import { ModelDoctor } from "./ModelDoctor.tsx";
 import { failureText } from "../data/transport.ts";
+import { t, useT } from "../i18n/index.ts";
 
 const ROLES: { key: keyof ModelRoles; label: string }[] = [
-  { key: "writing", label: "Writing and research" },
-  { key: "reasoning", label: "Reasoning" },
-  { key: "vision", label: "Vision (Glass Screen)" },
-  { key: "embeddings", label: "Embeddings" },
+  { key: "writing", get label() { return t("assistant.writingAndResearch"); } },
+  { key: "reasoning", get label() { return t("assistant.reasoning"); } },
+  { key: "vision", get label() { return t("assistant.visionGlassScreen"); } },
+  { key: "embeddings", get label() { return t("assistant.embeddings"); } },
 ];
 const EMPTY: ModelRoles = { writing: null, reasoning: null, vision: null, embeddings: null };
 type Local = Exclude<BackendKind, "built_in">;
 
 export function ModelsPanel({ api, onClose }: { api: AssistantApi; onClose: () => void }) {
+  const t = useT();
   const [roles, setRoles] = useState<ModelRoles>(EMPTY);
   const [revision, setRevision] = useState<number | null>(null);
   const [found, setFound] = useState<Partial<Record<Local, Connection>>>({});
@@ -51,37 +53,37 @@ export function ModelsPanel({ api, onClose }: { api: AssistantApi; onClose: () =
   };
 
   return (
-    <section className="fo-assist" aria-label="Models">
+    <section className="fo-assist" aria-label={t("assistant.models")}>
       <div className="fo-assist-head">
-        <span className="fo-label">Models</span>
-        <button className="fo-link" onClick={onClose}>Back to the assistant</button>
+        <span className="fo-label">{t("assistant.models")}</span>
+        <button className="fo-link" onClick={onClose}>{t("assistant.backToTheAssistant")}</button>
       </div>
-      <p className="fo-muted">Folio uses models on this computer only: its own runtime, or Ollama and LM Studio running here.</p>
+      <p className="fo-muted">{t("assistant.folioUsesModelsOnThis")}</p>
       {problem ? <div className="fo-assist-problem" role="alert">{problem}</div> : null}
 
-      <div className="fo-label">Connections</div>
+      <div className="fo-label">{t("assistant.connections")}</div>
       {(["ollama", "lm_studio"] as Local[]).map((b) => {
         const c = found[b];
         return (
           <div key={b} className="fo-conn">
             <span>{BACKEND_WORD[b]}</span>
             <span className="fo-grow" />
-            {c ? <span className="fo-tag" data-tone={c.reachable ? "ok" : "warn"}>{c.reachable ? `${c.models.length} ${c.models.length === 1 ? "model" : "models"} on port ${c.port}` : `Not reachable on port ${c.port}`}</span> : null}
-            <button className="fo-secondary" onClick={() => void test(b)}>Test connection</button>
+            {c ? <span className="fo-tag" data-tone={c.reachable ? "ok" : "warn"}>{c.reachable ? t("assistant.onPort", { modelsCount: c.models.length, cModelsLength: c.models.length === 1 ? "model" : "models", port: c.port }) : t("assistant.notReachableOnPort", { port: c.port })}</span> : null}
+            <button className="fo-secondary" onClick={() => void test(b)}>{t("assistant.testConnection")}</button>
           </div>
         );
       })}
 
       {api.addModel ? (
         <div className="fo-conn">
-          <span>Model files (GGUF) for Folio's own runtime</span>
+          <span>{t("assistant.modelFilesGgufForFolio")}</span>
           <span className="fo-grow" />
-          <button className="fo-secondary" onClick={() => { setProblem(null); api.addModel!().catch((e) => setProblem(failureText(e))); }}>Add a model…</button>
+          <button className="fo-secondary" onClick={() => { setProblem(null); api.addModel!().catch((e) => setProblem(failureText(e))); }}>{t("assistant.addAModel")}</button>
         </div>
       ) : null}
       <ModelDoctor api={api} models={registered} />
 
-      <div className="fo-label">Roles</div>
+      <div className="fo-label">{t("assistant.roles")}</div>
       {ROLES.map(({ key, label }) => {
         const r = roles[key];
         const id = `fo-role-${key}`;
@@ -89,19 +91,19 @@ export function ModelsPanel({ api, onClose }: { api: AssistantApi; onClose: () =
         return (
           <fieldset key={key} className="fo-role">
             <legend>{label}</legend>
-            <label htmlFor={id} className="fo-sr">{label}: runtime</label>
+            <label htmlFor={id} className="fo-sr">{t("assistant.runtime", { label })}</label>
             <select id={id} value={r?.backend ?? ""} onChange={(e) => {
               const b = e.target.value as BackendKind | "";
               set(key, b ? { backend: b, model: r?.model ?? "", port: null } : null);
             }}>
-              <option value="">Not assigned</option>
-              <option value="built_in">{BACKEND_WORD.built_in}: the loaded model</option>
+              <option value="">{t("assistant.notAssigned")}</option>
+              <option value="built_in">{t("assistant.theLoadedModel", { built_in: BACKEND_WORD.built_in })}</option>
               <option value="ollama">{BACKEND_WORD.ollama}</option>
               <option value="lm_studio">{BACKEND_WORD.lm_studio}</option>
             </select>
             {r && r.backend !== "built_in" ? (
               <>
-                <label htmlFor={`${id}-model`} className="fo-muted">Model name</label>
+                <label htmlFor={`${id}-model`} className="fo-muted">{t("assistant.modelName")}</label>
                 <input id={`${id}-model`} list={`${id}-list`} value={r.model} maxLength={300}
                   onChange={(e) => set(key, { ...r, model: e.target.value })} />
                 <datalist id={`${id}-list`}>{offered.map((m) => <option key={m} value={m} />)}</datalist>
@@ -109,23 +111,23 @@ export function ModelsPanel({ api, onClose }: { api: AssistantApi; onClose: () =
             ) : null}
             {r && r.backend === "built_in" && key === "embeddings" ? (
               <>
-                <label htmlFor={`${id}-file`} className="fo-muted">Embedding model (Folio runs it beside the loaded model)</label>
+                <label htmlFor={`${id}-file`} className="fo-muted">{t("assistant.embeddingModelFolioRunsIt")}</label>
                 <select id={`${id}-file`} value={r.model} onChange={(e) => set(key, { ...r, model: e.target.value })}>
-                  <option value="">Choose a registered model…</option>
+                  <option value="">{t("assistant.chooseARegisteredModel")}</option>
                   {registered.map((m) => <option key={m.model.id} value={m.model.id}>{m.model.name}</option>)}
                 </select>
               </>
             ) : null}
-            {key === "embeddings" && !r ? <span className="fo-muted">Not assigned: the assistant chooses passages by word matching only.</span> : null}
+            {key === "embeddings" && !r ? <span className="fo-muted">{t("assistant.notAssignedTheAssistantChooses")}</span> : null}
             <RoleTest api={api} role={key} dirty={changed} />
           </fieldset>
         );
       })}
       <div className="fo-composer-row">
         <span className="fo-grow" />
-        {saved ? <span className="fo-muted" role="status">Saved</span> : null}
+        {saved ? <span className="fo-muted" role="status">{t("assistant.saved")}</span> : null}
         <button className="fo-primary" disabled={revision == null || Object.entries(roles).some(([k, r]) => r && (r.backend !== "built_in" || k === "embeddings") && !r.model.trim())} onClick={() => void save()}>
-          Save roles
+          {t("assistant.saveRoles")}
         </button>
       </div>
     </section>

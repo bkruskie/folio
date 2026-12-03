@@ -3,6 +3,7 @@
 // keys. Shortcuts are written once, as "Mod+Shift+K", and shown as Ctrl+Shift+K on Windows and
 // Linux and ⌘⇧K on a Mac, so the same keys work on every platform.
 import type { LucideIcon } from "lucide-react";
+import { t, useT } from "../i18n/index.ts";
 
 export interface Command {
   id: string;
@@ -66,11 +67,11 @@ export function filterCommands(list: Command[], query: string): Command[] {
 }
 
 /** Keys that work everywhere, beyond those of the commands (shown on the shortcut sheet). */
-export const GENERAL_KEYS: [string, string][] = [
-  ["Move to the next part of the window (top bar, project panel, page, side panel)", "F6"],
-  ["Move back to the previous part", "Shift+F6"],
-  ["Move between items in a list or menu", "↑ / ↓"],
-  ["First or last item in a list", "Home / End"],
-  ["Close a dialog, menu or explanation", "Esc"],
-  ["Resize a side panel (on its handle)", "← / →"],
+export const generalKeys = (): [string, string][] => [
+  [t("data.moveToTheNextPart"), "F6"],
+  [t("data.moveBackToThePrevious"), "Shift+F6"],
+  [t("data.moveBetweenItemsInA"), "↑ / ↓"],
+  [t("data.firstOrLastItemIn"), "Home / End"],
+  [t("data.closeADialogMenuOr"), "Esc"],
+  [t("data.resizeASidePanelOn"), "← / →"],
 ];

@@ -7,6 +7,7 @@ import { Dialog as AriaDialog, Heading, Modal, ModalOverlay } from "react-aria-c
 import { A11Y_DEFAULTS, PAPER_SCALES, UI_SCALES, resetA11y, setA11y, useA11y, type A11yPrefs } from "./a11y.ts";
 import { appearanceSnapshot, chooseMotion, chooseTheme, subscribeAppearance, type MotionPreference, type ThemePreference } from "./appearance.ts";
 import { announce } from "../components/guide.tsx";
+import { t, useT } from "../i18n/index.ts";
 import "./guide.css";
 // The easier-to-read typeface ships with Folio (OFL-1.1); the browser loads a file only when the
 // typeface is chosen.
@@ -16,6 +17,7 @@ import "@fontsource/atkinson-hyperlegible/700.css";
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 
 export function AccessibilitySettings({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const t = useT();
   const p = useA11y();
   const look = useSyncExternalStore(subscribeAppearance, appearanceSnapshot, appearanceSnapshot);
   const change = (next: Partial<A11yPrefs>, said: string) => { setA11y(next); announce(said); };
@@ -23,14 +25,14 @@ export function AccessibilitySettings({ open, onClose }: { open: boolean; onClos
     <ModalOverlay className="bp-modal-overlay" isOpen={open} isDismissable onOpenChange={(o) => { if (!o) onClose(); }}>
       <Modal className="bp-modal">
         <AriaDialog className="bp-dialog fo-a11y">
-          <div className="bp-dialog-plate"><Heading slot="title">Accessibility</Heading></div>
+          <div className="bp-dialog-plate"><Heading slot="title">{t("settings.accessibility")}</Heading></div>
           <div className="bp-dialog-body fo-a11y-body">
-            <p className="fo-muted">These change how Folio looks on this computer only. Your paper and its exports keep their own fonts and sizes.</p>
+            <p className="fo-muted">{t("settings.theseChangeHowFolioLooks")}</p>
 
-            <Choice legend="Interface text size" value={String(p.uiScale)}
+            <Choice legend={t("settings.interfaceTextSize")} value={String(p.uiScale)}
               options={UI_SCALES.map((v) => [String(v), v === 1 ? "100% (as designed)" : pct(v)])}
               onChange={(v) => change({ uiScale: Number(v) }, `Interface text size ${pct(Number(v))}.`)} />
-            <Choice legend="Paper and source page text size (on screen)" value={String(p.paperScale)}
+            <Choice legend={t("settings.paperAndSourcePageText")} value={String(p.paperScale)}
               options={PAPER_SCALES.map((v) => [String(v), v === 1 ? "100%" : pct(v)])}
               onChange={(v) => change({ paperScale: Number(v) }, `Page text size ${pct(Number(v))}.`)} />
 
@@ -38,25 +40,25 @@ export function AccessibilitySettings({ open, onClose }: { open: boolean; onClos
               options={[["system", "Match system", "High contrast when your system asks for more contrast"], ["standard", "Standard", ""], ["high", "High contrast", "Black on white (or white on black in the dark theme); all text at 7:1 or more"]]} />
 
             {look.canSave && look.saved ? <>
-              <Radios legend="Theme" value={look.saved.theme} onChange={(v) => { void chooseTheme(v as ThemePreference); announce(`Theme: ${v === "system" ? "match system" : v}.`); }}
+              <Radios legend="Theme" value={look.saved.theme} onChange={(v) => { void chooseTheme(v as ThemePreference); announce(t("settings.theme", { vSystemMatch: v === "system" ? "match system" : v })); }}
                 options={[["system", "Match system", ""], ["light", "Light", ""], ["dark", "Dark", ""]]} />
-              <Radios legend="Motion" value={look.saved.motion} onChange={(v) => { void chooseMotion(v as MotionPreference); announce(`Motion: ${v}.`); }}
+              <Radios legend="Motion" value={look.saved.motion} onChange={(v) => { void chooseMotion(v as MotionPreference); announce(t("settings.motion", { v })); }}
                 options={[["system", "Match system", "Reduced when your system asks for less motion"], ["full", "Full", ""], ["reduced", "Reduced", "Only small changes of state"], ["off", "Off", "Nothing moves"]]} />
               {look.problem ? <p role="alert" className="fo-appearance-problem">{look.problem}</p> : null}
-            </> : <p className="fo-muted">Theme and motion follow your system here (they are saved by the Folio core, which is not connected).</p>}
+            </> : <p className="fo-muted">{t("settings.themeAndMotionFollowYour")}</p>}
 
             <Radios legend="Typeface" value={p.font} onChange={(v) => change({ font: v as A11yPrefs["font"] }, v === "hyperlegible" ? "Atkinson Hyperlegible typeface on." : "Standard typeface.")}
               options={[["standard", "Standard", ""], ["hyperlegible", "Atkinson Hyperlegible", "Designed for low vision; letters that are easy to tell apart (b d p q, I l 1, O 0). Many dyslexic readers find it easier"]]} />
-            <Check label="Use it on the paper and source pages too (on screen only; exports keep the paper's fonts)" checked={p.fontInPaper}
-              disabled={p.font !== "hyperlegible"} why="Choose Atkinson Hyperlegible first."
+            <Check label={t("settings.useItOnThePaper")} checked={p.fontInPaper}
+              disabled={p.font !== "hyperlegible"} why={t("settings.chooseAtkinsonHyperlegibleFirst")}
               onChange={(v) => change({ fontInPaper: v }, v ? "Pages use the easier typeface on screen." : "Pages use their own fonts.")} />
-            <Check label="Underline every link" checked={p.underlineLinks} onChange={(v) => change({ underlineLinks: v }, v ? "Links underlined." : "Links as designed.")} />
-            <Check label="Larger click targets (at least 44 pixels)" checked={p.largeTargets} onChange={(v) => change({ largeTargets: v }, v ? "Larger click targets." : "Standard click targets.")} />
+            <Check label={t("settings.underlineEveryLink")} checked={p.underlineLinks} onChange={(v) => change({ underlineLinks: v }, v ? "Links underlined." : "Links as designed.")} />
+            <Check label={t("settings.largerClickTargetsAtLeast")} checked={p.largeTargets} onChange={(v) => change({ largeTargets: v }, v ? "Larger click targets." : "Standard click targets.")} />
           </div>
           <div className="bp-dialog-actions">
             <button type="button" className="fo-secondary" disabled={JSON.stringify(p) === JSON.stringify(A11Y_DEFAULTS)}
-              onClick={() => { resetA11y(); announce("Accessibility settings back to their defaults."); }}>Reset to defaults</button>
-            <button type="button" className="fo-primary" onClick={onClose}>Done</button>
+              onClick={() => { resetA11y(); announce(t("settings.accessibilitySettingsBackToTheir")); }}>{t("settings.resetToDefaults")}</button>
+            <button type="button" className="fo-primary" onClick={onClose}>{t("settings.done")}</button>
           </div>
         </AriaDialog>
       </Modal>

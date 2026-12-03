@@ -63,6 +63,7 @@ import "./mathcode.css";
 import "./review.css";
 import { referenceApi, setCurrentPaper } from "../../data/reference.ts";
 import { SynonymsPanel } from "../reference/Synonyms.tsx";
+import { t, useT } from "../../i18n/index.ts";
 
 type Panel = "history" | "versions" | "comments" | "compare" | "writing" | "synonyms";
 // Papers open with no side panel, so the page has the room; the last one chosen is remembered.
@@ -89,7 +90,7 @@ export function paperTabKeys(e: React.KeyboardEvent<HTMLElement>) {
   if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
   const tabs = [...e.currentTarget.querySelectorAll<HTMLButtonElement>("[role=tab]")];
   if (!tabs.length) return;
-  const at = tabs.findIndex((t) => t === document.activeElement);
+  const at = tabs.findIndex((tx) => tx === document.activeElement);
   e.preventDefault();
   const next = e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1 : (Math.max(at, 0) + (e.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
   tabs[next]!.focus();
@@ -105,7 +106,7 @@ export function paperExtensions() {
       link: { openOnClick: false, autolink: false, linkOnPaste: false, HTMLAttributes: { target: null, rel: null, class: null } },
     }),
     TableKit.configure({ table: { resizable: false } }),
-    Placeholder.configure({ placeholder: "Start writing…" }),
+    Placeholder.configure({ placeholder: t("paper.startWriting") }),
     SegmentIds, OriginTracker, Citation, Footnote, PageBreak, FindHighlight,
     FigureImage, Caption, CommentMarks, WritingMarks,
     ...layoutExtensions(),
@@ -115,6 +116,7 @@ export function paperExtensions() {
 }
 
 export function Paper({ api, projectId, evidence, claims, onProblem, references, writing, readOnly }: PaperProps) {
+  const t = useT();
   const [docs, setDocs] = useState<DocumentSummary[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [view, setView] = useState<DocumentView | null>(null);
@@ -197,54 +199,54 @@ export function Paper({ api, projectId, evidence, claims, onProblem, references,
     } catch (e) { onProblem(e); }
   };
 
-  if (!loaded) return <div className="fo-empty"><p>Opening your papers…</p></div>;
+  if (!loaded) return <div className="fo-empty"><p>{t("paper.openingYourPapers")}</p></div>;
   return (
     <div className="fo-paper-wrap">
       <div className="fo-doctabs">
         {/* Only the paper tabs are in the tab list (a tab list may hold nothing but tabs). */}
-        <div className="fo-tabs-list" role="tablist" aria-label="Papers in this project" onKeyDown={paperTabKeys}>
+        <div className="fo-tabs-list" role="tablist" aria-label={t("paper.papersInThisProject")} onKeyDown={paperTabKeys}>
         {docs.map((d) => renaming === d.id ? (
-          <input key={d.id} className="fo-tab-rename" aria-label="Paper name" defaultValue={d.name} autoFocus maxLength={200}
+          <input key={d.id} className="fo-tab-rename" aria-label={t("paper.paperName")} defaultValue={d.name} autoFocus maxLength={200}
             onBlur={(e) => void rename(d, e.currentTarget.value)}
             onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") setRenaming(null); }} />
         ) : (
           <button key={d.id} role="tab" className="fo-tab" aria-selected={d.id === activeId} tabIndex={d.id === activeId || (!activeId && d === docs[0]) ? 0 : -1}
-            onClick={() => void switchTo(d.id)} onDoubleClick={() => { if (!readOnly) setRenaming(d.id); }} title={readOnly ? d.name : "Double-click to rename"}>
+            onClick={() => void switchTo(d.id)} onDoubleClick={() => { if (!readOnly) setRenaming(d.id); }} title={readOnly ? d.name : t("paper.doubleClickToRename")}>
             {d.name}
           </button>
         ))}
         </div>
-        {readOnly ? null : <button className="fo-tab fo-tab-new" onClick={() => void create()}><Plus {...TI} />New paper</button>}
+        {readOnly ? null : <button className="fo-tab fo-tab-new" onClick={() => void create()}><Plus {...TI} />{t("paper.newPaper")}</button>}
         <span className="fo-grow" />
-        {api.unarchive && archived.length ? <MoreMenu label={`Archived papers (${archived.length})`}
-          items={archived.map((d) => ({ label: `Bring back “${d.name}”`, onSelect: () => void bringBack(d) }))} /> : null}
+        {api.unarchive && archived.length ? <MoreMenu label={t("paper.archivedPapers", { archivedCount: archived.length })}
+          items={archived.map((d) => ({ label: t("paper.bringBack", { name: d.name }), onSelect: () => void bringBack(d) }))} /> : null}
         {view && !readOnly ? <>
-          <button className="fo-link" onClick={() => setRenaming(view.summary.id)}>Rename</button>
-          <button className="fo-link" onClick={() => setConfirmArchive(view.summary)}>Archive…</button>
+          <button className="fo-link" onClick={() => setRenaming(view.summary.id)}>{t("paper.rename")}</button>
+          <button className="fo-link" onClick={() => setConfirmArchive(view.summary)}>{t("paper.archive")}</button>
         </> : null}
       </div>
-      <Dialog title={`Archive “${confirmArchive?.name ?? ""}”?`} isOpen={!!confirmArchive} onClose={() => setConfirmArchive(null)}
-        caution="Takes it out of the list"
+      <Dialog title={t("paper.archive2", { confirmArchiveName: confirmArchive?.name ?? "" })} isOpen={!!confirmArchive} onClose={() => setConfirmArchive(null)}
+        caution={t("paper.takesItOutOfThe")}
         actions={<>
-          <Button onPress={() => setConfirmArchive(null)}>Cancel</Button>
-          <Button variant="danger" onPress={() => { const d = confirmArchive; setConfirmArchive(null); if (d) void archive(d); }}>Archive</Button>
+          <Button onPress={() => setConfirmArchive(null)}>{t("paper.cancel")}</Button>
+          <Button variant="danger" onPress={() => { const d = confirmArchive; setConfirmArchive(null); if (d) void archive(d); }}>{t("paper.archive3")}</Button>
         </>}>
-        <p>The paper leaves the list of papers. Nothing is deleted: its text, every version and its record are kept{api.unarchive ? ", and you can bring it back from “Archived papers” at any time" : ""}.</p>
+        <p>{t("paper.thePaperLeavesTheList")}{api.unarchive ? t("paper.andYouCanBringIt") : ""}.</p>
       </Dialog>
       {undo && api.unarchive ? (
         <div className="fo-findbar" role="status">
-          <span>“{undo.name}” archived. Nothing was deleted.</span>
-          <button className="fo-link" onClick={() => void bringBack(undo)}>Undo</button>
-          <button className="fo-link" onClick={() => setUndo(null)}>Close</button>
+          <span>{t("paper.archivedNothingWasDeleted", { name: undo.name })}</span>
+          <button className="fo-link" onClick={() => void bringBack(undo)}>{t("paper.undo")}</button>
+          <button className="fo-link" onClick={() => setUndo(null)}>{t("paper.close")}</button>
         </div>
       ) : null}
       {!docs.length ? (
         <div className="fo-empty">
-          <EmptyState icon={PenLine} title="No paper yet" action={{ label: "Start a paper", onClick: () => void create(), icon: Plus }}>
-            <p>Write the paper here, citing from your evidence. Folio saves as you type and keeps every version.</p>
+          <EmptyState icon={PenLine} title={t("paper.noPaperYet")} action={{ label: t("paper.startAPaper"), onClick: () => void create(), icon: Plus }}>
+            <p>{t("paper.writeThePaperHereCiting")}</p>
           </EmptyState>
         </div>
-      ) : !view ? <div className="fo-empty"><p>Opening…</p></div> : (
+      ) : !view ? <div className="fo-empty"><p>{t("paper.opening")}</p></div> : (
         <PaperEditor key={`${view.summary.id}:${view.summary.revision}`}
           api={api} projectId={projectId} view={view} evidence={evidence} claims={claims} writing={writing} focus={fresh === view.summary.id}
           onSaved={saved} onProblem={onProblem} flushRef={flushRef} references={references} readOnly={readOnly}
@@ -261,6 +263,7 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
   onSaved: (s: DocumentSummary) => void; onProblem: (e: unknown) => void;
   flushRef: React.MutableRefObject<() => Promise<void>>; onReplaced: (v: DocumentView) => void;
 }) {
+  const t = useT();
   const summary = useRef(view.summary);
   const editorRef = useRef<Editor | null>(null);
   const [state, setState] = useState<SaveState>({ kind: "saved" });
@@ -428,7 +431,7 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
       if (saver.current.kind === "failed") return;
       const r = rangeOf(editor.state.doc, sel.segmentId, sel.start, sel.end);
       const now = r ? selectedRange(editor.state.doc, r.from, r.to) : null;
-      if (!now || typeof now === "string" || now.quote !== sel.quote) { setNotice("The passage changed. Select the words again."); setCommenting(null); return; }
+      if (!now || typeof now === "string" || now.quote !== sel.quote) { setNotice(t("paper.thePassageChangedSelectThe")); setCommenting(null); return; }
       await api.addComment(projectId, summary.current, sel.segmentId, sel.start, sel.end, text);
       setCommenting(null);
       setPanel("comments");
@@ -437,7 +440,7 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
   };
   const saveSettings = async (next: DocumentSettings) => {
     await saver.flush();
-    if (saver.current.kind === "failed") throw new Error("Save the paper first, then try again.");
+    if (saver.current.kind === "failed") throw new Error(t("paper.saveThePaperFirstThen"));
     const v = await api.setSettings(projectId, summary.current, next);
     summary.current = v.summary;
     setSettings(v.settings);
@@ -455,7 +458,7 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
   // Reject one change: the passage as it was in an older version, saved as a new version.
   const restorePassage = async (from: number, segmentId: string) => {
     await saver.flush();
-    if (saver.current.kind === "failed") throw new Error("Save the paper first, then try again.");
+    if (saver.current.kind === "failed") throw new Error(t("paper.saveThePaperFirstThen"));
     onReplaced(await api.restorePassage(projectId, summary.current, from, segmentId));
   };
   const reload = async () => {
@@ -464,7 +467,7 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
   // Older figures, converted only when the student confirms (a new version).
   const convertFigures = async (ids: string[]) => {
     await saver.flush();
-    if (saver.current.kind === "failed") throw new Error("Save the paper first, then try again.");
+    if (saver.current.kind === "failed") throw new Error(t("paper.saveThePaperFirstThen"));
     onReplaced(await api.convertFigures(projectId, summary.current, ids));
   };
 
@@ -490,8 +493,8 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
         panel={panel} setPanel={setPanel} writing={!!writing} readOnly={readOnly} />
       {offer ? <DraftRecovery offer={offer} onRecover={() => void recoverDraft()} onDiscard={() => void discardDraft()} /> : null}
       {readOnly ? null : <OldFiguresBanner api={api} documentId={view.summary.id} revision={revision} onConvert={convertFigures} />}
-      {notice ? <div className="fo-findbar" role="status"><span>{notice}</span><button className="fo-link" onClick={() => setNotice(null)}>Close</button></div> : null}
-      {commenting ? <CommentBar quote={commenting.quote} onSubmit={(t) => void addComment(t)} onCancel={() => setCommenting(null)} /> : null}
+      {notice ? <div className="fo-findbar" role="status"><span>{notice}</span><button className="fo-link" onClick={() => setNotice(null)}>{t("paper.close")}</button></div> : null}
+      {commenting ? <CommentBar quote={commenting.quote} onSubmit={(tx) => void addComment(tx)} onCancel={() => setCommenting(null)} /> : null}
       {placing ? <FigurePicker api={api} editor={editor} evidence={evidence} style={settings.style} onDone={() => setPlacing(false)} onProblem={onProblem} /> : null}
       {titlePage ? <TitlePageDialog settings={settings} onSave={saveSettings} onClose={() => setTitlePage(false)} /> : null}
       {finding ? <FindBar editor={editor} onClose={() => setFinding(false)} /> : null}
@@ -516,13 +519,13 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
         {panel === "compare" ? <ComparePanel api={api} documentId={view.summary.id} revision={revision} onRestorePassage={restorePassage} /> : null}
       </div>
       <div className="fo-paper-status">
-        <span>{words === 1 ? "1 word" : `${words} words`} at the last save</span>
-        {livePages ? <span className="fo-muted" title="Page boundaries are where the PDF export puts them; the window's fonts differ a little, so a boundary inside a paragraph is at the nearest word.">
-          · {livePages.count === 1 ? "1 page" : `${livePages.count} pages`} as the PDF export lays it out{livePages.fresh ? "" : " (updating…)"}</span> : null}
+        <span>{words === 1 ? t("paper.1Word") : t("paper.words", { words })}{" "}{t("paper.atTheLastSave")}</span>
+        {livePages ? <span className="fo-muted" title={t("paper.pageBoundariesAreWhereThe")}>
+          · {livePages.count === 1 ? t("paper.1Page") : t("paper.pages", { count: livePages.count })}{" "}{t("paper.asThePdfExportLays")}{livePages.fresh ? "" : t("paper.updating")}</span> : null}
         <span className="fo-grow" />
         <span role="status" aria-live="polite" data-save={state.kind}>{saveLabel(state)}</span>
-        {state.kind === "failed" && state.conflict ? <button className="fo-link" onClick={() => void reload()}>Open the saved version</button> : null}
-        {state.kind === "failed" && !state.conflict ? <button className="fo-link" onClick={() => void saver.flush()}>Try again</button> : null}
+        {state.kind === "failed" && state.conflict ? <button className="fo-link" onClick={() => void reload()}>{t("paper.openTheSavedVersion")}</button> : null}
+        {state.kind === "failed" && !state.conflict ? <button className="fo-link" onClick={() => void saver.flush()}>{t("paper.tryAgain")}</button> : null}
       </div>
     </div>
   );
@@ -538,12 +541,12 @@ export function citationLabel(a: CitationAttrs, evidence: EvidenceView[], claims
 
 /** A page given for a whole-work citation, written as the styles expect ("p. 4", "pp. 4–6"). */
 export function pageLocator(raw: string): string | null {
-  const t = raw.trim();
-  if (!t) return null;
-  if (/^(pp?|para|par|ch|sec)\./i.test(t)) return t;
-  if (/^\d+\s*[-–]\s*\d+$/.test(t)) return `pp. ${t.replace(/\s*[-–]\s*/, "–")}`;
-  if (/^\d+$/.test(t)) return `p. ${t}`;
-  return t;
+  const tx = raw.trim();
+  if (!tx) return null;
+  if (/^(pp?|para|par|ch|sec)\./i.test(tx)) return tx;
+  if (/^\d+\s*[-–]\s*\d+$/.test(tx)) return `pp. ${tx.replace(/\s*[-–]\s*/, "–")}`;
+  if (/^\d+$/.test(tx)) return `p. ${tx}`;
+  return tx;
 }
 
 function Toolbar({ editor, onFind, onCite, onNote, onComment, onFigure, onTitlePage, panel, setPanel, writing, readOnly }: {
@@ -553,6 +556,7 @@ function Toolbar({ editor, onFind, onCite, onNote, onComment, onFigure, onTitleP
   /** Review mode: only the tools that read the paper and its history. */
   readOnly?: boolean | undefined;
 }) {
+  const t = useT();
   const s = useEditorState({
     editor,
     selector: ({ editor: e }) => ({
@@ -566,41 +570,42 @@ function Toolbar({ editor, onFind, onCite, onNote, onComment, onFigure, onTitleP
   const bar = useRef<HTMLDivElement>(null);
   useToolbarFit(bar);
   return (
-    <div className="fo-toolbar" role="toolbar" aria-label="Paper tools" ref={bar}>
+    <div className="fo-toolbar" role="toolbar" aria-label={t("paper.paperTools")} ref={bar}>
       {readOnly ? <>
-        {btn("Find", undefined, onFind, <><Search {...TI} /><span className="fo-tw">Find</span></>)}
+        {btn("Find", undefined, onFind, <><Search {...TI} /><span className="fo-tw">{t("paper.find")}</span></>)}
         <span className="fo-grow" />
       </> : <>
       {s.inTable ? <>
-        {btn("Add row", undefined, () => editor.chain().focus().addRowAfter().run(), <><Rows3 {...TI} /><span className="fo-tw">Row</span></>)}
-        {btn("Add column", undefined, () => editor.chain().focus().addColumnAfter().run(), <><Columns3 {...TI} /><span className="fo-tw">Column</span></>)}
-        {btn("Delete table", undefined, () => editor.chain().focus().deleteTable().run(), <><Trash2 {...TI} /><span className="fo-tw">Delete table</span></>)}
+        {btn("Add row", undefined, () => editor.chain().focus().addRowAfter().run(), <><Rows3 {...TI} /><span className="fo-tw">{t("paper.row")}</span></>)}
+        {btn("Add column", undefined, () => editor.chain().focus().addColumnAfter().run(), <><Columns3 {...TI} /><span className="fo-tw">{t("paper.column")}</span></>)}
+        {btn("Delete table", undefined, () => editor.chain().focus().deleteTable().run(), <><Trash2 {...TI} /><span className="fo-tw">{t("paper.deleteTable")}</span></>)}
       </> : null}
       <span className="fo-sep" />
-      {btn("Cite a claim or evidence", undefined, onCite, <><Quote {...TI} /><span className="fo-tw">Cite…</span></>)}
-      {btn("Add a footnote", undefined, onNote, <><Asterisk {...TI} /><span className="fo-tw">Footnote…</span></>)}
-      {btn("Place a figure", undefined, onFigure, <><ImagePlus {...TI} /><span className="fo-tw">Figure…</span></>)}
-      {btn("Comment on the selected words", undefined, onComment, <><MessageSquarePlus {...TI} /><span className="fo-tw">Comment</span></>)}
+      {btn("Cite a claim or evidence", undefined, onCite, <><Quote {...TI} /><span className="fo-tw">{t("paper.cite")}</span></>)}
+      {btn("Add a footnote", undefined, onNote, <><Asterisk {...TI} /><span className="fo-tw">{t("paper.footnote")}</span></>)}
+      {btn("Place a figure", undefined, onFigure, <><ImagePlus {...TI} /><span className="fo-tw">{t("paper.figure")}</span></>)}
+      {btn("Comment on the selected words", undefined, onComment, <><MessageSquarePlus {...TI} /><span className="fo-tw">{t("paper.comment")}</span></>)}
       <span className="fo-sep" />
       <MathCodeTools editor={editor} />
       <span className="fo-sep" />
-      {btn("Undo", undefined, () => editor.chain().focus().undo().run(), <><Undo2 {...TI} /><span className="fo-tw fo-tw-2">Undo</span></>, !s.undo)}
-      {btn("Redo", undefined, () => editor.chain().focus().redo().run(), <><Redo2 {...TI} /><span className="fo-tw fo-tw-2">Redo</span></>, !s.redo)}
-      {btn("Find", undefined, onFind, <><Search {...TI} /><span className="fo-tw fo-tw-2">Find</span></>)}
+      {btn("Undo", undefined, () => editor.chain().focus().undo().run(), <><Undo2 {...TI} /><span className="fo-tw fo-tw-2">{t("paper.undo")}</span></>, !s.undo)}
+      {btn("Redo", undefined, () => editor.chain().focus().redo().run(), <><Redo2 {...TI} /><span className="fo-tw fo-tw-2">{t("paper.redo")}</span></>, !s.redo)}
+      {btn("Find", undefined, onFind, <><Search {...TI} /><span className="fo-tw fo-tw-2">{t("paper.find")}</span></>)}
       <span className="fo-grow" />
-      {referenceApi() ? btn("Synonyms for the selected word (Shift+F7)", panel === "synonyms", () => setPanel(panel === "synonyms" ? null : "synonyms"), <><BookA {...TI} /><span className="fo-tw fo-tw-2">Synonyms</span></>) : null}
+      {referenceApi() ? btn("Synonyms for the selected word (Shift+F7)", panel === "synonyms", () => setPanel(panel === "synonyms" ? null : "synonyms"), <><BookA {...TI} /><span className="fo-tw fo-tw-2">{t("paper.synonyms")}</span></>) : null}
       </>}
-      {!readOnly && writing ? btn("Writing check: spelling, grammar, style and evidence", panel === "writing", () => setPanel(panel === "writing" ? null : "writing"), <><SpellCheck {...TI} /><span className="fo-tw fo-tw-2">Writing</span></>) : null}
-      {btn("Passage history", panel === "history", () => setPanel(panel === "history" ? null : "history"), <><History {...TI} /><span className="fo-tw fo-tw-2">History</span></>)}
-      {btn("Versions", panel === "versions", () => setPanel(panel === "versions" ? null : "versions"), <><Layers {...TI} /><span className="fo-tw fo-tw-2">Versions</span></>)}
-      {btn("Comments", panel === "comments", () => setPanel(panel === "comments" ? null : "comments"), <><MessagesSquare {...TI} /><span className="fo-tw fo-tw-2">Comments</span></>)}
-      {btn("Compare versions", panel === "compare", () => setPanel(panel === "compare" ? null : "compare"), <><GitCompare {...TI} /><span className="fo-tw fo-tw-2">Compare</span></>)}
-      {readOnly ? null : btn("Title page and style", undefined, onTitlePage, <><FileText {...TI} /><span className="fo-tw fo-tw-2">Title page…</span></>)}
+      {!readOnly && writing ? btn("Writing check: spelling, grammar, style and evidence", panel === "writing", () => setPanel(panel === "writing" ? null : "writing"), <><SpellCheck {...TI} /><span className="fo-tw fo-tw-2">{t("paper.writing")}</span></>) : null}
+      {btn("Passage history", panel === "history", () => setPanel(panel === "history" ? null : "history"), <><History {...TI} /><span className="fo-tw fo-tw-2">{t("paper.history")}</span></>)}
+      {btn("Versions", panel === "versions", () => setPanel(panel === "versions" ? null : "versions"), <><Layers {...TI} /><span className="fo-tw fo-tw-2">{t("paper.versions")}</span></>)}
+      {btn("Comments", panel === "comments", () => setPanel(panel === "comments" ? null : "comments"), <><MessagesSquare {...TI} /><span className="fo-tw fo-tw-2">{t("paper.comments")}</span></>)}
+      {btn("Compare versions", panel === "compare", () => setPanel(panel === "compare" ? null : "compare"), <><GitCompare {...TI} /><span className="fo-tw fo-tw-2">{t("paper.compare")}</span></>)}
+      {readOnly ? null : btn("Title page and style", undefined, onTitlePage, <><FileText {...TI} /><span className="fo-tw fo-tw-2">{t("paper.titlePage")}</span></>)}
     </div>
   );
 }
 
 function FindBar({ editor, onClose }: { editor: Editor; onClose: () => void }) {
+  const t = useT();
   const [query, setQuery] = useState("");
   const [current, setCurrent] = useState(-1);
   const matches = useMemo(() => findMatches(editor.state.doc, query), [editor, query]);
@@ -618,13 +623,13 @@ function FindBar({ editor, onClose }: { editor: Editor; onClose: () => void }) {
   };
   return (
     <div className="fo-findbar" role="search">
-      <input aria-label="Find in paper" autoFocus value={query} placeholder="Find in paper"
+      <input aria-label={t("paper.findInPaper")} autoFocus value={query} placeholder={t("paper.findInPaper")}
         onChange={(e) => { setQuery(e.target.value); setCurrent(-1); }}
         onKeyDown={(e) => { if (e.key === "Enter") go(e.shiftKey ? -1 : 1); if (e.key === "Escape") onClose(); }} />
-      <span className="fo-muted" aria-live="polite">{query ? (matches.length ? `${current >= 0 ? current + 1 : 0} of ${matches.length}` : "No matches") : ""}</span>
-      <button onClick={() => go(-1)} disabled={!matches.length}>Previous</button>
-      <button onClick={() => go(1)} disabled={!matches.length}>Next</button>
-      <button className="fo-link" onClick={onClose}>Close</button>
+      <span className="fo-muted" aria-live="polite">{query ? (matches.length ? t("paper.of", { currentCurrent: current >= 0 ? current + 1 : 0, matchesCount: matches.length }) : t("paper.noMatches")) : ""}</span>
+      <button onClick={() => go(-1)} disabled={!matches.length}>{t("paper.previous")}</button>
+      <button onClick={() => go(1)} disabled={!matches.length}>{t("paper.next")}</button>
+      <button className="fo-link" onClick={onClose}>{t("paper.close")}</button>
     </div>
   );
 }
@@ -651,6 +656,7 @@ function CitePicker({ editor, evidence, claims, sources, onDone, files, citeFile
   /** Make a source from the details Folio found in the file (unverified); null when none found. */
   citeFile?: ((a: AssetSummary) => Promise<SourceView | null>) | undefined;
 }) {
+  const t = useT();
   const [bare, setBare] = useState<AssetSummary[]>([]);
   const [fileNote, setFileNote] = useState<string | null>(null);
   const usable = evidence.filter((e) => e.state === "accepted");
@@ -689,50 +695,50 @@ function CitePicker({ editor, evidence, claims, sources, onDone, files, citeFile
     } else c.insertContent(node).run();
     onDone();
   };
-  const short = (t: string) => (t.length > 90 ? `${t.slice(0, 90)}…` : t);
+  const short = (tx: string) => (tx.length > 90 ? `${tx.slice(0, 90)}…` : tx);
   return (
-    <div className="fo-citepick" role="dialog" aria-label="Cite">
-      <div className="fo-citepick-head"><strong>Cite</strong><span className="fo-muted">Citations point at your claims and evidence; nothing is made up.</span>
-        <span className="fo-grow" /><button className="fo-link" onClick={onDone}>Close</button></div>
-      {!usable.length && !live.length && !works.length && !bare.length ? <p className="fo-muted">Nothing to cite yet: a citation must point at something in this project. Import a file and give it its details (Source details, beside the file), or save a passage as evidence.</p> : null}
-      {live.length ? <div className="fo-label">Claims</div> : null}
+    <div className="fo-citepick" role="dialog" aria-label={t("paper.cite2")}>
+      <div className="fo-citepick-head"><strong>{t("paper.cite2")}</strong><span className="fo-muted">{t("paper.citationsPointAtYourClaims")}</span>
+        <span className="fo-grow" /><button className="fo-link" onClick={onDone}>{t("paper.close")}</button></div>
+      {!usable.length && !live.length && !works.length && !bare.length ? <p className="fo-muted">{t("paper.nothingToCiteYetA")}</p> : null}
+      {live.length ? <div className="fo-label">{t("paper.claims")}</div> : null}
       <ul className="fo-citelist">
         {live.map((c) => (
           <li key={c.id}><span>{short(c.text)}</span>
-            <button onClick={() => cite(claimCitationAttrs(c, evidence))}>Cite</button></li>
+            <button onClick={() => cite(claimCitationAttrs(c, evidence))}>{t("paper.cite2")}</button></li>
         ))}
       </ul>
-      {usable.length ? <div className="fo-label">Evidence</div> : null}
+      {usable.length ? <div className="fo-label">{t("paper.evidence")}</div> : null}
       <ul className="fo-citelist">
         {usable.map((e) => {
           const attrs = { claimId: null, evidenceIds: [e.id], sourceIds: e.source_id ? [e.source_id] : [], locator: null };
           return (
             <li key={e.id}><span>{e.kind === "quote" ? `“${short(e.text)}”` : short(e.text)} <span className="fo-muted">{e.kind === "observation" ? "" : placeOf(e)}</span></span>
-              <button onClick={() => cite(attrs)}>Cite</button>
-              {e.kind === "quote" ? <button onClick={() => cite(attrs, e)}>Quote and cite</button> : null}
+              <button onClick={() => cite(attrs)}>{t("paper.cite2")}</button>
+              {e.kind === "quote" ? <button onClick={() => cite(attrs, e)}>{t("paper.quoteAndCite")}</button> : null}
             </li>
           );
         })}
       </ul>
       {works.length ? <>
-        <div className="fo-label">Sources (the whole work)</div>
-        <p className="fo-muted">For a quotation or a figure, save it as evidence first: then the citation shows exactly where it is.</p>
-        <label className="fo-citepage">Page (optional) <input aria-label="Page for the source citation" value={page} maxLength={40} placeholder="e.g. 12 or 12-14" onChange={(e) => setPage(e.target.value)} /></label>
+        <div className="fo-label">{t("paper.sourcesTheWholeWork")}</div>
+        <p className="fo-muted">{t("paper.forAQuotationOrA")}</p>
+        <label className="fo-citepage">{t("paper.pageOptional")}{" "}<input aria-label={t("paper.pageForTheSourceCitation")} value={page} maxLength={40} placeholder={t("paper.eG12Or12")} onChange={(e) => setPage(e.target.value)} /></label>
         <ul className="fo-citelist">
           {works.map((w) => (
             <li key={w.id}><span>{short(w.fields.title ?? "Untitled source")}</span>
-              <button aria-label={`Cite ${w.fields.title ?? "this source"}`} onClick={() => cite({ claimId: null, evidenceIds: [], sourceIds: [w.id], locator: pageLocator(page) })}>Cite</button></li>
+              <button aria-label={t("paper.cite3", { wFieldsTitle: w.fields.title ?? "this source" })} onClick={() => cite({ claimId: null, evidenceIds: [], sourceIds: [w.id], locator: pageLocator(page) })}>{t("paper.cite2")}</button></li>
           ))}
         </ul>
       </> : null}
       {bare.length ? <>
-        <div className="fo-label">Files without source details</div>
-        <p className="fo-muted">Cite with the details Folio found in the file. They stay unverified (the reference and the citation check say so) until you check them in Source details.</p>
-        {!works.length ? <label className="fo-citepage">Page (optional) <input aria-label="Page for the file citation" value={page} maxLength={40} placeholder="e.g. 12 or 12-14" onChange={(e) => setPage(e.target.value)} /></label> : null}
+        <div className="fo-label">{t("paper.filesWithoutSourceDetails")}</div>
+        <p className="fo-muted">{t("paper.citeWithTheDetailsFolio")}</p>
+        {!works.length ? <label className="fo-citepage">{t("paper.pageOptional")}{" "}<input aria-label={t("paper.pageForTheFileCitation")} value={page} maxLength={40} placeholder={t("paper.eG12Or12")} onChange={(e) => setPage(e.target.value)} /></label> : null}
         <ul className="fo-citelist">
           {bare.map((a) => (
             <li key={a.id}><span>{short(a.name)}</span>
-              <button aria-label={`Use the details found in ${a.name} and cite it`} onClick={() => void citeBare(a)}>Use the details found in the file</button></li>
+              <button aria-label={t("paper.useTheDetailsFoundIn", { name: a.name })} onClick={() => void citeBare(a)}>{t("paper.useTheDetailsFoundIn2")}</button></li>
           ))}
         </ul>
         {fileNote ? <p className="fo-muted" role="status">{fileNote}</p> : null}
@@ -742,6 +748,7 @@ function CitePicker({ editor, evidence, claims, sources, onDone, files, citeFile
 }
 
 function FootnoteBar({ editor, onDone }: { editor: Editor; onDone: () => void }) {
+  const t = useT();
   const [text, setText] = useState("");
   const add = () => {
     if (!text.trim()) return;
@@ -750,9 +757,9 @@ function FootnoteBar({ editor, onDone }: { editor: Editor; onDone: () => void })
   };
   return (
     <form className="fo-findbar" onSubmit={(e) => { e.preventDefault(); add(); }}>
-      <input aria-label="Footnote text" autoFocus value={text} maxLength={4000} placeholder="Footnote text" onChange={(e) => setText(e.target.value)} />
-      <button type="submit" disabled={!text.trim()}>Add footnote</button>
-      <button type="button" className="fo-link" onClick={onDone}>Cancel</button>
+      <input aria-label={t("paper.footnoteText")} autoFocus value={text} maxLength={4000} placeholder={t("paper.footnoteText")} onChange={(e) => setText(e.target.value)} />
+      <button type="submit" disabled={!text.trim()}>{t("paper.addFootnote")}</button>
+      <button type="button" className="fo-link" onClick={onDone}>{t("paper.cancel")}</button>
     </form>
   );
 }
@@ -764,29 +771,30 @@ const CHANGE_WORD: Record<SegmentChange, string> = {
 
 export function originWords(o: ChangeOrigin): string {
   switch (o.type) {
-    case "typed": return "Typed in Folio";
-    case "pasted_internal": return o.from === "evidence" ? "From your saved evidence" : "Pasted from a Folio paper";
+    case "typed": return t("paper.typedInFolio");
+    case "pasted_internal": return o.from === "evidence" ? t("paper.fromYourSavedEvidence") : t("paper.pastedFromAFolioPaper");
     case "pasted_external": {
       let host = "";
       try { host = o.url ? new URL(o.url).host : ""; } catch { host = ""; }
       if (o.source_id) return `Pasted from a page you captured${host ? ` (${host})` : ""}`;
-      return host ? `Pasted from outside Folio (${host})` : "Pasted from outside Folio";
+      return host ? `Pasted from outside Folio (${host})` : t("paper.pastedFromOutsideFolio");
     }
-    case "ai_inserted": return "Inserted from an assistant suggestion you accepted";
-    case "writing_check": return "A writing-check suggestion you applied (Folio's checker, not AI)";
+    case "ai_inserted": return t("paper.insertedFromAnAssistantSuggestion");
+    case "writing_check": return t("paper.aWritingCheckSuggestionYou");
     case "thesaurus": return `A synonym you chose in the thesaurus: “${o.word}” → “${o.replacement}” (not AI)`;
     case "restored": return o.draft_at != null
       ? `Recovered: typed before Folio closed (kept at ${new Date(o.draft_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}), on top of version ${o.from_revision}`
       : `Restored from version ${o.from_revision}`;
     case "combined": return o.side === "theirs"
-      ? "Taken from a group member's copy when two copies were combined"
-      : o.side === "edited" ? "Written while combining two copies (your words)" : "Kept from your copy when two copies were combined";
+      ? t("paper.takenFromAGroupMember")
+      : o.side === "edited" ? t("paper.writtenWhileCombiningTwoCopies") : t("paper.keptFromYourCopyWhen");
   }
 }
 
 const when = (ms: number) => new Date(ms).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 
 function PassageHistory({ api, documentId, segment, revision }: { api: DocumentsApi; documentId: string; segment: string | null; revision: number }) {
+  const t = useT();
   const [h, setH] = useState<SegmentHistory | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -796,20 +804,20 @@ function PassageHistory({ api, documentId, segment, revision }: { api: Documents
     return () => { live = false; };
   }, [api, documentId, segment, revision]);
   return (
-    <aside className="fo-side" aria-label="Passage history">
-      <div className="fo-label">Passage history</div>
-      {!segment ? <p className="fo-muted">Click a paragraph to see its versions.</p>
+    <aside className="fo-side" aria-label={t("paper.passageHistory")}>
+      <div className="fo-label">{t("paper.passageHistory")}</div>
+      {!segment ? <p className="fo-muted">{t("paper.clickAParagraphToSee")}</p>
         : error ? <p className="fo-muted">{error}</p>
-        : !h || !h.versions.length ? <p className="fo-muted">Not saved yet. Its history starts at the first save.</p> : (
+        : !h || !h.versions.length ? <p className="fo-muted">{t("paper.notSavedYetItsHistory")}</p> : (
           <ol className="fo-hist">
             {[...h.versions].reverse().map((v) => (
               <li key={`${v.revision}:${v.change}`}>
-                <div className="fo-hist-head"><strong>{CHANGE_WORD[v.change]}</strong><span className="fo-muted">v{v.revision} · {when(v.at)}{v.by ? ` · by ${v.by}` : ""}</span></div>
-                <div className="fo-hist-text">{v.text || <span className="fo-muted">(empty)</span>}</div>
+                <div className="fo-hist-head"><strong>{CHANGE_WORD[v.change]}</strong><span className="fo-muted">v{v.revision} · {when(v.at)}{v.by ? t("paper.by", { by: v.by }) : ""}</span></div>
+                <div className="fo-hist-text">{v.text || <span className="fo-muted">{t("paper.empty")}</span>}</div>
                 <div className="fo-ev-meta">
                   {v.change === "deleted" || v.change === "merged" ? null
                     : v.origins.length ? v.origins.map((o, i) => <span key={i} className="fo-tag" data-tone="info">{originWords(o)}</span>)
-                    : <span className="fo-tag">Origin not reported</span>}
+                    : <span className="fo-tag">{t("paper.originNotReported")}</span>}
                 </div>
               </li>
             ))}
@@ -820,6 +828,7 @@ function PassageHistory({ api, documentId, segment, revision }: { api: Documents
 }
 
 function Versions({ api, documentId, revision, onRestore }: { api: DocumentsApi; documentId: string; revision: number; onRestore: (r: number) => void }) {
+  const t = useT();
   const [list, setList] = useState<DocumentVersionSummary[]>([]);
   useEffect(() => {
     let live = true;
@@ -827,18 +836,18 @@ function Versions({ api, documentId, revision, onRestore }: { api: DocumentsApi;
     return () => { live = false; };
   }, [api, documentId, revision]);
   return (
-    <aside className="fo-side" aria-label="Versions">
-      <div className="fo-label">Versions</div>
-      <p className="fo-muted">Every save is kept. Restoring adds a new version; nothing is deleted.</p>
+    <aside className="fo-side" aria-label={t("paper.versions")}>
+      <div className="fo-label">{t("paper.versions")}</div>
+      <p className="fo-muted">{t("paper.everySaveIsKeptRestoring")}</p>
       <ol className="fo-hist">
         {list.map((v) => (
           <li key={v.revision}>
-            <div className="fo-hist-head"><strong>Version {v.revision}</strong><span className="fo-muted">{when(v.at)}</span></div>
+            <div className="fo-hist-head"><strong>{t("paper.version", { revision: v.revision })}</strong><span className="fo-muted">{when(v.at)}</span></div>
             <div className="fo-muted">
-              {v.words} words{v.created ? ` · ${v.created} new` : ""}{v.edited ? ` · ${v.edited} edited` : ""}{v.moved ? ` · ${v.moved} moved` : ""}{v.deleted ? ` · ${v.deleted} removed` : ""}
-              {v.restored_from != null ? ` · restored from version ${v.restored_from}` : ""}
+              {t("paper.versionWords", { words: v.words })}{v.created ? t("paper.new", { created: v.created }) : ""}{v.edited ? t("paper.edited", { edited: v.edited }) : ""}{v.moved ? t("paper.moved", { moved: v.moved }) : ""}{v.deleted ? t("paper.removed", { deleted: v.deleted }) : ""}
+              {v.restored_from != null ? t("paper.restoredFromVersion", { restored_from: v.restored_from }) : ""}
             </div>
-            {v.revision !== revision ? <button className="fo-link" onClick={() => onRestore(v.revision)}>Restore this version</button> : <span className="fo-muted">Current</span>}
+            {v.revision !== revision ? <button className="fo-link" onClick={() => onRestore(v.revision)}>{t("paper.restoreThisVersion")}</button> : <span className="fo-muted">{t("paper.current")}</span>}
           </li>
         ))}
       </ol>

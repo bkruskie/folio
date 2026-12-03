@@ -5,15 +5,17 @@ import { useEffect, useState } from "react";
 import { FileCheck2 } from "lucide-react";
 import type { IntegrityApi, SubmittedResult } from "../../data/integrity.ts";
 import { failureText } from "../../data/transport.ts";
+import { t, useT } from "../../i18n/index.ts";
 import "./integrity.css";
 
 const FORMAT: Record<string, string> = { docx: "Word (.docx)", pdf: "PDF", html: "HTML", md: "Markdown", txt: "plain text", instructor: "instructor report (PDF)" };
 
-function when(t: number): string {
-  return new Date(t).toLocaleString(undefined, { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+function when(tx: number): string {
+  return new Date(tx).toLocaleString(undefined, { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 }
 
 export function SubmittedFileCheck({ api }: { api: IntegrityApi }) {
+  const t = useT();
   const [result, setResult] = useState<SubmittedResult | null>(null);
   useEffect(() => {
     if (!api.onSubmittedChecked) return;
@@ -24,25 +26,23 @@ export function SubmittedFileCheck({ api }: { api: IntegrityApi }) {
   const pick = () => { setResult(null); api.checkSubmittedFile!().catch((e) => setResult({ ok: false, summary: failureText(e) })); };
   return (
     <div className="fo-submitted">
-      <button className="fo-link" onClick={pick}><FileCheck2 size={14} aria-hidden="true" /> Check a submitted file…</button>
+      <button className="fo-link" onClick={pick}><FileCheck2 size={14} aria-hidden="true" />{" "}{t("integrity.checkASubmittedFile")}</button>
       {result ? (
         <span role="status">
           {!result.ok ? result.summary
             : result.check.matches.length ? (
               <>
-                <strong>{result.check.file_name}</strong> is exactly {result.check.matches.length === 1 ? "an export" : `${result.check.matches.length} exports`} this project recorded:
+                <strong>{result.check.file_name}</strong>{" "}{t("integrity.isExactly")}{" "}{result.check.matches.length === 1 ? t("integrity.anExport") : t("integrity.exports", { matchesCount: result.check.matches.length })}{" "}{t("integrity.thisProjectRecorded")}
                 <ul>
                   {result.check.matches.map((m, i) => (
-                    <li key={i}>“{m.paper ?? "a paper no longer in the project"}”, {FORMAT[m.format] ?? m.format}, exported {when(m.at)}
-                      {m.revision != null ? ` (version ${m.revision}${m.words != null ? `, ${m.words} words` : ""})` : ""} as “{m.file_name}”
-                      {m.before_any_break ? null : <strong> — after the point where the record was altered</strong>}</li>
+                    <li key={i}>{t("integrity.exported", { mPaperA: m.paper ?? "a paper no longer in the project", FORMATMFormat: FORMAT[m.format] ?? m.format, whenMAt: when(m.at) })}
+                      {m.revision != null ? t("integrity.version", { revision: m.revision, mWordsNull: m.words != null ? `, ${m.words} words` : "" }) : ""} {" "}{t("integrity.as", { file_name: m.file_name })}{m.before_any_break ? null : <strong>{" "}{t("integrity.afterThePointWhereThe")}</strong>}</li>
                   ))}
                 </ul>
               </>
             ) : (
               <>
-                <strong>{result.check.file_name}</strong> does not match any of the {result.check.exports_recorded} export{result.check.exports_recorded === 1 ? "" : "s"} this
-                project recorded. It may have been changed after exporting (even opening and saving it again changes the file), or made outside Folio.
+                <strong>{result.check.file_name}</strong> {" "}{t("integrity.doesNotMatchAnyOf", { exports_recorded: result.check.exports_recorded })}{result.check.exports_recorded === 1 ? "" : "s"}{" "}{t("integrity.thisProjectRecordedItMay")}
               </>
             )}
         </span>

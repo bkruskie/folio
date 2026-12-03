@@ -11,6 +11,7 @@ import type { LearningApi } from "../../data/learning.ts";
 import { currentPaper } from "../../data/reference.ts";
 import { failureText } from "../../data/transport.ts";
 import { conceptRequests, lastPicked, notePick, type ConceptRequest } from "./bus.ts";
+import { t, useT } from "../../i18n/index.ts";
 
 /** Keep track of what the student selects (so a command chosen later still knows it). */
 export function useSelectionMemory(): void {
@@ -34,6 +35,7 @@ export function markSelectionAsConcept(): void {
 }
 
 export function ConceptDialog({ api, projectId, onSaved }: { api: LearningApi; projectId: string; onSaved?: (id: string) => void }) {
+  const t = useT();
   const [req, setReq] = useState<ConceptRequest | null>(null);
   const [term, setTerm] = useState("");
   const [definition, setDefinition] = useState("");
@@ -58,7 +60,7 @@ export function ConceptDialog({ api, projectId, onSaved }: { api: LearningApi; p
     const origin: ConceptOrigin | null = req?.origin ?? null;
     try {
       const r = await api.addConcept(projectId, { term: term.trim(), definition: definition.trim(), origin, reference });
-      announce(`Concept “${term.trim()}” saved in your own words.`);
+      announce(t("learning.conceptSavedInYourOwn", { termTrim: term.trim() }));
       close();
       onSaved?.(r.id);
     } catch (e) { setProblem(failureText(e)); }
@@ -67,21 +69,21 @@ export function ConceptDialog({ api, projectId, onSaved }: { api: LearningApi; p
     ? req.origin.type === "source" ? "Marked in a source: Folio keeps the place you selected." : "Marked in your paper: Folio keeps the passage."
     : req?.where ? `Selected in ${req.where}. Only the words are kept (select within one passage to keep the place).` : null;
   return (
-    <Dialog title="Mark as a concept" isOpen={!!req} onClose={close}
-      actions={<><Button onPress={close}>Cancel</Button><Button variant="primary" onPress={() => void save()}>Save concept</Button></>}>
+    <Dialog title={t("learning.markAsAConcept")} isOpen={!!req} onClose={close}
+      actions={<><Button onPress={close}>{t("learning.cancel")}</Button><Button variant="primary" onPress={() => void save()}>{t("learning.saveConcept")}</Button></>}>
       <div className="fo-learn-dialog">
-        <p className="fo-muted"><Lightbulb size={14} aria-hidden="true" /> A concept is a term you want to understand. Write what it means in your own words; you can revise it later and Folio keeps every earlier definition.</p>
-        <TextField label="Term" value={term} onChange={setTerm} maxLength={200} autoFocus={!req?.term}
-          error={tried && !term.trim() ? "Write the term." : null} />
+        <p className="fo-muted"><Lightbulb size={14} aria-hidden="true" />{" "}{t("learning.aConceptIsATerm")}</p>
+        <TextField label={t("learning.term")} value={term} onChange={setTerm} maxLength={200} autoFocus={!req?.term}
+          error={tried && !term.trim() ? t("learning.writeTheTerm") : null} />
         <div className="fo-field">
-          <label htmlFor="fo-concept-def">Your definition, in your own words</label>
+          <label htmlFor="fo-concept-def">{t("learning.yourDefinitionInYourOwn")}</label>
           <textarea id="fo-concept-def" value={definition} rows={4} maxLength={8000} autoFocus={!!req?.term} onChange={(e) => setDefinition(e.target.value)}
             aria-invalid={tried && !definition.trim() ? true : undefined} aria-describedby="fo-concept-def-hint" />
-          <span id="fo-concept-def-hint" className="fo-muted">{tried && !definition.trim() ? "Write a definition: even a first guess is useful." : "Not a quotation: a source's definition can be linked as evidence afterwards."}</span>
+          <span id="fo-concept-def-hint" className="fo-muted">{tried && !definition.trim() ? t("learning.writeADefinitionEvenA") : t("learning.notAQuotationASource")}</span>
         </div>
         {where ? <p className="fo-muted">{where}</p> : null}
         <label className="fo-field fo-field-inline">
-          <span><input type="checkbox" checked={linkDictionary} onChange={(e) => setLinkDictionary(e.target.checked)} /> Link the Reference entry for “{(req?.reference && "word" in req.reference ? req.reference.word : term.trim()) || "this term"}”</span>
+          <span><input type="checkbox" checked={linkDictionary} onChange={(e) => setLinkDictionary(e.target.checked)} />{" "}{t("learning.linkTheReferenceEntryFor")}{(req?.reference && "word" in req.reference ? req.reference.word : term.trim()) || t("learning.thisTerm")}”</span>
         </label>
         {problem ? <p className="fo-map-problem" role="alert">{problem}</p> : null}
       </div>

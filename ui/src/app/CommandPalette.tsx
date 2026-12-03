@@ -5,8 +5,9 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Dialog as AriaDialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { Search, X } from "lucide-react";
-import { filterCommands, GENERAL_KEYS, keyLabel, matchesShortcut, type Command } from "./commands.ts";
+import { filterCommands, generalKeys, keyLabel, matchesShortcut, type Command } from "./commands.ts";
 import { SHORTCUTS as PAPER_SHORTCUTS } from "./paper/LayoutBar.tsx";
+import { t, useT } from "../i18n/index.ts";
 import "./guide.css";
 
 /** Run the commands' global shortcuts from anywhere in the window. A key the focused control has
@@ -30,6 +31,7 @@ export function useGlobalShortcuts(commands: Command[]) {
 }
 
 export function CommandPalette({ commands, open, onClose }: { commands: Command[]; open: boolean; onClose: () => void }) {
+  const t = useT();
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const listId = useId();
@@ -52,12 +54,12 @@ export function CommandPalette({ commands, open, onClose }: { commands: Command[
   return (
     <ModalOverlay className="bp-modal-overlay fo-palette-overlay" isOpen={open} isDismissable onOpenChange={(o) => { if (!o) onClose(); }}>
       <Modal className="fo-palette-modal">
-        <AriaDialog className="fo-palette" aria-label="Command palette">
+        <AriaDialog className="fo-palette" aria-label={t("palette.commandPalette")}>
           <div className="fo-palette-search">
             <Search size={16} aria-hidden="true" focusable="false" />
             <input autoFocus role="combobox" aria-expanded="true" aria-controls={listId} aria-autocomplete="list"
               aria-activedescendant={shown.length ? optId(active) : undefined} aria-describedby={hintId}
-              aria-label="Search actions" placeholder="Type an action: import, cite, check, theme…" value={query}
+              aria-label={t("palette.searchActions")} placeholder={t("palette.typeAnActionImportCite")} value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "ArrowDown") { e.preventDefault(); setActive((a) => Math.min(shown.length - 1, a + 1)); }
@@ -66,10 +68,10 @@ export function CommandPalette({ commands, open, onClose }: { commands: Command[
                 else if (e.key === "End" && e.ctrlKey) { e.preventDefault(); setActive(shown.length - 1); }
                 else if (e.key === "Enter") { e.preventDefault(); run(shown[active]); }
               }} />
-            <button type="button" className="fo-iconbtn" aria-label="Close the command palette" onClick={onClose}><X size={15} aria-hidden="true" /></button>
+            <button type="button" className="fo-iconbtn" aria-label={t("palette.closeTheCommandPalette")} onClick={onClose}><X size={15} aria-hidden="true" /></button>
           </div>
-          <p id={hintId} className="fo-sr-only">Use the up and down arrows to choose, Enter to run, Esc to close. {shown.length} actions.</p>
-          <ul className="fo-palette-list" role="listbox" id={listId} aria-label="Actions" ref={listRef}>
+          <p id={hintId} className="fo-sr-only">{t("palette.useTheUpAndDown", { shownCount: shown.length })}</p>
+          <ul className="fo-palette-list" role="listbox" id={listId} aria-label={t("palette.actions")} ref={listRef}>
             {shown.map((c, i) => {
               const Icon = c.icon;
               const head = c.group !== lastGroup && !query ? c.group : null;
@@ -88,7 +90,7 @@ export function CommandPalette({ commands, open, onClose }: { commands: Command[
                 </li>
               );
             })}
-            {shown.length === 0 ? <li className="fo-palette-none" role="option" aria-selected="false" aria-disabled="true">No action matches “{query}”. Try fewer words.</li> : null}
+            {shown.length === 0 ? <li className="fo-palette-none" role="option" aria-selected="false" aria-disabled="true">{t("palette.noActionMatchesTryFewer", { query })}</li> : null}
           </ul>
         </AriaDialog>
       </Modal>
@@ -98,23 +100,24 @@ export function CommandPalette({ commands, open, onClose }: { commands: Command[
 
 /** Every shortcut: the window's commands, keys that work everywhere, and the paper's. */
 export function ShortcutSheet({ commands, open, onClose, onTour }: { commands: Command[]; open: boolean; onClose: () => void; onTour?: (() => void) | undefined }) {
+  const t = useT();
   const withKeys = commands.filter((c) => c.shortcut);
   return (
     <ModalOverlay className="bp-modal-overlay" isOpen={open} isDismissable onOpenChange={(o) => { if (!o) onClose(); }}>
       <Modal className="bp-modal">
         <AriaDialog className="bp-dialog fo-sheetdialog">
           <div className="bp-dialog-plate">
-            <Heading slot="title">Keyboard shortcuts</Heading>
+            <Heading slot="title">{t("palette.keyboardShortcuts")}</Heading>
           </div>
-          <div className="bp-dialog-body fo-keys" tabIndex={0} role="group" aria-label="Shortcuts">
-            <p className="fo-muted">Ctrl on Windows and Linux is ⌘ on a Mac. Every action is also in the command palette ({keyLabel("Mod+K")}).</p>
+          <div className="bp-dialog-body fo-keys" tabIndex={0} role="group" aria-label={t("palette.shortcuts")}>
+            <p className="fo-muted">{t("palette.ctrlOnWindowsAndLinux", { keyLabelModK: keyLabel("Mod+K") })}</p>
             <KeyTable caption="Folio" rows={withKeys.map((c) => [c.label, keyLabel(c.shortcut!)])} />
-            <KeyTable caption="Moving around" rows={GENERAL_KEYS} />
-            <KeyTable caption="In the paper" rows={PAPER_SHORTCUTS.map(([what, k]) => [what, keyLabel(k)])} />
+            <KeyTable caption={t("palette.movingAround")} rows={generalKeys()} />
+            <KeyTable caption={t("palette.inThePaper")} rows={PAPER_SHORTCUTS.map(([what, k]) => [what, keyLabel(k)])} />
           </div>
           <div className="bp-dialog-actions">
-            {onTour ? <button type="button" className="fo-secondary" onClick={() => { onClose(); onTour(); }}>Take the tour</button> : null}
-            <button type="button" className="fo-primary" onClick={onClose}>Close</button>
+            {onTour ? <button type="button" className="fo-secondary" onClick={() => { onClose(); onTour(); }}>{t("palette.takeTheTour")}</button> : null}
+            <button type="button" className="fo-primary" onClick={onClose}>{t("palette.close")}</button>
           </div>
         </AriaDialog>
       </Modal>
@@ -123,10 +126,11 @@ export function ShortcutSheet({ commands, open, onClose, onTour }: { commands: C
 }
 
 function KeyTable({ caption, rows }: { caption: string; rows: [string, string][] }) {
+  const t = useT();
   return (
     <table className="fo-keytable">
       <caption>{caption}</caption>
-      <thead><tr><th scope="col">Action</th><th scope="col">Keys</th></tr></thead>
+      <thead><tr><th scope="col">{t("palette.action")}</th><th scope="col">{t("palette.keys")}</th></tr></thead>
       <tbody>{rows.map(([what, k]) => <tr key={what}><th scope="row">{what}</th><td><kbd className="fo-kbd">{k}</kbd></td></tr>)}</tbody>
     </table>
   );
