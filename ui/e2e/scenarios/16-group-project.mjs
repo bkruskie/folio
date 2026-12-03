@@ -122,6 +122,6 @@ export default async function run(s) {
   const tl = await ben.query("maps.timeline", { writing_limit: 200 });
   s.expect((tl.people ?? []).length === 2, "the contribution timeline can be filtered by person");
   s.expect((await ben.query("record.verify")).broken_at == null, "the record is intact on Ben's computer");
-  s.limitation("Two people changing their copies at the same time is refused with an offer to open a separate copy; merging and real-time work are not built yet (covered by app/tests/handoff.rs)");
+  s.limitation("Two people changing their copies at the same time are combined passage by passage with the student's choices (scenario 17, ADR-0060); real-time work is not built yet");
   s.limitation("The first time a person's key is seen it can only be trusted by comparing the fingerprint with them (shown in both windows)");
 }
