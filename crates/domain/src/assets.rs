@@ -75,6 +75,40 @@ pub const ASSETS_V1: Migration = Migration {
     ",
 };
 
+/// Project-database migration: the file types imported since the last widening of `assets`
+/// (OpenDocument text and Rich Text, ADR-0055, and Word 97-2003 `.doc`, ADR-0064). The table is
+/// rebuilt the same way as in `SOURCE_DETAILS_V2` (migrations run with foreign keys off).
+pub const ASSETS_V4_TYPES: Migration = Migration {
+    version: 36,
+    name: "assets_more_types",
+    sql: "
+        CREATE TABLE assets_v4 (
+            id               TEXT PRIMARY KEY,
+            name             TEXT NOT NULL,
+            media_type       TEXT NOT NULL CHECK (media_type IN ('text/plain', 'text/markdown', 'application/json', 'application/pdf', 'image/png', 'image/jpeg', 'image/webp',
+                'text/html', 'application/x-bibtex', 'application/x-research-info-systems', 'application/epub+zip',
+                'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+                'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+                'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                'application/vnd.oasis.opendocument.text', 'application/rtf', 'application/msword')),
+            size             INTEGER NOT NULL CHECK (size >= 0),
+            sha256           TEXT NOT NULL UNIQUE,
+            retention        TEXT NOT NULL CHECK (retention IN ('kept', 'missing')),
+            extraction       TEXT NOT NULL CHECK (extraction IN ('pending', 'running', 'extracted', 'failed', 'unsupported')),
+            extraction_error TEXT,
+            text             TEXT,
+            revision         INTEGER NOT NULL CHECK (revision > 0),
+            created_at       INTEGER NOT NULL,
+            updated_at       INTEGER NOT NULL,
+            text_origin      TEXT NOT NULL DEFAULT 'text_layer' CHECK (text_origin IN ('text_layer', 'ocr', 'none'))
+        );
+        INSERT INTO assets_v4 SELECT id, name, media_type, size, sha256, retention, extraction, extraction_error,
+            text, revision, created_at, updated_at, text_origin FROM assets;
+        DROP TABLE assets;
+        ALTER TABLE assets_v4 RENAME TO assets;
+    ",
+};
+
 /// Project-database migration: PDF page numbers on segments (ADR-0019).
 pub const ASSETS_V2_PAGES: Migration = Migration {
     version: 5,
@@ -771,6 +805,11 @@ pub const IMPORTABLE: &[ImportType] = &[
         media_type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     },
     ImportType {
+        label: "Word 97-2003",
+        extensions: &["doc"],
+        media_type: "application/msword",
+    },
+    ImportType {
         label: "OpenDocument text",
         extensions: &["odt"],
         media_type: "application/vnd.oasis.opendocument.text",
@@ -928,6 +967,12 @@ impl Check {
                 len: 4,
                 ok: |h| h == b"PK\x03\x04",
                 msg: "This file's name says it is a Word, PowerPoint, Excel, OpenDocument or EPUB file, but it is not one.",
+            },
+            // Word 97-2003 is an OLE compound file; its streams are read only in the child.
+            "application/msword" => Check::Magic {
+                len: 8,
+                ok: |h| h == [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1],
+                msg: "This file is named .doc but is not a Word 97-2003 document.",
             },
             // Rich Text is 7-bit text that starts with "{\rtf"; its own decoding happens in the
             // child.

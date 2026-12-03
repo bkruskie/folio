@@ -369,6 +369,7 @@ pub fn detect(media_type: &str, bytes: &[u8], pdf_info: &[(&str, String)]) -> Fi
         "application/epub+zip" => crate::zip::Zip::open(bytes).and_then(|z| epub(&mut out, &z)),
         crate::office::ODT => crate::zip::Zip::open(bytes).and_then(|z| odf_meta(&mut out, &z)),
         "application/rtf" => crate::rtf::parse(bytes).map(|r| rtf_info(&mut out, &r)),
+        "application/msword" => crate::worddoc::parse(bytes).map(|d| doc_info(&mut out, &d)),
         _ => Ok(()),
     };
     if let Err(why) = r {
@@ -694,6 +695,30 @@ fn rtf_info(out: &mut FileDetails, r: &crate::rtf::Rtf) {
         }
     }
     out.notes.extend(r.notes.iter().cloned());
+}
+
+/// A Word 97-2003 document's properties (its SummaryInformation).
+fn doc_info(out: &mut FileDetails, d: &crate::worddoc::WordDoc) {
+    use Confidence::*;
+    for (k, v) in &d.info {
+        let at = format!("the Word document's properties ({k})");
+        match k.as_str() {
+            "title" => out.add("title", v, at, Medium),
+            "author" => out.add("authors", v, at, Medium),
+            "subject" => out.add("subject", v, at, Low),
+            "keywords" => out.add("keywords", v, at, Low),
+            "comments" => out.add("description", v, at, Low),
+            "created" => out.add_date("created", v, at, Low),
+            "company" => out.add(
+                "company",
+                v,
+                format!("{at}: the organisation the program was set up for, often not the publisher"),
+                Low,
+            ),
+            _ => {}
+        }
+    }
+    out.notes.extend(d.notes.iter().cloned());
 }
 
 // ---------------------------------------------------------------------------------------------

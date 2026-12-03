@@ -103,6 +103,8 @@ const HOST_ONLY: &[&str] = &[
     domain::reference::PACK_INSTALL,
 ];
 
+#[cfg(test)]
+mod find_tests;
 mod packages;
 #[cfg(test)]
 mod policy_audit;
@@ -202,13 +204,17 @@ pub struct CoreHost {
 /// The open project's projections: the search index follows its events.
 struct Projections {
     search: SearchProjection,
+    /// Everything else in the project (ADR-0064).
+    find: domain::find::FindProjection,
 }
 impl Subscriber for Projections {
     fn deliver(&mut self, d: &EventDelivery) -> Result<(), String> {
-        self.search.deliver(d)
+        self.search.deliver(d)?;
+        self.find.deliver(d)
     }
     fn flush(&mut self) -> Result<(), String> {
-        self.search.flush()
+        self.search.flush()?;
+        self.find.flush()
     }
 }
 
@@ -294,6 +300,7 @@ impl CoreHost {
         domain::group::grant(&mut policy);
         domain::merge::grant(&mut policy);
         domain::integrity::grant(&mut policy);
+        domain::find::grant(&mut policy);
         let mut core = Core::new(db, policy).with_data_root(&dirs.data);
         settings::register(&mut core);
         project::register(&mut core);
@@ -320,6 +327,7 @@ impl CoreHost {
         domain::people::register(&mut core);
         domain::group::register(&mut core);
         domain::merge::register(&mut core);
+        domain::find::register(&mut core);
         // This computer's person, made on first use; every change the window asks for is theirs.
         let me = handoff::ensure_person(&mut core).map_err(|e| {
             storage::StorageError::Io(std::io::Error::other(format!(
@@ -635,6 +643,9 @@ impl CoreHost {
         for (kind, job) in domain::originality::jobs() {
             sched.register(kind, job);
         }
+        for (kind, job) in reference::fulltext_jobs(glass::child) {
+            sched.register(kind, job);
+        }
         *self.scheduler.lock().map_err(|_| "scheduler lock".to_string())? = Some(sched);
         Ok(interrupted)
     }
@@ -744,10 +755,9 @@ impl CoreHost {
                 let mut r = project::open_for_review(&mut core, &self.session, cmd)?.result;
                 self.review.store(true, std::sync::atomic::Ordering::SeqCst);
                 if let Some(id) = core.open_project_id() {
-                    if let (Ok(search), Ok(mut p)) = (self.project_conn(id), self.projection.lock()) {
-                        *p = Some(Projections {
-                            search: SearchProjection::new(search, id),
-                        });
+                    let made = self.projections(id);
+                    if let (Some(made), Ok(mut p)) = (made, self.projection.lock()) {
+                        *p = Some(made);
                     }
                 }
                 r["review"] = json!(true);
@@ -769,10 +779,9 @@ impl CoreHost {
                 self.review.store(true, std::sync::atomic::Ordering::SeqCst);
                 // Search only: no interrupted reading is resumed, nothing is tidied.
                 if let Some(id) = core.open_project_id() {
-                    if let (Ok(search), Ok(mut p)) = (self.project_conn(id), self.projection.lock()) {
-                        *p = Some(Projections {
-                            search: SearchProjection::new(search, id),
-                        });
+                    let made = self.projections(id);
+                    if let (Some(made), Ok(mut p)) = (made, self.projection.lock()) {
+                        *p = Some(made);
                     }
                 }
                 r["review"] = json!(true);
@@ -884,7 +893,9 @@ impl CoreHost {
                 let mut conn = self.project_conn(id)?;
                 let n = search::rebuild(&mut conn)
                     .map_err(|_| internal("Could not rebuild the search index."))?;
-                json!({ "segments": n })
+                let rows = domain::find::rebuild(&mut conn)
+                    .map_err(|_| internal("Could not rebuild the search index."))?;
+                json!({ "segments": n, "records": rows })
             }
             _ => {
                 let r = core.execute(&self.session, cmd)?.result;
@@ -1505,6 +1516,20 @@ impl CoreHost {
         }
     }
 
+    /// The open project's projections: the passage index and the index of everything else
+    /// (built now if an older Folio never built it, ADR-0064).
+    fn projections(&self, id: Id<kinds::Project>) -> Option<Projections> {
+        let search = self.project_conn(id).ok()?;
+        let mut find = self.project_conn(id).ok()?;
+        if let Err(e) = domain::find::ensure_built(&mut find) {
+            tracing::error!(error = %e, "the project search index could not be built");
+        }
+        Some(Projections {
+            search: SearchProjection::new(search, id),
+            find: domain::find::FindProjection::new(find, id),
+        })
+    }
+
     fn project_conn(&self, id: Id<kinds::Project>) -> Result<rusqlite::Connection, ErrorEnvelope> {
         project::connect(&self.dirs.data, id).map_err(|_| internal("Could not open the project's database."))
     }
@@ -1518,15 +1543,13 @@ impl CoreHost {
             }
             return;
         };
-        match self.project_conn(id) {
-            Ok(search) => {
+        match self.projections(id) {
+            Some(made) => {
                 if let Ok(mut p) = self.projection.lock() {
-                    *p = Some(Projections {
-                        search: SearchProjection::new(search, id),
-                    });
+                    *p = Some(made);
                 }
             }
-            Err(e) => tracing::error!(error = %e.summary, "search will not follow this project"),
+            None => tracing::error!("search will not follow this project"),
         }
         self.resume_extraction(core);
         if let Ok(blobs) = storage::BlobStore::open(&project::project_dir(&self.dirs.data, id).join("blobs"))
@@ -2293,6 +2316,65 @@ impl CoreHost {
                 }
                 encode(search::query(db.conn(), text, 30).map_err(|_| internal("Search failed."))?)
             }
+            // One search across everything in the project (ADR-0064).
+            "search.everything" => {
+                let db = core.project_db().ok_or_else(no_project)?;
+                let q: csm::FindQuery = serde_json::from_value(args["query"].clone()).map_err(|_| {
+                    ErrorEnvelope::new(
+                        ErrorCode::ValidationPayload,
+                        "That search was not understood.",
+                        "query",
+                    )
+                })?;
+                if q.text.chars().count() > 500 {
+                    return Err(ErrorEnvelope::new(
+                        ErrorCode::ValidationPayload,
+                        "That search is too long.",
+                        "query",
+                    ));
+                }
+                encode(domain::find::find(db.conn(), &q).map_err(|_| internal("Search failed."))?)
+            }
+            // Who can be chosen in the search's person filter: the project's members.
+            "search.people" => {
+                let db = core.project_db().ok_or_else(no_project)?;
+                let mut st = db
+                    .conn()
+                    .prepare("SELECT person_id, display_name FROM members ORDER BY joined_at")
+                    .map_err(|_| internal("Could not read the members."))?;
+                let people: Vec<Value> = st
+                    .query_map([], |r| {
+                        Ok(json!({ "id": r.get::<_, String>(0)?, "name": r.get::<_, String>(1)? }))
+                    })
+                    .map_err(|_| internal("Could not read the members."))?
+                    .flatten()
+                    .collect();
+                Ok(json!(people))
+            }
+            // Search across the projects the student included, read-only (ADR-0064).
+            "library.search" => {
+                let text = args["text"].as_str().unwrap_or("");
+                if text.chars().count() > 500 {
+                    return Err(ErrorEnvelope::new(
+                        ErrorCode::ValidationPayload,
+                        "That search is too long.",
+                        "query",
+                    ));
+                }
+                let root = core
+                    .data_root()
+                    .ok_or_else(|| internal("Folio's data folder is not set."))?;
+                encode(
+                    domain::find::library(core.app_db().conn(), root, text, 5)
+                        .map_err(|_| internal("Search failed."))?,
+                )
+            }
+            "library.search.shared" => encode(
+                domain::find::shared_projects(core.app_db().conn())
+                    .map_err(|_| internal("Could not read the projects."))?
+                    .into_iter()
+                    .collect::<std::collections::BTreeSet<_>>(),
+            ),
             _ => Err(ErrorEnvelope::new(
                 ErrorCode::ValidationUnknownCommand,
                 "Unknown query.",

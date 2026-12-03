@@ -19,6 +19,7 @@ import { conceptRequests } from "../learning/bus.ts";
 import { INFORMAL_LABELS, currentPaper, onLookup, takeLookup, type ReferenceApi } from "../../data/reference.ts";
 import { failureText } from "../../data/transport.ts";
 import { PacksScreen } from "./PacksScreen.tsx";
+import { ArticlePictureView, WholeArticles } from "../search/ZimExtras.tsx";
 import { t, useT } from "../../i18n/index.ts";
 import "./reference.css";
 
@@ -134,7 +135,7 @@ export function ReferencePanel({ api, projectId, documentId, initial }: Referenc
         {notice ? <p className="fo-ref-notice" role="status">{notice}</p> : null}
       </div>
       {problem ? <p className="fo-ref-problem" role="alert">{problem}</p> : null}
-      {article ? <Article view={article} from={trail.length > 1 ? trail[trail.length - 2]!.title : null}
+      {article ? <Article picture={api.picture ? (path) => api.picture!(article.pack.id, path) : undefined} view={article} from={trail.length > 1 ? trail[trail.length - 2]!.title : null}
           onBack={() => setTrail((tx) => tx.slice(0, -1))} onLink={(path) => void followLink(article.pack.id, path)}
           onKeep={canKeep ? () => void keep({ type: "article", pack_id: article.pack.id, path: article.path }, `“${article.title}”`) : undefined} />
         : results ? <>
@@ -169,6 +170,7 @@ export function ReferencePanel({ api, projectId, documentId, initial }: Referenc
                   )}
                   {words.more ? <p className="fo-muted">{t("reference.moreArticlesUseTheseWords")}</p> : null}
                   <p className="fo-ref-attr">{t("reference.searchedOnThisComputerIn", { coverage: words.coverage })}</p>
+                  {api.fullTextStatus && api.indexWholeArticles ? <WholeArticles api={api} packId={a.pack.id} /> : null}
                 </> : null}
                 <Attribution licence={a.pack.licence} attribution={a.pack.attribution} />
               </section>
@@ -291,8 +293,9 @@ export function LinkedParagraph({ text, links, onLink }: { text: string; links: 
   return <p>{out}</p>;
 }
 
-function Article({ view, from, onBack, onLink, onKeep }: { view: ArticleView; from: string | null; onBack: () => void;
-  onLink: (path: string) => void; onKeep?: (() => void) | undefined }) {
+function Article({ view, from, onBack, onLink, onKeep, picture }: { view: ArticleView; from: string | null; onBack: () => void;
+  onLink: (path: string) => void; onKeep?: (() => void) | undefined;
+  picture?: ((path: string) => Promise<import("../../contracts/ArticlePicture").ArticlePicture>) | undefined }) {
   const t = useT();
   return (
     <article className="fo-ref-section fo-ref-article" aria-labelledby="fo-ref-article-title">
@@ -303,7 +306,11 @@ function Article({ view, from, onBack, onLink, onKeep }: { view: ArticleView; fr
       {view.sections.map((s, i) => (
         <div key={i}>
           {s.heading ? <h4>{s.heading}</h4> : null}
-          {s.paragraphs.map((p, k) => <LinkedParagraph key={k} text={p} links={(s.links ?? []).filter((l) => l.paragraph === k)} onLink={onLink} />)}
+          {s.paragraphs.map((p, k) => <div key={k}>
+            {picture ? (s.images ?? []).filter((im) => im.before_paragraph === k).map((im, j) => <ArticlePictureView key={j} image={im} load={picture} />) : null}
+            <LinkedParagraph text={p} links={(s.links ?? []).filter((l) => l.paragraph === k)} onLink={onLink} />
+          </div>)}
+          {picture ? (s.images ?? []).filter((im) => im.before_paragraph >= s.paragraphs.length).map((im, j) => <ArticlePictureView key={`e${j}`} image={im} load={picture} />) : null}
         </div>
       ))}
       {view.truncated ? <p className="fo-muted">{t("reference.theArticleIsLongerFolio")}</p> : null}

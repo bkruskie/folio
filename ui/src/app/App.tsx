@@ -76,6 +76,10 @@ import { groupCommands } from "./people/wiring.tsx";
 import type { IntegrityApi } from "../data/integrity.ts";
 import { CheckpointDialog } from "./integrity/CheckpointDialog.tsx";
 import { checkpointCommands } from "./integrity/wiring.ts";
+import type { SearchApi } from "../data/search.ts";
+import { SearchPanel } from "./search/SearchPanel.tsx";
+import { LibrarySearch } from "./search/LibrarySearch.tsx";
+import type { FindHit } from "../contracts/FindHit";
 import { t, useT } from "../i18n/index.ts";
 import "./app.css";
 
@@ -107,6 +111,8 @@ export interface AppProps {
   people?: PeopleApi | null | undefined;
   /** Checkpoints for instructors and submitted-file checks (audit O3/O4). */
   integrity?: IntegrityApi | null | undefined;
+  /** Search everything in a project and across included projects (ADR-0064). */
+  search?: SearchApi | null | undefined;
   /** Why there is no core (browser preview). */
   unavailable?: string;
 }
@@ -130,7 +136,7 @@ function tabKeys(e: ReactKeyboardEvent<HTMLElement>) {
   tabs[next]!.click();
 }
 
-export function App({ projects, sources, research, provenance, capture, packages, documents, citations, originality, assistant, vision, maps, annotations, writing, learning, people, integrity, unavailable }: AppProps) {
+export function App({ projects, sources, research, provenance, capture, packages, documents, citations, originality, assistant, vision, maps, annotations, writing, learning, people, integrity, search, unavailable }: AppProps) {
   const t = useT();
   const [centerTab, setCenterTab] = useState<"paper" | "source">("paper");
   const [rightTab, setRightTab] = useState<"evidence" | "assistant" | "reference">("evidence");
@@ -156,6 +162,7 @@ export function App({ projects, sources, research, provenance, capture, packages
   const [sourceDetails, setSourceDetails] = useState<string | null>(null);
   const [projectStyle, setProjectStyle] = useState<CitationStyle | undefined>(undefined);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [findOpen, setFindOpen] = useState(false);
   const [keysOpen, setKeysOpen] = useState(false);
   const [a11yOpen, setA11yOpen] = useState(false);
   const a11y = useA11y();
@@ -275,6 +282,28 @@ export function App({ projects, sources, research, provenance, capture, packages
   const needProject = open ? undefined : t("app.openAProjectFirst");
   useAskOpensAssistant(() => { setRightTab("assistant"); setCollapsed("right", false); });
   const openLearning = (focusId: string) => { learningRequests.request({ tab: "learning", focusId }); showView("insights"); };
+  /** Open a search result exactly where it was found. */
+  const openHit = (h: FindHit) => {
+    const p = h.place;
+    const asset = p.asset_id ? assets.find((x) => x.id === p.asset_id) : undefined;
+    switch (h.kind) {
+      case "paper": case "paper_version": case "comment": case "code":
+        goCenter("paper"); scrollToSegment(p.segment_id ?? null);
+        if (h.kind === "paper_version") setNotice(t("search.fromVersion", { revision: p.revision ?? "?" }));
+        return;
+      case "claim":
+        setRightTab("evidence"); setCollapsed("right", false); scrollToSegment(null, `fo-claim-${p.record_id ?? ""}`); return;
+      case "concept": case "question": case "learning":
+        if (p.record_id) openLearning(p.record_id); return;
+      case "ai":
+        setRightTab("assistant"); setCollapsed("right", false); return;
+      case "source":
+        if (asset) { setSourceDetails(asset.id); showView(null); void read(asset); }
+        return;
+      default:
+        if (asset) { showView(null); void read(asset).then(() => scrollToPassage(p.char_start ?? null)); }
+    }
+  };
   const look = appearanceSnapshot();
   const commands: Command[] = [
     { id: "palette", group: t("app.help"), label: t("app.commandPalette"), shortcut: "Mod+K / Mod+Shift+K", global: true, icon: CommandIcon, keywords: t("app.actionsSearch"), run: () => setPaletteOpen(true) },
@@ -287,6 +316,9 @@ export function App({ projects, sources, research, provenance, capture, packages
     { id: "review-file", group: t("app.project"), label: t("app.reviewAFolioFileRead"), icon: FolderOpen, keywords: t("app.instructorOpenPackageCheckRecord"),
       unavailable: packages?.reviewPackage ? undefined : t("app.reviewingAProjectFileNeeds"), run: () => void packages?.reviewPackage?.().catch(fail) },
     { id: "all-projects", group: t("app.project"), label: t("app.allProjects"), icon: FolderOpen, keywords: t("app.closeSwitch"), unavailable: needProject, run: () => void close() },
+    { id: "search", group: t("app.goTo"), label: t("search.command"), shortcut: "Mod+Shift+E", global: true, icon: ScanSearch,
+      keywords: t("search.commandKeywords"),
+      unavailable: needProject ?? (search ? undefined : t("search.needsCore")), run: () => setFindOpen(true) },
     { id: "import", group: t("app.project"), label: t("app.importFiles"), shortcut: "Mod+O", global: true, icon: FileUp, keywords: t("app.addSourcesPdfWordOpen"),
       unavailable: needProject ?? (importFiles ? undefined : t("app.importingFilesNeedsTheDesktop")), run: () => importFiles?.() },
     { id: "details", group: t("app.project"), label: t("app.projectDetails"), icon: ClipboardList, keywords: t("app.assignmentInstructionsStyle"),
@@ -334,6 +366,7 @@ export function App({ projects, sources, research, provenance, capture, packages
     <>
       <Announcer />
       <CommandPalette commands={commands} open={paletteOpen} onClose={() => setPaletteOpen(false)} />
+      {search && open ? <SearchPanel api={search} open={findOpen} onClose={() => setFindOpen(false)} onOpen={openHit} assets={assets} /> : null}
       <ShortcutSheet commands={commands} open={keysOpen} onClose={() => setKeysOpen(false)} onTour={startTour} />
       <AccessibilitySettings open={a11yOpen} onClose={() => setA11yOpen(false)} />
       <Tour />
@@ -438,6 +471,7 @@ export function App({ projects, sources, research, provenance, capture, packages
                 <button type="submit" className="fo-primary" disabled={!newName.trim()} aria-describedby={newName.trim() ? undefined : "fo-new-why"}><FolderPlus size={14} aria-hidden="true" />{t("app.create")}</button>
                 {newName.trim() ? null : <span id="fo-new-why" className="fo-muted">{t("app.typeATitleToCreate")}</span>}
               </form>
+              {search ? <LibrarySearch api={search} projects={list} onOpenProject={(id) => void openProject(id)} /> : null}
               {packages ? <ProjectActions projects={list} api={packages} onChanged={() => void loadProjects()} onProblem={setProblem} onNotice={setNotice} /> : null}
               {people ? <ReceiveButton api={people} onProblem={setProblem} /> : null}
             </>

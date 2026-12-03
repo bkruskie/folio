@@ -41,6 +41,17 @@ const FORMATS: &[Format] = &[
         exts: &["pdf"],
         reaches: ReadLevel,
     },
+    // An OLE compound file: Word 97-2003 when named .doc (read in the child, ADR-0064); Excel
+    // and PowerPoint 97-2003 and other programs use the same container.
+    Format {
+        id: "ole",
+        name: "Compound file (Word 97-2003 and other Office 97-2003 files)",
+        family: "document",
+        magic: &[(0, b"\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1")],
+        exts: &["doc"],
+        // Identify only: the container alone does not say it is a Word document.
+        reaches: Identify,
+    },
     Format {
         id: "png",
         name: "PNG image",

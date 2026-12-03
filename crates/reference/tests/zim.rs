@@ -291,3 +291,103 @@ fn a_decompression_bomb_stops_at_the_limit() {
     z.set_cluster_limit(1024 * 1024);
     assert!(z.read_article("Albany").is_err());
 }
+
+/// ADR-0064: whole articles are indexed in batches after the opening words, replacing them in
+/// place; a word only far into an article is found afterwards, and the coverage says so.
+#[test]
+fn whole_articles_are_added_in_batches_and_found_word_for_word() {
+    use reference::zimindex::ZimIndexDb;
+    let dir = tempfile::tempdir().expect("dir");
+    let p = dir.path().join("long.zim");
+    let filler = "<p>Sediment moves along the shore with every tide and storm.</p>".repeat(200);
+    let long = format!("<h1>Coast</h1>{filler}<p>The zanzibarite deposit lies at the very end.</p>");
+    let mut list = entries('C');
+    list.push(e('C', "Coast", "Coast", 0, &long));
+    write_zim(&p, list, 5, 1, true);
+    let z = Zim::open(&p).expect("open");
+    let ix = z.index(false).expect("index");
+    let at = dir.path().join("ix.sqlite");
+    ZimIndexDb::write(&at, &ix).expect("write");
+    let db = ZimIndexDb::open(&at).expect("open");
+    assert!(
+        db.search_text("zanzibarite", 10).0.is_empty(),
+        "only the opening is indexed"
+    );
+    assert_eq!(db.fulltext().state, "none");
+    assert!(db.fulltext().layout);
+    // Two batches (a small budget per batch), as the host's job runs them.
+    let first = z.texts_from(0, 1).expect("batch");
+    assert_eq!(first.texts.len(), 1);
+    assert_eq!(first.total, 4);
+    let f = ZimIndexDb::add_batch(&at, &first, false, false).expect("add");
+    assert_eq!((f.state.as_str(), f.done), ("running", 1));
+    let rest = z.texts_from(f.done, usize::MAX).expect("batch");
+    assert!(rest.next.is_none());
+    let f = ZimIndexDb::add_batch(&at, &rest, false, false).expect("add");
+    assert_eq!((f.state.as_str(), f.done, f.total), ("complete", 4, 4));
+    let (hits, _) = db.search_text("zanzibarite", 10);
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].path, "Coast");
+    // Each article once: replaced in place, not added beside its opening.
+    assert_eq!(db.search_text("sediment", 10).0.len(), 1);
+    assert!(
+        db.coverage().contains("Whole articles: all 4"),
+        "{}",
+        db.coverage()
+    );
+    // A batch from another file is refused.
+    let mut other = rest.clone();
+    other.uuid = "00".repeat(16);
+    assert!(ZimIndexDb::add_batch(&at, &other, false, false).is_err());
+}
+
+/// ADR-0064: pictures in an article are listed by their path in the file, and decoded (in the
+/// child, here in-process) as PNG; links out of the file are never pictures.
+#[test]
+fn pictures_in_articles_come_from_the_file_only() {
+    let png: Vec<u8> = (0..134)
+        .step_by(2)
+        .map(|i| {
+            u8::from_str_radix(
+                &"89504e470d0a1a0a0000000d4948445200000001000000010804000000b51c0c020000000b4944415478da6364600000000600023081d02f0000000049454e44ae426082"[i..i + 2],
+                16,
+            )
+            .expect("hex")
+        })
+        .collect();
+    let dir = tempfile::tempdir().expect("dir");
+    let p = dir.path().join("pics.zim");
+    let html = "<h1>Dot</h1><p>A dot.</p><img src=\"Dot.png\" alt=\"A single dot\">\
+        <img src=\"https://example.org/remote.png\" alt=\"remote\"><img src=\"Icon.png\" width=\"16\">\
+        <table><tr><td><img src=\"Dot.png\" alt=\"in an infobox\"></td></tr></table>";
+    let mut list = entries('C');
+    list.push(e('C', "Dot_article", "Dot", 0, html));
+    list.push(extractor::zim::fixture::E {
+        ns: 'C',
+        url: "Dot.png".into(),
+        title: String::new(),
+        mime: Some(2),
+        redirect: None,
+        content: png,
+    });
+    write_zim(&p, list, 0, 1, true);
+    let z = Zim::open(&p).expect("open");
+    let a = z.read_article("Dot_article").expect("article");
+    let images: Vec<(&str, &str)> = a
+        .sections
+        .iter()
+        .flat_map(|s| s.images.iter().map(|i| (i.path.as_str(), i.alt.as_str())))
+        .collect();
+    assert_eq!(
+        images,
+        vec![("Dot.png", "A single dot"), ("Dot.png", "in an infobox")]
+    );
+    let (out, w, h) = z.picture("Dot.png", 640).expect("picture");
+    assert!(out.starts_with(b"\x89PNG"));
+    assert_eq!((w, h), (1, 1));
+    assert!(
+        z.picture("Ray_Charles", 640).is_err(),
+        "an article is not a picture"
+    );
+    assert!(z.picture("Missing.png", 640).is_err());
+}

@@ -251,6 +251,67 @@ impl Child {
         }
     }
 
+    /// One batch of whole articles of a ZIM file from place `from` (ADR-0064), read in the
+    /// child under limits.
+    pub fn zim_texts(&self, file: std::fs::File, from: u64) -> Result<extractor::zim::ZimTexts, String> {
+        let len = file.metadata().map(|m| m.len()).unwrap_or(0);
+        let limits = Limits {
+            memory_bytes: 2048 * 1024 * 1024,
+            cpu_time: Duration::from_secs(120 + len / (40 * 1024 * 1024)),
+            wall_time: Duration::from_secs(180 + len / (40 * 1024 * 1024)),
+            // The batch's text (UTF-8, up to 4 bytes a character) with JSON escaping.
+            max_output_bytes: extractor::ZIM_TEXTS_BUDGET * 6 + 64 * 1024 * 1024,
+        };
+        match self.ask_file(
+            file,
+            &extractor::zim_request("zim_texts", None, Some(from), None),
+            &limits,
+        )? {
+            extractor::Response::ZimTexts { batch, .. } => Ok(batch),
+            extractor::Response::Refused { reason, .. } => Err(reason),
+            _ => Err("The extractor answered the wrong question.".into()),
+        }
+    }
+
+    /// A picture stored in a ZIM file, decoded in the child and drawn again as PNG.
+    pub fn zim_picture(
+        &self,
+        file: std::fs::File,
+        path: &str,
+        max_px: u32,
+    ) -> Result<(Vec<u8>, u32, u32), String> {
+        use base64::Engine;
+        let limits = Limits {
+            memory_bytes: 1024 * 1024 * 1024,
+            cpu_time: Duration::from_secs(30),
+            wall_time: Duration::from_secs(45),
+            max_output_bytes: 32 * 1024 * 1024,
+        };
+        match self.ask_file(
+            file,
+            &extractor::zim_request("zim_picture", Some(path), None, Some(max_px)),
+            &limits,
+        )? {
+            extractor::Response::Rendered {
+                png, width, height, ..
+            } => {
+                let png = base64::engine::general_purpose::STANDARD
+                    .decode(png)
+                    .map_err(|_| "The extractor returned an unreadable picture.".to_string())?;
+                if !png.starts_with(b"\x89PNG\r\n\x1a\n")
+                    || width == 0
+                    || height == 0
+                    || width.max(height) > max_px
+                {
+                    return Err("The extractor returned a picture of the wrong size.".into());
+                }
+                Ok((png, width, height))
+            }
+            extractor::Response::Refused { reason, .. } => Err(reason),
+            _ => Err("The extractor answered the wrong question.".into()),
+        }
+    }
+
     /// Verify a dictionary pack in the child; returns its manifest and every entry.
     pub fn pack_verify(&self, file: std::fs::File) -> Result<extractor::pack::VerifiedPack, String> {
         let len = file.metadata().map(|m| m.len()).unwrap_or(0);

@@ -33,6 +33,7 @@ pub mod html;
 pub mod office;
 pub mod pack;
 pub mod rtf;
+pub mod worddoc;
 pub mod xml;
 pub mod zim;
 pub mod zip;
@@ -74,6 +75,9 @@ pub struct Request {
     /// For `zim_index`: check the file's own checksum first (on install).
     #[serde(default)]
     pub check: Option<bool>,
+    /// For `zim_texts`: the article place to start from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<u64>,
 }
 
 /// Largest image accepted, in pixels per side and in total (decompression-bomb guard).
@@ -220,6 +224,8 @@ pub enum Response {
     ZimArticle { version: u32, article: zim::ZimArticle },
     /// A dictionary pack that checked out, with every entry (`mode: "pack_verify"`, file handle).
     Pack { version: u32, pack: pack::VerifiedPack },
+    /// Whole articles for the full-text index (`mode: "zim_texts"`, file handle, ADR-0064).
+    ZimTexts { version: u32, batch: zim::ZimTexts },
 }
 
 /// Extract text in-process from text formats (no PDFium needed).
@@ -284,6 +290,19 @@ pub fn extract_full(
                 }
             }
         },
+        "application/msword" => {
+            let d = worddoc::parse(bytes)?;
+            let text = normalise(&d.text);
+            if text.trim().is_empty() {
+                return Err(Refusal::from("This file has no text Folio can read.".to_string()));
+            }
+            let segments = segment(&text, false)?;
+            Extraction {
+                text,
+                segments,
+                ..Default::default()
+            }
+        }
         "application/rtf" => {
             let r = rtf::parse(bytes)?;
             let text = normalise(&r.text);
@@ -976,9 +995,31 @@ pub fn file_request(mode: &str, path: Option<&str>, check: bool) -> String {
         region: None,
         path: path.map(str::to_string),
         check: Some(check),
+        from: None,
     })
     .unwrap_or_default()
 }
+
+/// The request argument for `zim_texts` (whole articles from place `from`, about `budget`
+/// characters) or `zim_picture` (`path`, drawn no larger than `max_px`).
+pub fn zim_request(mode: &str, path: Option<&str>, from: Option<u64>, max_px: Option<u32>) -> String {
+    serde_json::to_string(&Request {
+        version: PROTOCOL_VERSION,
+        media_type: String::new(),
+        pdfium: None,
+        mode: Some(mode.into()),
+        page: None,
+        max_px,
+        region: None,
+        path: path.map(str::to_string),
+        check: None,
+        from,
+    })
+    .unwrap_or_default()
+}
+
+/// Characters of whole articles read in one `zim_texts` batch.
+pub const ZIM_TEXTS_BUDGET: usize = 16_000_000;
 
 /// The child's entry point for a file handed over as stdin (see [`FILE_ARG`]).
 pub fn serve_file(header: &str, file: std::fs::File, mut output: impl Write) -> i32 {
@@ -1016,6 +1057,34 @@ pub fn serve_file(header: &str, file: std::fs::File, mut output: impl Write) -> 
                     Ok(article) => Response::ZimArticle {
                         version: PROTOCOL_VERSION,
                         article,
+                    },
+                    Err(why) => refused(why),
+                }
+            }
+        }
+        Some("zim_texts") => match zim::Zim::from_file(file)
+            .and_then(|z| z.texts_from(req.from.unwrap_or(0), ZIM_TEXTS_BUDGET))
+        {
+            Ok(batch) => Response::ZimTexts {
+                version: PROTOCOL_VERSION,
+                batch,
+            },
+            Err(why) => refused(why),
+        },
+        Some("zim_picture") => {
+            use base64::Engine;
+            let path = req.path.unwrap_or_default();
+            if path.is_empty() || path.len() > 2_000 {
+                refused("Which picture?".into())
+            } else {
+                match zim::Zim::from_file(file)
+                    .and_then(|z| z.picture(&path, req.max_px.unwrap_or(800).clamp(16, 1600)))
+                {
+                    Ok((png, width, height)) => Response::Rendered {
+                        version: PROTOCOL_VERSION,
+                        png: base64::engine::general_purpose::STANDARD.encode(png),
+                        width,
+                        height,
                     },
                     Err(why) => refused(why),
                 }
@@ -1063,6 +1132,7 @@ pub fn request_bytes_with(media_type: &str, file: &[u8], pdfium: Option<&std::pa
             region: None,
             path: None,
             check: None,
+            from: None,
         },
         file,
     )
@@ -1081,6 +1151,7 @@ pub fn detect_request_bytes(media_type: &str, file: &[u8], pdfium: Option<&std::
             region: None,
             path: None,
             check: None,
+            from: None,
         },
         file,
     )
@@ -1099,6 +1170,7 @@ pub fn render_request_bytes(file: &[u8], pdfium: &std::path::Path, page: u32, ma
             region: None,
             path: None,
             check: None,
+            from: None,
         },
         file,
     )
@@ -1124,6 +1196,7 @@ pub fn region_request_bytes(
             region: Some(region),
             path: None,
             check: None,
+            from: None,
         },
         file,
     )
@@ -1150,6 +1223,7 @@ pub fn picture_request_bytes(
             region,
             path: None,
             check: None,
+            from: None,
         },
         file,
     )
@@ -1176,7 +1250,8 @@ pub fn parse_response(stdout: &[u8]) -> Result<Response, String> {
         | Response::Picture { version, .. }
         | Response::ZimIndexed { version, .. }
         | Response::ZimArticle { version, .. }
-        | Response::Pack { version, .. } => *version,
+        | Response::Pack { version, .. }
+        | Response::ZimTexts { version, .. } => *version,
     };
     if version != PROTOCOL_VERSION {
         return Err("The extractor speaks a different protocol version.".into());
