@@ -476,14 +476,14 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
   return (
     <div className="fo-paper-main">
       <style>{stylesCss(settings, ".fo-sheet-doc .fo-prose")}</style>
-      <LayoutBar editor={editor} settings={settings} onSettings={saveSettings} view={look} onView={setLook} references={references}
+      {readOnly ? null : <LayoutBar editor={editor} settings={settings} onSettings={saveSettings} view={look} onView={setLook} references={references}
         commands={{ find: () => setFinding((f) => !f), cite: () => setCiting((c) => !c), note: () => setNoting((n) => !n),
-          figure: () => setPlacing((p) => !p), comment: startComment, titlePage: () => setTitlePage(true), save: () => void saver.flush() }} />
+          figure: () => setPlacing((p) => !p), comment: startComment, titlePage: () => setTitlePage(true), save: () => void saver.flush() }} />}
       <Toolbar editor={editor} onFind={() => setFinding((f) => !f)} onCite={() => setCiting((c) => !c)} onNote={() => setNoting((n) => !n)}
         onComment={startComment} onFigure={() => setPlacing((p) => !p)} onTitlePage={() => setTitlePage(true)}
-        panel={panel} setPanel={setPanel} writing={!!writing} />
+        panel={panel} setPanel={setPanel} writing={!!writing} readOnly={readOnly} />
       {offer ? <DraftRecovery offer={offer} onRecover={() => void recoverDraft()} onDiscard={() => void discardDraft()} /> : null}
-      <OldFiguresBanner api={api} documentId={view.summary.id} revision={revision} onConvert={convertFigures} />
+      {readOnly ? null : <OldFiguresBanner api={api} documentId={view.summary.id} revision={revision} onConvert={convertFigures} />}
       {notice ? <div className="fo-findbar" role="status"><span>{notice}</span><button className="fo-link" onClick={() => setNotice(null)}>Close</button></div> : null}
       {commenting ? <CommentBar quote={commenting.quote} onSubmit={(t) => void addComment(t)} onCancel={() => setCommenting(null)} /> : null}
       {placing ? <FigurePicker api={api} editor={editor} evidence={evidence} style={settings.style} onDone={() => setPlacing(false)} onProblem={onProblem} /> : null}
@@ -538,10 +538,12 @@ export function pageLocator(raw: string): string | null {
   return t;
 }
 
-function Toolbar({ editor, onFind, onCite, onNote, onComment, onFigure, onTitlePage, panel, setPanel, writing }: {
+function Toolbar({ editor, onFind, onCite, onNote, onComment, onFigure, onTitlePage, panel, setPanel, writing, readOnly }: {
   editor: Editor; onFind: () => void; onCite: () => void; onNote: () => void;
   onComment: () => void; onFigure: () => void; onTitlePage: () => void;
   panel: Panel | null; setPanel: (p: Panel | null) => void; writing?: boolean;
+  /** Review mode: only the tools that read the paper and its history. */
+  readOnly?: boolean | undefined;
 }) {
   const s = useEditorState({
     editor,
@@ -557,6 +559,10 @@ function Toolbar({ editor, onFind, onCite, onNote, onComment, onFigure, onTitleP
   useToolbarFit(bar);
   return (
     <div className="fo-toolbar" role="toolbar" aria-label="Paper tools" ref={bar}>
+      {readOnly ? <>
+        {btn("Find", undefined, onFind, <><Search {...TI} /><span className="fo-tw">Find</span></>)}
+        <span className="fo-grow" />
+      </> : <>
       {s.inTable ? <>
         {btn("Add row", undefined, () => editor.chain().focus().addRowAfter().run(), <><Rows3 {...TI} /><span className="fo-tw">Row</span></>)}
         {btn("Add column", undefined, () => editor.chain().focus().addColumnAfter().run(), <><Columns3 {...TI} /><span className="fo-tw">Column</span></>)}
@@ -575,12 +581,13 @@ function Toolbar({ editor, onFind, onCite, onNote, onComment, onFigure, onTitleP
       {btn("Find", undefined, onFind, <><Search {...TI} /><span className="fo-tw fo-tw-2">Find</span></>)}
       <span className="fo-grow" />
       {referenceApi() ? btn("Synonyms for the selected word (Shift+F7)", panel === "synonyms", () => setPanel(panel === "synonyms" ? null : "synonyms"), <><BookA {...TI} /><span className="fo-tw fo-tw-2">Synonyms</span></>) : null}
-      {writing ? btn("Writing check: spelling, grammar, style and evidence", panel === "writing", () => setPanel(panel === "writing" ? null : "writing"), <><SpellCheck {...TI} /><span className="fo-tw fo-tw-2">Writing</span></>) : null}
+      </>}
+      {!readOnly && writing ? btn("Writing check: spelling, grammar, style and evidence", panel === "writing", () => setPanel(panel === "writing" ? null : "writing"), <><SpellCheck {...TI} /><span className="fo-tw fo-tw-2">Writing</span></>) : null}
       {btn("Passage history", panel === "history", () => setPanel(panel === "history" ? null : "history"), <><History {...TI} /><span className="fo-tw fo-tw-2">History</span></>)}
       {btn("Versions", panel === "versions", () => setPanel(panel === "versions" ? null : "versions"), <><Layers {...TI} /><span className="fo-tw fo-tw-2">Versions</span></>)}
       {btn("Comments", panel === "comments", () => setPanel(panel === "comments" ? null : "comments"), <><MessagesSquare {...TI} /><span className="fo-tw fo-tw-2">Comments</span></>)}
       {btn("Compare versions", panel === "compare", () => setPanel(panel === "compare" ? null : "compare"), <><GitCompare {...TI} /><span className="fo-tw fo-tw-2">Compare</span></>)}
-      {btn("Title page and style", undefined, onTitlePage, <><FileText {...TI} /><span className="fo-tw fo-tw-2">Title page…</span></>)}
+      {readOnly ? null : btn("Title page and style", undefined, onTitlePage, <><FileText {...TI} /><span className="fo-tw fo-tw-2">Title page…</span></>)}
     </div>
   );
 }

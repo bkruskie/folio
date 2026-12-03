@@ -343,3 +343,26 @@ describe("destructive actions are confirmed and can be undone", () => {
     fresh();
   });
 });
+
+describe("review mode shows only the tools that read the paper", () => {
+  test("no editing tools, but find, history, versions, comments and compare", async () => {
+    fresh();
+    const { Paper } = await import("./paper/Paper.tsx");
+    const summary = { id: "doc_1", name: "Paper", status: "active", revision: 1, words: 0, created_at: 0, updated_at: 0 };
+    const settings = { style: "apa7", title: null, author: null, course: null, instructor: null, date: null };
+    const known: Record<string, unknown> = {
+      list: async () => [{ ...summary }],
+      get: async () => ({ summary, settings, body: { type: "doc", content: [{ type: "paragraph", attrs: { segmentId: "seg_01a232ba910774afa1d223b5757c9fff" } }] } }),
+      watch: () => () => {},
+      oldFigures: async () => ({ revision: 1, figures: [] }),
+      assignment: async () => ({ details: {}, revision: 0 }),
+    };
+    const api = new Proxy(known, { get: (o, k: string) => (k in o ? o[k] : k === "then" ? undefined : async () => []) }) as unknown as DocumentsApi;
+    render(<Paper api={api} projectId={PID} evidence={[]} claims={[]} readOnly onProblem={(e) => { throw e; }} />);
+    expect(await screen.findByRole("button", { name: "Passage history" })).toBeInTheDocument();
+    for (const name of ["Find", "Versions", "Comments", "Compare versions"]) expect(screen.getByRole("button", { name })).toBeInTheDocument();
+    for (const name of ["Cite a claim or evidence", "Add a footnote", "Undo", "Title page and style"]) expect(screen.queryByRole("button", { name })).toBeNull();
+    expect(screen.queryByRole("button", { name: "New paper" })).toBeNull();
+    fresh();
+  });
+});
