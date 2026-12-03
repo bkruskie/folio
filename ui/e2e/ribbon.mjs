@@ -102,7 +102,7 @@ async function keytipsClear(label) {
   });
   for (const f of found) problems.push(`${label}: ${f}`);
 }
-const tab = (name) => page.getByRole("tab", { name, exact: true }).click();
+const tab = (name) => page.getByRole("tablist", { name: "Ribbon" }).getByRole("tab", { name, exact: true }).click();
 
 try {
   const b = await s.computer();

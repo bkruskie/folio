@@ -25,7 +25,11 @@ const contrast = async (label) => {
   problems.push(...v.map((x) => `${label}: ${x}`));
 };
 const theme = async (value) => {
+  // File › Options (ADR-0062).
+  await page.getByRole("button", { name: "File", exact: true }).click();
+  await page.getByRole("tab", { name: "Options" }).click();
   await page.getByLabel("Theme").selectOption(value);
+  await page.keyboard.press("Escape");
   await page.waitForFunction((v) => (v === "system" ? !document.documentElement.hasAttribute("data-theme") : document.documentElement.dataset.theme === v), value);
 };
 
@@ -41,10 +45,15 @@ await theme("light");
 await page.getByRole("button", { name: /lindqvist-2024\.pdf/ }).click();
 await page.getByRole("region", { name: "Page 2" }).waitFor();
 const words = "The engineer who sets the threshold has made the decision.";
+// The page is wide (ADR-0062): pictures above the passage load first; then it is scrolled into view.
+await page.waitForFunction(() => [...document.querySelectorAll(".fo-center img")].every((i) => i.complete && i.naturalWidth > 0)).catch(() => {});
+await page.evaluate((w) => [...document.querySelectorAll("[data-start]")].find((p) => p.textContent.includes(w))?.scrollIntoView({ block: "center", behavior: "instant" }), words);
+await page.waitForTimeout(300);
 const r = await page.evaluate((w) => {
   for (const p of document.querySelectorAll("[data-start]")) {
     const t = p.firstChild; const i = t?.textContent.indexOf(w) ?? -1;
     if (i < 0) continue;
+    p.scrollIntoView({ block: "center" });
     const range = document.createRange(); range.setStart(t, i); range.setEnd(t, i + w.length);
     const rs = [...range.getClientRects()]; const a = rs[0], b = rs[rs.length - 1];
     return { x1: a.left + 1, y1: a.top + a.height / 2, x2: b.right - 1, y2: b.top + b.height / 2 };
@@ -59,7 +68,7 @@ await shot("60-light-reading-source");
 await contrast("light source");
 
 // The paper, in light.
-await page.getByRole("tab", { name: "Paper" }).click();
+await toPaper(page);
 await page.getByRole("button", { name: "Start a paper" }).click();
 const prose = page.locator(".fo-prose");
 await prose.click();
@@ -74,34 +83,35 @@ await contrast("light paper");
 await theme("dark");
 await shot("62-dark-paper");
 await contrast("dark paper");
-await page.getByRole("tab", { name: "Source" }).click();
+await toSource(page);
 await page.getByRole("region", { name: "Page 2" }).waitFor();
-await page.getByRole("tab", { name: "Assistant" }).click().catch(() => {});
+await page.getByRole("button", { name: "Assistant", exact: true }).click().catch(() => {});
 await shot("63-dark-reading-source");
 await contrast("dark source and assistant");
-await page.getByRole("tab", { name: "Evidence" }).click().catch(() => {});
+await ribbon(page, "Research", /^Evidence and claims panel/).catch(() => {});
 // The other workspace views, checked in dark too.
-await page.getByRole("button", { name: "Citation check" }).click();
+await ribbon(page, "References", "Citation check");
 await page.waitForTimeout(800);
 await contrast("dark citation check");
-await page.getByRole("button", { name: "Citation check" }).click();
-await page.getByRole("button", { name: "Project insights" }).click();
+await ribbon(page, "References", "Citation check");
+await ribbon(page, "Research", "Project insights");
 await page.waitForTimeout(800);
 await shot("66-dark-project-insights");
 await contrast("dark project insights");
-await page.getByRole("button", { name: "Project insights" }).click();
+await ribbon(page, "Research", "Project insights");
 
 // Writing mode (dark), then out with Esc.
-await page.getByRole("tab", { name: "Paper" }).click();
-await page.getByRole("button", { name: "Writing mode" }).click();
+await toPaper(page);
+await ribbon(page, "View", /^Writing mode/);
 await shot("64-dark-writing-mode");
 await contrast("dark writing mode");
 await page.keyboard.press("Escape");
-await page.getByRole("button", { name: "Writing mode" }).waitFor();
+await page.getByRole("tab", { name: "View", exact: true }).waitFor();
 
 // Back to light with the project panel hidden and the side panel widened.
 await theme("light");
-await page.getByRole("button", { name: "Hide the project panel" }).click();
+if (await page.getByRole("button", { name: "Close the sources panel" }).count()) await page.getByRole("button", { name: "Close the sources panel" }).click();
+await evidencePanel(page);
 const grip = page.getByRole("separator", { name: "Resize the side panel" });
 await grip.focus();
 for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowLeft");

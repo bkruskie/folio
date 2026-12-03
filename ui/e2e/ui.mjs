@@ -4,12 +4,12 @@
 
 /** Choose a ribbon tab and click one of its tools (by accessible name; a RegExp or exact words). */
 export async function ribbon(page, tab, name) {
-  await page.getByRole("tab", { name: tab, exact: true }).click();
+  await page.getByRole("tablist", { name: "Ribbon" }).getByRole("tab", { name: tab, exact: true }).click();
   await page.locator(".fo-ribbon").getByRole("button", typeof name === "string" ? { name, exact: true } : { name }).first().click();
 }
 /** Choose an entry of a ribbon ▾ menu. */
 export async function ribbonMenu(page, tab, menu, entry) {
-  await page.getByRole("tab", { name: tab, exact: true }).click();
+  await page.getByRole("tablist", { name: "Ribbon" }).getByRole("tab", { name: tab, exact: true }).click();
   await page.locator(".fo-ribbon").getByRole("button", { name: menu, exact: true }).first().click();
   await page.getByRole("menu").locator("[role^=menuitem]", { hasText: entry }).first().click();
 }
