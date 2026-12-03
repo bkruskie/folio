@@ -600,11 +600,13 @@ impl CoreHost {
     fn end_package_review(&self, core: &mut domain::Core) {
         let ended = self.review_package.lock().ok().and_then(|mut g| g.take());
         if let Some(p) = ended {
-            project::end_package_review(core, p.id);
-            self.review.store(false, std::sync::atomic::Ordering::SeqCst);
+            // Close the search projection's connection first: Windows will not delete an open
+            // database file.
             if let Ok(mut pr) = self.projection.lock() {
                 *pr = None;
             }
+            project::end_package_review(core, p.id);
+            self.review.store(false, std::sync::atomic::Ordering::SeqCst);
         }
     }
 
