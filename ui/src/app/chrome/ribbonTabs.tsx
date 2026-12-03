@@ -7,7 +7,7 @@
 import {
   BookOpen, Clipboard, Columns3, Eye, FileSearch, GraduationCap, Highlighter, History, Image as ImageIcon, Library, Link, ListTree,
   MessageSquare, Network, PanelTop, PanelsTopLeft, Pilcrow, Quote, Search, SeparatorHorizontal, ShieldCheck, Sigma, SpellCheck, Table2,
-  Type, Users, Bookmark, BookA, HelpCircle, Maximize2, SquareCheck, ZoomIn, Columns2, Omega, BadgeCheck, Radical, SquareFunction, Sigma as SigmaIcon, Divide, Triangle, Infinity as InfinityIcon, Superscript, Heading, Heading1, Heading2, Heading3,
+  Type, Users, Bookmark, BookA, HelpCircle, Maximize2, SquareCheck, ZoomIn, Columns2, Omega, BadgeCheck, Radical, SquareFunction, Sigma as SigmaIcon, Divide, Triangle, Infinity as InfinityIcon, Superscript, Heading, Heading1, Heading2, Heading3, Languages,
 } from "lucide-react";
 import type { RibbonItem, RibbonTab } from "./Ribbon.tsx";
 import { RS } from "./ribbonStrings.ts";
@@ -22,7 +22,7 @@ const T = RS.tabs;
 
 /** The ribbon's tabs; the contextual Table tab while the cursor is in a table. */
 /** Research menus drawn by the window (they need its views): Import ▾ and Maps ▾. */
-export interface ResearchMenus { importMenu?: RibbonItem | undefined; mapsMenu?: RibbonItem | undefined }
+export interface ResearchMenus { importMenu?: RibbonItem | undefined; mapsMenu?: RibbonItem | undefined; languageMenu?: RibbonItem | undefined }
 
 export function ribbonTabs({ inTable, paper, research }: { inTable: boolean; paper: PaperChrome | null; research: ResearchMenus }): RibbonTab[] {
   const menus = { ...paperMenus(paper), ...insertMenus(paper), ...referenceMenus(paper) };
@@ -67,11 +67,14 @@ export function ribbonTabs({ inTable, paper, research }: { inTable: boolean; pap
       { id: "lookup", label: G.lookup, icon: BookA, items: [{ cmd: "reference", short: "Reference", big: true }, { cmd: "p-synonyms", short: "Synonyms", row: true }] },
     ] },
     { id: "review", label: T.review.label, tip: T.review.tip, groups: [
-      { id: "proofing", label: G.proofing, icon: SpellCheck, items: [{ cmd: "p-writing", short: P.writingShort, big: true }, { cmd: "p-synonyms", short: P.synonymsShort, row: true }, { cmd: "p-wordcount", short: "Word count", row: true }] },
-      { id: "comments", label: G.comments, icon: MessageSquare, items: [{ cmd: "p-comment", short: "New comment", big: true }, { cmd: "p-comments", short: "Show comments", row: true }] },
-      { id: "tracking", label: G.tracking, icon: History, items: [{ cmd: "p-history", short: P.historyShort, big: true }, { cmd: "p-versions", short: P.versions, row: true }, { cmd: "p-compare", short: P.compareShort, row: true }] },
-      { id: "integrity", label: G.integrity, icon: ShieldCheck, items: [{ cmd: "originality", short: "Originality", big: true }, { cmd: "cite", short: "Citation check", row: true }, { cmd: "checkpoint", short: "Checkpoint", row: true }] },
-      { id: "group", label: G.group, icon: Users, items: [{ cmd: "group", short: "Group", big: true }, { cmd: "pass-on", short: "Pass on", row: true }, { cmd: "combine", short: "Combine", row: true }] },
+      { id: "proofing", label: G.proofing, icon: SpellCheck, launcher: { cmd: "p-writing-settings", label: RS.launcher.proofing },
+        items: [{ cmd: "p-writing", short: P.writingShort, big: true }, { cmd: "p-synonyms", short: "Thesaurus", row: true }, { cmd: "p-wordcount", short: "Word count", row: true }] },
+      { id: "language", label: G.language, icon: Languages, items: research.languageMenu ? [research.languageMenu] : [] },
+      { id: "comments", label: G.comments, icon: MessageSquare, items: [{ cmd: "p-comment", short: "New Comment", big: true }, { cmd: "p-comments", short: "Show comments", row: true }] },
+      { id: "tracking", label: G.tracking, icon: History, items: [{ cmd: "p-history", short: "Passage History", big: true }, { cmd: "p-versions", short: P.versions, big: true }, { cmd: "p-compare", short: P.compareShort, row: true }] },
+      { id: "integrity", label: G.integrity, icon: ShieldCheck, items: [{ cmd: "originality", short: "Originality", big: true }, { cmd: "checkpoint", short: "Checkpoint", big: true },
+        { cmd: "provenance-report", short: "Provenance report", row: true }, { cmd: "ai-statement", short: "AI usage statement", row: true }] },
+      { id: "group", label: G.group, icon: Users, items: [{ cmd: "group", short: "Group", big: true }, { cmd: "pass-on", short: "Pass to member", row: true }, { cmd: "receive", short: "Receive", row: true }] },
     ] },
     // As Word's View tab: how you look at the paper, nothing else (settings are in File › Options).
     { id: "view", label: T.view.label, tip: T.view.tip, groups: [

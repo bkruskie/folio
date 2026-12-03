@@ -5,7 +5,7 @@ import {
   Asterisk, BookA, Bookmark, Braces, Columns3, RemoveFormatting, FileCog, FileText, GitCompare, Globe, Hash, History, ImagePlus, Keyboard, Layers,
   Link, Link2, ListTree, Minus, MessageSquarePlus, MessagesSquare, Omega, PanelTop, Pilcrow, Printer, Quote, Radical, Redo2, Ruler,
   Save, Search, SeparatorHorizontal, SpellCheck, SquareFunction, Table2, TextSelect, Type, Undo2, ZoomIn, ZoomOut, Paintbrush, Rows3,
-  Trash2, Scan, ImageIcon, TableProperties, File, MoveHorizontal, FilePlus2, PanelBottom, CalendarDays, SquarePi, ArrowDownToLine, ArrowLeftRight,
+  Trash2, Scan, ImageIcon, TableProperties, File, MoveHorizontal, FilePlus2, PanelBottom, CalendarDays, SquarePi, ArrowDownToLine, ArrowLeftRight, Settings2,
 } from "lucide-react";
 import type { Command } from "../commands.ts";
 import { insertBlockAtCaret } from "../paper/mathcode.ts";
@@ -89,6 +89,8 @@ export function paperCommands(paper: PaperChrome | null): Command[] {
     // Review.
     { id: "p-writing", group: g, label: P.writing, icon: SpellCheck, keywords: "grammar spelling style proofread", pressed: paper?.panel === "writing",
       edits: true, unavailable: edit ?? (paper?.writing ? undefined : "The writing check needs the desktop app."), run: panel("writing") },
+    { id: "p-writing-settings", group: g, label: "Writing check settings…", icon: Settings2, keywords: "rules dictionary dialect ignore", edits: true,
+      unavailable: edit ?? (paper?.writing ? undefined : "The writing check needs the desktop app."), run: () => paper?.act.writingSettings() },
     { id: "p-synonyms", group: g, label: P.synonyms, shortcut: "Shift+F7", icon: ArrowLeftRight, keywords: "thesaurus word", pressed: paper?.panel === "synonyms",
       edits: true, unavailable: edit ?? (paper?.synonyms ? undefined : "The thesaurus is not available here."), run: panel("synonyms") },
     { id: "p-comments", group: g, label: P.comments, icon: MessagesSquare, keywords: "notes review", pressed: paper?.panel === "comments", unavailable: why, run: panel("comments") },

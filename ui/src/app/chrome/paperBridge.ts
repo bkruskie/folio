@@ -34,7 +34,7 @@ export interface PaperChrome {
   /** The bars and pickers the paper draws above the page. */
   act: {
     find: () => void; cite: () => void; note: () => void; figure: () => void; comment: () => void;
-    titlePage: () => void; save: () => void; dialog: (d: PaperDialog) => void; font: () => void;
+    titlePage: () => void; save: () => void; dialog: (d: PaperDialog) => void; font: () => void; writingSettings: () => void;
     equation: () => void; equationInline: () => void; equationRef: () => void; code: () => void; formula: (latex: string) => void;
   };
   painter: boolean;

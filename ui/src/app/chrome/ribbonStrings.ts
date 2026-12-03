@@ -38,7 +38,7 @@ export const RS = {
     sources: "Sources", evidence: "Evidence and claims", maps: "Maps and insights", learning: "Learning", lookup: "Look up",
     capture: "Capture", proofing: "Proofing", tracking: "Tracking", integrity: "Integrity", group: "Group",
     views: "Views", show: "Show", zoom: "Zoom", appearance: "Appearance", help: "Help",
-    rowsCols: "Rows and columns", tableProps: "Table", immersive: "Immersive", window: "Window", symbols: "Symbols", styleRules: "Style", citationsBib: "Citations & bibliography", check: "Check", captions: "Captions",
+    rowsCols: "Rows and columns", tableProps: "Table", immersive: "Immersive", window: "Window", symbols: "Symbols", styleRules: "Style", language: "Language", citationsBib: "Citations & bibliography", check: "Check", captions: "Captions",
   },
 
   // Paper commands (palette and ribbon).
@@ -193,7 +193,20 @@ export const RS = {
   },
   launcher: {
     font: "More font settings", paragraph: "More paragraph settings", styles: "Change the styles of the whole paper",
-    setup: "More page setup: margins, size, headers and footers", citations: "Citation style and title page",
+    setup: "More page setup: margins, size, headers and footers", proofing: "Writing check settings", citations: "Citation style and title page",
+  },
+
+  info2: {
+    papers: "Papers", sources: "Sources", evidence: "Evidence", claims: "Claims", style: "Citation style", created: "Created", modified: "Last changed",
+    active: "Active writing time (observed)", versions: "Versions of this paper", properties: "Properties", open: "Open", notKnown: "Not known",
+    detailsTitle: "Project details", detailsLine: "Assignment, instructions, research question and citation style.",
+    protectTitle: "Protect project", protectLine: "Save a sealed .folio copy with a password; the project here stays as it is.", protectGo: "Files and backups",
+    checkTitle: "Check before you submit", checkLine: "Citations, writing and originality, each with what is still open.",
+    citations: "Citation check", writing: "Writing check", originality: "Originality check",
+    versionsTitle: "Versions and history", versionsLine: (n: number, last: string | null) => `${n} ${n === 1 ? "version" : "versions"}${last ? `, last saved ${last}` : ""}.`,
+    versionsNone: "Every save is kept; restoring adds a version.",
+    integrityTitle: "Integrity", copy: "Copy fingerprint", copied: "Fingerprint copied.", checkpoint: "Checkpoint…",
+    groupTitle: "Group", groupLine: "Members, hand-offs and who did what.",
   },
 
   // Status bar and guidance.

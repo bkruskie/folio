@@ -44,6 +44,35 @@ async function rulerOnPage(label) {
   if (Math.abs(d.left) > 1 || Math.abs(d.right) > 1) problems.push(`${label}: the ruler is ${d.left.toFixed(1)} px / ${d.right.toFixed(1)} px off the page's edges`);
   else console.log(`ok ruler on the page: ${label}`);
 }
+/** Every ribbon control on show has an icon or words; none has its text cut off; no two
+ *  different tools on the tab share a picture (each icon shows its own action). */
+async function ribbonControls(label) {
+  const found = await page.evaluate(() => {
+    const out = [];
+    const shown = (el) => el.getClientRects().length > 0;
+    for (const el of document.querySelectorAll(".fo-rb-row button, .fo-rb-row select")) {
+      if (!shown(el) || el.closest(".fo-swatch-pop, .fo-rb-menu, [role=grid]")) continue;
+      const name = el.getAttribute("aria-label") || el.textContent.trim();
+      if (el.tagName === "BUTTON" && !el.querySelector("svg") && !el.textContent.trim()) out.push(`blank control: ${name}`);
+      if (el.tagName === "SELECT" && !el.selectedOptions[0]?.textContent.trim()) out.push(`blank choice: ${name}`);
+    }
+    for (const el of document.querySelectorAll(".fo-rb-row .fo-rb-word, .fo-rb-row .fo-rb-btn, .fo-rb-glabel")) {
+      if (shown(el) && el.scrollWidth > el.clientWidth + 1) out.push(`text cut off: ${el.textContent.trim()}`);
+    }
+    const byIcon = new Map();
+    for (const el of document.querySelectorAll(".fo-rb-row .fo-rb-btn[data-id]:not([role=checkbox])")) {
+      if (el.closest(".fo-rb-split")) continue; // a split button's ▾
+      const svg = el.querySelector("svg");
+      if (!svg || !shown(el)) continue;
+      const k = svg.getAttribute("class") + svg.innerHTML;
+      const id = el.dataset.id;
+      if (byIcon.has(k) && byIcon.get(k) !== id) out.push(`same icon for ${byIcon.get(k)} and ${id}`);
+      else byIcon.set(k, id);
+    }
+    return out;
+  });
+  for (const f of found) problems.push(`${label}: ${f}`);
+}
 const tab = (name) => page.getByRole("tab", { name, exact: true }).click();
 
 try {
@@ -60,10 +89,24 @@ try {
   await tab("Home");
   await shot("01-writing-light");
   await rulerOnPage("1440, 100%");
-  for (const [i, t] of ["Home", "Insert", "Layout", "References", "Research", "Review", "View"].entries()) {
+  for (const [i, t] of ["Home", "Insert", "Layout", "References", "Research", "Review", "View", "Help"].entries()) {
     await tab(t);
     await shot(`03-tab-${String(i + 1).padStart(2, "0")}-${t.toLowerCase()}`);
+    await ribbonControls(`${t} tab`);
   }
+  // A menu, a dialog launcher, the Info page.
+  await tab("Layout");
+  await page.getByRole("button", { name: "Margins", exact: true }).click();
+  await shot("16-layout-margins-menu");
+  await page.keyboard.press("Escape");
+  await tab("Insert");
+  await page.getByRole("button", { name: "Insert an equation" }).click();
+  await shot("17-insert-equation-menu");
+  await page.keyboard.press("Escape");
+  await tab("Home");
+  await page.getByRole("button", { name: "More font settings" }).click();
+  await shot("18-font-dialog");
+  await page.keyboard.press("Escape");
   // Zoom from the status bar, and the ruler follows.
   for (const z of ["150%", "75%", "100%"]) {
     await page.getByRole("button", { name: /^Zoom \d+%: choose a size/ }).click();
@@ -71,12 +114,14 @@ try {
     await rulerOnPage(`1440, ${z}`);
   }
   await tab("Review");
-  await page.getByRole("button", { name: /^Writing check/ }).click();
+  await page.locator(".fo-ribbon").getByRole("button", { name: /^Writing check: spelling/ }).click();
   await shot("04-panel-writing-check");
   await rulerOnPage("1440, writing check open");
   await page.getByRole("button", { name: "Close this panel" }).click();
+  await tab("Insert");
+  await page.locator(".fo-prose p").first().click();
   await tab("Research");
-  await page.getByRole("button", { name: "Sources panel" }).click();
+  await page.getByRole("button", { name: /^Sources: manage/ }).click();
   await shot("05-panel-sources");
   await rulerOnPage("1440, sources panel open");
   await page.getByRole("button", { name: "Assistant", exact: true }).click();
@@ -109,13 +154,18 @@ try {
   }
   await tab("Home");
   await shot("13-narrow-900");
+  await ribbonControls("Home at 900 px");
   await page.setViewportSize({ width: 1440, height: 900 });
-  await tab("View");
-  await page.getByLabel("Theme").selectOption("dark");
+  const theme = async (t) => {
+    await page.getByRole("button", { name: "File", exact: true }).click();
+    await page.getByRole("tab", { name: "Options" }).click();
+    await page.getByLabel("Theme").selectOption(t);
+    await page.keyboard.press("Escape");
+  };
+  await theme("dark");
   await tab("Home");
   await shot("02-writing-dark");
-  await tab("View");
-  await page.getByLabel("Theme").selectOption("light");
+  await theme("light");
   await page.getByRole("button", { name: "File", exact: true }).click();
   await page.getByRole("tab", { name: "Open" }).click();
   await page.getByRole("button", { name: "Close this project and show all projects" }).click();

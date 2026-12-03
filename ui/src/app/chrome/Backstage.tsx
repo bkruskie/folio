@@ -33,6 +33,8 @@ export interface BackstageProps {
   onTour: () => void;
   /** Drawn by the window: next steps, the record, files and backups, the theme, Capture. */
   nextSteps?: ReactNode;
+  /** File › Info as the window draws it (InfoPage); without it, details, next steps and the record. */
+  info?: ReactNode;
   record?: ReactNode;
   files?: ReactNode;
   theme?: ReactNode;
@@ -106,7 +108,8 @@ export function Backstage(p: BackstageProps) {
       </div>
       <div className="fo-bs-main" role="tabpanel" id="fo-bs-panel" aria-labelledby={`fo-bs-tab-${section}`}>
         <h3 className="fo-bs-heading"><Icon size={20} aria-hidden="true" focusable="false" />{F.sections[section]}</h3>
-        {section === "info" && p.project ? <>
+        {section === "info" && p.project && p.info ? p.info : null}
+        {section === "info" && p.project && !p.info ? <>
           <p className="fo-bs-project">{p.project.name}</p>
           <div className="fo-bs-actions">{act(F.details, F.detailsWhy, p.onDetails, ClipboardList)}</div>
           {p.nextSteps}

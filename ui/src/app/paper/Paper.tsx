@@ -328,6 +328,7 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
   const [layoutApi, setLayoutApi] = useState<{ dialog: (d: PaperDialog) => void; painter: boolean; applyPainter: () => void } | null>(null);
   const mathApi = useRef<{ equation: () => void; equationInline: () => void; equationRef: () => void; code: () => void; insert: (latex: string) => void } | null>(null);
   const [fontOpen, setFontOpen] = useState(false);
+  const [wcSettings, setWcSettings] = useState(0);
   const [statusSlot, setStatusSlot] = useState<HTMLElement | null>(null);
   useEffect(() => { setStatusSlot(hosted ? document.getElementById(PAPER_STATUS_SLOT) : null); }, [hosted]);
 
@@ -508,7 +509,7 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
       readOnly: !!readOnly, panel, setPanel: (p) => setPanelRef.current(p), writing: !!writing, synonyms: !!referenceApi(),
       act: {
         find: () => setFinding((f) => !f), cite: () => setCiting((c) => !c), note: () => setNoting((n) => !n), figure: () => setPlacing((p) => !p),
-        comment: () => startCommentRef.current(), titlePage: () => setTitlePage(true), save: flushNow, font: () => setFontOpen(true),
+        comment: () => startCommentRef.current(), titlePage: () => setTitlePage(true), save: flushNow, font: () => setFontOpen(true), writingSettings: () => { setWcSettings((n) => n + 1); setPanelRef.current("writing"); },
         dialog: (d) => layoutApi?.dialog(d), equation: () => mathApi.current?.equation(), equationInline: () => mathApi.current?.equationInline(), formula: (l) => mathApi.current?.insert(l), equationRef: () => mathApi.current?.equationRef(), code: () => mathApi.current?.code(),
       },
       painter: !!layoutApi?.painter, applyPainter: () => layoutApi?.applyPainter(),
@@ -543,7 +544,7 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
     {panel === "history" ? <PassageHistory api={api} documentId={view.summary.id} segment={segment} revision={revision} /> : null}
     {panel === "versions" ? <Versions api={api} documentId={view.summary.id} revision={revision} onRestore={restore} /> : null}
     {panel === "comments" ? <CommentsPanel api={api} projectId={projectId} documentId={view.summary.id} editor={editor} refresh={revision * 1000 + commentsKey} onProblem={onProblem} /> : null}
-    {panel === "writing" && writing ? <WritingPanel editor={editor} api={writing} check={check} projectId={projectId} documentId={view.summary.id} segment={segment} onProblem={onProblem} /> : null}
+    {panel === "writing" && writing ? <WritingPanel editor={editor} api={writing} check={check} projectId={projectId} documentId={view.summary.id} segment={segment} onProblem={onProblem} settingsAsked={wcSettings} /> : null}
     {panel === "synonyms" && referenceApi() ? <SynonymsPanel editor={editor} api={referenceApi()!} /> : null}
     {panel === "compare" ? <ComparePanel api={api} documentId={view.summary.id} revision={revision} onRestorePassage={restorePassage} /> : null}
   </>;

@@ -2,6 +2,7 @@
 // evidence, learning, work sessions, and the statement of AI use. Every figure comes from the
 // core; what the record does not know is shown as not recorded, never estimated.
 import { CircleDot } from "lucide-react";
+import { onInsightsTab, takeInsightsTab } from "./chrome/insightsBus.ts";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { WritingApi } from "../data/writing.ts";
 import { WritingSummaryView } from "./writing/WritingSummary.tsx";
@@ -104,6 +105,8 @@ export function Insights({ api, projectId, onClose, writing, learning, research,
     return r ? r.tab : "timeline";
   });
   const [focusId, setFocusId] = useState<string | null>(null);
+  // Review › Integrity opens a report tab (ADR-0062).
+  useEffect(() => { const t = takeInsightsTab(); if (t) setTab(t as Tab); return onInsightsTab((x) => { takeInsightsTab(); setTab(x as Tab); }); }, []);
   useEffect(() => learning ? learningRequests.on((r) => { learningRequests.take(); setTab(r.tab); setFocusId(r.focusId ?? null); }) : undefined, [learning]);
   const [timeline, setTimeline] = useState<Timeline | null>(null);
   const [work, setWork] = useState<WorkSummary | null>(null);

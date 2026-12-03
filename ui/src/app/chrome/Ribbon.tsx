@@ -459,8 +459,8 @@ export function RibbonMenu({ item, onUsed }: { item: Extract<RibbonItem, { menu:
   const back = () => root.current?.querySelector<HTMLElement>(".fo-rb-btn")?.focus();
   return (
     <span className="fo-rb-menuwrap" ref={root}>
-      <button type="button" className="fo-rb-btn" data-size={item.big ? "big" : "row"} aria-haspopup="menu" aria-expanded={open}
-        aria-label={item.short && item.short !== item.label ? item.label : undefined} data-tip={item.unavailable ? `${item.label} — ${item.unavailable}` : item.label}
+      <button type="button" className="fo-rb-btn" data-size={item.big ? "big" : "row"} data-id={`m:${item.menu}`} aria-haspopup="menu" aria-expanded={open}
+        aria-label={item.short !== undefined && item.short !== item.label ? item.label : undefined} data-tip={item.unavailable ? `${item.label} — ${item.unavailable}` : item.label}
         {...(item.unavailable ? { "aria-disabled": true } : {})}
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => { if (item.unavailable) { announce(item.unavailable); return; } setOpen(!open); }}>
