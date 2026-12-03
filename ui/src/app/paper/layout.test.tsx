@@ -11,6 +11,7 @@ import { pendingOrigins } from "./extensions.ts";
 import { resolvePage, resolveStyles, stylesCss, styleFromParagraph } from "./layout.ts";
 import { clearFormatting, copyFormat, pasteFormat, refreshLayout, setBlockAttrs, setParentAttrs, targets, type LayoutStorage } from "./layoutExtensions.ts";
 import { LayoutBar, countText, type View } from "./LayoutBar.tsx";
+import { fitFor } from "./toolbarFit.ts";
 import type { DocumentSettings } from "../../contracts/DocumentSettings";
 
 beforeAll(() => {
@@ -268,5 +269,26 @@ describe("breaks and contents inserted from the menus", () => {
       expect(kinds, type).toEqual(["paragraph", type, "paragraph"]);
       expect(e.state.doc.lastChild?.textContent).toBe("Next");
     }
+  });
+});
+
+describe("toolbar fit", () => {
+  test("a wide bar shows every word; a narrower one folds the less used tools, then every tool, to icons", () => {
+    expect(fitFor(1400)).toBe("full");
+    expect(fitFor(1180)).toBe("full");
+    expect(fitFor(1179)).toBe("compact");
+    expect(fitFor(620)).toBe("compact");
+    expect(fitFor(619)).toBe("icons");
+    // Not measured yet (hidden, or no layout as in tests): every word shows.
+    expect(fitFor(0)).toBe("full");
+  });
+
+  test("folded tools keep their names: every format-bar button is named", () => {
+    const { r } = bar();
+    const toolbar = r.getByRole("toolbar", { name: "Text and paragraph formatting" });
+    const unnamed = [...toolbar.querySelectorAll("button")].filter((b) => !b.getAttribute("aria-label") && !b.textContent?.trim());
+    expect(unnamed).toHaveLength(0);
+    // Icon-only tools show their name as a tooltip on hover and on keyboard focus.
+    expect(within(toolbar).getByRole("button", { name: "Bold" }).getAttribute("data-tip")).toMatch(/^Bold \(/);
   });
 });

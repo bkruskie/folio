@@ -129,6 +129,9 @@ model doctor), start `screens_bridge <data> ui/dist <port file>`, then in `ui/`:
 on every screen (colour contrast and every WCAG 2.2 A/AA and best-practice rule, in light, dark
 and high contrast) and fails on any finding, if the window itself would scroll, or if the paper
 draws outside its page. The Python step uses `python3` (and matplotlib, if installed) on the machine.
+`node e2e/viewports.mjs <out folder>` (same bridge build) shoots twelve screens at 1280×800,
+1440×900 and 1920×1080, at 100% and 200% interface text, and fails on a window that scrolls, a
+panel that needs sideways scrolling, cut-off text or overlapping controls (`docs/design-review.md`).
 
 ## Where the code came from
 

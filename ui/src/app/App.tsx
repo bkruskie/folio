@@ -39,7 +39,7 @@ import type { VisionApi } from "../data/vision.ts";
 import { GlassScreen, isVisual } from "./GlassScreen.tsx";
 import type { MapsApi } from "../data/maps.ts";
 import { Maps, scrollToPassage, scrollToSegment } from "./Maps.tsx";
-import { PanelHandle, WritingModeToggle } from "./WorkspaceLayout.tsx";
+import { PanelHandle, WritingModeToggle, FollowPageWhenStacked } from "./WorkspaceLayout.tsx";
 import { AppearanceMenu } from "./AppearanceMenu.tsx";
 import type { AnnotationsApi } from "../data/annotations.ts";
 import { SourceViewer } from "./SourceViewer.tsx";
@@ -320,6 +320,7 @@ export function App({ projects, sources, research, provenance, capture, packages
   return (
     <div className="shell fo-app">
       <SkipLinks hasRight={!!open} />
+      <FollowPageWhenStacked />
       <TopBar project={open} capture={capture} packages={packages} onImport={importFiles} {...topTools} />
       {problem ? <div className="fo-banner" role="alert"><OctagonAlert size={16} aria-hidden="true" /><span>{problem}</span> <button className="fo-link" onClick={() => setProblem(null)}>Dismiss</button></div> : null}
       {notice ? <div className="fo-banner fo-banner--ok" role="status"><CircleCheck size={16} aria-hidden="true" /><span>{notice}</span> <button className="fo-link" onClick={() => setNotice(null)}>Dismiss</button></div> : null}

@@ -76,9 +76,10 @@ const rightTab = (name) => page.getByRole("tablist", { name: "Right panel" }).ge
 const SCREENS = {
   source: async () => {
     await home();
-    await left().getByRole("button", { name: /lindqvist-2024\.pdf/ }).click();
-    await page.getByRole("tablist", { name: "Workspace" }).getByRole("tab", { name: "Source" }).click();
     await rightTab("Evidence");
+    await page.getByRole("tablist", { name: "Workspace" }).getByRole("tab", { name: "Source" }).click();
+    await left().getByRole("button", { name: /lindqvist-2024\.pdf/ }).click();
+    await page.locator(".fo-page").first().waitFor();
   },
   "source-details": async () => {
     await home();

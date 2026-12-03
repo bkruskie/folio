@@ -44,6 +44,7 @@ import {
   PenLine, Plus, Search, SpellCheck, Trash2, Undo2,
 } from "lucide-react";
 import { EmptyState } from "../../components/guide.tsx";
+import { useToolbarFit } from "./toolbarFit.ts";
 /** Toolbar icons: 16 px, hidden from screen readers (each button has its name). */
 const TI = { size: 16, "aria-hidden": true, focusable: false } as const;
 import { Button, Dialog } from "../../components/index.tsx";
@@ -552,8 +553,10 @@ function Toolbar({ editor, onFind, onCite, onNote, onComment, onFigure, onTitleP
     <button type="button" aria-label={label} data-tip={label} aria-pressed={on} disabled={disabled}
       onMouseDown={(e) => e.preventDefault()} onClick={run}>{text}</button>
   );
+  const bar = useRef<HTMLDivElement>(null);
+  useToolbarFit(bar);
   return (
-    <div className="fo-toolbar" role="toolbar" aria-label="Paper tools">
+    <div className="fo-toolbar" role="toolbar" aria-label="Paper tools" ref={bar}>
       {s.inTable ? <>
         {btn("Add row", undefined, () => editor.chain().focus().addRowAfter().run(), <><Rows3 {...TI} /><span className="fo-tw">Row</span></>)}
         {btn("Add column", undefined, () => editor.chain().focus().addColumnAfter().run(), <><Columns3 {...TI} /><span className="fo-tw">Column</span></>)}

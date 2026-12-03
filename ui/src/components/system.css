@@ -31,24 +31,24 @@
    Primary: the one main action of a place. Secondary: other actions. Quiet: tools in a row
    (toolbars, list rows). Link: navigation and small actions inside text. Every kind is 28 px
    tall (24 px in dense rows), shows its icon before its word, and keeps the 2 px focus ring. */
-.fo-primary, .fo-secondary, .fo-quiet, .fo-ref-btn, .fo-writing-toggle {
+.fo-primary, .fo-secondary, .fo-quiet, .fo-writing-toggle {
   display: inline-flex; align-items: center; justify-content: center; gap: var(--fo-space-2);
   box-sizing: border-box; min-height: 28px; padding: 3px var(--fo-space-4);
   border: 1px solid transparent; border-radius: var(--fo-radius-md);
   font: 500 var(--fo-type-body-size)/1.3 var(--fo-font-ui); text-align: center; text-decoration: none;
   cursor: pointer; vertical-align: middle;
 }
-:is(.fo-primary, .fo-secondary, .fo-quiet, .fo-ref-btn, .fo-writing-toggle) > svg { flex: none; }
+:is(.fo-primary, .fo-secondary, .fo-quiet, .fo-writing-toggle) > svg { flex: none; }
 .fo-primary { background: var(--fo-accent); border-color: var(--fo-accent); color: var(--fo-accent-ink); font-weight: 600; }
 .fo-primary:hover:not(:disabled) { filter: brightness(.92); }
-.fo-secondary, .fo-ref-btn, .fo-writing-toggle { background: var(--fo-paper); border-color: var(--fo-field-line); color: var(--fo-ink); }
-:is(.fo-secondary, .fo-ref-btn, .fo-writing-toggle):hover:not(:disabled) { background: var(--fo-sunken); border-color: var(--fo-line-strong); }
+.fo-secondary, .fo-writing-toggle { background: var(--fo-paper); border-color: var(--fo-field-line); color: var(--fo-ink); }
+:is(.fo-secondary, .fo-writing-toggle):hover:not(:disabled) { background: var(--fo-sunken); border-color: var(--fo-line-strong); }
 .fo-quiet { background: none; color: var(--fo-ink-soft); }
 .fo-quiet:hover:not(:disabled) { background: var(--fo-sunken); color: var(--fo-ink); }
 :is(.fo-secondary, .fo-quiet, .fo-writing-toggle)[aria-pressed="true"] { background: var(--fo-info-bg); border-color: var(--fo-accent); color: var(--fo-info); }
 /* Disabled: drawn flat and muted (never a faded accent, which read as "loading"). The reason is
    said beside the button. */
-:is(.fo-primary, .fo-secondary, .fo-quiet, .fo-ref-btn):disabled {
+:is(.fo-primary, .fo-secondary, .fo-quiet):disabled {
   background: var(--fo-sunken); border-color: var(--fo-line); color: var(--fo-muted); cursor: not-allowed; opacity: 1; filter: none;
 }
 .fo-quiet:disabled { background: none; border-color: transparent; }
@@ -182,7 +182,7 @@
 .fo-status { align-items: center; gap: var(--fo-space-5); }
 
 @media (forced-colors: active) {
-  :is(.fo-primary, .fo-secondary, .fo-quiet, .fo-ref-btn, .fo-mode) { border: 1px solid ButtonText; }
+  :is(.fo-primary, .fo-secondary, .fo-quiet, .fo-mode) { border: 1px solid ButtonText; }
   :is(.fo-tag, .fo-ref-tag, .fo-or-badge) { border: 1px solid CanvasText; }
   :is(.fo-center-tabs [role="tab"], .fo-right-tabs [role="tab"], .fo-tab, .fo-or-tabs [role="tab"])[aria-selected="true"] { border-bottom-color: Highlight; }
 }

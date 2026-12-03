@@ -12,6 +12,7 @@ import type { ReferenceEntry } from "../../contracts/ReferenceEntry";
 import type { SectionSetup } from "../../contracts/SectionSetup";
 import { documentHighlight, documentText } from "../../tokens/tokens.ts";
 import { insertBlockAtCaret } from "./mathcode.ts";
+import { useToolbarFit } from "./toolbarFit.ts";
 import {
   AlignCenter, AlignJustify, AlignLeft, AlignRight, Baseline, Bold, CaseSensitive, FileCog, Highlighter, IndentDecrease, IndentIncrease,
   Italic, Link, List, ListOrdered, Paintbrush, Pilcrow, RemoveFormatting, Strikethrough, Subscript, Superscript, Table2, Type, Underline,
@@ -210,10 +211,12 @@ export function LayoutBar({ editor, settings, onSettings, view, onView, commands
       onMouseDown={(e) => e.preventDefault()} onClick={run}>{text}</button>
   );
   const lineValue = s.line === null ? "" : String(s.line);
+  const formatBar = useRef<HTMLDivElement>(null);
+  useToolbarFit(formatBar);
   return (
     <>
       <MenuBar menus={menus} />
-      <div className="fo-toolbar fo-formatbar" role="toolbar" aria-label="Text and paragraph formatting">
+      <div className="fo-toolbar fo-formatbar" role="toolbar" aria-label="Text and paragraph formatting" ref={formatBar}>
         <select aria-label="Paragraph style" value={s.style} onChange={(e) => setStyle(e.target.value)}>
           {STYLE_IDS.filter((id) => id !== "toc").map((id) => <option key={id} value={id}>{STYLE_NAMES[id]}</option>)}
         </select>

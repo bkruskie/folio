@@ -94,3 +94,27 @@ export function WritingModeToggle() {
     </button>
   );
 }
+
+/** In a narrow window (small screen or large text) the side panels sit under the page
+ *  (app.css). Choosing something in the project panel (a source, a tool, a source's details)
+ *  changes the page, which is then above, out of sight: bring the page back into view. Fields,
+ *  "Why?" help and menus in the panel are left alone. Presentation only. */
+export function FollowPageWhenStacked() {
+  useEffect(() => {
+    const onClick = (e: MouseEvent) => {
+      const t = e.target as Element | null;
+      const left = document.getElementById("fo-left");
+      const main = document.getElementById("fo-main");
+      const btn = t?.closest?.("button");
+      if (!left || !main || !btn || !left.contains(btn)) return;
+      if (btn.closest(".fo-help, .fo-more, .fo-srcfilter, .fo-pkg, .fo-capture, .fo-new") || btn.hasAttribute("aria-expanded")) return;
+      const body = main.parentElement;
+      if (!body || getComputedStyle(body).flexDirection !== "column") return;
+      // After React has drawn the new page.
+      requestAnimationFrame(() => requestAnimationFrame(() => main.scrollIntoView({ block: "start" })));
+    };
+    document.addEventListener("click", onClick);
+    return () => document.removeEventListener("click", onClick);
+  }, []);
+  return null;
+}

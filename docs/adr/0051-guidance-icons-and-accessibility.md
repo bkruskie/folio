@@ -48,7 +48,7 @@ an action by name, and only colour contrast was checked by axe in Chrome.
    scrollable regions (equations, run output, OCR text); paper dialogs no longer put `role=dialog`
    on a `form`, and the paper tab list holds only tabs.
 7. **Settings › Accessibility** (`AccessibilitySettings.tsx`, `a11y.ts`): interface text size
-   (90–160%, CSS `zoom` on the window, which still fits the screen), paper and source page size
+   (90–200% since ADR-0054, CSS `zoom` on the window, which still fits the screen), paper and source page size
    (80–200%, on top of the paper's own zoom, screen only), contrast (match system / standard / high),
    theme and motion (saved by the core as before), Atkinson Hyperlegible (OFL, bundled from
    `@fontsource`) for the interface and optionally the pages on screen (exports keep the paper's

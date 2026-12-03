@@ -25,11 +25,10 @@
 .fo-formatbar select[aria-label="Bullet style"] { width: 6.6em; }
 .fo-formatbar select[aria-label="Numbering style"] { width: 8.2em; }
 /* When the paper's column is narrow, the less used tools show their icon only (the name stays
-   as the button's name and in its tooltip); below that, every tool does. */
-.fo-toolbar { container-type: inline-size; position: relative; z-index: 3; }
-.fo-toolbar.fo-formatbar { z-index: 4; }
-@container (max-width: 1180px) { .fo-toolbar .fo-tw-2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; } }
-@container (max-width: 620px) { .fo-toolbar .fo-tw { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; } }
+   as the button's name and in its tooltip); below that, every tool does (toolbarFit.ts). */
+.fo-toolbar:is([data-fit="compact"], [data-fit="icons"]) .fo-tw-2, .fo-toolbar[data-fit="icons"] .fo-tw {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+}
 .fo-sep { flex: none; width: 1px; height: 20px; background: var(--fo-line); margin: 0 6px; }
 .fo-findbar { display: flex; align-items: center; gap: 6px; padding: 6px 12px; background: var(--fo-paper); border-bottom: 1px solid var(--fo-line); }
 .fo-findbar input { flex: 0 1 320px; }
