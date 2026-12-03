@@ -198,6 +198,12 @@ pub(super) const COMPLEMENT: &[&str] = &[
     "reports",
     "estimate",
     "estimated",
+    "recall",
+    "recalled",
+    "recalls",
+    "remember",
+    "remembered",
+    "remembers",
 ];
 
 /// Adjectives that take a clause without "that" after a person or "it" ("I was sure the plan
@@ -655,6 +661,10 @@ fn np_core(s: &S<'_>, i: usize) -> Option<(usize, usize)> {
     if s.is(j, &["all", "both", "half"]) && matches!(s.tag(j + 1), Tag::Det | Tag::Poss) {
         j += 1;
     }
+    // "so many immigrants", "too few recruits"
+    if s.is(j, &["so", "too"]) && s.is(j + 1, &["many", "much", "few"]) {
+        j += 1;
+    }
     let mut det = false;
     if s.is(j, &["a"]) && s.is(j + 1, &["few"]) {
         j += 2;
@@ -677,7 +687,15 @@ fn np_core(s: &S<'_>, i: usize) -> Option<(usize, usize)> {
                 || s.tag(j) == Tag::Proper
                 || (det && matches!(s.tag(j), Tag::Past | Tag::Part | Tag::Ing)))
                 && matches!(s.tag(j + 1), Tag::Noun | Tag::Plural | Tag::Proper | Tag::Adj))
-            || (possessive(s, j) && j > i))
+            || (possessive(s, j) && j > i)
+            // "the civil rights movement had…": a plural modifying a noun, before a verb.
+            || (det
+                && s.tag(j) == Tag::Plural
+                && s.tag(j + 1) == Tag::Noun
+                && matches!(
+                    s.tag(j + 2),
+                    Tag::Be | Tag::Have | Tag::Modal | Tag::Do | Tag::VerbS | Tag::Past
+                )))
     {
         if s.tag(j) == Tag::Adj && s.is(j + 1, &["and", "or"]) && s.tag(j + 2) == Tag::Adj {
             j += 2;
@@ -970,7 +988,27 @@ pub(super) fn subject(s: &S<'_>, i: usize) -> Option<Subj> {
     // Postmodifiers: prepositional phrases, coordination, a ", which …," clause.
     for _ in 0..4 {
         let e = sj.end;
-        if s.is(e, NP_PREPS) && s.tag(e) == Tag::Prep {
+        // ("Signals to that effect were…": "to" before a noun phrase is a preposition.)
+        let to_np = s.tag(e) == Tag::To
+            && matches!(s.tag(sj.head), Tag::Noun | Tag::Plural | Tag::Proper)
+            && !s.is(
+                sj.head,
+                &[
+                    "due",
+                    "according",
+                    "thanks",
+                    "prior",
+                    "next",
+                    "close",
+                    "owing",
+                    "contrary",
+                ],
+            )
+            && matches!(
+                s.tag(e + 1),
+                Tag::Det | Tag::Poss | Tag::Num | Tag::Proper | Tag::Noun | Tag::Plural | Tag::Adj
+            );
+        if (s.is(e, NP_PREPS) && s.tag(e) == Tag::Prep) || to_np {
             let mut m = e + 1;
             if s.tag(m) == Tag::Ing && s.word(m + 1) && !s.punct(m + 1) {
                 m += 1;
@@ -1178,7 +1216,11 @@ fn ic_at_with(s: &S<'_>, p: usize, lenient: bool) -> Option<Ic> {
             "thus",
             "so",
         ],
-    ) && s.tag(q + 1) == Tag::Subj
+    ) && (s.tag(q + 1) == Tag::Subj
+        // "…, now the project continues…"
+        || (s.is(q, &["now", "then", "today", "later", "eventually", "finally", "soon"])
+            && !s.is(q + 1, &["that"])
+            && matches!(s.tag(q + 1), Tag::Det | Tag::Poss)))
     {
         q += 1;
     }
@@ -1209,12 +1251,27 @@ fn ic_at_with(s: &S<'_>, p: usize, lenient: bool) -> Option<Ic> {
             linked,
         });
     }
-    // "the higher a man's number, the less likely…": a comparative correlative.
-    if s.is(q, &["the"]) && comparative(s, q + 1) {
+    // "the higher a man's number, the less likely…": a comparative correlative (not "the
+    // owner", "the number": nouns).
+    if s.is(q, &["the"])
+        && comparative(s, q + 1)
+        && !matches!(s.tag(q + 1), Tag::Noun | Tag::Plural | Tag::Proper)
+    {
         return None;
     }
     let sj = subject(s, q)?;
     let mut v = s.skip_adv(sj.end);
+    // "Dolores, meanwhile, excelled…", "the campaigns of 1776, thus, were…": a linking adverb set
+    // off by commas between the subject and its verb.
+    let mut aside = false;
+    if s.tag(v) == Tag::Punct(',')
+        && s.is(v + 1, LINKING)
+        && s.tag(v + 2) == Tag::Punct(',')
+        && !matches!(sj.kind, SubjKind::Imperative)
+    {
+        v = s.skip_adv(v + 3);
+        aside = true;
+    }
     // "Federalists so accelerated approval that…"
     if s.is(v, &["so", "thus", "then"])
         && matches!(
@@ -1225,12 +1282,31 @@ fn ic_at_with(s: &S<'_>, p: usize, lenient: bool) -> Option<Ic> {
         v += 1;
     }
     let mut vg = verb_group(s, v)?;
-    let lenient_ok = lenient
-        && vg.fin == Fin::Maybe
-        && (s.tag(vg.a) == Tag::Past
-            || (s.bits(vg.a) & L::PAST != 0 && s.tag(vg.a) == Tag::Verb && !s.w(vg.a).ends_with('s')))
-        && !s.is(s.skip_adv(vg.end), &["by"])
-        && (!later_finite(s, vg.end, s.len()) || s.tag(s.skip_adv(vg.end)) == Tag::Subj);
+    // (After such an aside, a past form is the verb: "Dolores, meanwhile, excelled in school".)
+    let aside_past = aside && s.bits(vg.a) & L::PAST != 0 && matches!(s.tag(vg.a), Tag::Past | Tag::Part);
+    if aside_past {
+        vg.fin = Fin::Yes;
+    }
+    // ("The protesters marched to the city hall the leaders were arrested": a determiner right
+    // after a noun opens a new subject whose own verb follows; the first past form is a verb.)
+    let new_subject_later = vg.fin == Fin::Maybe
+        && s.tag(vg.a) == Tag::Past
+        && (vg.end + 1..(vg.end + 12).min(s.len())).any(|x| {
+            matches!(s.tag(x), Tag::Det | Tag::Poss)
+                && matches!(s.tag(x - 1), Tag::Noun | Tag::Plural | Tag::Proper)
+                && !(vg.end..x).any(|y| s.punct(y) || matches!(s.tag(y), Tag::Conj | Tag::Sub | Tag::Wh))
+                && np_core(s, x).is_some_and(|(e, _)| {
+                    finite_aux(s, e) || (s.tag(e) == Tag::VerbS && s.bits(e) & L::PLURAL == 0)
+                })
+        });
+    let lenient_ok = aside_past
+        || (lenient && new_subject_later)
+        || lenient
+            && vg.fin == Fin::Maybe
+            && (s.tag(vg.a) == Tag::Past
+                || (s.bits(vg.a) & L::PAST != 0 && s.tag(vg.a) == Tag::Verb && !s.w(vg.a).ends_with('s')))
+            && !s.is(s.skip_adv(vg.end), &["by"])
+            && (!later_finite(s, vg.end, s.len()) || s.tag(s.skip_adv(vg.end)) == Tag::Subj);
     if !lenient_ok && !confirmed(s, &sj, &vg) {
         // "surveys mailed to households … may be biased": a participle phrase inside the
         // subject, then the verb.
@@ -1289,31 +1365,38 @@ pub(super) fn opening_phrase(s: &S<'_>, start: usize) -> Option<usize> {
         return None;
     }
     // "one day,", "that year,", "the next morning,": a phrase of time.
-    let time_np = close <= start + 3
-        && matches!(s.tag(start), Tag::Det | Tag::Num | Tag::Pron | Tag::Adj)
-        && s.is(
-            close - 1,
-            &[
-                "day",
-                "year",
-                "week",
-                "month",
-                "time",
-                "morning",
-                "night",
-                "evening",
-                "decade",
-                "century",
-                "summer",
-                "winter",
-                "spring",
-                "fall",
-                "autumn",
-                "afternoon",
-                "weekend",
-                "season",
-            ],
-        );
+    // ("a year later,", "two weeks earlier,", "50 years ago,")
+    let later = close <= start + 4
+        && close >= start + 2
+        && matches!(s.tag(start), Tag::Det | Tag::Num)
+        && s.is(close - 1, &["later", "earlier", "ago", "afterward", "afterwards"])
+        && (start + 1..close - 1).any(|j| s.is(j, TIME_NOUNS));
+    let time_np = later
+        || close <= start + 3
+            && matches!(s.tag(start), Tag::Det | Tag::Num | Tag::Pron | Tag::Adj)
+            && s.is(
+                close - 1,
+                &[
+                    "day",
+                    "year",
+                    "week",
+                    "month",
+                    "time",
+                    "morning",
+                    "night",
+                    "evening",
+                    "decade",
+                    "century",
+                    "summer",
+                    "winter",
+                    "spring",
+                    "fall",
+                    "autumn",
+                    "afternoon",
+                    "weekend",
+                    "season",
+                ],
+            );
     let first_ok = matches!(
         s.tag(start),
         Tag::Prep | Tag::Adv | Tag::Past | Tag::Part | Tag::Ing | Tag::Num
@@ -1335,7 +1418,7 @@ pub(super) fn opening_phrase(s: &S<'_>, start: usize) -> Option<usize> {
         matches!(
             s.tag(j),
             Tag::Be | Tag::Have | Tag::Modal | Tag::Do | Tag::VerbS | Tag::Sub | Tag::Wh | Tag::Conj
-        )
+        ) && !(s.is(start, &["between", "from"]) && s.is(j, &["and", "to"]) && s.tag(j + 1) == Tag::Num)
     });
     (first_ok && no_finite && !s.is(start, &["of", "than", "like", "as"])).then_some(close + 1)
 }
@@ -1369,7 +1452,9 @@ fn imperative_join(s: &S<'_>, m: &Main, c: usize, b: usize) -> Option<Join> {
     let q = if then { c + 2 } else { c + 1 };
     // ("…, then follow with numerals": after "then", a verb with a phrase is an instruction too.)
     let verb = imperative_verb(s, q)
-        || (then && s.word(q) && s.bits(q) & L::VERB != 0 && matches!(s.tag(q + 1), Tag::Prep | Tag::Adv));
+        || (then && s.word(q) && s.bits(q) & L::VERB != 0 && matches!(s.tag(q + 1), Tag::Prep | Tag::Adv))
+        // "…, assume that commute times are…"
+        || (s.tag(q) == Tag::Verb && s.is(q, COMPLEMENT) && s.is(q + 1, &["that"]));
     if q >= b || !verb || s.tag(q) == Tag::Noun && s.tag(q - 1) != Tag::Punct(',') {
         return None;
     }
@@ -1490,8 +1575,38 @@ fn segment(s: &S<'_>, a: usize, b: usize, out: &mut Vec<Join>) {
     }
     // A segment opened by a subordinator ("Because…, …", "When … …"): its first clause is not
     // a main clause.
-    let opening_sub =
-        s.is(a, SUBORDINATORS) || (s.is(a, &["even"]) && s.is(a + 1, &["though", "if", "when"]));
+    // ("The same day the Force Bill was signed, Senator Clay…", "Every time we meet, …": a
+    // noun of time opening a clause without "when".)
+    let time_clause = {
+        let mut k = a;
+        if matches!(s.tag(k), Tag::Det) || s.is(k, &["every", "each"]) {
+            k += 1;
+        }
+        while (matches!(s.tag(k), Tag::Adj) || s.is(k, &["same", "first", "last", "next", "very"]))
+            && !s.is(
+                k,
+                &[
+                    "day", "moment", "time", "year", "week", "month", "night", "morning", "minute", "instant",
+                ],
+            )
+        {
+            k += 1;
+        }
+        k > a
+            && k <= a + 3
+            && s.is(
+                k,
+                &[
+                    "day", "moment", "time", "year", "week", "month", "night", "morning", "minute", "instant",
+                ],
+            )
+            && matches!(s.tag(k + 1), Tag::Det | Tag::Subj | Tag::Poss | Tag::Proper)
+            && (k + 2..b).any(|j| s.tag(j) == Tag::Punct(','))
+    };
+    let opening_sub = s.is(a, SUBORDINATORS)
+        || (s.is(a, &["now"]) && s.is(a + 1, &["that"]))
+        || (s.is(a, &["even"]) && s.is(a + 1, &["though", "if", "when"]))
+        || time_clause;
     let mut main: Option<Main> = None;
     let mut cands: Vec<usize> = Vec::new();
     // "But Henry Ford built…", "And yet…": a conjunction opening the sentence.
@@ -1520,10 +1635,23 @@ fn segment(s: &S<'_>, a: usize, b: usize, out: &mut Vec<Join>) {
         if main.is_none() {
             // ("Second, although, once in power, Jefferson nudged…": still the "although"
             // clause, whose main clause comes later.)
-            let in_sub = (a..i).any(|j| {
-                s.is(j, SUBORDINATORS)
-                    && !(j + 1..i).any(|x| plain_finite(s, x) || matches!(s.tag(x), Tag::Past | Tag::VerbS))
-            });
+            // ("After regaining power and aligning himself with the military, Mao launched…",
+            // "Although tired, they…": a subordinator before an -ing phrase, an adjective or a
+            // participle, closed by a comma, is a phrase and owes no verb.)
+            // ("As a result, the company owner made…", "As the writer, you control…": "as"
+            // before a noun phrase and a comma is a phrase too.)
+            let phrase_sub = |j: usize| {
+                (matches!(s.tag(j + 1), Tag::Ing | Tag::Adj | Tag::Part) || s.is(j, &["as"]))
+                    && (j + 1..i).any(|x| s.tag(x) == Tag::Punct(','))
+            };
+            // ("Once students find a solution…, they will…": a base form after a plural or a
+            // pronoun is the subordinate clause's verb.)
+            let fin = |x: usize| {
+                plain_finite(s, x)
+                    || matches!(s.tag(x), Tag::Past | Tag::VerbS)
+                    || (s.tag(x) == Tag::Verb && matches!(s.tag(x - 1), Tag::Subj | Tag::Plural))
+            };
+            let in_sub = (a..i).any(|j| s.is(j, SUBORDINATORS) && !phrase_sub(j) && !(j + 1..i).any(fin));
             // "Led by an Ottawa man named Pontiac, …", "Stung by the criticism, …": an opening
             // participle phrase is not the main clause.
             let participle_opener = i == a
@@ -1570,10 +1698,26 @@ fn segment(s: &S<'_>, a: usize, b: usize, out: &mut Vec<Join>) {
             if s.tag(i) == Tag::Punct(',') {
                 cands.push(i + 1);
             }
+            // "…is similar to nominal scale data but there is a big difference…": with no main
+            // clause read yet, a clause after "but", "yet" or "so" (or "and" with a pronoun) can
+            // be one.
+            if s.tag(i) == Tag::Conj
+                && !opening_sub
+                && !(a..i).any(|j| s.tag(j) == Tag::Sub || s.is(j, SUBORDINATORS))
+                && (s.is(i, &["but", "yet", "so"])
+                    || (s.is(i, &["and"]) && matches!(s.tag(i + 1), Tag::Subj | Tag::There)))
+            {
+                cands.push(i + 1);
+            }
             i += 1;
             continue;
         }
         let Some(m) = main else { break };
+        #[cfg(test)]
+        if i == m.v + 1 {
+            tests::WHY.with(|w| w.borrow_mut().push((m.p, "MAIN")));
+            tests::WHY.with(|w| w.borrow_mut().push((m.v, "MAINV")));
+        }
         let joined = if s.tag(i) == Tag::Punct(',') {
             comma_join(s, &m, i, b, so_such(i)).or_else(|| {
                 if m.imperative {
@@ -1694,7 +1838,16 @@ fn opener_open(s: &S<'_>, from: usize, to: usize, fused: bool) -> bool {
                 || (s.tag(x) == Tag::Verb && x > j + 1 && matches!(s.tag(x - 1), Tag::Subj | Tag::Plural))
         });
         if !fin {
-            return true;
+            // ("…a courier for a ring of spies passing secrets to the Russian KGB", "…the
+            // address delivered before the Convention of 1894": a preposition, not a clause.)
+            let prepositional = !fused
+                && s.is(j, &["as", "before", "after", "since", "until"])
+                && matches!(
+                    s.tag(j + 1),
+                    Tag::Det | Tag::Poss | Tag::Num | Tag::Proper | Tag::Adj
+                )
+                && !(j + 1..to).any(|x| matches!(s.tag(x), Tag::Subj | Tag::Wh | Tag::Sub | Tag::Verb));
+            return !prepositional;
         }
         // Conditions and times take a main clause after them ("…that when they get letters,
         // they put…"); so does any subordinator after "that", a conjunction or a comma.
@@ -1734,50 +1887,119 @@ fn opener_open(s: &S<'_>, from: usize, to: usize, fused: bool) -> bool {
 }
 
 /// The comma at `c` after the main clause `m`: does it join a second independent clause?
+/// (In unit tests the reason for a "no" is recorded for `tests::debug`, ADR-0050 §17.)
 fn comma_join(s: &S<'_>, m: &Main, c: usize, b: usize, so_such: bool) -> Option<Join> {
+    let r = comma_join_why(s, m, c, b, so_such);
+    #[cfg(test)]
+    if let Err(why) = &r {
+        tests::WHY.with(|w| w.borrow_mut().push((c + 1, why)));
+    }
+    r.ok()
+}
+
+fn comma_join_why(s: &S<'_>, m: &Main, c: usize, b: usize, so_such: bool) -> Result<Join, &'static str> {
     if c < m.p + 3 || c + 1 >= b || so_such {
-        return None;
+        return Err("too-short");
     }
     // "…is not only overwhelming, it's hard…": the second half of "not only … (but)".
     if (m.p..c).any(|j| s.is(j, &["not"]) && s.is(j + 1, &["only"])) {
-        return None;
+        return Err("not-only");
     }
     // "That is, …", "The good part is, …": a clause cannot end on its auxiliary.
     if m.v + 1 == c && matches!(s.tag(m.v), Tag::Be | Tag::Have | Tag::Do | Tag::Modal) {
-        return None;
+        return Err("ends-on-auxiliary");
     }
     let next = c + 1;
     if matches!(s.tag(next), Tag::Conj | Tag::Sub | Tag::Wh)
         || s.punct(next)
         || s.is(next, &["that", "then", "whose"])
     {
-        return None;
+        return Err("next-joins");
     }
     // "the existing, identity proofed record": a comma between modifiers.
     if matches!(s.tag(c - 1), Tag::Det | Tag::Poss)
         || (matches!(s.tag(c - 1), Tag::Adj | Tag::Ing)
             && matches!(s.tag(c - 2), Tag::Det | Tag::Poss | Tag::Adj))
     {
-        return None;
+        return Err("between-modifiers");
     }
     // The stretch since the last comma (or the main verb): what the comma closes.
-    let piece = (m.v + 1..c)
-        .rev()
-        .find(|&j| s.tag(j) == Tag::Punct(','))
-        .map_or(m.v + 1, |j| j + 1);
-    // "…, but by 1920, it was…", "…, and in 1909, he…": the piece belongs to a conjunction or a
-    // subordinator that the second clause completes.
-    // (A conjunction before a noun phrase with no verb is a list item: "…, the number of heads,
-    // or the number of children…, the values are…".)
-    let piece_finite = (piece..c).any(|j| plain_finite(s, j) || matches!(s.tag(j), Tag::Past | Tag::VerbS));
+    let start_of = |end: usize| {
+        (m.v + 1..end)
+            .rev()
+            .find(|&j| s.tag(j) == Tag::Punct(','))
+            .map_or(m.v + 1, |j| j + 1)
+    };
+    let fin_in =
+        |x: usize, y: usize| (x..y).any(|j| plain_finite(s, j) || matches!(s.tag(j), Tag::Past | Tag::VerbS));
+    let mut piece = start_of(c);
+    // Where the piece's own words end (a relative clause after them does not count).
+    let mut fin_end = c;
+    // ("…, and except for Hill's division, which remained…, Jackson hurried…": a relative
+    // clause closed by the comma belongs to the piece before it; "…, and for Latinos,
+    // especially Mexican Americans, he…": so does a phrase with no verb.)
+    for _ in 0..3 {
+        if piece <= m.v + 2 {
+            break;
+        }
+        let back = start_of(piece - 1);
+        let rel = s.is(piece, &["which", "who", "whom", "whose"]);
+        let phrase_after_conj = !fin_in(piece, fin_end)
+            && matches!(s.tag(piece), Tag::Adv | Tag::Prep)
+            && (back..piece - 1).any(|j| s.tag(j) == Tag::Conj);
+        if !rel && !phrase_after_conj {
+            break;
+        }
+        fin_end = piece - 1;
+        piece = back;
+    }
+    // ("…called him an “authentic hero,” and for Latinos…": a conjunction inside the piece,
+    // before an opening phrase with no verb, owns what follows.)
+    if let Some(q) = (piece..fin_end).rev().find(|&j| s.tag(j) == Tag::Conj) {
+        if q > piece
+            && matches!(s.tag(q + 1), Tag::Prep | Tag::Adv | Tag::Num | Tag::Sub)
+            && !fin_in(q + 1, fin_end)
+        {
+            piece = q;
+        }
+    }
+    let piece_finite = fin_in(piece, fin_end);
+    // ("…may include the history of the area, economics, the number and depth of wells
+    // previously drilled…": after a short noun phrase between two commas, the next piece is the
+    // next item of a list.)
+    let list_before = piece > m.v + 1
+        && s.tag(piece - 1) == Tag::Punct(',')
+        && c - piece <= 4
+        && (piece..c).all(|j| {
+            matches!(
+                s.tag(j),
+                Tag::Det | Tag::Poss | Tag::Adj | Tag::Noun | Tag::Plural | Tag::Proper | Tag::Num
+            )
+        })
+        && matches!(
+            s.tag(c + 1),
+            Tag::Det | Tag::Poss | Tag::Noun | Tag::Plural | Tag::Adj
+        );
+    if list_before {
+        return Err("np-list");
+    }
     let list_item = s.tag(piece) == Tag::Conj
         && matches!(
             s.tag(piece + 1),
             Tag::Det | Tag::Poss | Tag::Noun | Tag::Plural | Tag::Adj | Tag::Proper | Tag::Num
         )
         && !s.is(c - 1, TIME_NOUNS);
-    if (s.tag(piece) == Tag::Conj && !list_item && !piece_finite) || s.is(piece, SUBORDINATORS) {
-        return None;
+    // ("…as smooth and easy as possible, this…": "as" before an adjective compares.)
+    // (Not "as soon as people begin…": the second "as" must not open a clause.)
+    let comparison = s.is(piece, &["as"])
+        && matches!(s.tag(piece + 1), Tag::Adj | Tag::Adv)
+        && (piece + 2..c)
+            .find(|&k| s.is(k, &["as"]))
+            .is_some_and(|k| k + 1 == c || matches!(s.tag(k + 1), Tag::Adj | Tag::Adv | Tag::Num));
+    if (s.tag(piece) == Tag::Conj && !list_item && !piece_finite)
+        || (s.is(piece, SUBORDINATORS) && !comparison)
+    {
+        return Err("piece-owned");
     }
     // "…, that is, …", "…, in other words, …", "…, for example, …": an explanation follows.
     let w = |k: usize| s.w(k);
@@ -1786,39 +2008,41 @@ fn comma_join(s: &S<'_>, m: &Main, c: usize, b: usize, so_such: bool) -> Option<
         || (w(piece) == "for" && matches!(w(piece + 1), "example" | "instance") && piece + 2 == c)
         || (matches!(w(piece), "namely" | "i.e." | "e.g." | "ie" | "eg") && piece + 1 == c)
     {
-        return None;
+        return Err("explanation");
     }
     if opener_open(s, m.v + 1, c, false) {
-        return None;
+        return Err("clause-open");
     }
     // A conjunction that joins a clause right before the comma ("…, and, …").
     if (m.v + 1..c).any(|j| s.tag(j) == Tag::Conj && (j + 1 == c || s.tag(j + 1) == Tag::Punct(','))) {
-        return None;
+        return Err("conjunction-before");
     }
     // Reported speech: "Smith argued, …", "…, he said."
     if s.is(c - 1, REPORTING)
         || (s.is(c - 2, REPORTING) && matches!(s.tag(c - 1), Tag::Pron | Tag::Subj | Tag::Adv))
+        // "Today, I'm proud to say, the…"
+        || (s.tag(c - 2) == Tag::To && (s.is(c - 1, REPORTING) || s.is(c - 1, COMPLEMENT)))
     {
-        return None;
+        return Err("reported-speech");
     }
     let (right, phrase) = match ic_at(s, next) {
         Some(r) => (r, false),
         None => {
             // ", in the meantime, the AFL…", ", meanwhile, there were…", ", raising too few
             // crops, they…" (the finding then covers the phrase: it can belong to either side).
-            let after = opening_phrase(s, next)?;
-            (ic_at(s, after)?, true)
+            let after = opening_phrase(s, next).ok_or("cj-no-phrase")?;
+            (ic_at(s, after).ok_or("cj-no-ic-after-phrase")?, true)
         }
     };
     if right.vg.main >= b || s.is(right.a, &["that", "which", "who"]) {
-        return None;
+        return Err("no-clause-after");
     }
     // "the existing, identity proofed record": a modifier, a comma, more of the noun phrase.
     if right.subj.kind == SubjKind::Bare
         && s.bits(c - 1) & (L::ADJ | L::ING) != 0
         && matches!(s.tag(c - 2), Tag::Det | Tag::Poss)
     {
-        return None;
+        return Err("modifier-continues");
     }
     // A parenthetical: ", it seems,", ", we believe,", ", he said."
     let tail = s.skip_adv(right.vg.main + 1);
@@ -1829,17 +2053,17 @@ fn comma_join(s: &S<'_>, m: &Main, c: usize, b: usize, so_such: bool) -> Option<
             &["seems", "seem", "seemed", "appears", "appear", "appeared"],
         );
     if !phrase && right.vg.main <= right.a + 2 && aside && (s.punct(tail) || tail >= b) {
-        return None;
+        return Err("parenthetical");
     }
     if s.is(right.vg.main, REPORTING) && (s.punct(tail) || tail >= b) {
-        return None;
+        return Err("reporting-after");
     }
     // "…Adams, a result denounced by…": an appositive, not a clause.
     if s.is(right.a, &["a", "an"])
         && s.tag(right.vg.main) == Tag::Past
         && s.bits(right.vg.main) & L::PART != 0
     {
-        return None;
+        return Err("appositive");
     }
     // "We came, we saw, and we left": a list of short clauses.
     if c - m.p <= 6
@@ -1847,9 +2071,9 @@ fn comma_join(s: &S<'_>, m: &Main, c: usize, b: usize, so_such: bool) -> Option<
             s.tag(j) == Tag::Punct(',') && s.is(j + 1, &["and", "or", "but"]) && ic_main(s, j + 2).is_some()
         })
     {
-        return None;
+        return Err("short-clause-list");
     }
-    Some(Join {
+    Ok(Join {
         at: At::Comma(c),
         left: m.p,
         left_whole: m.whole,
@@ -2035,6 +2259,17 @@ const OPENER_NOUNS: &[&str] = &[
 /// A sentence-opening phrase at `p` ("in the meantime", "in 1858", "between 1500 and 1650",
 /// "during the war", "at that point") followed by a comma; returns where its clause starts.
 fn opening_pp(s: &S<'_>, p: usize) -> Option<usize> {
+    // "…the Senate a year later, the Supreme Court…", "…50 years ago, this company…": a phrase
+    // of time ending in "later", "earlier" or "ago".
+    if matches!(s.tag(p), Tag::Det | Tag::Num) || s.is(p, &["several", "many", "some", "few"]) {
+        let close = (p + 1..(p + 5).min(s.len())).find(|&j| s.punct(j))?;
+        let ok = s.tag(close) == Tag::Punct(',')
+            && close >= p + 2
+            && s.is(close - 1, &["later", "earlier", "ago", "afterward", "afterwards"])
+            && (p + 1..close - 1).all(|j| s.is(j, TIME_NOUNS) || matches!(s.tag(j), Tag::Num | Tag::Adj))
+            && (p + 1..close - 1).any(|j| s.is(j, TIME_NOUNS));
+        return ok.then_some(close + 1);
+    }
     if s.tag(p) != Tag::Prep {
         return None;
     }
@@ -2057,20 +2292,41 @@ fn opening_pp(s: &S<'_>, p: usize) -> Option<usize> {
     // The phrase's last word is a year or a word that opens sentences ("in 1858,", "in the
     // meantime,", "in addition,"), and the phrase is short.
     let head_ok = comma <= p + 4 && (s.tag(comma - 1) == Tag::Num || s.is(comma - 1, OPENER_NOUNS));
+    // "in late April 1919,", "by 1805,": a date anywhere in a short phrase; "in the process,",
+    // "at that point,", "in an observational study,": a determiner and a noun.
+    let dated = comma <= p + 5 && (p + 1..comma).any(|j| s.tag(j) == Tag::Num);
+    let np = comma <= p + 5
+        && matches!(s.tag(p + 1), Tag::Det | Tag::Poss)
+        && !s.is(
+            p + 1,
+            &["all", "both", "each", "every", "some", "any", "many", "most"],
+        )
+        && matches!(s.tag(comma - 1), Tag::Noun | Tag::Plural | Tag::Ing)
+        && (p + 2..comma - 1).all(|j| matches!(s.tag(j), Tag::Adj | Tag::Noun | Tag::Num));
     (s.is(
         p,
         &["in", "at", "on", "by", "for", "from", "over", "with", "under"],
-    ) && head_ok
+    ) && (head_ok || dated || np)
         || always)
         .then_some(after)
 }
 
 /// Two words meeting at `p` with no punctuation after the main clause `m`: does a second
-/// independent clause start there?
+/// independent clause start there? (In unit tests the reason for a "no" is recorded for
+/// `tests::debug`.)
 fn fused_join(s: &S<'_>, m: &Main, p: usize, a: usize, b: usize) -> Option<Join> {
+    let r = fused_join_why(s, m, p, a, b);
+    #[cfg(test)]
+    if let Err(why) = &r {
+        tests::WHY.with(|w| w.borrow_mut().push((p, why)));
+    }
+    r.ok()
+}
+
+fn fused_join_why(s: &S<'_>, m: &Main, p: usize, a: usize, b: usize) -> Result<Join, &'static str> {
     let prev = s.tag(p - 1);
     if !s.word(p) {
-        return None;
+        return Err("not-a-word");
     }
     // The first clause can end here: on a noun, a pronoun, a number, an adverb, an adjective
     // after "be", a participle after an auxiliary.
@@ -2090,7 +2346,9 @@ fn fused_join(s: &S<'_>, m: &Main, p: usize, a: usize, b: usize) -> Option<Join>
         Tag::Adj => {
             p >= 2
                 && (matches!(s.tag(p - 2), Tag::Be | Tag::Adv)
-                    || s.tag(p - 2) == Tag::Conj && matches!(s.tag(p - 3), Tag::Adj))
+                    || s.tag(p - 2) == Tag::Conj && matches!(s.tag(p - 3), Tag::Adj)
+                    // "as smooth and easy as possible"
+                    || (s.is(p - 2, &["as"]) && (p.saturating_sub(7)..p - 2).any(|j| s.is(j, &["as"]))))
         }
         Tag::Past | Tag::Part => {
             p >= 2
@@ -2102,8 +2360,69 @@ fn fused_join(s: &S<'_>, m: &Main, p: usize, a: usize, b: usize) -> Option<Join>
         }
         _ => false,
     };
-    if !ends || s.is(p - 1, &["that", "there", "than", "as"]) {
-        return None;
+    // "…the Russian KGB however, she had no…", "…nine states had ratified however, two…": a
+    // linking adverb and its comma right after a word that can end a clause start the second
+    // sentence (inside a sentence it would follow a comma: "…, however, …").
+    let linking = s.is(p, LINKING)
+        && s.tag(p + 1) == Tag::Punct(',')
+        && matches!(
+            prev,
+            Tag::Noun
+                | Tag::Plural
+                | Tag::Proper
+                | Tag::Num
+                | Tag::Pron
+                | Tag::Adv
+                | Tag::Adj
+                | Tag::Past
+                | Tag::Part
+                | Tag::Verb
+                | Tag::VerbS
+        )
+        && !s.is(p - 1, LINKING)
+        && !s.is(
+            p - 1,
+            &["that", "there", "than", "as", "so", "how", "and", "or", "but"],
+        );
+    if linking {
+        let mut r = clause_after(s, p + 2, b).ok_or("linking-no-ic")?;
+        r.linked = true;
+        if r.vg.main >= b {
+            return Err("linking-no-ic");
+        }
+        if s.is(a, SUBORDINATORS) && !(a..p).any(|j| s.tag(j) == Tag::Punct(',')) {
+            return Err("linking-in-sub");
+        }
+        // (An open clause before it — "as a courier for…" is only a phrase — unless a pronoun
+        // opens the second sentence.)
+        if opener_open(s, m.v + 1, p, true) && r.subj.kind != SubjKind::Personal {
+            return Err("linking-opener-open");
+        }
+        return Ok(Join {
+            at: At::Fused(p),
+            left: m.p,
+            left_whole: m.whole,
+            imperative: m.imperative,
+            right: r,
+            phrase: false,
+        });
+    }
+    if !ends
+        || s.is(
+            p - 1,
+            &[
+                "that",
+                "there",
+                "than",
+                "as",
+                "whereby",
+                "wherein",
+                "whereupon",
+                "whence",
+            ],
+        )
+    {
+        return Err("no-end");
     }
     if s.is(
         p,
@@ -2112,35 +2431,155 @@ fn fused_join(s: &S<'_>, m: &Main, p: usize, a: usize, b: usize) -> Option<Join>
             "several", "such", "other", "another", "any", "some", "enough", "one", "her", "whose", "which",
             "whom", "what",
         ],
-    ) && !(s.is(p, &["some", "many", "most", "all", "both", "several", "few"])
+    ) && !(s.is(p, &["some", "many", "most", "all", "both", "several", "few", "other"])
         && (s.is(p + 1, &["of"]) || matches!(s.tag(p + 1), Tag::Plural | Tag::Adj)))
+        // "…during the war many continued to serve…": a quantity word standing alone before a
+        // plainly finite verb.
+        && !(s.is(p, &["many", "most", "some", "several", "few"])
+            && s.tag(p + 1) == Tag::Past)
     {
-        return None;
+        return Err("closed-opener");
+    }
+    // ("Let the students choose…", "Have the class vote…": right after an instruction's verb,
+    // a clause is its object.)
+    if m.imperative && p == m.v + 1 {
+        return Err("after-instruction-verb");
     }
     // The second clause may open with a phrase of its own: "…atrophied in the meantime, the
     // AFL had…".
     let (right, phrase) = match ic_at(s, p) {
         Some(r) if r.a == p => (r, false),
-        Some(_) => return None,
+        Some(_) => return Err("ic-not-at-p"),
+        // "…North Carolina raising too few crops, they relied…": an -ing phrase before a
+        // pronoun; "…the next three exercises nationally, 80 percent…": an adverb in -ly.
+        None if (s.tag(p) == Tag::Ing && matches!(prev, Tag::Noun | Tag::Plural | Tag::Proper))
+            || (s.tag(p) == Tag::Adv
+                && s.w(p).ends_with("ly")
+                && !s.is(p, LINKING)
+                && s.tag(p + 1) == Tag::Punct(',')) =>
+        {
+            let after = opening_phrase(s, p).ok_or("no-opener")?;
+            let r = ic_at(s, after).filter(|r| r.a == after).ok_or("no-ic-after-opener")?;
+            // ("…was not only a time of downturns resulting from…, it was also…")
+            if (a..p).any(|j| s.is(j, &["not"]) && s.is(j + 1, &["only"])) {
+                return Err("not-only");
+            }
+            if s.tag(p) == Tag::Ing && r.subj.kind != SubjKind::Personal {
+                return Err("ing-opener-not-pronoun");
+            }
+            if r.linked {
+                return Err("linking-after-phrase");
+            }
+            (r, true)
+        }
+        // "Test the claim at the 10 percent level assume that…": a second instruction.
+        None if m.imperative
+            && s.tag(p) == Tag::Verb
+            && s.bits(p) & L::VERB != 0
+            && (imperative_verb(s, p) || (s.is(p, COMPLEMENT) && s.is(p + 1, &["that"])))
+            && matches!(prev, Tag::Noun | Tag::Plural)
+            && !s.is(m.v, COMPLEMENT)
+            && !s.is(
+                m.v,
+                &["have", "let", "make", "help", "see", "watch", "hear", "feel", "get", "notice"],
+            )
+            && !s.is(p, &["need", "dare"])
+            // (Only noun phrases and prepositional phrases between the two: not "Use this
+            // lesson to have students analyze…", "…would help the emergency personnel find…".)
+            && (m.v + 1..p).all(|j| {
+                matches!(
+                    s.tag(j),
+                    Tag::Det | Tag::Poss | Tag::Adj | Tag::Noun | Tag::Plural | Tag::Proper | Tag::Num | Tag::Prep
+                ) || (s.tag(j) == Tag::Adv && !s.is(j, &["not", "never"]))
+                    // "Use the data to calculate the following answers round…" (but not "to
+                    // have students analyze…", "to help students understand…")
+                    || (s.tag(j) == Tag::To && s.tag(j + 1) == Tag::Verb)
+                    || (s.tag(j) == Tag::Verb
+                        && s.tag(j - 1) == Tag::To
+                        && !s.is(
+                            j,
+                            &["have", "let", "make", "help", "see", "watch", "hear", "feel", "get", "notice"],
+                        ))
+            }) =>
+        {
+            let subj = Subj {
+                a: p,
+                end: p,
+                head: p,
+                kind: SubjKind::Imperative,
+                long: false,
+            };
+            (
+                Ic {
+                    a: p,
+                    subj,
+                    vg: Vg {
+                        a: p,
+                        main: p,
+                        end: p + 1,
+                        fin: Fin::Yes,
+                    },
+                    linked: false,
+                },
+                false,
+            )
+        }
         None => {
-            let after = opening_pp(s, p)?;
-            let r = ic_at(s, after)?;
+            let after = opening_pp(s, p).ok_or("no-pp")?;
+            let r = ic_at(s, after).ok_or("no-ic-after-pp")?;
             // "…collected in 2019, however, the analysis…": the linking word starts the second
             // sentence, so the comma is the place (the comma rule reports it).
             if r.linked {
-                return None;
+                return Err("linking-after-phrase");
             }
             (r, true)
         }
     };
     if right.vg.main >= b {
-        return None;
+        return Err("clause-beyond-segment");
+    }
+    // ("…at one location, an organizational method called vertical integration": after a
+    // phrase and its comma, a noun phrase with a participle is an appositive.)
+    if phrase
+        && matches!(right.subj.kind, SubjKind::Det | SubjKind::Bare)
+        && right.vg.fin != Fin::Yes
+        && s.bits(right.vg.main) & L::PART != 0
+        && (s.is(s.skip_adv(right.vg.main + 1), &["by", "as", "for", "to"])
+            || s.is(
+                right.vg.main,
+                &[
+                    "called",
+                    "named",
+                    "termed",
+                    "known",
+                    "labeled",
+                    "labelled",
+                    "dubbed",
+                    "titled",
+                    "entitled",
+                    "nicknamed",
+                    "considered",
+                    "regarded",
+                    "described",
+                    "designed",
+                    "intended",
+                    "used",
+                    "based",
+                ],
+            ))
+    {
+        return Err("phrase-appositive");
     }
     let sj = right.subj;
     // A name only after a lower-case word that is not a title ("governor Calvin Coolidge").
-    if capital(s, p) && !s.is(p, &["i"]) && (prev == Tag::Proper || capital(s, p - 1) || s.is(p - 1, TITLES))
+    if (capital(s, p) || s.tag(p) == Tag::Proper)
+        && !(s.is(p, &["i"]) && s.tag(p) == Tag::Subj)
+        && (prev == Tag::Proper
+            || capital(s, p - 1)
+            || s.is(p - 1, TITLES)
+            || (prev == Tag::Num && p >= 2 && matches!(s.tag(p - 2), Tag::Det | Tag::Poss)))
     {
-        return None;
+        return Err("name-continues");
     }
     // After an active verb, a noun phrase is its object ("had placed restrictions on…", "had
     // helped the United States win…"); only a pronoun subject starts a clause there.
@@ -2150,21 +2589,31 @@ fn fused_join(s: &S<'_>, m: &Main, p: usize, a: usize, b: usize) -> Option<Join>
             && (s.tag(p - 2) == Tag::Be || (s.tag(p - 2) == Tag::Adv && p >= 3 && s.tag(p - 3) == Tag::Be)))
         && sj.kind != SubjKind::Personal
     {
-        return None;
+        return Err("object-of-verb");
     }
     // "…the armed forces executive agencies…": a bare noun after a noun may continue it; after
     // an adverb it must start with a noun ("…more quickly readers call…").
+    // ("…in a pitched battle Georgians over the border were…": a capitalised plural after a
+    // lower-case noun is a name, not the rest of the noun.)
+    let name_after_noun = capital(s, p)
+        && !capital(s, p - 1)
+        && !s.is(p - 1, TITLES)
+        && (matches!(prev, Tag::Noun | Tag::Plural)
+            || (prev == Tag::Adj && p >= 2 && matches!(s.tag(p - 2), Tag::Be | Tag::Adv)))
+        && matches!(s.tag(sj.head), Tag::Plural | Tag::Proper)
+        && (p..=sj.head).all(|j| capital(s, j));
     if sj.kind == SubjKind::Bare
         && !phrase
+        && !name_after_noun
         && (matches!(prev, Tag::Noun | Tag::Plural | Tag::Proper | Tag::Adj | Tag::Num)
             || !matches!(s.tag(p), Tag::Noun | Tag::Plural))
     {
-        return None;
+        return Err("noun-continues");
     }
     // A subordinate clause opening the segment without a comma ("When Coolidge left office the
     // economy…"): a missing comma, not two sentences.
     if s.is(a, SUBORDINATORS) && !(a..p).any(|j| s.tag(j) == Tag::Punct(',')) {
-        return None;
+        return Err("opening-subordinate");
     }
     // After a conjunction with no verb of its own yet ("…, and in addition there is…", "but
     // more often we…"), the clause belongs to the conjunction.
@@ -2198,12 +2647,12 @@ fn fused_join(s: &S<'_>, m: &Main, p: usize, a: usize, b: usize) -> Option<Join>
                 );
             if opener && !(q + 1..p).any(|x| plain_finite(s, x) || matches!(s.tag(x), Tag::Past | Tag::VerbS))
             {
-                return None;
+                return Err("conjunction-owns");
             }
         }
     }
     if opener_open(s, m.v + 1, p, true) {
-        return None;
+        return Err("clause-open");
     }
     // Reported speech and thought without "that": "told the students it was…", "by saying he…",
     // "believed the legislature was…", "so sure the plan…".
@@ -2239,7 +2688,7 @@ fn fused_join(s: &S<'_>, m: &Main, p: usize, a: usize, b: usize) -> Option<Join>
         "wrote",
     ];
     if (m.personal && s.is(p - 1, COMPLEMENT_ADJ)) || s.is(p - 1, COMPLEMENT_ADJ_ANY) {
-        return None;
+        return Err("complement-adjective");
     }
     let first = (m.p..p)
         .rev()
@@ -2263,19 +2712,19 @@ fn fused_join(s: &S<'_>, m: &Main, p: usize, a: usize, b: usize) -> Option<Join>
                 )
             });
         if between_adv || short_np {
-            return None;
+            return Err("reported-clause");
         }
     }
     // A noun of time, place, manner or reason takes a clause without a relative word.
     if s.is(p - 1, RELATIVE_NOUNS) {
-        return None;
+        return Err("relative-noun");
     }
     // A relative clause without "that" after a noun: "the evidence they found was weak", "the
     // change they sought.", "a key it shares with the RP", "a fort it called Fort Caroline".
     let nominal_prev = matches!(prev, Tag::Noun | Tag::Plural | Tag::Proper | Tag::Pron | Tag::Num);
     if nominal_prev && !phrase {
         if !s.is(right.vg.main, COMPLEMENT) && later_finite(s, right.vg.end, b) {
-            return None;
+            return Err("relative-later-verb");
         }
         // "terms they think they might use": the gap can be inside the verb's own clause.
         if s.is(right.vg.main, COMPLEMENT) {
@@ -2285,32 +2734,37 @@ fn fused_join(s: &S<'_>, m: &Main, p: usize, a: usize, b: usize) -> Option<Join>
             }
             if let Some(inner) = ic_at(s, n) {
                 if !object_after(s, &inner.vg) || later_finite(s, inner.vg.end, b) {
-                    return None;
+                    return Err("relative-inner-gap");
                 }
             }
         }
         if !object_after(s, &right.vg)
             && !complete_without_object(s, &right.vg)
+            && !passive_complete(s, &right.vg)
             && sj.kind != SubjKind::Quantity
         {
-            return None;
+            return Err("relative-gap");
         }
-        let idiom = s.is(right.vg.main, &["took", "takes", "take"])
-            && s.is(
-                right.vg.main + 1,
-                &[
-                    "place",
-                    "part",
-                    "office",
-                    "control",
-                    "power",
-                    "effect",
-                    "advantage",
-                    "care",
-                    "shape",
-                    "hold",
-                ],
-            );
+        // ("…and others took up their cause": a particle and its object leave no gap.)
+        let particle = s.is(right.vg.main + 1, &["up", "over", "out", "off", "back", "on"])
+            && matches!(s.tag(right.vg.main + 2), Tag::Det | Tag::Poss);
+        let idiom = particle
+            || s.is(right.vg.main, &["took", "takes", "take"])
+                && s.is(
+                    right.vg.main + 1,
+                    &[
+                        "place",
+                        "part",
+                        "office",
+                        "control",
+                        "power",
+                        "effect",
+                        "advantage",
+                        "care",
+                        "shape",
+                        "hold",
+                    ],
+                );
         if !idiom
             && s.is(
                 right.vg.main,
@@ -2335,13 +2789,13 @@ fn fused_join(s: &S<'_>, m: &Main, p: usize, a: usize, b: usize) -> Option<Join>
                 ],
             )
         {
-            return None;
+            return Err("relative-two-complements");
         }
     }
     if s.is(right.vg.main, REPORTING) && s.punct(s.skip_adv(right.vg.main + 1)) {
-        return None;
+        return Err("reporting-after");
     }
-    Some(Join {
+    Ok(Join {
         at: At::Fused(p),
         left: m.p,
         left_whole: m.whole,
@@ -2355,7 +2809,14 @@ fn fused_join(s: &S<'_>, m: &Main, p: usize, a: usize, b: usize) -> Option<Join>
 /// clause without "that": an object or complement right after its verb (no gap).
 pub(super) fn object_after(s: &S<'_>, vg: &Vg) -> bool {
     let m = vg.main;
-    let n = s.skip_adv(m + 1);
+    let mut n = s.skip_adv(m + 1);
+    // "took up their cause", "set out the rules": a particle before the object.
+    if s.is(n, &["up", "out", "down", "off", "back"])
+        && matches!(s.tag(n + 1), Tag::Det | Tag::Poss)
+        && !matches!(s.tag(m), Tag::Be | Tag::Have | Tag::Modal | Tag::Do)
+    {
+        n += 1;
+    }
     // ("the previous week" is a time phrase; "longer hours" is an object.)
     let time_np = (s.tag(n) == Tag::Det || s.is(n, &["last", "next", "previous", "following", "same"]))
         && np_core(s, n).is_some_and(|(_, h)| s.is(h, TIME_NOUNS));
@@ -2367,7 +2828,9 @@ pub(super) fn object_after(s: &S<'_>, vg: &Vg) -> bool {
             true
         }
         Tag::Subj => true,
-        Tag::Adj => matches!(s.tag(m), Tag::Be) || matches!(s.tag(n + 1), Tag::Noun | Tag::Plural),
+        Tag::Adj => {
+            matches!(s.tag(m), Tag::Be) || matches!(s.tag(n + 1), Tag::Noun | Tag::Plural | Tag::Proper)
+        }
         Tag::Sub | Tag::Wh => s.is(m, COMPLEMENT),
         Tag::To => {
             matches!(s.tag(n + 1), Tag::Verb | Tag::Be | Tag::Have)
@@ -2375,6 +2838,109 @@ pub(super) fn object_after(s: &S<'_>, vg: &Vg) -> bool {
         }
         _ => false,
     }
+}
+
+/// A clause at `q`, possibly after an opening phrase ("during the first year…, the CIA…") or a
+/// subordinate clause with its comma ("if you were to say…, you would…").
+fn clause_after(s: &S<'_>, q: usize, b: usize) -> Option<Ic> {
+    if let Some(r) = ic_at(s, q).filter(|r| r.a == q) {
+        return Some(r);
+    }
+    if let Some(after) = opening_phrase(s, q) {
+        if let Some(r) = ic_at(s, after).filter(|r| r.a == after) {
+            return Some(r);
+        }
+    }
+    if s.is(q, SUBORDINATORS) {
+        let c = (q + 2..b.min(q + 40)).find(|&j| s.tag(j) == Tag::Punct(','))?;
+        if (q + 1..c).any(|x| plain_finite(s, x) || matches!(s.tag(x), Tag::Past | Tag::VerbS)) {
+            return ic_at(s, c + 1).filter(|r| r.a == c + 1);
+        }
+    }
+    None
+}
+
+/// A passive with nothing missing after it: "…this move was met with active resistance",
+/// "…the three women were arrested." After a noun, such a clause is a new sentence: a relative
+/// clause without "that" leaves a gap, and a passive only leaves one with a verb of giving or
+/// telling ("the book the students were given") or a stranded preposition.
+fn passive_complete(s: &S<'_>, vg: &Vg) -> bool {
+    let m = vg.main;
+    let pp_after = |n: usize| {
+        s.tag(n) == Tag::Prep
+            && matches!(
+                s.tag(n + 1),
+                Tag::Det
+                    | Tag::Poss
+                    | Tag::Noun
+                    | Tag::Plural
+                    | Tag::Proper
+                    | Tag::Num
+                    | Tag::Adj
+                    | Tag::Pron
+            )
+            && !time_word(s, n + 1)
+            && !np_core(s, n + 1).is_some_and(|(_, h)| s.is(h, TIME_NOUNS))
+    };
+    // "…Georgians over the border were on high alert": "be" with a phrase after it.
+    if s.tag(m) == Tag::Be && pp_after(s.skip_adv(m + 1)) {
+        return true;
+    }
+    // "…many continued to serve in agricultural work": an infinitive with nothing missing.
+    let n = s.skip_adv(m + 1);
+    if s.tag(n) == Tag::To && matches!(s.tag(n + 1), Tag::Verb | Tag::Be) {
+        if let Some(inner) = verb_group(s, n + 1) {
+            if inner.main > m && (complete_without_object(s, &inner) || passive_complete(s, &inner)) {
+                return true;
+            }
+        }
+    }
+    if !matches!(s.tag(m), Tag::Part | Tag::Past) || !(vg.a..m).any(|k| s.tag(k) == Tag::Be) {
+        return false;
+    }
+    if s.is(
+        m,
+        &[
+            "given",
+            "sent",
+            "told",
+            "offered",
+            "shown",
+            "asked",
+            "taught",
+            "promised",
+            "paid",
+            "awarded",
+            "granted",
+            "denied",
+            "allowed",
+            "assigned",
+            "lent",
+            "handed",
+            "charged",
+            "owed",
+            "called",
+            "named",
+            "considered",
+            "made",
+            "left",
+            "brought",
+            "provided",
+        ],
+    ) {
+        return false;
+    }
+    let n = s.skip_adv(m + 1);
+    if s.punct(n) {
+        return true;
+    }
+    s.tag(n) == Tag::Prep
+        && matches!(
+            s.tag(n + 1),
+            Tag::Det | Tag::Poss | Tag::Noun | Tag::Plural | Tag::Proper | Tag::Num | Tag::Adj | Tag::Pron
+        )
+        && !time_word(s, n + 1)
+        && !np_core(s, n + 1).is_some_and(|(_, h)| s.is(h, TIME_NOUNS))
 }
 
 /// A verb almost always used without an object or a clause (WordNet's frames): "rose", "came",
@@ -2771,6 +3337,11 @@ mod tests {
     use crate::tagger;
     use crate::text::Text;
 
+    thread_local! {
+        /// Why `fused_join` declined at each place (for `debug`).
+        pub(super) static WHY: std::cell::RefCell<Vec<(usize, &'static str)>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+
     fn with<R>(text: &str, f: impl FnOnce(&S<'_>) -> R) -> R {
         let t = Text::new(text);
         let tags = tagger::tag(&t);
@@ -2849,6 +3420,85 @@ mod tests {
         }
     }
 
+    /// Run-ons found since the tagger and parser slice of ADR-0050 §17 (sentences written for
+    /// these tests).
+    #[test]
+    fn run_ons_at_linking_words_openers_and_names() {
+        let cases = [
+            // a linking adverb with its comma, no comma before it
+            ("The survey closed in March however, the results were never published.", "March however"),
+            ("The council approved the plan instead, during the next session, the mayor vetoed the budget.", "plan instead"),
+            ("The sample was very small therefore, if the effect is real, we need more data.", "small therefore"),
+            // an opening phrase of the second sentence
+            ("The archive opened to the public a year later, the first visitors arrived.", "public a|, the"),
+            ("The committee rejected the proposal in the first meeting, the members wanted more evidence.", "proposal in"),
+            ("The settlers built a fort near the river hoping for protection, they stayed for two years.", "river hoping"),
+            ("Attendance fell in the spring unexpectedly, the students stayed at home.", "spring unexpectedly"),
+            // a second clause with nothing missing after a noun
+            ("The protesters marched to the city hall the leaders were arrested.", "hall the"),
+            ("The fire spread across the valley the residents were in danger.", "valley the"),
+            ("The factory closed in the winter many continued to work at home.", "winter many"),
+            // names at the join
+            ("The army crossed the river Georgians were on high alert.", "river Georgians"),
+            ("The colonists won their freedom george Washington and others took up their cause.", "freedom george"),
+            ("Signals were sent from inside the Nixon camp this was a serious offense.", "camp this"),
+            ("Her mother opened a small shop for her children Dolores, meanwhile, excelled in school.", "children Dolores"),
+            // instructions
+            ("Test the claim at the 5 percent level assume that the times are normal.", "level assume"),
+            ("Test the claim at the 5 percent level, assume that the times are normal.", ", assume"),
+            // main clauses the parser used to miss
+            ("As a result, the owner trained every worker the project became a success.", "worker the"),
+            ("We trained everyone in clear writing, now the project continues with the letters.", ", now"),
+        ];
+        for (text, want) in cases {
+            let got = joined(text);
+            assert!(
+                got.iter().any(|g| want.split('|').any(|w| w == g)),
+                "{text}: {got:?}"
+            );
+        }
+    }
+
+    /// Must-not-flag sentences for each new path (ADR-0050 §17).
+    #[test]
+    fn new_paths_leave_correct_sentences_alone() {
+        for ok in [
+            "It was, however, too late to change the plan.",
+            "The plan worked well however you measured it.",
+            "They chose the train instead, which was cheaper.",
+            "The results were weak however, because the sample was small.",
+            "The treaty was signed in 1783, the year the war ended.",
+            "He returned to the city a year later, tired and poor.",
+            "The data were collected in the field, analysed in the lab and published in 2020.",
+            "The book the students were given was long.",
+            "The house the family was living in was sold.",
+            "The problems many encountered were serious.",
+            "The war Americans fought was long.",
+            "Use this lesson to have students analyze the speech.",
+            "Suppose five customers pool their money.",
+            "Help the emergency personnel find the fire.",
+            "Let the students choose a topic for the essay.",
+            "The Marquis de Lafayette fought alongside the army.",
+            "A Type I error occurs when the null hypothesis is rejected.",
+            "It ended when soldiers commanded by World War I officers set fire to the camp.",
+            "Today, I'm proud to say, the program is the largest of its kind.",
+            "The same day the bill was signed, the senator left for Kentucky.",
+            "Data are collected at that point in the study.",
+            "The money went to the poor whereby the city hoped to reduce crime.",
+            "France had helped, and the 1778 Treaty of Alliance was still in effect.",
+            "When the war ended, many went home.",
+            "The cotton gin also helped the planters.",
+            "Now that you have read the pointers, it is time to write.",
+            "But the point is, as soon as people understand the rules, everybody will write better.",
+            "The results were as good as possible, given the small sample.",
+            "Christianity had been in decline since the last of the twelve apostles had died.",
+            "The 1930s was not only a time of downturns resulting from the depression, it was also a time of drought.",
+            "The plant concentrated every step at one location, an organizational method called vertical integration.",
+        ] {
+            assert!(joined(ok).is_empty(), "{ok}: {:?}", joined(ok));
+        }
+    }
+
     #[test]
     fn subject_verb_across_relative_clauses() {
         with("The studies that the committee reviewed was flawed.", |s| {
@@ -2886,7 +3536,9 @@ mod tests {
     }
 
     /// `FOLIO_CLAUSE_DEBUG=<file> cargo test -p prose --lib clause::tests::debug -- --ignored
-    /// --nocapture`: tags, chunks and joins for each line of the file.
+    /// --nocapture`: tags, chunks and joins for each line of the file, and why each place was
+    /// not a join ("why: <position>:<reason>", with MAIN/MAINV where a main clause starts and
+    /// has its verb).
     #[test]
     #[ignore]
     fn debug() {
@@ -2928,6 +3580,11 @@ mod tests {
                     })
                     .collect();
                 eprintln!("  ic: {}", ics.join(", "));
+                WHY.with(|w| w.borrow_mut().clear());
+                let _ = joins(s);
+                let why: Vec<String> =
+                    WHY.with(|w| w.borrow().iter().map(|(p, r)| format!("{p}:{r}")).collect());
+                eprintln!("  why: {}", why.join(" "));
                 eprintln!("  joins: {:?}", joined(line));
                 eprintln!("  main after sub: {}", main_after_sub(s, first_word(s)));
             });

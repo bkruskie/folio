@@ -165,6 +165,23 @@ impl Lexicon {
         b
     }
 
+    /// Like [`Self::bits_lower`], without the parts of speech of all-capital forms ("LED", "IT"):
+    /// for a word written in lower case.
+    pub fn bits_lower_word(&self, lw: &str) -> u16 {
+        let mut b = self.exact(lw).map(|e| e.bits).unwrap_or(0);
+        if let Some(v) = self.lower.get(lw) {
+            for &i in v {
+                let (form, e) = &self.forms[i as usize];
+                let acronym = form.chars().count() > 1
+                    && form.chars().filter(|c| c.is_alphabetic()).all(char::is_uppercase);
+                if !acronym {
+                    b |= e.bits;
+                }
+            }
+        }
+        b
+    }
+
     /// A capitalised form for a word typed in lower case ("bolivia" → "Bolivia").
     pub fn capitalised(&self, lw: &str) -> Option<&str> {
         self.lower

@@ -655,3 +655,118 @@ two points, at the same precision: most remaining misses are still tagger misrea
 a noun) and lower-case names injected at a join. Confident false flags stay at 0.28 per 1,000
 words on the test split (ceiling 1.0). Real student writing remains the missing test.
 
+## 17. Tagger disambiguation and run-ons at names, linking words and openers (2026-12-03, sixth slice)
+
+§16 left run-ons as the weakest category (test recall 26%, precision 60%) and said most misses were
+words the tagger misreads at the join and names at the join. As before, everything below was found
+and tuned on the `tune` split, on all 14,318 sentences of the tune documents and on sentences written
+for probing; `test` and the ESL test set were read only as totals and branch counts.
+
+- **No statistical tagger, and why.** A small averaged-perceptron or HMM tagger needs gold
+  part-of-speech text under a licence Folio can ship and rebuild from. None of adequate size was
+  found: the Penn Treebank is LDC-restricted, the Brown corpus is distributed for non-commercial
+  use, UD English EWT is CC BY-SA 4.0 and UD English GUM is CC BY-NC-SA 4.0 (checked on its UD page).
+  Training on the tagger's own output would only copy its rules. So the tagger stays a deterministic
+  rule-and-lexicon tagger with no new data files, and gets richer context rules instead.
+- **Finding the causes.** `fused_join` and `comma_join` now return a reason when they decline; in
+  unit tests the reasons (and where the main clause starts) are printed by the `debug` test
+  (`FOLIO_CLAUSE_DEBUG`, "why: <position>:<reason>"). Grouping the tune misses by reason showed four
+  kinds: the main clause of the first sentence was never found, the word before the join was read as
+  a verb, the second sentence opened with a phrase or a linking word the parser did not expect, and
+  names at the join.
+- **Tagger rules** (`tagger.rs`). Inside a sentence a capitalised word that can be a noun is a name,
+  not a verb ("the Iroquois League", "the Freedman's Aid Society"); a lower-case base form after a
+  name inside a noun phrase continues it ("the Nixon camp", "changed American culture"); a base form
+  before an adverb and a past or -s verb is a noun ("the cotton gin also helped"); a base form that is
+  also its own past ("spread", "cut") is not swallowed into a compound; "the 10 percent level" (a
+  number after a determiner); "not" after a conjunction or comma negates a phrase ("but not proof");
+  "to" before a word that cannot be a verb is a preposition ("similar to nominal scale data"); "that"
+  after "to" or a preposition before a noun is a determiner ("at that point", "to that effect"; not
+  "in that students learn"); "so" before many/much/few, an adjective or an adverb after a word is an
+  adverb ("of so many immigrants"; not ", so many students failed"); after "and" following a plural, a
+  word that is a plural or an -s verb is a plural ("goods and services the…"), and before an object
+  pronoun a verb ("and sells them"); an adjective before a noun and a verb ("independent groups
+  consist"); an adjective after "is not" ("not present"); "I" after a capitalised name is a numeral
+  ("World War I", "a Type I error"); name particles between capitalised words ("Marquis de
+  Lafayette"); a lower-case word the word list knows only with a capital is a name ("freedom george
+  Washington", four letters or more). Lexicon bits: a lower-case word no longer takes an acronym's
+  parts of speech ("this led to", not "LED"); "-ing" nouns whose stem is no verb are not -ing forms
+  ("king", "thing"); irregular pasts that are never participles lose the participle reading ("went",
+  "came"), and irregular participles that equal the base gain it ("was run by").
+- **Parser.** A linking adverb with its comma right after a word that can end a clause starts the
+  second sentence ("…the Russian KGB however, she had…"), also before an opening phrase or a
+  subordinate clause ("…populations therefore, if you…, you…"). The second sentence may open with a
+  short dated phrase anywhere ("in late April 1919,"), a preposition, determiner and noun ("in the
+  process,", "at that point,"), "between 1500 and 1650,", a time phrase ending in later/earlier/ago
+  ("a year later,"), an -ing phrase before a pronoun subject, or an adverb in -ly with its comma. After
+  a noun, a clause with nothing missing is a new sentence also when it is a passive ending the clause
+  or followed by a phrase ("…the three women were arrested", not "the book the students were given"),
+  "be" with a phrase ("…were on high alert"), an infinitive with nothing missing, a particle and its
+  object ("took up their cause"). A capitalised name (or one written in lower case) after a lower-case
+  noun or a predicative adjective can open the second sentence ("…a pitched battle Georgians over the
+  border were…"), never after "the" and a number ("the 1778 Treaty"). Quantity words before a past
+  verb ("…during the war many continued…"); "other" before a plural. Fused instructions ("…at the 10
+  percent level assume that…") only with noun and prepositional phrases or "to + verb" between, never
+  after have/let/make/help/see…, a verb taking a clause, or right after the instruction's own verb
+  ("Let the students choose", "Use this lesson to have students analyze" — nine clean-text flags of
+  the old engine on "Use this…" sentences are gone). Main clauses found where they were missed: after
+  "As a result," and other subordinators used as prepositions before a comma, when a base verb after a
+  plural closes a subordinate clause ("Once students find…,"), after "but/yet/so" (or "and" with a
+  pronoun) when nothing before was a main clause, a subject with "…, meanwhile, …" before its verb, a
+  subject with "to" and a noun phrase ("Signals to that effect were…"), "so many…", "the civil rights
+  movement had…", "the owner" (not a comparative), and a past verb followed by a new subject and its
+  verb ("…marched to the city hall the leaders were arrested"). Comma splices: a relative clause or a
+  verbless phrase after a conjunction belongs to the piece before it; "I'm proud to say," is
+  reported speech; "as … as possible," compares; a short noun phrase between two commas makes the
+  next piece a list item; "The same day the bill was signed," and "Now that…" open subordinate
+  clauses; "as a courier for…" before a comma is a phrase, not an open clause; an appositive with a
+  participle after an opening phrase is not a clause ("…, an organizational method called…").
+- **Tests.** `clause::tests::run_ons_at_linking_words_openers_and_names` (18 sentences written for it,
+  one per new path) and `new_paths_leave_correct_sentences_alone` (31 must-not-flag sentences for the
+  same paths, including the false flags met while tuning); `tagger::tests::ambiguous_words_in_context`
+  (19 words, including readings that must not change). `tests/fixes.rs`: 3,211 grammar and
+  punctuation findings, 3,598 fixes applied, 0 problems.
+
+## 18. Measured (2026-12-03, `grammar_eval`, debug build)
+
+Before = the build at the start of this slice (§16). Recall / precision; clean-text flags per
+1,000 words ("sure" = shown as problems), with counts.
+
+| set / category | before | after |
+|---|---|---|
+| test, run-on | 26% / 60% | **31%** (24–38) **/ 64%** |
+| test, comma splice | 46% / 78% | **49% / 76%** |
+| test, fragment | 93% / 97% | 93% / 97% |
+| test, all categories (3,122 errors) | 75% / 90% | **76% / 90%** |
+| test, clean text, all flags | 3.33 (117) | **3.22 (113)** |
+| test, clean text, sure | 0.28 (10) | 0.28 (10) |
+| test, clean flags from sentence-shape rules (comma, run-on, fragment) | 5, 10, 9 | **4, 6**, 10 |
+| tune, run-on / comma splice | 32% / 63%, 43% / 71% | **48% / 75%, 54% / 77%** |
+| tune, all categories (3,153 errors) | 77% / 92% | **79% / 92%** |
+| tune, clean text, all / sure | 1.80 (62) / 0.17 (6) | 1.80 (62) / 0.17 (6) |
+| all 14,318 tune sentences, flags (comma, run-on, fragment) | 54, 100, 22 | **49, 86**, 23 |
+| … of which sure (comma, run-on) | 12, 8 | **8, 7** |
+| ESL test, tips on (852) | 71% / 93% | 71% / 92% |
+| ESL tune, tips on (924) | 75% / 91% | 75% / 92% |
+
+Other categories moved by at most one point (test: agreement precision 89 → 90, affect/effect
+precision 95 → 97, preposition precision 89 → 88, missing articles precision 75 → 73; ESL test
+missing articles precision 74 → 73). The test split's extra clean fragment flag is one more
+"no main verb" (by branch count: 9 verbless and 1 subordinate clause, from 8 and 1); its sentence was
+not read. Hand-written corpora unchanged (development comma splices 90%, run-ons 50%; held-out
+comma splices 80%, run-ons 67%); on the development corpus Folio now also finds the second join of
+"The committee met in May it reviewed the evidence it then published…", which the label does not
+mark. Speed: 5,000 clean words 41–56 ms, with 20 slips 72–112 ms (three runs each on a shared machine;
+the build before this slice 49–57 and 83–92 ms in the same runs; budget 300 ms). Golden recall: tune
+comma splices 54, run-ons 48; test comma splices 49, run-ons 31.
+
+**Reading the numbers.** Run-on recall on the test split rose by five points and precision by four,
+and the clean-text run-on flags fell from 10 to 6, with confident false flags unchanged (0.28 per
+1,000 words; ceiling 1.0). The tune split gained far more (32% → 48%): many fixes answer kinds of
+sentence seen there, and the test split is the fairer number. What is still missed: nouns read as
+verbs in the middle of a noun phrase where only meaning decides ("the corresponding random variable
+values the values…", "its author members of Congress respected…"), lower-case names that are also
+common words ("congress agreed", "bacon played"), first sentences whose main clause the parser cannot
+read (appositive subjects, free relatives, gerund subjects), and elliptical clauses ("only 9 percent
+of whites do"). A trained tagger would help the first kind; it needs a permissively licensed gold
+corpus, which remains the open question. Real student writing remains the missing test.

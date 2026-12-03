@@ -369,6 +369,34 @@ fn inflected_bits(lex: &lexicon::Lexicon, lw: &str) -> u16 {
     out
 }
 
+/// An "-ing" word whose stem is a verb ("running", "making", "evening"), not "king" or "thing".
+fn ing_of_verb(lex: &lexicon::Lexicon, lw: &str) -> bool {
+    let Some(x) = lw.strip_suffix("ing") else {
+        return false;
+    };
+    let c: Vec<char> = x.chars().collect();
+    let mut st = vec![x.to_string(), format!("{x}e")];
+    if c.len() >= 2 && c[c.len() - 1] == c[c.len() - 2] {
+        st.push(c[..c.len() - 1].iter().collect());
+    }
+    x.chars().count() >= 2 && st.iter().any(|t| lex.bits_lower(t) & L::VERB != 0)
+}
+
+/// A participle of an irregular verb ("run", "come", "become", "put").
+fn irregular_participle(lw: &str) -> bool {
+    lexicon::IRREGULAR
+        .iter()
+        .any(|(_, _, pp)| pp.split('|').any(|a| a == lw))
+}
+
+/// A past form of an irregular verb that is never its participle ("went", "came", "took";
+/// not "found", "made", "had").
+fn past_only_irregular(lw: &str) -> bool {
+    let alts = |x: &str| x.split('|').any(|a| a == lw);
+    lexicon::IRREGULAR.iter().any(|(_, p, _)| alts(p))
+        && !lexicon::IRREGULAR.iter().any(|(_, _, pp)| alts(pp))
+}
+
 pub fn tag(t: &Text) -> Vec<Tagged> {
     let lex = lexicon::get();
     let n = t.toks.len();
@@ -386,11 +414,66 @@ pub fn tag(t: &Text) -> Vec<Tagged> {
                     });
                     continue;
                 }
+                // "the Marquis de Lafayette", "Ludwig van Beethoven": a name particle between
+                // two capitalised words.
+                if matches!(
+                    t.tok_str(i).as_str(),
+                    "de" | "van"
+                        | "von"
+                        | "da"
+                        | "du"
+                        | "di"
+                        | "del"
+                        | "della"
+                        | "der"
+                        | "den"
+                        | "la"
+                        | "le"
+                        | "ibn"
+                        | "bin"
+                        | "al"
+                ) && i >= 2
+                    && i + 2 < t.toks.len()
+                    && t.toks[i - 2].kind == Tk::Word
+                    && t.toks[i + 2].kind == Tk::Word
+                    && t.tok_str(i - 2).chars().next().is_some_and(char::is_uppercase)
+                    && t.tok_str(i + 2).chars().next().is_some_and(char::is_uppercase)
+                {
+                    out.push(Tagged {
+                        tag: Tag::Proper,
+                        bits: 0,
+                    });
+                    continue;
+                }
+                // "a Type I error", "World War I": "I" right after a capitalised name inside a
+                // sentence is a numeral.
+                if t.tok_str(i) == "I" && !t.sentences.iter().any(|s| s.t0 == i) && i >= 2 {
+                    let j = i - 2;
+                    let pw = t.tok_str(j);
+                    if t.toks[i - 1].kind == Tk::Space
+                        && t.toks[j].kind == Tk::Word
+                        && pw.chars().next().is_some_and(char::is_uppercase)
+                        && !t.sentences.iter().any(|s| s.t0 == j)
+                        && closed(&pw.to_lowercase()).is_none()
+                    {
+                        out.push(Tagged {
+                            tag: Tag::Proper,
+                            bits: 0,
+                        });
+                        continue;
+                    }
+                }
                 if let Some(c) = closed(&lw) {
                     // "that" before a noun is a determiner; otherwise a conjunction.
                     Tagged { tag: c, bits: 0 }
                 } else {
-                    let mut bits = lex.bits_lower(&lw);
+                    // (A word written in lower case does not take the parts of speech of an
+                    // acronym: "this led to" is not "LED".)
+                    let mut bits = if t.tok_str(i) == lw && lex.exact(&lw).is_some() {
+                        lex.bits_lower_word(&lw)
+                    } else {
+                        lex.bits_lower(&lw)
+                    };
                     // A known form the word list gives no part of speech ("concerns",
                     // "activities", "associations"): from its stem.
                     if bits & !(L::US | L::UK | L::RARE) == 0 && lex.lookup(&lw).is_some() {
@@ -413,6 +496,42 @@ pub fn tag(t: &Text) -> Vec<Tagged> {
                         if lex.bits_lower(&stem) & L::VERB != 0 {
                             bits |= L::VERB_S;
                         }
+                    }
+                    // "won their freedom john Quincy Adams…": a name typed in lower case (the word
+                    // list knows it only with a capital).
+                    let surface = t.tok_str(i);
+                    if surface == lw
+                        && lw.chars().count() >= 4
+                        && lex.exact(&lw).is_none()
+                        && lex.capitalised(&lw).is_some()
+                        && bits != 0
+                    {
+                        out.push(Tagged {
+                            tag: Tag::Proper,
+                            bits,
+                        });
+                        continue;
+                    }
+                    // "king", "thing", "morning": an -ing noun whose stem is no verb is not an
+                    // -ing form.
+                    if bits & L::ING != 0 && bits & L::NOMINAL != 0 && !ing_of_verb(lex, &lw) {
+                        bits &= !L::ING;
+                    }
+                    // "was run by", "has come": an irregular participle the word list may not mark.
+                    if bits & L::VERB != 0 && irregular_participle(&lw) {
+                        bits |= L::PART;
+                    }
+                    // "spread", "cut", "set": a base form that is also its own past.
+                    if bits & L::VERB != 0
+                        && lexicon::IRREGULAR
+                            .iter()
+                            .any(|(b, p, _)| *b == lw && p.split('|').any(|a| a == lw))
+                    {
+                        bits |= L::PAST;
+                    }
+                    // "went", "came", "took": a past that is never the participle.
+                    if bits & L::PART != 0 && past_only_irregular(&lw) {
+                        bits &= !L::PART;
                     }
                     Tagged {
                         tag: Tag::Other,
@@ -511,6 +630,7 @@ pub fn tag(t: &Text) -> Vec<Tagged> {
             continue;
         }
         let ctx = Ctx {
+            det_num: back > 2 && out[solid[back - 3]].tag == Tag::Det,
             prev_sg_det: back > 0
                 && matches!(
                     t.tok_lower(solid[back - 1]).as_str(),
@@ -595,12 +715,64 @@ pub fn tag(t: &Text) -> Vec<Tagged> {
             }
         }
     }
+    // "so many immigrants", "so quickly": "so" before a quantity, an adjective or an adverb.
+    for (si, &i) in solid.iter().enumerate() {
+        // (Not after a comma or a conjunction: "…, so many students failed" joins clauses.)
+        let after_word = si > 0
+            && t.toks[solid[si - 1]].kind == Tk::Word
+            && !matches!(out[solid[si - 1]].tag, Tag::Conj | Tag::Sub);
+        if t.toks[i].kind == Tk::Word && t.tok_lower(i) == "so" && after_word {
+            if let Some(&j) = solid.get(si + 1) {
+                if matches!(t.tok_lower(j).as_str(), "many" | "much" | "few" | "little")
+                    || (t.toks[j].kind == Tk::Word && matches!(out[j].tag, Tag::Adj | Tag::Adv))
+                {
+                    out[i].tag = Tag::Adv;
+                }
+            }
+        }
+    }
     // "that": a determiner before a noun ("that effect"), else a conjunction or relative.
     for (si, &i) in solid.iter().enumerate() {
         if t.toks[i].kind == Tk::Word && t.tok_lower(i) == "that" {
             if let Some(&j) = solid.get(si + 1) {
                 if matches!(out[j].tag, Tag::Noun | Tag::Adj) && out[j].bits & L::VERBAL == 0 {
                     out[i].tag = Tag::Det;
+                }
+                // "at that point", "for that reason", "in that case": after a preposition, before
+                // a singular noun that no verb follows.
+                let pw = if si > 0 {
+                    t.tok_lower(solid[si - 1])
+                } else {
+                    String::new()
+                };
+                let after_prep = si > 0
+                    && matches!(out[solid[si - 1]].tag, Tag::Prep | Tag::To)
+                    && !matches!(
+                        pw.as_str(),
+                        "except" | "but" | "save" | "given" | "than" | "like" | "so" | "now" | "provided"
+                    );
+                let next_verb = solid.get(si + 2).is_some_and(|&k| {
+                    matches!(
+                        out[k].tag,
+                        Tag::Verb
+                            | Tag::VerbS
+                            | Tag::Past
+                            | Tag::Modal
+                            | Tag::Be
+                            | Tag::Have
+                            | Tag::Do
+                            | Tag::Neg
+                    )
+                });
+                if after_prep
+                    && t.toks[j].kind == Tk::Word
+                    && out[j].bits & L::NOUN != 0
+                    && matches!(out[j].tag, Tag::Noun | Tag::Verb | Tag::Adj)
+                    // ("in that students learn…": "in that" can mean "because".)
+                    && (!next_verb || pw != "in")
+                {
+                    out[i].tag = Tag::Det;
+                    out[j].tag = Tag::Noun;
                 }
             }
         }
@@ -609,6 +781,8 @@ pub fn tag(t: &Text) -> Vec<Tagged> {
 }
 
 struct Ctx {
+    /// A determiner before a number before the previous word ("the 10 percent level").
+    det_num: bool,
     /// The previous word is a singular determiner ("this helps": a verb, not a plural noun).
     prev_sg_det: bool,
     /// The previous word is a noun that can take a plural verb ("the data show").
@@ -624,6 +798,13 @@ struct Ctx {
 
 fn choose(word: &str, lw: &str, bits: u16, c: &Ctx) -> Tag {
     let (prev, prev2, next, next2, sentence_start) = (c.prev, c.prev2, c.next, c.next2, c.sentence_start);
+    // ("similar to nominal scale data": "to" before a word that cannot be a verb is a
+    // preposition.)
+    let prev = if prev == Tag::To && bits & L::VERB == 0 && bits != 0 {
+        Tag::Prep
+    } else {
+        prev
+    };
     let cap = word.chars().next().is_some_and(char::is_uppercase);
     if bits == 0 {
         // Unknown to the lexicon.
@@ -655,9 +836,25 @@ fn choose(word: &str, lw: &str, bits: u16, c: &Ctx) -> Tag {
     if cap && !sentence_start && bits & (L::NOMINAL | L::VERBAL | L::ADJ | L::ADV) == 0 {
         return Tag::Proper;
     }
+    // "the Iroquois League", "the Freedman's Aid Society": inside a sentence, a capitalised word
+    // that can be a noun is a name, not a verb (not after ":" or "I").
+    if cap
+        && !sentence_start
+        && bits & L::NOMINAL != 0
+        && bits & L::VERBAL != 0
+        && !matches!(
+            prev,
+            Tag::Punct(':' | '"' | '\u{201C}') | Tag::Subj | Tag::Modal | Tag::To
+        )
+    {
+        return Tag::Proper;
+    }
     let has = |b: u16| bits & b != 0;
     let nominal_ctx = matches!(prev, Tag::Det | Tag::Poss | Tag::Adj | Tag::Num | Tag::Prep);
-    let verbal_ctx = matches!(prev, Tag::Subj | Tag::Modal | Tag::To | Tag::Do | Tag::Neg)
+    // ("but not proof", "and not evidence": "not" after a conjunction or a comma negates a
+    // phrase, not a verb.)
+    let neg_phrase = prev == Tag::Neg && matches!(prev2, Tag::Conj | Tag::Punct(','));
+    let verbal_ctx = (matches!(prev, Tag::Subj | Tag::Modal | Tag::To | Tag::Do | Tag::Neg) && !neg_phrase)
         || (prev == Tag::Adv && matches!(prev2, Tag::Subj | Tag::Modal | Tag::To | Tag::Do | Tag::Neg));
     let next_verbish = next.is_some_and(|(t, b)| {
         matches!(t, Tag::Be | Tag::Have | Tag::Modal | Tag::Do)
@@ -683,7 +880,7 @@ fn choose(word: &str, lw: &str, bits: u16, c: &Ctx) -> Tag {
     // After "is", "was": an adjective reading wins ("it was clear that…", "the rate was high").
     if has(L::ADJ)
         && !has(L::PAST | L::PART | L::ING)
-        && (prev == Tag::Be || (prev == Tag::Adv && prev2 == Tag::Be))
+        && (prev == Tag::Be || (matches!(prev, Tag::Adv | Tag::Neg) && prev2 == Tag::Be))
     {
         return Tag::Adj;
     }
@@ -740,6 +937,7 @@ fn choose(word: &str, lw: &str, bits: u16, c: &Ctx) -> Tag {
             return Tag::Part;
         }
         if matches!(prev, Tag::Det | Tag::Poss | Tag::Adv)
+            && has(L::PART)
             && !(subject_adv && has(L::PAST))
             && next.is_some_and(|(t, b)| t == Tag::Other && b & L::NOMINAL != 0)
         {
@@ -803,12 +1001,39 @@ fn choose(word: &str, lw: &str, bits: u16, c: &Ctx) -> Tag {
             if next_verbish || (c.next_of && matches!(prev2, Tag::Det | Tag::Poss | Tag::Adj)) {
                 return noun_tag;
             }
+            // "the Nixon camp", "changed American culture": a lower-case base form after a
+            // name inside a noun phrase continues it.
+            if verb_tag == Tag::Verb
+                && prev == Tag::Proper
+                && !cap
+                && matches!(
+                    prev2,
+                    Tag::Det | Tag::Poss | Tag::Adj | Tag::Prep | Tag::Past | Tag::Verb | Tag::VerbS
+                )
+                && !next.is_some_and(|(t, _)| matches!(t, Tag::Pron | Tag::To | Tag::Neg))
+            {
+                return noun_tag;
+            }
+            // "the cotton gin also helped…": a base form before an adverb and a past or -s verb
+            // is not a verb itself.
+            if verb_tag == Tag::Verb
+                && prev == Tag::Noun
+                && next.is_some_and(|(t, _)| t == Tag::Adv)
+                && next2.is_some_and(|(t, b)| {
+                    t == Tag::Other && b & (L::PAST | L::VERB_S) != 0 && b & L::NOMINAL == 0
+                })
+            {
+                return noun_tag;
+            }
             // "the consumer price index": a base form cannot be the verb of a singular noun
             // after a determiner, so it continues the compound.
             if verb_tag == Tag::Verb
                 && prev == Tag::Noun
                 && !c.prev_mass
-                && matches!(prev2, Tag::Det | Tag::Poss | Tag::Adj | Tag::Noun)
+                // ("the fire spread across…": a base form that is also its own past is a verb.)
+                && !has(L::PAST)
+                && (matches!(prev2, Tag::Det | Tag::Poss | Tag::Adj | Tag::Noun)
+                    || (prev2 == Tag::Num && c.det_num))
                 && !next.is_some_and(|(t, _)| {
                     matches!(
                         t,
@@ -833,7 +1058,19 @@ fn choose(word: &str, lw: &str, bits: u16, c: &Ctx) -> Tag {
             if next_verbish || next.is_some_and(|(t, _)| matches!(t, Tag::Prep | Tag::Punct(_))) {
                 return noun_tag;
             }
-            if matches!(prev, Tag::Conj | Tag::Sub) && next_nominal {
+            // "consumer goods and services the CPI…": after a plural and "and", a plural.
+            if prev == Tag::Conj
+                && prev2 == Tag::Plural
+                && verb_tag == Tag::VerbS
+                && has(L::PLURAL)
+                && !next.is_some_and(|(t, _)| matches!(t, Tag::Pron | Tag::Subj | Tag::Poss | Tag::To))
+            {
+                return noun_tag;
+            }
+            // ("…and sells them": no noun takes an object pronoun.)
+            if matches!(prev, Tag::Conj | Tag::Sub)
+                && (next_nominal || next.is_some_and(|(t, _)| t == Tag::Pron))
+            {
                 return verb_tag;
             }
             return noun_tag;
@@ -845,6 +1082,14 @@ fn choose(word: &str, lw: &str, bits: u16, c: &Ctx) -> Tag {
     }
     if can_noun {
         if has(L::ADJ) && (next_nominal || matches!(prev, Tag::Be | Tag::Adv)) {
+            return Tag::Adj;
+        }
+        // "independent groups consist of…": an adjective before a noun and a verb.
+        if has(L::ADJ)
+            && !cap
+            && next.is_some_and(|(t, b)| t == Tag::Other && b & L::NOMINAL != 0)
+            && next2.is_some_and(|(t, b)| t == Tag::Other && b & L::VERBAL != 0 && b & L::NOMINAL == 0)
+        {
             return Tag::Adj;
         }
         return noun_tag;
@@ -903,5 +1148,69 @@ mod tests {
         let g = tags("The study shows a decline.");
         assert_eq!(g[1].1, Tag::Noun);
         assert_eq!(g[2].1, Tag::VerbS);
+    }
+
+    /// Noun and verb readings decided by context (ADR-0050 §17).
+    #[test]
+    fn ambiguous_words_in_context() {
+        let tag_of = |s: &str, w: &str| {
+            tags(s)
+                .into_iter()
+                .find(|(x, _)| x == w)
+                .map_or(Tag::Other, |(_, t)| t)
+        };
+        assert_eq!(
+            tag_of("Signals came from inside the Nixon camp.", "camp"),
+            Tag::Noun
+        );
+        assert_eq!(
+            tag_of("The cotton gin also helped the planters.", "gin"),
+            Tag::Noun
+        );
+        assert_eq!(tag_of("This led to a debate.", "led"), Tag::Past);
+        assert_eq!(tag_of("In the north many went home.", "went"), Tag::Past);
+        assert_eq!(tag_of("A Type I error is serious.", "I"), Tag::Proper);
+        assert_eq!(tag_of("We stopped at that point in the study.", "that"), Tag::Det);
+        assert_eq!(tag_of("Signals to that effect were sent.", "that"), Tag::Det);
+        assert_eq!(tag_of("The king was crowned in May.", "king"), Tag::Noun);
+        assert_eq!(
+            tag_of(
+                "It covers consumer goods and services the agency tracks.",
+                "services"
+            ),
+            Tag::Plural
+        );
+        assert_eq!(
+            tag_of("The independent groups consist of two samples.", "independent"),
+            Tag::Adj
+        );
+        assert_eq!(tag_of("It is not present in the sample.", "present"), Tag::Adj);
+        assert_eq!(tag_of("The college was run by ministers.", "run"), Tag::Part);
+        assert_eq!(
+            tag_of("The influx of so many immigrants changed the city.", "so"),
+            Tag::Adv
+        );
+        assert_eq!(
+            tag_of("It was grounds for suspicion but not proof of guilt.", "proof"),
+            Tag::Noun
+        );
+        assert_eq!(
+            tag_of(
+                "They fought with the Iroquois League against the British.",
+                "League"
+            ),
+            Tag::Proper
+        );
+        // unchanged: real verbs
+        assert_eq!(tag_of("The students never study on Sundays.", "study"), Tag::Verb);
+        assert_eq!(
+            tag_of("The test was hard, so many students failed.", "so"),
+            Tag::Conj
+        );
+        assert_eq!(
+            tag_of("In that students learn by doing, the method works.", "that"),
+            Tag::Sub
+        );
+        assert_eq!(tag_of("He buys goods and sells them.", "sells"), Tag::VerbS);
     }
 }
