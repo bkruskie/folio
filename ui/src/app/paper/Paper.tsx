@@ -570,8 +570,8 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
         data-tip={issues ? `Writing check: ${issues} to look at` : "Writing check"} aria-pressed={panel === "writing"}
         onClick={() => setPanel(panel === "writing" ? null : "writing")}><SpellCheck size={14} aria-hidden="true" focusable="false" /></button> : null}
       <span role="status" aria-live="polite" data-save={state.kind}>{saveLabel(state)}</span>
-      {state.kind === "failed" && state.conflict ? <button className="fo-link" onClick={() => void reload()}>Open the saved version</button> : null}
-      {state.kind === "failed" && !state.conflict ? <button className="fo-link" onClick={() => void saver.flush()}>Try again</button> : null}
+      {state.kind === "failed" && state.conflict ? <button className="fo-secondary" onClick={() => void reload()}>Open the saved version</button> : null}
+      {state.kind === "failed" && !state.conflict ? <button className="fo-secondary" onClick={() => void saver.flush()}>Try again</button> : null}
     </div>
   ) : (
     <div className="fo-paper-status">

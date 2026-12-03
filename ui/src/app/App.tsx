@@ -55,7 +55,7 @@ import {
   Accessibility, ArrowLeft, Bot, BookA, BookOpenCheck, BookOpenText, ChartColumn, ClipboardList, Command as CommandIcon, Contrast, FileText,
   FileUp, FolderOpen, FolderPlus, HardDrive, Highlighter, Image as ImageIcon, Keyboard, ListChecks, Maximize2, Network, NotebookPen,
   OctagonAlert, PanelLeft, PanelRight, PenLine, Quote, ScanSearch, ShieldAlert, ShieldCheck, Sparkles, SunMoon, TextQuote, CircleCheck, Info, Users,
-  type LucideIcon, Stamp, Library, FileOutput, ListTree, Columns2, ZoomIn, BookOpen, ScrollText, Globe, Workflow, Share2, GanttChart, FileClock, BotMessageSquare, Languages, KeySquare,
+  type LucideIcon, Stamp, Library, FileOutput, ListTree, Columns2, ZoomIn, BookOpen, ScrollText, X, Globe, Workflow, Share2, GanttChart, FileClock, BotMessageSquare, Languages, KeySquare,
 } from "lucide-react";
 import { Announcer, Badge, EmptyState, IconButton, PanelHeader, announce, useRovingFocus } from "../components/guide.tsx";
 import { CommandPalette, ShortcutSheet, useGlobalShortcuts } from "./CommandPalette.tsx";
@@ -539,8 +539,8 @@ export function App({ projects, sources, research, provenance, capture, packages
       <FollowPageWhenStacked />
       {fullScreen ? <div className="fo-fullscreen-zone" aria-hidden="true" /> : null}
       {head}
-      {problem ? <div className="fo-banner" role="alert"><OctagonAlert size={16} aria-hidden="true" /><span>{problem}</span> <button className="fo-link" onClick={() => setProblem(null)}>Dismiss</button></div> : null}
-      {notice ? <div className="fo-banner fo-banner--ok" role="status"><CircleCheck size={16} aria-hidden="true" /><span>{notice}</span> <button className="fo-link" onClick={() => setNotice(null)}>Dismiss</button></div> : null}
+      {problem ? <div className="fo-banner" role="alert"><OctagonAlert size={16} aria-hidden="true" /><span>{problem}</span> <IconButton icon={X} label="Dismiss" onClick={() => setProblem(null)} /></div> : null}
+      {notice ? <div className="fo-banner fo-banner--ok" role="status"><CircleCheck size={16} aria-hidden="true" /><span>{notice}</span> <IconButton icon={X} label="Dismiss" onClick={() => setNotice(null)} /></div> : null}
       {comparing && vision && research?.confirmOcr && openId ? <OcrCompare e={comparing} onClose={() => setComparing(null)}
         picture={() => { const a = assets.find((x) => x.id === comparing.asset_id); return a?.media_type.startsWith("image/") ? vision.image(a.id) : vision.pageImage(comparing.asset_id ?? "", comparing.locator?.page ?? 1); }}
         {...(vision.ocrCrop ? { crop: () => vision.ocrCrop!(comparing.id) } : {})}

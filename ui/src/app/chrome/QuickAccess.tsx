@@ -62,7 +62,7 @@ export function QuickAccess({ commands }: { commands: Command[] }) {
         );
       })}
       <RibbonMenu onUsed={() => {}} item={{ menu: "qat", label: RS.qat.customise, short: "", icon: ChevronDown, entries: () => [
-        ...COMMON.map((id) => byId.get(id)).filter((c): c is Command => !!c).map((c) => ({ label: c.label, icon: q.ids.includes(c.id) ? Check : undefined, run: () => toggleQat(c.id, c.label) })),
+        ...COMMON.map((id) => byId.get(id)).filter((c): c is Command => !!c).map((c) => ({ label: c.label, icon: q.ids.includes(c.id) ? Check : undefined, shortcut: c.shortcut, run: () => toggleQat(c.id, c.label) })),
         { sep: true, label: "", run: () => {} },
         { label: RS.qat.hide, run: () => setQatShown(false) },
       ] }} />

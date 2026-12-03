@@ -10,10 +10,28 @@ import { RS } from "./ribbonStrings.ts";
 const clampZoom = (z: number) => Math.min(2, Math.max(0.5, Math.round(z * 100) / 100));
 const Z = RS.zoom;
 
-/** Set the open paper's zoom (from anywhere: the status bar, Ctrl+scroll). */
+// Auto (the default): 100% when the page fits the canvas, else as wide as fits, never above 100%;
+// any zoom the student chooses switches to manual. Remembered per user.
+const ZOOM_KEY = "folio.zoom.v1";
+let auto = (() => { try { return JSON.parse(globalThis.localStorage?.getItem(ZOOM_KEY) ?? "{}").auto !== false; } catch { return true; } })();
+const autoListeners = new Set<() => void>();
+export const zoomIsAuto = () => auto;
+export function setZoomAuto(on: boolean): void {
+  if (auto === on) return;
+  auto = on;
+  try { globalThis.localStorage?.setItem(ZOOM_KEY, JSON.stringify({ auto: on })); } catch { /* a convenience */ }
+  for (const l of autoListeners) l();
+}
+/** Set the open paper's zoom (from anywhere: the status bar, Ctrl+scroll); a chosen zoom is manual. */
 export function setPaperZoom(z: number): void {
   const p = paperSnapshot();
+  setZoomAuto(false);
   if (p) p.onView({ ...p.view, zoom: clampZoom(z) });
+}
+/** The zoom Auto would use now (null while the page cannot be measured). */
+function autoZoom(): number | null {
+  const z = fitZoom("width");
+  return z == null ? null : clampZoom(Math.min(1, z));
 }
 
 let opener: (() => void) | null = null;
@@ -34,6 +52,33 @@ export function fitZoom(kind: "width" | "page"): number | null {
 export function ZoomControl() {
   const paper = usePaperChrome();
   const [menu, setMenu] = useState(false);
+  const [isAuto, setIsAuto] = useState(auto);
+  useEffect(() => { const l = () => setIsAuto(auto); autoListeners.add(l); return () => { autoListeners.delete(l); }; }, []);
+  // Auto: fit again whenever the canvas changes size (window, panels, outline).
+  const setBy = useRef<number | null>(null);
+  const editor = paper?.editor ?? null;
+  useEffect(() => {
+    if (!isAuto || !editor) return;
+    const scroller = (editor.view.dom as HTMLElement).closest<HTMLElement>(".fo-sheet")?.parentElement;
+    if (!scroller || typeof ResizeObserver === "undefined") return;
+    const fit = () => {
+      const p = paperSnapshot();
+      const z = autoZoom();
+      if (!p || z == null || Math.abs(z - p.view.zoom) < 0.01) return;
+      setBy.current = z;
+      p.onView({ ...p.view, zoom: z });
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(scroller);
+    return () => ro.disconnect();
+  }, [isAuto, editor]);
+  // A zoom changed by something else (Ctrl+= in the page, View › 100%) is the student's: manual.
+  const zoomNow = paper?.view.zoom;
+  useEffect(() => {
+    if (!isAuto || zoomNow == null || setBy.current == null) return;
+    if (Math.abs(zoomNow - setBy.current) > 0.005) setZoomAuto(false);
+  }, [zoomNow, isAuto]);
   const root = useRef<HTMLSpanElement>(null);
   // Ctrl+scroll over the page zooms it.
   useEffect(() => {
@@ -80,9 +125,10 @@ export function ZoomControl() {
       <button type="button" className="fo-iconbtn" aria-label={Z.in} data-tip={`${Z.in} (${keyLabel("Mod+=")})`} disabled={pct >= 200} onClick={() => setPaperZoom(paper.view.zoom + 0.1)}>
         <Plus size={13} aria-hidden="true" focusable="false" />
       </button>
-      <button type="button" className="fo-zoom-pct" aria-haspopup="true" aria-expanded={menu} aria-label={Z.choose(pct)} onClick={() => setMenu(!menu)}>{pct}%</button>
+      <button type="button" className="fo-zoom-pct" aria-haspopup="true" aria-expanded={menu} aria-label={isAuto ? Z.chooseAuto(pct) : Z.choose(pct)} onClick={() => setMenu(!menu)}>{isAuto ? `${Z.auto} · ${pct}%` : `${pct}%`}</button>
       {menu ? (
         <span className="fo-zoom-menu" role="group" aria-label={Z.label}>
+          <button type="button" aria-current={isAuto ? "true" : undefined} onClick={() => { setZoomAuto(true); setMenu(false); }}>{Z.autoLong}</button>
           {[50, 75, 100, 125, 150, 200].map((z) => (
             <button key={z} type="button" aria-current={z === pct ? "true" : undefined} onClick={() => choose(z / 100)}>{z}%</button>
           ))}

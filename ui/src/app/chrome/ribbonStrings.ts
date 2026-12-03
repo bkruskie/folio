@@ -198,6 +198,7 @@ export const RS = {
 
   zoom: {
     label: "Zoom", in: "Zoom in", out: "Zoom out", choose: (pct: number) => `Zoom ${pct}%: choose a size`,
+    chooseAuto: (pct: number) => `Zoom ${pct}% (Auto: fits the window): choose a size`, auto: "Auto", autoLong: "Auto (fit the window, up to 100%)",
     fitWidth: "Fit the width", wholePage: "Whole page",
   },
   savedLocal: "Saved on this computer",

@@ -4,6 +4,7 @@
 // history as a writing-check change), ignores it once, or turns its rule off for this paper.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { InfoTip } from "../chrome/InfoTip.tsx";
+import { Eye, EyeOff, Settings2 } from "lucide-react";
 import type { Editor } from "@tiptap/react";
 import type { WritingCategory } from "../../contracts/WritingCategory";
 import type { WritingDialect } from "../../contracts/WritingDialect";
@@ -160,9 +161,11 @@ export function WritingPanel({ editor, api, check, projectId, documentId, segmen
       <div className="fo-wc-head">
         <div className="fo-label">Writing check</div>
         <span className="fo-grow" />
-        <button className="fo-link" aria-pressed={check.hidden} onClick={() => check.setHidden(!check.hidden)}>
-          {check.hidden ? "Show underlines" : "Hide underlines"}</button>
-        <button className="fo-link" aria-expanded={settingsOpen} onClick={() => setSettingsOpen((o) => !o)}>Settings</button>
+        <button className="fo-quiet" aria-pressed={check.hidden} data-tip={check.hidden ? "Show the underlines in the paper" : "Hide the underlines in the paper"}
+          onClick={() => check.setHidden(!check.hidden)}>
+          {check.hidden ? <Eye size={14} aria-hidden="true" /> : <EyeOff size={14} aria-hidden="true" />}{check.hidden ? "Show underlines" : "Hide underlines"}</button>
+        <button className="fo-quiet" aria-expanded={settingsOpen} data-tip="Writing check settings: rules, dictionary, language" onClick={() => setSettingsOpen((o) => !o)}>
+          <Settings2 size={14} aria-hidden="true" />Settings</button>
       </div>
       <p className="fo-muted fo-wc-note" role="status" aria-live="polite">
         {check.status === "failed" ? `Could not check: ${check.error ?? "unknown reason"}`

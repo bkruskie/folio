@@ -138,7 +138,7 @@ try {
   await page.keyboard.press("Escape");
   // Zoom from the status bar, and the ruler follows.
   for (const z of ["150%", "75%", "100%"]) {
-    await page.getByRole("button", { name: /^Zoom \d+%: choose a size/ }).click();
+    await page.getByRole("button", { name: /^Zoom \d+%/ }).click();
     await page.locator(".fo-zoom-menu").getByRole("button", { name: z, exact: true }).click();
     await rulerOnPage(`1440, ${z}`);
   }
@@ -190,6 +190,17 @@ try {
   for (const w of [1280, 1100, 900]) {
     await page.setViewportSize({ width: w, height: 800 });
     await rulerOnPage(`${w} px wide`);
+  }
+  // Auto zoom (the default): the page always fits the window's width.
+  await page.getByRole("button", { name: /^Zoom \d+%/ }).click();
+  await page.locator(".fo-zoom-menu").getByRole("button", { name: /^Auto/ }).click();
+  for (const w of [700, 500]) {
+    await page.setViewportSize({ width: w, height: 800 });
+    await sleep(400);
+    const side = await page.evaluate(() => { const s = document.querySelector(".fo-paper-scroll"); return s ? s.scrollWidth - s.clientWidth : 0; });
+    if (side > 1) problems.push(`Auto zoom at ${w} px: the page needs ${side}px of sideways scrolling`);
+    else console.log(`ok auto zoom fits the page at ${w} px`);
+    await rulerOnPage(`Auto zoom at ${w} px`);
   }
   // The ribbon shrinks step by step as the window narrows, on every tab.
   for (const w of [1920, 1440, 1280, 1100, 900, 700, 500]) {

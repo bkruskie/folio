@@ -254,7 +254,7 @@ export function paperMenus(p: PaperChrome | null): Record<string, RibbonItem> {
       { label: "More columns…", icon: Ruler, run: () => p?.act.dialog("page") },
     ]),
     breaks: menu("breaks", P.breaks, SeparatorHorizontal, () => [
-      { label: P.pageBreak, icon: FileX, run: () => { if (ed) insertBlockAtCaret(ed, "pageBreak", {}); } },
+      { label: P.pageBreak, icon: FileX, shortcut: "Mod+Enter", run: () => { if (ed) insertBlockAtCaret(ed, "pageBreak", {}); } },
       { sep: true, label: "", run: () => {} },
       { label: P.sectionNext, icon: FilePlus, run: () => { if (ed) insertBlockAtCaret(ed, "sectionBreak", { kind: "nextPage", setup: null }); } },
       { label: P.sectionCont, icon: Rows2, run: () => { if (ed) insertBlockAtCaret(ed, "sectionBreak", { kind: "continuous", setup: null }); } },

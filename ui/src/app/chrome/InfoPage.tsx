@@ -69,9 +69,9 @@ export function InfoPage({ project, counts, record, documents, provenance, go, n
             <BookOpenCheck size={22} aria-hidden="true" focusable="false" />
             <div><h4>{I.checkTitle}</h4><p className="fo-muted">{I.checkLine}</p>
               <div className="fo-info-links">
-                {go.citations ? <button type="button" className="fo-link" onClick={go.citations}><BookOpenCheck size={13} aria-hidden="true" />{I.citations}</button> : null}
-                {go.writing ? <button type="button" className="fo-link" onClick={go.writing}><SpellCheck size={13} aria-hidden="true" />{I.writing}</button> : null}
-                {go.originality ? <button type="button" className="fo-link" onClick={go.originality}><ScanSearch size={13} aria-hidden="true" />{I.originality}</button> : null}
+                {go.citations ? <button type="button" className="fo-secondary" onClick={go.citations}><BookOpenCheck size={13} aria-hidden="true" />{I.citations}</button> : null}
+                {go.writing ? <button type="button" className="fo-secondary" onClick={go.writing}><SpellCheck size={13} aria-hidden="true" />{I.writing}</button> : null}
+                {go.originality ? <button type="button" className="fo-secondary" onClick={go.originality}><ScanSearch size={13} aria-hidden="true" />{I.originality}</button> : null}
               </div></div>
           </section>
           {card(History, I.versionsTitle, versions ? I.versionsLine(versions.n, when(versions.last)) : I.versionsNone, [I.open, go.versions])}
@@ -79,7 +79,7 @@ export function InfoPage({ project, counts, record, documents, provenance, go, n
             {record?.broken_at == null ? <ShieldCheck size={22} aria-hidden="true" /> : <ShieldAlert size={22} aria-hidden="true" />}
             <div><h4>{I.integrityTitle}</h4>
               <p className="fo-muted">{record ? (record.broken_at == null ? RS.title.recordOk(record.events) : RS.title.recordBroken(record.broken_at)) : I.notKnown}</p>
-              {fp ? <p className="fo-info-fp"><code>{fp}…</code> <button type="button" className="fo-link" onClick={() => { void navigator.clipboard?.writeText(record!.fingerprint!).then(() => announce(I.copied), () => {}); }}>
+              {fp ? <p className="fo-info-fp"><code>{fp}…</code> <button type="button" className="fo-secondary" onClick={() => { void navigator.clipboard?.writeText(record!.fingerprint!).then(() => announce(I.copied), () => {}); }}>
                 <Copy size={13} aria-hidden="true" />{I.copy}</button></p> : null}
             </div>
             {go.checkpoint ? <button type="button" className="fo-secondary" onClick={go.checkpoint}>{I.checkpoint}</button> : null}

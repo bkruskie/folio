@@ -25,7 +25,9 @@ export type RibbonItem =
   /** A button with ▾ that opens a short menu, each entry with its own icon and words (Margins, Breaks…). */
   | { menu: string; label: string; short?: string | undefined; icon: LucideIcon; big?: boolean | undefined; edits?: boolean | undefined;
       unavailable?: string | undefined; entries: () => MenuEntry[] };
-export interface MenuEntry { label: string; icon?: LucideIcon | undefined; run: () => void; checked?: boolean | undefined; disabled?: boolean | undefined; sep?: boolean | undefined }
+export interface MenuEntry { label: string; icon?: LucideIcon | undefined; run: () => void; checked?: boolean | undefined; disabled?: boolean | undefined; sep?: boolean | undefined;
+  /** Shown at the end of the line, as Ctrl+Z or ⌘Z ("Mod+Z"). */
+  shortcut?: string | undefined }
 /** `launcher`: the command of the group's dialog launcher (↘), for groups whose dialog does more than their row. */
 export interface RibbonGroup { id: string; label: string; icon?: LucideIcon | undefined; items: RibbonItem[]; launcher?: { cmd: string; label: string } | undefined }
 export interface RibbonTab { id: string; label: string; tip: string; groups: RibbonGroup[]; contextual?: boolean | undefined }
@@ -563,9 +565,11 @@ export function RibbonMenu({ item, onUsed }: { item: Extract<RibbonItem, { menu:
           {entries.map((en, i) => en.sep ? <span key={i} role="separator" className="fo-rb-menu-sep" /> : (
             <button key={i} type="button" role={en.checked === undefined ? "menuitem" : "menuitemradio"} aria-checked={en.checked}
               disabled={en.disabled} tabIndex={-1} onMouseDown={(e) => e.preventDefault()}
+              {...(en.shortcut ? { "aria-keyshortcuts": keyLabel(en.shortcut, false).split(" / ")[0]!.replace(/Ctrl/g, "Control") } : {})}
               onClick={() => { setOpen(false); onUsed(); en.run(); }}>
               {en.icon ? <en.icon size={15} aria-hidden="true" focusable="false" /> : <span className="fo-rb-menu-gap" aria-hidden="true" />}
               <span>{en.label}</span>
+              {en.shortcut ? <kbd className="fo-rb-menu-key" aria-hidden="true">{keyLabel(en.shortcut)}</kbd> : null}
               {en.checked ? <span className="fo-rb-menu-check" aria-hidden="true">✓</span> : null}
             </button>
           ))}

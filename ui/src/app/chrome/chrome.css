@@ -390,3 +390,4 @@
 .fo-outline:not([data-open]) .fo-outline-toggle { opacity: 0; }
 .fo-center:hover .fo-outline-toggle, .fo-outline-toggle:focus-visible { opacity: 1; }
 .fo-rb-status { display: inline-flex; align-items: center; gap: 6px; max-width: 18ch; white-space: normal; font-size: 11.5px; line-height: 1.25; color: var(--fo-ok); }
+.fo-rb-menu-key { margin-inline-start: 16px; font: 11.5px/1 var(--fo-font-ui); color: var(--fo-muted); }

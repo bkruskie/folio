@@ -13,7 +13,7 @@ import { clearFormatting } from "../paper/layoutExtensions.ts";
 import type { PaperChrome, PaperPanel } from "./paperBridge.ts";
 import { RS } from "./ribbonStrings.ts";
 import { announce } from "../../components/guide.tsx";
-import { fitZoom } from "./ZoomControl.tsx";
+import { fitZoom, setPaperZoom } from "./ZoomControl.tsx";
 
 const P = RS.paper;
 
@@ -24,7 +24,7 @@ export function paperCommands(paper: PaperChrome | null): Command[] {
   const ed = paper?.editor;
   const c = () => ed!.chain().focus();
   const panel = (p: PaperPanel) => () => paper?.setPanel(paper.panel === p ? null : p);
-  const zoom = (z: number) => { if (paper) paper.onView({ ...paper.view, zoom: Math.min(2, Math.max(0.5, Math.round(z * 100) / 100)) }); };
+  const zoom = (z: number) => { if (paper) setPaperZoom(z); };
   const g = P.group;
   const list: Command[] = [
     // Insert and references.
@@ -87,7 +87,7 @@ export function paperCommands(paper: PaperChrome | null): Command[] {
     { id: "p-wordcount", group: g, label: P.wordCount, icon: Hash, keywords: "words characters pages count", unavailable: why, run: () => paper?.act.dialog("count") },
     { id: "p-keys", group: g, label: P.paperKeys, icon: Keyboard, unavailable: why, run: () => paper?.act.dialog("shortcuts") },
     // Review.
-    { id: "p-writing", group: g, label: P.writing, icon: SpellCheck, keywords: "grammar spelling style proofread", pressed: paper?.panel === "writing",
+    { id: "p-writing", group: g, label: P.writing, shortcut: "F7", global: true, icon: SpellCheck, keywords: "grammar spelling style proofread", pressed: paper?.panel === "writing",
       edits: true, unavailable: edit ?? (paper?.writing ? undefined : "The writing check needs the desktop app."), run: panel("writing") },
     { id: "p-writing-settings", group: g, label: "Writing check settings…", icon: Settings2, keywords: "rules dictionary dialect ignore", edits: true,
       unavailable: edit ?? (paper?.writing ? undefined : "The writing check needs the desktop app."), run: () => paper?.act.writingSettings() },
