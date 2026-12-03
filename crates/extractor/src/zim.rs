@@ -18,7 +18,7 @@ use std::io::{BufReader, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use csm::{ArticleHit, ArticleLink, ArticleSection};
+use csm::{ArticleHit, ArticleImage, ArticleLink, ArticleSection};
 use serde::{Deserialize, Serialize};
 
 pub const MAGIC: u32 = 72_173_914;
@@ -745,7 +745,9 @@ pub fn html_sections(html: &str, base: &str) -> (Vec<ArticleSection>, Option<Str
         level: 0,
         paragraphs: Vec::new(),
         links: Vec::new(),
+        images: Vec::new(),
     }];
+    let mut pictures = 0usize;
     let mut cur = Para::default();
     let mut heading: Option<(u8, String)> = None;
     let mut title = None;
@@ -795,6 +797,26 @@ pub fn html_sections(html: &str, base: &str) -> (Vec<ArticleSection>, Option<Str
                 let note = (name == "sup" && class.contains("reference"))
                     || class.contains("mw-editsection")
                     || class.contains("noprint");
+                // Pictures stored in the file, also inside tables (an infobox's picture), but
+                // not in scripts, navigation or icons.
+                if name == "img"
+                    && !note
+                    && pictures < MAX_PICTURES
+                    && !skip.iter().any(|t| SKIP.contains(&t.as_str()))
+                {
+                    let attr = |k: &str| attrs.iter().find(|(a, _)| a == k).map(|(_, v)| v.as_str());
+                    let small = |k: &str| attr(k).and_then(|v| v.trim().parse::<u32>().ok()).is_some_and(|v| v < 40);
+                    if let Some(path) = attr("src").filter(|_| !small("width") && !small("height")).and_then(|s| link_target(base, s)) {
+                        if let Some(sec) = sections.last_mut() {
+                            pictures += 1;
+                            sec.images.push(ArticleImage {
+                                path,
+                                alt: attr("alt").unwrap_or("").trim().chars().take(300).collect(),
+                                before_paragraph: sec.paragraphs.len() as u32,
+                            });
+                        }
+                    }
+                }
                 if !skip.is_empty() || SKIP.contains(&name.as_str()) || note || name == "table" {
                     if !matches!(name.as_str(), "br" | "img" | "hr" | "meta" | "link" | "input") {
                         skip.push(name.clone());
@@ -840,6 +862,7 @@ pub fn html_sections(html: &str, base: &str) -> (Vec<ArticleSection>, Option<Str
                                 level: *l,
                                 paragraphs: Vec::new(),
                                 links: Vec::new(),
+                                images: Vec::new(),
                             });
                         }
                         heading = None;
@@ -861,7 +884,7 @@ pub fn html_sections(html: &str, base: &str) -> (Vec<ArticleSection>, Option<Str
         }
     }
     flush(&mut cur, &mut sections, &mut total);
-    sections.retain(|s| s.heading.is_some() || !s.paragraphs.is_empty());
+    sections.retain(|s| s.heading.is_some() || !s.paragraphs.is_empty() || !s.images.is_empty());
     (sections, title, truncated)
 }
 
@@ -927,6 +950,11 @@ fn percent_decode(s: &str) -> Option<String> {
 pub const MAX_INDEX_TITLES: usize = 2_000_000;
 /// Most articles whose words go into Folio's full-text index of one file.
 pub const MAX_INDEX_TEXTS: usize = 40_000;
+/// Characters of one article kept in the whole-article index (the rest of a very long
+/// article is found by its opening and title only).
+pub const MAX_FULLTEXT_ARTICLE_CHARS: usize = 200_000;
+/// Most pictures listed in one article.
+pub const MAX_PICTURES: usize = 60;
 /// Characters of each article's text indexed (its opening sections).
 pub const INDEX_TEXT_CHARS: usize = 3_000;
 /// Most decompressed bytes read while indexing words (the rest of a very large file is listed
@@ -948,6 +976,10 @@ pub struct IndexText {
     pub path: String,
     pub title: String,
     pub text: String,
+    /// The article's place in the file's article list (cluster order): the same article has
+    /// the same place in the opening-words index and in a later whole-article batch.
+    #[serde(default)]
+    pub seq: u64,
 }
 
 /// What the child read from a ZIM file for Folio's index: its identity, metadata, every article
@@ -1063,7 +1095,7 @@ impl Zim {
         blobs.sort();
         let mut read = 0u64;
         let mut last_cluster = None;
-        for (cluster, blob, path, title) in blobs {
+        for (seq, (cluster, blob, path, title)) in blobs.into_iter().enumerate() {
             if out.texts.len() >= MAX_INDEX_TEXTS || read > MAX_INDEX_READ {
                 out.texts_cut = true;
                 break;
@@ -1100,9 +1132,128 @@ impl Zim {
                 }
             }
             let text: String = text.chars().take(INDEX_TEXT_CHARS).collect();
-            out.texts.push(IndexText { path, title, text });
+            out.texts.push(IndexText {
+                path,
+                title,
+                text,
+                seq: seq as u64,
+            });
         }
         Ok(out)
+    }
+
+    /// Every article's place in the file (cluster, blob), path and title, in cluster order:
+    /// the order the index and the whole-article batches both use.
+    fn article_blobs(&self) -> Vec<(u32, u32, String, String)> {
+        let ns = self.article_namespace();
+        let mut blobs = Vec::new();
+        for i in 0..self.header.entry_count {
+            let Ok(d) = self.dirent(i) else { continue };
+            if d.namespace != ns || blobs.len() >= MAX_INDEX_TITLES {
+                continue;
+            }
+            if let Target::Blob { cluster, blob } = d.target {
+                if self.mime(&d).is_some_and(|m| m.starts_with("text/html")) {
+                    blobs.push((cluster, blob, d.url.clone(), d.shown_title().to_string()));
+                }
+            }
+        }
+        blobs.sort();
+        blobs
+    }
+
+    /// Whole articles' text for Folio's full-text index, from place `from` on, until about
+    /// `budget` characters were read (ADR-0062). Each article is cut at
+    /// [`MAX_FULLTEXT_ARTICLE_CHARS`]. `next` is where the following batch starts (None at the
+    /// end).
+    pub fn texts_from(&self, from: u64, budget: usize) -> Result<ZimTexts, String> {
+        let blobs = self.article_blobs();
+        let mut out = ZimTexts {
+            uuid: hex_of(&self.header.uuid),
+            total: blobs.len() as u64,
+            ..Default::default()
+        };
+        let mut chars = 0usize;
+        let mut k = from as usize;
+        while k < blobs.len() {
+            let (cluster, blob, path, title) = &blobs[k];
+            k += 1;
+            let Ok(c) = self.cluster(*cluster) else {
+                out.unreadable += 1;
+                continue;
+            };
+            let b = *blob as usize;
+            if b + 1 >= c.offsets.len() {
+                out.unreadable += 1;
+                continue;
+            }
+            let bytes = &c.data[c.offsets[b] as usize..c.offsets[b + 1] as usize];
+            let html = String::from_utf8_lossy(bytes);
+            let (sections, _, _) = html_sections(&html, path);
+            let mut text = String::new();
+            let mut n = 0usize;
+            'fill: for s in &sections {
+                for p in s.heading.iter().chain(s.paragraphs.iter()) {
+                    let len = p.chars().count();
+                    if n + len > MAX_FULLTEXT_ARTICLE_CHARS {
+                        out.cut += 1;
+                        break 'fill;
+                    }
+                    if !text.is_empty() {
+                        text.push('\n');
+                    }
+                    text.push_str(p);
+                    n += len + 1;
+                }
+            }
+            chars += n;
+            out.texts.push(IndexText {
+                path: path.clone(),
+                title: title.clone(),
+                text,
+                seq: (k - 1) as u64,
+            });
+            if chars >= budget {
+                break;
+            }
+        }
+        out.chars = chars as u64;
+        out.next = (k < blobs.len()).then_some(k as u64);
+        Ok(out)
+    }
+
+    /// A picture stored in the file, decoded here and drawn again as PNG no larger than
+    /// `max_px` a side. `path` is as an article's `<img src>` resolves ([`link_target`]): it is
+    /// looked for in the article namespace and in the old picture namespaces (`I`, `-`).
+    pub fn picture(&self, path: &str, max_px: u32) -> Result<(Vec<u8>, u32, u32), String> {
+        let ns = self.article_namespace();
+        let idx = [ns, 'I', '-']
+            .into_iter()
+            .find_map(|n| self.find(n, path))
+            .ok_or_else(|| "That picture is not in this file.".to_string())?;
+        let (_, d) = self.resolve(idx)?;
+        let mime = self.mime(&d).unwrap_or("").to_string();
+        let media = match mime.as_str() {
+            "image/png" | "image/jpeg" | "image/webp" => mime.clone(),
+            "image/jpg" => "image/jpeg".to_string(),
+            other => {
+                return Err(format!(
+                    "Folio cannot show this kind of picture ({}) yet.",
+                    if other.is_empty() { "unknown" } else { other }
+                ))
+            }
+        };
+        let bytes = self.blob(&d)?;
+        if bytes.len() > 32 * 1024 * 1024 {
+            return Err("That picture is larger than Folio shows.".into());
+        }
+        let img = crate::decode_image(&media, &bytes)?;
+        let img = if img.width().max(img.height()) > max_px {
+            img.thumbnail(max_px, max_px)
+        } else {
+            img
+        };
+        crate::png_of(&img)
     }
 
     /// One article for the Reference panel, with the file's identity (so the parent can tell
@@ -1131,6 +1282,22 @@ pub struct ZimArticle {
     pub truncated: bool,
     pub redirected_from: Option<String>,
     pub revision: u32,
+}
+
+/// One batch of whole articles for the full-text index (`mode: "zim_texts"`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ZimTexts {
+    pub uuid: String,
+    pub texts: Vec<IndexText>,
+    /// Where the next batch starts; None when every article was read.
+    pub next: Option<u64>,
+    /// Articles in the file.
+    pub total: u64,
+    /// Characters in this batch.
+    pub chars: u64,
+    /// Articles in this batch cut at [`MAX_FULLTEXT_ARTICLE_CHARS`].
+    pub cut: u64,
+    pub unreadable: u64,
 }
 
 // ---- small ZIM files for tests --------------------------------------------------------------

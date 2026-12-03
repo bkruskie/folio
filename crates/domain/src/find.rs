@@ -104,6 +104,10 @@ pub const FIND_APP_V1: Migration = Migration {
 
 /// Include a project in searches from the library, or leave it out.
 pub const SHARE: &str = "project.search.share";
+/// Index the whole articles of an installed encyclopedia (a background task, cancelable).
+pub const ZIM_FULLTEXT: &str = "reference.pack.fulltext";
+/// The background task that does it (registered by the host, which runs the extractor child).
+pub const ZIM_FULLTEXT_TASK: &str = "reference.zim_fulltext";
 
 /// Bumped when what is indexed changes: an index built by an older Folio is rebuilt on open.
 const INDEX_VERSION: &str = "1";
@@ -1391,6 +1395,7 @@ pub fn find(conn: &Connection, q: &FindQuery) -> rusqlite::Result<FindResults> {
 
 pub fn grant(policy: &mut Policy) {
     policy.grant(SHARE, &[ActorClass::User]);
+    policy.grant(ZIM_FULLTEXT, &[ActorClass::User]);
 }
 
 pub fn register(core: &mut Core) {
@@ -1399,6 +1404,62 @@ pub fn register(core: &mut Core) {
         scope: Scope::App,
         handler: share,
     });
+    core.register(CommandSpec {
+        command_type: ZIM_FULLTEXT,
+        scope: Scope::App,
+        handler: zim_fulltext,
+    });
+}
+
+/// Queue whole-article indexing of an installed encyclopedia (once: a request while it is
+/// queued or running returns that task).
+fn zim_fulltext(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvelope> {
+    if !payload.is_null() && payload != &json!({}) {
+        return Err(ctx.error(ErrorCode::ValidationPayload, "This takes no options."));
+    }
+    let id = ctx
+        .target()
+        .map(|t| t.record_id.clone())
+        .ok_or_else(|| ctx.error(ErrorCode::ValidationPayload, "Say which encyclopedia."))?;
+    let pack = crate::reference::installed(ctx.tx())
+        .map_err(|_| ctx.error(ErrorCode::InternalInvariant, "Could not read the packs."))?
+        .into_iter()
+        .find(|(v, _)| v.id == id)
+        .map(|(v, _)| v)
+        .ok_or_else(|| ctx.error(ErrorCode::NotFoundRecord, "That pack is not installed."))?;
+    if pack.kind != csm::PackKind::Encyclopedia {
+        return Err(ctx.error(ErrorCode::ValidationPayload, "That pack is not an encyclopedia."));
+    }
+    let live: Option<String> = ctx
+        .tx()
+        .query_row(
+            "SELECT id FROM tasks WHERE kind = ?1 AND state IN ('queued', 'running')
+             AND json_extract(input, '$.pack_id') = ?2 LIMIT 1",
+            params![ZIM_FULLTEXT_TASK, id],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(|_| ctx.error(ErrorCode::InternalInvariant, "Could not read the tasks."))?;
+    if let Some(task) = live {
+        return Ok(json!({ "pack_id": id, "task_id": task, "already": true }));
+    }
+    let actor = ctx.actor().clone();
+    let task = crate::tasks::enqueue(
+        ctx.tx(),
+        &actor,
+        "reference",
+        crate::tasks::NewTask {
+            project_id: None,
+            kind: ZIM_FULLTEXT_TASK,
+            class: csm::ResourceClass::Extract,
+            label: &format!("Index the whole articles of {}", pack.name),
+            input: json!({ "pack_id": id }),
+        },
+    )
+    .map_err(|_| ctx.error(ErrorCode::InternalInvariant, "Could not queue the indexing."))?;
+    let out = json!({ "pack_id": id, "task_id": task.id, "already": false });
+    ctx.emit("reference.pack.fulltext_requested", Some(id), None, out.clone());
+    Ok(out)
 }
 
 fn share(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvelope> {

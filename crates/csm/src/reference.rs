@@ -345,6 +345,31 @@ pub struct ArticleSection {
     /// paragraphs. Links out of the file are not kept.
     #[serde(default)]
     pub links: Vec<ArticleLink>,
+    /// Pictures in this section, stored in the same file (ADR-0062): shown by asking the
+    /// extractor child for them; nothing is ever fetched from the network.
+    #[serde(default)]
+    pub images: Vec<ArticleImage>,
+}
+
+/// A picture in an article: its path in the encyclopedia file, its alternative text, and the
+/// paragraph it comes before (counted in the section).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ArticleImage {
+    pub path: String,
+    pub alt: String,
+    pub before_paragraph: u32,
+}
+
+/// A picture from an encyclopedia file, decoded and re-drawn as PNG by the extractor child.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ArticlePicture {
+    pub path: String,
+    /// `data:image/png;base64,…`
+    pub data_url: String,
+    pub width: u32,
+    pub height: u32,
 }
 
 /// A link inside an article to another article of the same encyclopedia file: characters

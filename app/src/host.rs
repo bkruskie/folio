@@ -637,6 +637,9 @@ impl CoreHost {
         for (kind, job) in domain::originality::jobs() {
             sched.register(kind, job);
         }
+        for (kind, job) in reference::fulltext_jobs(|| glass::child()) {
+            sched.register(kind, job);
+        }
         *self.scheduler.lock().map_err(|_| "scheduler lock".to_string())? = Some(sched);
         Ok(interrupted)
     }

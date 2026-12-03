@@ -29,6 +29,82 @@ use reference::zimindex::ZimIndexDb;
 
 use super::{internal, no_project, stopped, CoreHost};
 
+/// The background job that indexes an encyclopedia's whole articles, batch by batch, in the
+/// extractor child (ADR-0062): resumable (each batch records where the next starts),
+/// cancelable between batches, and stopped at [`reference::zimindex::MAX_FULLTEXT_CHARS`].
+pub fn fulltext_jobs(
+    child: impl Fn() -> Result<crate::extract::Child, String> + Send + Sync + 'static,
+) -> Vec<(&'static str, domain::scheduler::Job)> {
+    let job = move |ctx: &domain::scheduler::JobCtx<'_>, input: &Value| -> Result<Value, domain::scheduler::JobFailure> {
+        use domain::scheduler::JobFailure;
+        let fail = |m: &str| JobFailure::Failed(m.to_string());
+        let id = input["pack_id"].as_str().unwrap_or("").to_string();
+        if !valid_pack_id(&id) {
+            return Err(fail("Which encyclopedia?"));
+        }
+        let (v, file) = records::installed(ctx.app())
+            .map_err(|_| fail("Could not read the packs."))?
+            .into_iter()
+            .find(|(v, _)| v.id == id)
+            .ok_or_else(|| fail("That pack is not installed."))?;
+        if let Some(p) = CoreHost::pack_problem(&v, &file) {
+            return Err(JobFailure::Failed(p));
+        }
+        let at = ctx
+            .data_root()
+            .join("reference")
+            .join("index")
+            .join(format!("{id}.sqlite"));
+        let open = || ZimIndexDb::open(&at).map_err(|e| JobFailure::Failed(e));
+        let child = child().map_err(|e| JobFailure::Failed(e))?;
+        let mut status = if at.is_file() { open()?.fulltext() } else { Default::default() };
+        if !status.layout {
+            // An index made by an older Folio stores articles in another order: made again
+            // first (the child reads the file as on install).
+            let f = std::fs::File::open(&file).map_err(|_| fail("Folio could not open that file."))?;
+            let ix = child.zim_index(f, false).map_err(|e| JobFailure::Failed(e))?;
+            if let Ok(mut z) = zims().lock() {
+                z.remove(&id);
+            }
+            if let Some(dir) = at.parent() {
+                std::fs::create_dir_all(dir).map_err(|_| fail("Could not prepare Folio's index folder."))?;
+            }
+            ZimIndexDb::write(&at, &ix).map_err(|e| JobFailure::Failed(e))?;
+            status = open()?.fulltext();
+        }
+        if status.state == "complete" {
+            return Ok(json!({ "state": "complete", "done": status.done, "total": status.total }));
+        }
+        let mut from = status.done;
+        let mut chars = status.chars;
+        loop {
+            if let Err(e) = ctx.progress(from, (status.total > 0).then_some(status.total)) {
+                let _ = ZimIndexDb::mark_stopped(&at);
+                return Err(e);
+            }
+            let f = std::fs::File::open(&file).map_err(|_| fail("Folio could not open that file."))?;
+            let batch = child.zim_texts(f, from).map_err(|e| JobFailure::Failed(e))?;
+            let capped = chars + batch.chars >= reference::zimindex::MAX_FULLTEXT_CHARS;
+            let stopped = ctx.cancel_requested();
+            status = ZimIndexDb::add_batch(&at, &batch, capped, stopped).map_err(|e| JobFailure::Failed(e))?;
+            ctx.changed();
+            from = status.done;
+            chars = status.chars;
+            if stopped {
+                return Err(JobFailure::Cancelled);
+            }
+            if batch.next.is_none() || capped {
+                let _ = ctx.progress(status.total, Some(status.total));
+                return Ok(json!({ "state": status.state, "done": status.done, "total": status.total }));
+            }
+        }
+    };
+    vec![(
+        domain::find::ZIM_FULLTEXT_TASK,
+        Arc::new(job) as domain::scheduler::Job,
+    )]
+}
+
 /// Host action: keep an entry as a source (`{ entry: CiteEntry }`). Runs off the window's thread.
 pub const CITE: &str = "reference.cite";
 const EXTRACT_WAIT: Duration = Duration::from_secs(60);
@@ -255,6 +331,35 @@ impl CoreHost {
                     hits,
                     more,
                     coverage: z.coverage(),
+                }))
+            })(),
+            // A picture in an article, decoded in the child from the file itself (ADR-0062).
+            "reference.article.picture" => (|| {
+                let (_, file, ix) = self.zim_for(args["pack_id"].as_str().unwrap_or(""))?;
+                let path = args["path"].as_str().unwrap_or("");
+                if path.is_empty() || path.len() > 1_000 {
+                    return Err(bad("Which picture?"));
+                }
+                let max = args["max_px"].as_u64().unwrap_or(640).clamp(32, 1200) as u32;
+                let f = std::fs::File::open(&file).map_err(|_| bad("Folio could not open that file."))?;
+                let _ = ix;
+                let (png, width, height) = child()?.zim_picture(f, path, max).map_err(bad)?;
+                use base64::Engine;
+                enc(serde_json::to_value(csm::ArticlePicture {
+                    path: path.to_string(),
+                    data_url: format!(
+                        "data:image/png;base64,{}",
+                        base64::engine::general_purpose::STANDARD.encode(png)
+                    ),
+                    width,
+                    height,
+                }))
+            })(),
+            "reference.pack.fulltext_status" => (|| {
+                let (_, _, z) = self.zim_for(args["pack_id"].as_str().unwrap_or(""))?;
+                enc(serde_json::to_value(z.fulltext()).map(|mut v| {
+                    v["coverage"] = json!(z.coverage());
+                    v
                 }))
             })(),
             "reference.article" => (|| {

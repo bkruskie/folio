@@ -123,6 +123,7 @@ const REVIEWED: &[(&str, &str, bool)] = &[
     ("recording.pause", "u", true),
     ("recording.resume", "u", true),
     ("reference.online.open", "u", true),
+    ("reference.pack.fulltext", "u", true),
     ("reference.pack.install", "u", false),
     ("reference.pack.remove", "u", true),
     ("reference.pack.spelling", "u", true),

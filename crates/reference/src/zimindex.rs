@@ -14,7 +14,26 @@ use std::path::Path;
 use std::sync::Mutex;
 
 use csm::{ArticleHit, ArticleTextHit};
-use extractor::zim::ZimIndex;
+use extractor::zim::{ZimIndex, ZimTexts};
+
+/// Most characters of whole articles Folio indexes from one encyclopedia (about 2 GB of
+/// text); beyond it the rest of the articles are found by their opening words and titles.
+pub const MAX_FULLTEXT_CHARS: u64 = 2_000_000_000;
+
+/// How far whole-article indexing of one encyclopedia has come.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
+pub struct FullText {
+    /// `none`, `running`, `partial` (stopped), `capped` (size limit) or `complete`.
+    pub state: String,
+    /// Articles read so far (their place in the file).
+    pub done: u64,
+    pub total: u64,
+    pub chars: u64,
+    pub cut: u64,
+    /// The index stores articles at their place (built by this Folio); an older index must be
+    /// made again before whole articles can be added.
+    pub layout: bool,
+}
 use rusqlite::{params, Connection, OpenFlags};
 
 /// Folio's index of one ZIM file, open for searching.
@@ -115,6 +134,10 @@ impl ZimIndexDb {
                 m.execute(params!["uuid", ix.uuid]).map_err(fail)?;
                 m.execute(params!["namespace", ix.namespace]).map_err(fail)?;
                 m.execute(params!["coverage", coverage(ix)]).map_err(fail)?;
+                // Opening words are stored at their article's place (rowid = place + 1), so
+                // whole articles read later replace them in place (ADR-0062).
+                m.execute(params!["layout", "seq"]).map_err(fail)?;
+                m.execute(params!["articles", ix.articles.to_string()]).map_err(fail)?;
                 for (k, v) in &ix.metadata {
                     m.execute(params![format!("M/{k}"), v]).map_err(fail)?;
                 }
@@ -126,10 +149,11 @@ impl ZimIndexDb {
                         .map_err(fail)?;
                 }
                 let mut w = tx
-                    .prepare("INSERT INTO texts (path, title, body) VALUES (?1, ?2, ?3)")
+                    .prepare("INSERT OR REPLACE INTO texts (rowid, path, title, body) VALUES (?1, ?2, ?3, ?4)")
                     .map_err(fail)?;
                 for x in &ix.texts {
-                    w.execute(params![x.path, x.title, x.text]).map_err(fail)?;
+                    w.execute(params![x.seq as i64 + 1, x.path, x.title, x.text])
+                        .map_err(fail)?;
                 }
             }
             tx.commit().map_err(fail)?;
@@ -176,8 +200,128 @@ impl ZimIndexDb {
             .collect()
     }
 
+    /// What the index covers, in words, with how far whole-article indexing has come.
     pub fn coverage(&self) -> String {
-        self.meta.get("coverage").cloned().unwrap_or_default()
+        let base = self.meta.get("coverage").cloned().unwrap_or_default();
+        let f = self.fulltext();
+        match f.state.as_str() {
+            "complete" => format!(
+                "{base} Whole articles: all {} are searchable word for word{}.",
+                thousands(f.total),
+                if f.cut > 0 {
+                    format!(" ({} very long ones up to their first {} characters)", thousands(f.cut), thousands(extractor::zim::MAX_FULLTEXT_ARTICLE_CHARS as u64))
+                } else {
+                    String::new()
+                }
+            ),
+            "capped" => format!(
+                "{base} Whole articles: the first {} of {} (Folio's size limit for one encyclopedia was reached; the rest by their opening).",
+                thousands(f.done),
+                thousands(f.total)
+            ),
+            "partial" => format!(
+                "{base} Whole articles: {} of {} so far (indexing was stopped; it can be continued).",
+                thousands(f.done),
+                thousands(f.total)
+            ),
+            _ => base,
+        }
+    }
+
+    fn meta_now(&self, key: &str) -> Option<String> {
+        let conn = self.conn.lock().ok()?;
+        conn.query_row("SELECT value FROM meta WHERE key = ?1", [key], |r| r.get(0))
+            .ok()
+    }
+
+    /// How far whole-article indexing has come (ADR-0062).
+    pub fn fulltext(&self) -> FullText {
+        let n = |k: &str| self.meta_now(k).and_then(|v| v.parse().ok()).unwrap_or(0u64);
+        FullText {
+            state: self.meta_now("fulltext_state").unwrap_or_else(|| "none".into()),
+            done: n("fulltext_next"),
+            total: n("fulltext_total"),
+            chars: n("fulltext_chars"),
+            cut: n("fulltext_cut"),
+            layout: self.meta_now("layout").as_deref() == Some("seq"),
+        }
+    }
+
+    /// Add one batch of whole articles (read by the child) to the index at `path`, replacing
+    /// each article's opening words, and record how far indexing has come. `stopped` marks a
+    /// batch after which indexing pauses (cancelled); `capped` one after which the size limit
+    /// was reached.
+    pub fn add_batch(path: &Path, batch: &ZimTexts, capped: bool, stopped: bool) -> Result<FullText, String> {
+        let mut conn = Connection::open(path).map_err(fail)?;
+        conn.busy_timeout(std::time::Duration::from_secs(10)).map_err(fail)?;
+        let tx = conn.transaction().map_err(fail)?;
+        let uuid: String = tx
+            .query_row("SELECT value FROM meta WHERE key = 'uuid'", [], |r| r.get(0))
+            .map_err(fail)?;
+        if uuid != batch.uuid {
+            return Err("That file is not the one this index was made from.".into());
+        }
+        let get = |k: &str| -> u64 {
+            tx.query_row("SELECT value FROM meta WHERE key = ?1", [k], |r| r.get::<_, String>(0))
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(0)
+        };
+        let chars = get("fulltext_chars") + batch.chars;
+        let cut = get("fulltext_cut") + batch.cut;
+        {
+            let mut w = tx
+                .prepare("INSERT OR REPLACE INTO texts (rowid, path, title, body) VALUES (?1, ?2, ?3, ?4)")
+                .map_err(fail)?;
+            for x in &batch.texts {
+                w.execute(params![x.seq as i64 + 1, x.path, x.title, x.text])
+                    .map_err(fail)?;
+            }
+        }
+        let done = batch.next.unwrap_or(batch.total);
+        let state = if batch.next.is_none() {
+            "complete"
+        } else if capped {
+            "capped"
+        } else if stopped {
+            "partial"
+        } else {
+            "running"
+        };
+        for (k, v) in [
+            ("fulltext_next", done.to_string()),
+            ("fulltext_total", batch.total.to_string()),
+            ("fulltext_chars", chars.to_string()),
+            ("fulltext_cut", cut.to_string()),
+            ("fulltext_state", state.to_string()),
+        ] {
+            tx.execute(
+                "INSERT INTO meta (key, value) VALUES (?1, ?2) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+                params![k, v],
+            )
+            .map_err(fail)?;
+        }
+        tx.commit().map_err(fail)?;
+        Ok(FullText {
+            state: state.into(),
+            done,
+            total: batch.total,
+            chars,
+            cut,
+            layout: true,
+        })
+    }
+
+    /// Mark indexing stopped (cancelled between batches) without adding anything.
+    pub fn mark_stopped(path: &Path) -> Result<(), String> {
+        let conn = Connection::open(path).map_err(fail)?;
+        conn.busy_timeout(std::time::Duration::from_secs(10)).map_err(fail)?;
+        conn.execute(
+            "UPDATE meta SET value = 'partial' WHERE key = 'fulltext_state' AND value = 'running'",
+            [],
+        )
+        .map_err(fail)?;
+        Ok(())
     }
 
     /// Articles whose titles (or other names) start with `prefix`, at most `limit`, and

@@ -100,7 +100,7 @@ pub use provenance::{
     TraceNode, WorkSessionView, WorkSummary,
 };
 pub use reference::{
-    ArticleHit, ArticleLink, ArticleSearch, ArticleSection, ArticleTextHit, ArticleTextSearch, ArticleView,
+    ArticleHit, ArticleImage, ArticleLink, ArticlePicture, ArticleSearch, ArticleSection, ArticleTextHit, ArticleTextSearch, ArticleView,
     CiteEntry, DictionaryLookup, Inflection, LabelKind, OnlineService, OpenOnline, PackEntry, PackKind,
     PackLookup, PackSense, PackSource, PackView, PacksOverview, ReferenceKind, ReferenceWork, RegisterLabel,
     RemovePack, SetPackSpelling, SpellingVariants, ThesaurusGroup, ThesaurusOption, ThesaurusRequest,
