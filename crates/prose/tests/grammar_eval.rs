@@ -311,52 +311,53 @@ fn evaluate(name: &str, err: &[ErrCase], cl: &[String]) -> Vec<(Who, SetResult)>
     out
 }
 
-/// Golden numbers for Folio's own engine (recall %, per category, measured 2026-12-02, ADR-0050)
+/// Golden numbers for Folio's own engine (recall %, per category, measured 2026-12-02, ADR-0050
+/// §12)
 /// and the clean-text ceilings (flags per 1,000 words). A change must not drop a category's
 /// recall by more than `TOL_RECALL` points, nor raise the false-flag rates above the ceilings.
 const GOLDEN_TUNE: &[(&str, u32)] = &[
     ("a_an", 99),
-    ("affect_effect", 68),
+    ("affect_effect", 74),
     ("agreement", 59),
     ("article_mass", 99),
-    ("article_missing", 7),
+    ("article_missing", 26),
     ("comma_splice", 19),
-    ("confusable", 46),
+    ("confusable", 69),
     ("countable", 98),
     ("fragment", 88),
-    ("its_its", 81),
-    ("preposition", 55),
-    ("realword_other", 31),
+    ("its_its", 86),
+    ("preposition", 59),
+    ("realword_other", 64),
     ("repeated_word", 98),
-    ("run_on", 13),
+    ("run_on", 15),
     ("spelling_keyboard", 100),
     ("spelling_phonetic", 98),
-    ("then_than", 81),
-    ("there_their", 71),
+    ("then_than", 84),
+    ("there_their", 86),
     ("verb_form", 86),
-    ("your_youre", 80),
+    ("your_youre", 89),
 ];
 const GOLDEN_TEST: &[(&str, u32)] = &[
     ("a_an", 99),
-    ("affect_effect", 68),
-    ("agreement", 64),
+    ("affect_effect", 74),
+    ("agreement", 66),
     ("article_mass", 89),
-    ("article_missing", 8),
+    ("article_missing", 24),
     ("comma_splice", 26),
-    ("confusable", 46),
+    ("confusable", 72),
     ("countable", 98),
     ("fragment", 91),
     ("its_its", 76),
-    ("preposition", 54),
-    ("realword_other", 33),
+    ("preposition", 55),
+    ("realword_other", 62),
     ("repeated_word", 98),
-    ("run_on", 14),
+    ("run_on", 16),
     ("spelling_keyboard", 98),
     ("spelling_phonetic", 96),
-    ("then_than", 79),
-    ("there_their", 66),
+    ("then_than", 81),
+    ("there_their", 77),
     ("verb_form", 92),
-    ("your_youre", 83),
+    ("your_youre", 85),
 ];
 const TOL_RECALL: f64 = 4.0;
 /// Findings shown as problems (high confidence) on clean text: the owner's target.
@@ -394,8 +395,30 @@ fn check_golden(name: &str, r: &SetResult, golden: &[(&str, u32)]) {
 
 /// Golden recall for the English-learner set (`esl_*.tsv`, built by `eval/build_esl.py`), with
 /// "English learner tips" turned on. Small categories get a wider tolerance (one sentence).
-const GOLDEN_ESL_TUNE: &[(&str, u32)] = &[];
-const GOLDEN_ESL_TEST: &[(&str, u32)] = &[];
+const GOLDEN_ESL_TUNE: &[(&str, u32)] = &[
+    ("esl_agreement", 77),
+    ("esl_agreement_of", 70),
+    ("esl_article_extra", 89),
+    ("esl_article_missing", 26),
+    ("esl_idiom", 98),
+    ("esl_quantifier", 72),
+    ("esl_since_for", 33),
+    ("esl_uncountable", 98),
+    ("esl_verb_pattern", 82),
+    ("esl_word_order", 73),
+];
+const GOLDEN_ESL_TEST: &[(&str, u32)] = &[
+    ("esl_agreement", 78),
+    ("esl_agreement_of", 100),
+    ("esl_article_extra", 81),
+    ("esl_article_missing", 23),
+    ("esl_idiom", 98),
+    ("esl_quantifier", 65),
+    ("esl_since_for", 57),
+    ("esl_uncountable", 96),
+    ("esl_verb_pattern", 62),
+    ("esl_word_order", 58),
+];
 
 fn check_esl(name: &str, by: &BTreeMap<String, Score>, golden: &[(&str, u32)]) {
     for (cat, want) in golden {

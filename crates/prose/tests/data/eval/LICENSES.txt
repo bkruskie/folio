@@ -13,6 +13,11 @@ Folio's; the original authors do not endorse them.
 - GSA, plainlanguage.gov: US Government work, public domain in the US, CC0 1.0 worldwide —
   https://github.com/GSA/plainlanguage.gov
 
+The English-learner sets (esl_*.tsv) are adapted from the same sources by
+crates/prose/eval/build_esl.py (seed 20261203) in the same way. The context counts in
+crates/prose/data/confusion.tsv (statistics only, no text) are derived from the tune documents of
+the same sources by crates/prose/data/build_confusion.py.
+
 Not included and never to be committed: the OpenStax books under CC BY-NC-SA 4.0 (Psychology 2e,
 Introduction to Sociology 3e, American Government 3e, Introduction to Philosophy, Introduction to
 Anthropology, Writing Guide with Handbook), used only on a developer's computer to measure

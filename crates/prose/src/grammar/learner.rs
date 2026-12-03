@@ -198,6 +198,14 @@ fn noun_here(s: &S<'_>, q: usize, n: usize) -> bool {
         && s.w(next)
             .strip_suffix('s')
             .is_some_and(|st| s.lex.bits_lower(st) & L::NOUN != 0);
+    // "these cabinet and agency appointments": coordinated modifiers.
+    if s.is(next, &["and", "or"])
+        && s.word(next + 1)
+        && s.bits(next + 1) & L::NOMINAL != 0
+        && s.bits(next + 2) & L::NOMINAL != 0
+    {
+        return false;
+    }
     if bare_plural || (s.word(next) && s.bits(next) & L::NOMINAL != 0) {
         return s.bits(next) & L::VERB_S != 0
             && (matches!(
@@ -255,7 +263,9 @@ fn noun_number(cx: &mut Ctx<'_>, s: &S<'_>) {
             && s.is(i.saturating_sub(1), &["a", "large", "small", "growing", "great"])
             && s.is(i + 1, &["of"]))
         .then_some(i + 2);
-        if PLURAL_QUANT.contains(&w.as_str()) || after_of.is_some() {
+        // "the most numerous branch", "too many take": an adjective or a pronoun here.
+        let degree = i > 0 && s.is(i - 1, &["most", "more", "less", "very", "so", "too", "how", "as"]);
+        if (PLURAL_QUANT.contains(&w.as_str()) && !degree) || after_of.is_some() {
             // "a few" and "few" both ask for a plural; "the two" too.
             let n = skip_modifiers(s, after_of.unwrap_or(i + 1));
             // "these" or "those" before "who" or a verb are pronouns; "both … and".
@@ -467,7 +477,7 @@ const GO: &[&str] = &[
     "returned",
     "returning",
 ];
-const SUFFER: &[&str] = &["suffer", "suffers", "suffered", "suffering"];
+const SUFFER: &[&str] = &["suffer", "suffers", "suffered"];
 const CONSIST: &[&str] = &["consist", "consists", "consisted", "consisting"];
 const COMPRISE: &[&str] = &["comprise", "comprises"];
 const PARTICIPATE: &[&str] = &["participate", "participates", "participated", "participating"];
@@ -726,7 +736,9 @@ fn bare_verb(s: &S<'_>, j: usize) -> bool {
 fn verb_patterns(cx: &mut Ctx<'_>, s: &S<'_>) {
     for i in 0..s.len() {
         let w = s.w(i);
-        let passive = i > 0 && matches!(s.tag(s.skip_back(i)), Tag::Be);
+        // "was recommended to", and "have considered to determine" (a purpose, not the verb's
+        // object).
+        let passive = i > 0 && matches!(s.tag(s.skip_back(i)), Tag::Be | Tag::Have);
         // "avoid to use", "suggested to organize" → the -ing form
         let loose_verb = |j: usize| plain_word(s, j) && s.bits(j) & L::VERB != 0 && s.bits(j) & L::ADJ == 0;
         let after_to = if w.starts_with("keep") || w == "kept" {

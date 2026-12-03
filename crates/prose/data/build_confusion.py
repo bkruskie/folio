@@ -9,7 +9,7 @@ strongly prefers it.
 
 The counts are statistics, not text: no sentence can be rebuilt from them. They are derived from
 the **tune** documents only (the same split as `eval/build_eval.py`), so the test split stays
-unseen. Sources and licences: see `LICENSE-confusion.txt`.
+unseen. Sources and licences: `../tests/data/eval/LICENSES.txt`.
 
 Usage (inputs are the git clones `eval/build_eval.py` uses, made by hand):
 

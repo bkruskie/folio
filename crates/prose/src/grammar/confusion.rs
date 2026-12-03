@@ -28,7 +28,7 @@ const W_FAR: f64 = 0.5;
 const MIN_SEEN: u32 = 30;
 /// Log-odds needed: "worth a look", and shown as a problem.
 const MAYBE: f64 = 4.5;
-const SURE: f64 = 7.0;
+const SURE: f64 = 9.0;
 
 struct Model {
     /// Singular nouns: (times seen ending a noun phrase, times without a determiner).
@@ -251,6 +251,8 @@ fn allowed(s: &S<'_>, i: usize, w: &str, a: &str) -> bool {
         // "an" only before a vowel sound, "a…" never here.
         (_, "an") => s.word(i + 1) && crate::sound::vowel_sound(&s.surface(i + 1)).unwrap_or(false),
         ("an", _) => true,
+        // "if those snakes looked identical": "if" opens a clause too often to be read as "of".
+        ("if", _) => false,
         // "it's robust", "you're saying": a contraction before an adjective or a verb is right.
         ("it's", "its") | ("you're", "your") => {
             !next_verbish && next_nounish && !s.is(i + 1, &["a", "an", "the"])
@@ -359,10 +361,9 @@ pub(super) fn missing_article(cx: &mut Ctx<'_>, s: &S<'_>) {
             s.surface(n)
         );
         let sugs = vec![format!("{art} {phrase}"), format!("the {phrase}")];
-        if bare == 0 && total >= 10 && !s.is(c, &["as", "of", "in", "on", "by"]) {
-            cx.push("article", a, e, msg, sugs);
-        } else {
-            cx.push_maybe("article", a, e, msg, sugs);
-        }
+        // Always "worth a look": many nouns are also used as uncountable ("all communication
+        // is language").
+        let _ = bare;
+        cx.push_maybe("article", a, e, msg, sugs);
     }
 }
