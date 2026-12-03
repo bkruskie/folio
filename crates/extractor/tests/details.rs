@@ -645,3 +645,60 @@ fn the_child_answers_detect_requests_and_extractions_carry_details() {
         other => panic!("{other:?}"),
     }
 }
+
+#[test]
+fn opendocument_text_gives_its_words_in_order_and_its_meta_xml() {
+    let content = r#"<?xml version="1.0" encoding="UTF-8"?>
+<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0">
+<office:automatic-styles/><office:body><office:text>
+<text:tracked-changes><text:changed-region><text:deletion><text:p>Deleted words</text:p></text:deletion></text:changed-region></text:tracked-changes>
+<text:h text:outline-level="1">Field   notes</text:h>
+<text:p>Samples were <text:span>taken</text:span> at<text:s text:c="2"/>dawn.<text:tab/>Cold.<text:line-break/>Windy.<text:note><text:note-body><text:p>A footnote.</text:p></text:note-body></text:note></text:p>
+<text:list><text:list-item><text:p>First item</text:p></text:list-item></text:list>
+<table:table><table:table-row><table:table-cell><text:p>Cell A</text:p></table:table-cell></table:table-row></table:table>
+<text:p><office:annotation><text:p>A comment</text:p></office:annotation>After <text:a xlink:href="https://x.example">the link</text:a>.</text:p>
+</office:text></office:body></office:document-content>"#;
+    let meta = r#"<office:document-meta xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:meta="urn:oasis:names:tc:opendocument:xmlns:meta:1.0" xmlns:dc="http://purl.org/dc/elements/1.1/"><office:meta>
+<dc:title>Field notes on the Elbe</dc:title><meta:initial-creator>Morgan Hale</meta:initial-creator><dc:creator>Library PC</dc:creator>
+<meta:keyword>rivers</meta:keyword><meta:keyword>sediment</meta:keyword><meta:creation-date>2023-11-02T09:15:00</meta:creation-date><dc:language>en-GB</dc:language>
+</office:meta></office:document-meta>"#;
+    let file = write_zip(&[
+        ("mimetype", b"application/vnd.oasis.opendocument.text", false),
+        ("content.xml", content.as_bytes(), true),
+        ("meta.xml", meta.as_bytes(), true),
+    ]);
+    let x = extract_full(office::ODT, &file, None).expect("extract");
+    assert_eq!(
+        x.text,
+        "Field notes\n\nSamples were taken at  dawn.\tCold.\nWindy.\n\nFirst item\n\nCell A\n\nAfter the link."
+    );
+    extractor::verify(&x.text, &x.segments).expect("locators");
+    let d = &x.details;
+    assert_eq!(one(d, "title").value, "Field notes on the Elbe");
+    assert!(one(d, "title").found_in.contains("meta.xml"));
+    assert_eq!(one(d, "authors").value, "Morgan Hale");
+    assert!(
+        values(d, "authors").iter().all(|a| a.value != "Library PC"),
+        "the last saver is not the author"
+    );
+    assert_eq!(one(d, "keywords").value, "rivers; sediment");
+    assert_eq!(one(d, "created").value, "2023-11-02");
+}
+
+#[test]
+fn rich_text_gives_its_words_and_its_information_group() {
+    let rtf = br#"{\rtf1\ansi\ansicpg1252{\fonttbl{\f0 Times;}}{\info{\title Coral reefs}{\author Lima, Ana}{\creatim\yr2024\mo3\dy7}{\company Riverside School}}
+\pard The reef \u8212? a living wall.\par Second paragraph.\par}"#;
+    let x = extract_full("application/rtf", rtf, None).expect("extract");
+    assert_eq!(x.text, "The reef — a living wall.\n\nSecond paragraph.");
+    extractor::verify(&x.text, &x.segments).expect("locators");
+    let d = &x.details;
+    assert_eq!(one(d, "title").value, "Coral reefs");
+    assert!(one(d, "title").found_in.contains("information group"));
+    assert_eq!(one(d, "authors").value, "Lima, Ana");
+    assert_eq!(one(d, "created").value, "2024-03-07");
+    assert_eq!(one(d, "company").confidence, Confidence::Low);
+    // A file that is not Rich Text, and one with no words, are refused in words.
+    assert!(extract_full("application/rtf", b"{\\rtf1 }", None).is_err());
+    assert!(extract_full("application/rtf", b"hello", None).is_err());
+}

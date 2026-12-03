@@ -9,8 +9,8 @@
 //!
 //! Supported: `text/plain`, `text/markdown`, `application/json` (checked to be valid JSON),
 //! `text/html` (the words a reader sees), BibTeX and RIS reference files (kept as written),
-//! Word, PowerPoint and Excel (their XML parts; slides and sheets are pages), EPUB (chapters in
-//! reading order),
+//! Word, PowerPoint and Excel (their XML parts; slides and sheets are pages), OpenDocument text
+//! (`content.xml`), Rich Text (Folio's own reader, [`rtf`]), EPUB (chapters in reading order),
 //! images (`image/png`, `image/jpeg`, `image/webp`: decoded here with size limits, giving their
 //! dimensions and a thumbnail; their text comes from OCR in the parent), and `application/pdf`
 //! through PDFium (ADR-0019), which also lists the images on each page as figure regions and can
@@ -32,6 +32,7 @@ pub mod details;
 pub mod html;
 pub mod office;
 pub mod pack;
+pub mod rtf;
 pub mod xml;
 pub mod zim;
 pub mod zip;
@@ -258,7 +259,7 @@ pub fn extract_full(
         return pdf(bytes, lib);
     }
     let x = match media_type {
-        m if office::is_ooxml(m) || m == office::EPUB => match office::text(m, bytes)? {
+        m if office::is_container(m) => match office::text(m, bytes)? {
             office::OfficeText::Whole(t) => {
                 let text = normalise(&t);
                 let segments = segment(&text, false)?;
@@ -283,6 +284,19 @@ pub fn extract_full(
                 }
             }
         },
+        "application/rtf" => {
+            let r = rtf::parse(bytes)?;
+            let text = normalise(&r.text);
+            if text.trim().is_empty() {
+                return Err(Refusal::from("This file has no text Folio can read.".to_string()));
+            }
+            let segments = segment(&text, false)?;
+            Extraction {
+                text,
+                segments,
+                ..Default::default()
+            }
+        }
         _ => {
             let (text, segments) = extract_text(media_type, bytes)?;
             Extraction {

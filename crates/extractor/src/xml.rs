@@ -24,6 +24,10 @@ pub struct Node {
     pub children: Vec<Node>,
     /// The element's own text (character data directly inside it, CDATA included).
     pub text: String,
+    /// The part of `text` before the first child element (mixed content in order).
+    pub lead: String,
+    /// The character data after this element's end, before its next sibling (in its parent).
+    pub tail: String,
 }
 
 impl Node {
@@ -56,6 +60,24 @@ impl Node {
             c.collect_text(out);
         }
     }
+    /// All text inside this element in document order (mixed content such as
+    /// `a <b>b</b> c` reads "a b c"); `skip` names elements whose content is left out (their
+    /// tail is kept).
+    pub fn ordered_text(&self, skip: &[&str]) -> String {
+        let mut s = String::new();
+        self.ordered_into(&mut s, skip);
+        s
+    }
+    fn ordered_into(&self, out: &mut String, skip: &[&str]) {
+        if skip.contains(&self.name.as_str()) {
+            return;
+        }
+        out.push_str(&self.lead);
+        for c in &self.children {
+            c.ordered_into(out, skip);
+            out.push_str(&c.tail);
+        }
+    }
     /// Every descendant (depth first, this node included) whose name matches.
     pub fn find_all<'a>(&'a self, name: &str, out: &mut Vec<&'a Node>) {
         if self.name == name {
@@ -83,6 +105,12 @@ impl Node {
 /// Namespaces Folio reads, by URI, and the prefix it gives them.
 const KNOWN: &[(&str, &str)] = &[
     ("http://purl.org/dc/elements/1.1/", "dc"),
+    // OpenDocument (ODF 1.0–1.3 keep the 1.0 namespace names).
+    ("urn:oasis:names:tc:opendocument:xmlns:office:1.0", "office"),
+    ("urn:oasis:names:tc:opendocument:xmlns:text:1.0", "text"),
+    ("urn:oasis:names:tc:opendocument:xmlns:meta:1.0", "meta"),
+    ("urn:oasis:names:tc:opendocument:xmlns:drawing:1.0", "draw"),
+    ("urn:oasis:names:tc:opendocument:xmlns:table:1.0", "table"),
     ("http://purl.org/dc/terms/", "dcterms"),
     (
         "http://schemas.openxmlformats.org/package/2006/metadata/core-properties",
@@ -199,6 +227,10 @@ pub fn parse(src: &str) -> Result<Node, String> {
             let text = unescape(&src[i..end]);
             if let Some(top) = stack.last_mut() {
                 top.node.text.push_str(&text);
+                match top.node.children.last_mut() {
+                    Some(c) => c.tail.push_str(&text),
+                    None => top.node.lead.push_str(&text),
+                }
             }
             i = end;
             continue;
@@ -209,7 +241,12 @@ pub fn parse(src: &str) -> Result<Node, String> {
         } else if rest.starts_with("<![CDATA[") {
             let end = rest.find("]]>").unwrap_or(rest.len());
             if let Some(top) = stack.last_mut() {
-                top.node.text.push_str(&rest[9..end.max(9)]);
+                let cdata = &rest[9..end.max(9)];
+                top.node.text.push_str(cdata);
+                match top.node.children.last_mut() {
+                    Some(c) => c.tail.push_str(cdata),
+                    None => top.node.lead.push_str(cdata),
+                }
             }
             i += (end + 3).min(rest.len());
         } else if rest.starts_with("<!") {
@@ -273,6 +310,8 @@ pub fn parse(src: &str) -> Result<Node, String> {
                     .collect(),
                 children: Vec::new(),
                 text: String::new(),
+                lead: String::new(),
+                tail: String::new(),
             };
             stack.push(Open {
                 node,

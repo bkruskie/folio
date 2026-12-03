@@ -9,10 +9,17 @@ pub const DOCX: &str = "application/vnd.openxmlformats-officedocument.wordproces
 pub const PPTX: &str = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
 pub const XLSX: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 pub const EPUB: &str = "application/epub+zip";
+/// OpenDocument text (LibreOffice Writer, Google Docs' ODF download).
+pub const ODT: &str = "application/vnd.oasis.opendocument.text";
 
 /// Most slides, sheets or chapters read; most cells read from one workbook.
 const MAX_PARTS: usize = 2_000;
 const MAX_CELLS: usize = 2_000_000;
+
+/// Containers whose text [`text`] reads.
+pub fn is_container(media_type: &str) -> bool {
+    is_ooxml(media_type) || matches!(media_type, EPUB | ODT)
+}
 
 pub fn is_ooxml(media_type: &str) -> bool {
     matches!(media_type, DOCX | PPTX | XLSX)
@@ -40,6 +47,7 @@ pub fn text(media_type: &str, bytes: &[u8]) -> Result<OfficeText, String> {
         PPTX => pptx(&z).map(OfficeText::Pages),
         XLSX => xlsx(&z).map(OfficeText::Pages),
         EPUB => epub(&z).map(OfficeText::Whole),
+        ODT => odt(&z).map(OfficeText::Whole),
         _ => Err("This file type has no text extractor.".into()),
     }
 }
@@ -89,6 +97,96 @@ fn docx(z: &Zip<'_>) -> Result<String, String> {
         &mut |p| para_text(p, "w:t", "w:tab", &["w:br", "w:cr"]),
         &mut paras,
     );
+    Ok(paras.join("\n\n"))
+}
+
+/// Elements of an OpenDocument body whose words are not the document's running text: deleted
+/// text kept for tracked changes, comments, footnote bodies (read apart from the paragraph they
+/// are anchored in), frames (pictures, text boxes) and the table of contents' cached copy.
+const ODF_SKIP: &[&str] = &[
+    "text:tracked-changes",
+    "office:annotation",
+    "office:annotation-end",
+    "text:note",
+    "draw:frame",
+    "text:table-of-content-source",
+];
+
+/// One OpenDocument paragraph's text: white space collapsed as ODF says (runs of spaces in the
+/// XML are one space), with `text:s` (N spaces), tabs and line breaks kept, in document order.
+fn odf_para(p: &Node) -> String {
+    fn put(out: &mut String, text: &str) {
+        for c in text.chars() {
+            if c.is_whitespace() {
+                if !out.ends_with([' ', '\n', '\t']) && !out.is_empty() {
+                    out.push(' ');
+                }
+            } else {
+                out.push(c);
+            }
+        }
+    }
+    fn walk(n: &Node, out: &mut String) {
+        match n.name.as_str() {
+            "text:s" => {
+                let c = n
+                    .attr("text:c")
+                    .and_then(|v| v.parse::<usize>().ok())
+                    .unwrap_or(1)
+                    .min(100);
+                out.push_str(&" ".repeat(c));
+                return;
+            }
+            "text:tab" => {
+                out.push('\t');
+                return;
+            }
+            "text:line-break" => {
+                out.push('\n');
+                return;
+            }
+            name if ODF_SKIP.contains(&name) => return,
+            _ => {}
+        }
+        put(out, &n.lead);
+        for c in &n.children {
+            walk(c, out);
+            put(out, &c.tail);
+        }
+    }
+    let mut out = String::new();
+    walk(p, &mut out);
+    out.trim().to_string()
+}
+
+fn odf_paragraphs(n: &Node, out: &mut Vec<String>) {
+    if ODF_SKIP.contains(&n.name.as_str()) {
+        return;
+    }
+    if n.name == "text:p" || n.name == "text:h" {
+        let t = odf_para(n);
+        if !t.is_empty() {
+            out.push(t);
+        }
+        return;
+    }
+    for c in &n.children {
+        odf_paragraphs(c, out);
+    }
+}
+
+/// OpenDocument text: `content.xml`'s body, paragraphs and headings in order (lists and table
+/// cells included), each paragraph separated by a blank line.
+fn odt(z: &Zip<'_>) -> Result<String, String> {
+    let root = part(z, "content.xml")?;
+    let body = root
+        .first("office:body")
+        .ok_or_else(|| "This OpenDocument file has no body.".to_string())?;
+    let mut paras = Vec::new();
+    odf_paragraphs(body, &mut paras);
+    if paras.len() > 200_000 {
+        return Err("This document has more paragraphs than Folio reads.".into());
+    }
     Ok(paras.join("\n\n"))
 }
 

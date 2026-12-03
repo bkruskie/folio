@@ -767,6 +767,16 @@ pub const IMPORTABLE: &[ImportType] = &[
         media_type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     },
     ImportType {
+        label: "OpenDocument text",
+        extensions: &["odt"],
+        media_type: "application/vnd.oasis.opendocument.text",
+    },
+    ImportType {
+        label: "Rich Text",
+        extensions: &["rtf"],
+        media_type: "application/rtf",
+    },
+    ImportType {
         label: "PowerPoint",
         extensions: &["pptx"],
         media_type: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
@@ -909,10 +919,18 @@ impl Check {
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
             | "application/vnd.openxmlformats-officedocument.presentationml.presentation"
             | "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-            | "application/epub+zip" => Check::Magic {
+            | "application/epub+zip"
+            | "application/vnd.oasis.opendocument.text" => Check::Magic {
                 len: 4,
                 ok: |h| h == b"PK\x03\x04",
-                msg: "This file's name says it is a Word, PowerPoint, Excel or EPUB file, but it is not one.",
+                msg: "This file's name says it is a Word, PowerPoint, Excel, OpenDocument or EPUB file, but it is not one.",
+            },
+            // Rich Text is 7-bit text that starts with "{\rtf"; its own decoding happens in the
+            // child.
+            "application/rtf" => Check::Magic {
+                len: 5,
+                ok: |h| h == b"{\\rtf",
+                msg: "This file is named .rtf but is not a Rich Text file.",
             },
             _ => Check::Utf8,
         }
