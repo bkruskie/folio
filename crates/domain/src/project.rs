@@ -403,7 +403,15 @@ pub fn end_package_review(core: &mut Core, id: Id<kinds::Project>) {
         .map(|l| l.iter().any(|p| p.id == id))
         .unwrap_or(true);
     if !registered && dir.join(REVIEW_MARKER).is_file() {
-        let _ = remove_tree(&dir);
+        // Windows refuses to delete a file while a background connection (a check or a
+        // projection finishing) still has it open: try again for a moment. Anything left is
+        // removed at the next start.
+        for attempt in 0..40 {
+            if remove_tree(&dir).is_ok() || !dir.exists() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50 * (1 + attempt / 10)));
+        }
     }
 }
 
