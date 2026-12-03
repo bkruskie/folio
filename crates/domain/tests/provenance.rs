@@ -595,10 +595,7 @@ fn reports_are_written_in_the_interface_language() {
     for p in &parts {
         for b in &p.blocks {
             match b {
-                provreport::Block::H(_, t) => assert!(
-                    !es.untranslated(t),
-                    "no Spanish for the heading: {t}"
-                ),
+                provreport::Block::H(_, t) => assert!(!es.untranslated(t), "no Spanish for the heading: {t}"),
                 provreport::Block::Table(h, _) => {
                     for c in h {
                         assert!(!es.untranslated(c), "no Spanish for the table header: {c}");
