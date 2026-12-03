@@ -10,6 +10,8 @@ export interface MapsApi {
   argument(): Promise<MapGraph>;
   sources(): Promise<MapGraph>;
   timeline(writingLimit?: number): Promise<MapTimeline>;
+  /** Concepts, definitions, sources, claims and questions (absent where the core lacks it). */
+  knowledge?: () => Promise<MapGraph>;
   /** Called when anything the maps draw may have changed. */
   watch(onChanged: () => void): Subscription;
 }
@@ -19,6 +21,7 @@ export function mapsFrom(t: CoreTransport): MapsApi {
     evidence: () => t.query("maps.evidence"),
     argument: () => t.query("maps.argument"),
     sources: () => t.query("maps.sources"),
+    knowledge: () => t.query("maps.knowledge"),
     timeline: (writingLimit) => t.query("maps.timeline", writingLimit ? { writing_limit: writingLimit } : {}),
     watch: (onChanged) => {
       if (!t.subscribe) return subscription(() => {});

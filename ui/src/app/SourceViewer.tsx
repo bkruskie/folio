@@ -285,7 +285,7 @@ function SourcePane({ projectId, text, research, provenance, annotations, vision
           onRemoveNote={(n) => void act(() => annotations.removeNote(projectId, n), "Note removed (kept in the record).")}
           onEditNote={(n, t) => act(() => annotations.editNote(projectId, n, t), "Note changed. Its earlier wording is kept.")} />
       ) : null}
-      <div className="fo-page" ref={box} onMouseUp={onSelect} onKeyUp={onSelect}>
+      <div className="fo-page" ref={box} data-asset-id={assetId} onMouseUp={onSelect} onKeyUp={onSelect}>
         {pages.map((p, i) => (
           <section key={i} data-page={p.page ?? undefined} aria-label={p.page != null ? `Page ${p.page}` : "Text"}>
             {p.page != null ? (

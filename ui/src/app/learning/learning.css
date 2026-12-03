@@ -1,0 +1,35 @@
+/* Learning: concepts, questions, connections and the learning review. Tokens only; suggestions
+   are said in words and drawn dashed, never shown by colour alone. */
+.fo-learn { align-items: start; }
+.fo-learn .fo-ins-side { display: flex; flex-direction: column; gap: var(--fo-space-3); }
+.fo-learn-list { list-style: none; margin: var(--fo-space-2) 0; padding: 0; display: flex; flex-direction: column; gap: var(--fo-space-3); }
+.fo-learn-card { background: var(--fo-paper); border: 1px solid var(--fo-line); border-radius: var(--fo-radius-lg); padding: var(--fo-space-3) var(--fo-space-4); display: flex; flex-direction: column; gap: var(--fo-space-2); }
+.fo-learn-card:focus-visible { outline: 3px solid var(--fo-focus); outline-offset: 2px; }
+.fo-learn-card[data-basis="suggested"] { border-style: dashed; border-color: var(--fo-line-strong); background: var(--fo-draft); }
+.fo-learn-card h4 { margin: 0; font-family: var(--fo-font-serif); font-size: var(--fo-type-body-size); color: var(--fo-ink); }
+.fo-learn-card p { margin: 0; }
+.fo-learn-def { font-family: var(--fo-font-serif); color: var(--fo-ink); }
+.fo-learn-conn-title { font-weight: 600; color: var(--fo-ink); }
+.fo-learn-history summary { cursor: pointer; color: var(--fo-ink-soft); font-size: var(--fo-type-body-sm-size); }
+.fo-learn-history ol { margin: var(--fo-space-1) 0 0; padding-left: var(--fo-space-5); color: var(--fo-muted); font-size: var(--fo-type-body-sm-size); }
+.fo-learn-links, .fo-learn-ends, .fo-learn-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--fo-space-1); font-size: var(--fo-type-body-sm-size); }
+.fo-learn-links li { display: flex; align-items: center; gap: var(--fo-space-2); flex-wrap: wrap; }
+.fo-learn-ends { flex-direction: row; flex-wrap: wrap; gap: var(--fo-space-1) var(--fo-space-3); }
+.fo-learn-linkform { display: flex; gap: var(--fo-space-2); align-items: center; }
+.fo-learn-linkform select { flex: 1; min-width: 0; }
+.fo-learn-kind { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--fo-space-1); font-size: var(--fo-type-body-sm-size); }
+.fo-learn-review { display: flex; flex-direction: column; gap: var(--fo-space-4); max-width: 820px; }
+.fo-learn-review > p { margin: 0; }
+.fo-learn-dialog .fo-field > label { font-size: var(--fo-type-body-sm-size); font-weight: 600; color: var(--fo-ink-soft); }
+.fo-learn-share p { margin: var(--fo-space-1) 0 0; }
+.fo-learn-share { background: var(--fo-sunken); border-radius: var(--fo-radius-lg); padding: var(--fo-space-3) var(--fo-space-4); }
+.fo-learn-section { border-top: 1px solid var(--fo-line); padding-top: var(--fo-space-3); display: flex; flex-direction: column; gap: var(--fo-space-2); }
+.fo-learn-section h4 { margin: 0; font-family: var(--fo-font-serif); font-size: var(--fo-type-body-size); color: var(--fo-ink); }
+.fo-learn-section p { margin: 0; }
+.fo-learn-items li { padding: var(--fo-space-1) 0; border-bottom: 1px solid var(--fo-line-faint); }
+.fo-learn-items .fo-tag { margin-left: var(--fo-space-2); }
+.fo-learn-dialog { display: flex; flex-direction: column; gap: var(--fo-space-3); min-width: min(460px, 80vw); }
+.fo-learn-dialog p { margin: 0; }
+/* Every link-button here is at least 24px tall (WCAG 2.2 target size). */
+.fo-learn .fo-link, .fo-learn-review .fo-link { min-height: 24px; display: inline-flex; align-items: center; gap: var(--fo-space-1); text-align: left; }
+.fo-learn-links .fo-iconbtn { min-width: 24px; min-height: 24px; }

@@ -4,7 +4,7 @@
 // (Urban Dictionary, Wiktionary, Wikipedia) in your own browser when you ask. Every entry names
 // its source, licence and attribution, and any entry can be kept as a citable source.
 import { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, ArrowLeft, BookOpen, ExternalLink, Globe, Library, Package, Quote, Search } from "lucide-react";
+import { AlertTriangle, ArrowLeft, BookOpen, ExternalLink, Globe, Library, Lightbulb, Package, Quote, Search } from "lucide-react";
 import type { ArticleSearch } from "../../contracts/ArticleSearch";
 import type { ArticleSection } from "../../contracts/ArticleSection";
 import type { ArticleTextSearch } from "../../contracts/ArticleTextSearch";
@@ -15,6 +15,7 @@ import type { PackLookup } from "../../contracts/PackLookup";
 import type { PacksOverview } from "../../contracts/PacksOverview";
 import type { ReferenceWork } from "../../contracts/ReferenceWork";
 import type { WordSense } from "../../contracts/WordSense";
+import { conceptRequests } from "../learning/bus.ts";
 import { INFORMAL_LABELS, currentPaper, onLookup, takeLookup, type ReferenceApi } from "../../data/reference.ts";
 import { failureText } from "../../data/transport.ts";
 import { PacksScreen } from "./PacksScreen.tsx";
@@ -122,6 +123,9 @@ export function ReferencePanel({ api, projectId, documentId, initial }: Referenc
       </form>
       <div className="fo-ref-row">
         <button type="button" className="fo-secondary" onClick={() => setPacksOpen(true)}><Package size={14} aria-hidden="true" /> Packs{overview ? ` (${overview.installed.length})` : ""}</button>
+        {results && projectId && results.dictionary.entries.length ? <button type="button" className="fo-secondary"
+          onClick={() => conceptRequests.request({ term: results.term, reference: { type: "dictionary", word: results.term } })}>
+          <Lightbulb size={14} aria-hidden="true" /> Mark “{results.term}” as a concept</button> : null}
       </div>
       <div aria-live="polite">
         {busy ? <p className="fo-muted">Looking up…</p> : null}

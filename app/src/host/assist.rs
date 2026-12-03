@@ -517,6 +517,52 @@ impl CoreHost {
         Ok((json!({ "proposed": proposed, "refused": refused }), events))
     }
 
+    /// `assistant.propose_connections`: the student asks for statements of a recorded answer to
+    /// become connections the assistant suggests (`learning.connection.propose` as the assistant
+    /// of that session). Folio reads each statement and the files of its passages from the record.
+    /// They stay suggestions until the student accepts them.
+    pub(super) fn propose_connections(
+        &self,
+        cmd: &CommandEnvelope,
+    ) -> Result<(Value, Vec<EventDelivery>), ErrorEnvelope> {
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Ask {
+            session_id: Id<kinds::AiSession>,
+            message_id: String,
+            statements: Vec<u32>,
+            #[serde(default)]
+            concept_id: Option<String>,
+        }
+        let p: Ask = serde_json::from_value(cmd.payload.clone())
+            .map_err(|_| refuse("Say which statements to suggest as connections."))?;
+        if p.statements.is_empty() || p.statements.len() > 50 {
+            return Err(refuse("Choose between 1 and 50 statements."));
+        }
+        let project = {
+            let core = self.core.lock().map_err(|_| stopped())?;
+            core.open_project_id().ok_or_else(no_project)?
+        };
+        let mut proposed = Vec::new();
+        let mut refused = Vec::new();
+        let mut events = Vec::new();
+        for i in p.statements {
+            let mut payload = json!({ "message_id": p.message_id, "statement": i });
+            if let Some(c) = &p.concept_id {
+                payload["concept_id"] = json!(c);
+            }
+            let c = CommandEnvelope::new(domain::learning::PROPOSE_CONNECTION, Some(project), payload);
+            match self.run_as_assistant(p.session_id, &c) {
+                Ok((v, ev)) => {
+                    proposed.push(v);
+                    events.extend(ev);
+                }
+                Err(e) => refused.push(json!({ "statement": i, "reason": e.summary })),
+            }
+        }
+        Ok((json!({ "proposed": proposed, "refused": refused }), events))
+    }
+
     /// `assistant.stop`: close the connection of the answer being written in that session.
     pub(super) fn stop_answer(
         &self,

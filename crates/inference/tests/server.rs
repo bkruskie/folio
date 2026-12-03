@@ -124,7 +124,12 @@ fn the_server_reports_its_own_loading_progress() {
         std::thread::sleep(Duration::from_millis(10));
     }
     s.wait_ready(READY).expect("ready again");
-    assert!(s.load_progress().is_some_and(|p| p.ready));
+    // The new launch's progress is read by the next poll: give it a moment.
+    let t = std::time::Instant::now();
+    while !s.load_progress().is_some_and(|p| p.ready) && t.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(s.load_progress().is_some_and(|p| p.ready), "{:?}", s.load_progress());
     s.stop();
 }
 

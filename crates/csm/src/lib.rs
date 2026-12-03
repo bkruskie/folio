@@ -17,6 +17,7 @@ pub mod envelope;
 pub mod error;
 pub mod fileintel;
 pub mod id;
+pub mod knowledge;
 pub mod layout;
 pub mod maps;
 pub mod model;
@@ -61,6 +62,11 @@ pub use envelope::{
 pub use error::{ErrorCode, ErrorEnvelope, FieldError};
 pub use fileintel::{CapabilityLevel, EvidenceGrade, FileFact, FileIdentity, LevelClaim};
 pub use id::{kinds, Id, IdError, RecordKind};
+pub use knowledge::{
+    AddLearningLink, ConceptOrigin, ConnectionEnd, ConnectionKind, ConnectionSuggestionView, InquiryKind,
+    KnowledgeConnection, KnowledgeConnections, LearningLinkRole, LearningLinkView, LearningReview,
+    LearningTargetKind, ReviewItem, ReviewItemKind, ReviewSection, ReviewTopic,
+};
 pub use maps::{
     MapEdge, MapFlag, MapGraph, MapLane, MapNode, MapNodeKind, MapRelation, MapTimeline, MapTimelineItem,
     OriginCount, WritingOrigin,

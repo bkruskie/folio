@@ -32,6 +32,7 @@ pub mod compute;
 pub mod documents;
 pub mod drafts;
 pub mod fileintel;
+pub mod knowledge;
 pub mod layout;
 pub mod learning;
 pub mod maps;

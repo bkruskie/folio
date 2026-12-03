@@ -3,4 +3,4 @@
 /**
  * What a node stands for.
  */
-export type MapNodeKind = "claim" | "evidence" | "source" | "file" | "document" | "section";
+export type MapNodeKind = "claim" | "evidence" | "source" | "file" | "document" | "section" | "concept" | "definition" | "question";

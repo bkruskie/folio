@@ -1,4 +1,4 @@
-// Research maps (Phase 5): the evidence map, argument map, source map and contribution timeline.
+// Research maps (Phase 5): the evidence map, argument map, source map, knowledge map and contribution timeline.
 // Optional views beside the editor, never instead of it. Everything drawn is a stored record the
 // core returned (domain::maps); a dashed line is the assistant's suggestion and is said to be one.
 // Every node is reachable by keyboard (one tab stop, arrow keys inside) and opens what it stands for.
@@ -21,7 +21,7 @@ import { failureText } from "../data/transport.ts";
 import { NODE_H, NODE_W, PAD_TOP, edgePath, layoutColumns, step, timeScale, wrap, type Box, type Layout } from "./mapLayout.ts";
 import "./maps.css";
 
-export type MapTab = "evidence" | "argument" | "sources" | "timeline";
+export type MapTab = "evidence" | "argument" | "sources" | "knowledge" | "timeline";
 
 export interface MapsProps {
   api: MapsApi;
@@ -35,6 +35,12 @@ export interface MapsProps {
   onOpenSection: (documentId: string, segmentId: string | null) => void;
   /** Show the assistant's sessions. */
   onOpenAssistant?: (() => void) | undefined;
+  /** Show a concept (in Learning). */
+  onOpenConcept?: ((conceptId: string) => void) | undefined;
+  /** Show a question or uncertainty (in Learning). */
+  onOpenQuestion?: ((questionId: string) => void) | undefined;
+  /** The tab to open first. */
+  initialTab?: MapTab | undefined;
 }
 
 // Colours: every one is used for text or a 3px+ mark on white or the cream panel, and passes
@@ -43,6 +49,7 @@ export interface MapsProps {
 export const RELATION_COLOUR: Record<MapRelation, string> = {
   supports: "#24501f", challenges: "#7a2418", qualifies: "#7a4510", rests_on: "#24496f",
   taken_from: "#5f5850", cites: "#5f5850", contains: "#5f5850",
+  defines: "#0f5a5a", related: "#5f5850", about: "#7a4510", mentions: "#3d4f1c", connected: "#6a2f7a",
 };
 export const ORIGIN_COLOUR: Record<WritingOrigin, string> = {
   typed: "#2e5a88", pasted_internal: "#24501f", pasted_external: "#7a4510",
@@ -62,6 +69,7 @@ const LANE_WORD: Record<MapLane, string> = {
 const LANES: MapLane[] = ["writing", "sources", "evidence", "ai", "milestones", "work"];
 const KIND_WORD: Record<MapNode["kind"], string> = {
   claim: "Claim", evidence: "Evidence", source: "Source", file: "File", document: "Paper", section: "Section",
+  concept: "Concept", definition: "Definition", question: "Question",
 };
 const FLAG_WORD: Record<MapFlag, string> = {
   contested: "Contested", unanswered_challenge: "Unanswered challenge", tentative: "Tentative", gap: "Has gaps",
@@ -69,6 +77,8 @@ const FLAG_WORD: Record<MapFlag, string> = {
   quote_found: "Found word for word", quote_not_found: "Not found in the source", own_observation: "Your observation",
   unused: "No claim uses it", not_cited: "Not cited in the paper", set_aside: "Set aside", withdrawn: "Withdrawn",
   user_generated: "User-generated source", source_contested: "Contested source",
+  open_question: "Open question", uncertainty: "Still uncertain", settled: "Answered or dropped",
+  revised: "Definition revised", no_source: "No source linked yet",
 };
 const BASIS_WORD: Record<Basis, string> = {
   observed: "checked by Folio", declared: "you said so", suggested: "suggested by the assistant — not accepted",
@@ -77,10 +87,12 @@ const BASIS_WORD: Record<Basis, string> = {
 const REL_OUT: Record<MapRelation, string> = {
   supports: "supports", challenges: "challenges", qualifies: "qualifies", rests_on: "is a ground for",
   taken_from: "taken from", cites: "cites", contains: "contains",
+  defines: "defines", related: "related to", about: "is about", mentions: "occurs in", connected: "connected to",
 };
 const REL_IN: Record<MapRelation, string> = {
   supports: "supported by", challenges: "challenged by", qualifies: "qualified by", rests_on: "rests on",
   taken_from: "source of", cites: "cited in", contains: "part of",
+  defines: "defined by", related: "related to", about: "asked about by", mentions: "mentions", connected: "connected to",
 };
 
 /** Which column of the argument map a kind of claim sits in. */
@@ -95,6 +107,13 @@ const ARG_TITLES = ["From sources and notes", "Reasoning", "Tentative", "Your ar
 interface Shape { colOf: (n: MapNode) => number | null; fixed: (c: number) => boolean; titles: string[] }
 
 function shapeFor(tab: Exclude<MapTab, "timeline">, g: MapGraph): Shape {
+  if (tab === "knowledge") {
+    // Concepts ↔ definitions ↔ sources ↔ claims ↔ questions; only the columns that have something.
+    const col: Partial<Record<MapNode["kind"], number>> = { concept: 0, definition: 1, evidence: 1, source: 2, file: 2, claim: 3, question: 4 };
+    const titles = ["Concepts", "Definitions", "Sources", "Claims", "Questions"];
+    const used = [...new Set(g.nodes.map((n) => col[n.kind]).filter((c): c is number => c != null))].sort((a, b) => a - b);
+    return { colOf: (n) => (col[n.kind] == null ? null : used.indexOf(col[n.kind]!)), fixed: (c) => used[c] === 0, titles: used.map((u) => titles[u]!) };
+  }
   if (tab === "evidence") {
     return {
       colOf: (n) => (n.kind === "claim" ? 0 : n.kind === "evidence" ? 1 : n.kind === "source" || n.kind === "file" ? 2 : null),
@@ -136,6 +155,11 @@ function opener(n: MapNode, p: MapsProps): (() => void) | null {
       return n.asset_id ? () => p.onOpenPassage(n.asset_id!, n.locator?.char_start ?? null) : null;
     case "document": return n.document_id ? () => p.onOpenSection(n.document_id!, null) : null;
     case "section": return n.document_id ? () => p.onOpenSection(n.document_id!, n.segment_id) : null;
+    case "concept": case "definition": {
+      const id = n.id.replace(/#definition$/, "");
+      return p.onOpenConcept ? () => p.onOpenConcept!(id) : null;
+    }
+    case "question": return p.onOpenQuestion ? () => p.onOpenQuestion!(n.id) : null;
   }
 }
 
@@ -144,13 +168,15 @@ function openWord(n: MapNode): string {
     case "claim": return "Show this claim";
     case "evidence": return "Open the passage";
     case "source": case "file": return "Open the source";
+    case "concept": case "definition": return "Show this concept";
+    case "question": return "Show this question";
     default: return "Open in the paper";
   }
 }
 
 export function Maps(props: MapsProps) {
   const { api, onClose } = props;
-  const [tab, setTab] = useState<MapTab>("evidence");
+  const [tab, setTab] = useState<MapTab>(props.initialTab && (props.initialTab !== "knowledge" || api.knowledge) ? props.initialTab : "evidence");
   const [graph, setGraph] = useState<MapGraph | null>(null);
   const [timeline, setTimeline] = useState<MapTimeline | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -159,6 +185,7 @@ export function Maps(props: MapsProps) {
     try {
       setProblem(null);
       if (which === "timeline") setTimeline(await api.timeline());
+      else if (which === "knowledge") { if (api.knowledge) setGraph(await api.knowledge()); }
       else setGraph(await (which === "evidence" ? api.evidence() : which === "argument" ? api.argument() : api.sources()));
     } catch (e) { setProblem(failureText(e)); }
   }, [api]);
@@ -169,7 +196,8 @@ export function Maps(props: MapsProps) {
     return () => stop();
   }, [api, tab, load]);
 
-  const tabs: [MapTab, string][] = [["evidence", "Evidence map"], ["argument", "Argument map"], ["sources", "Source map"], ["timeline", "Contribution timeline"]];
+  const tabs: [MapTab, string][] = [["evidence", "Evidence map"], ["argument", "Argument map"], ["sources", "Source map"],
+    ...(api.knowledge ? [["knowledge", "Knowledge map"] as [MapTab, string]] : []), ["timeline", "Contribution timeline"]];
   return (
     <section className="fo-insights fo-maps" aria-labelledby="fo-maps-title">
       <div className="fo-ins-head">
@@ -224,8 +252,9 @@ function GraphView({ tab, g, p }: { tab: Exclude<MapTab, "timeline">; g: MapGrap
   const summary = tab === "evidence"
     ? `${counts(["claim"])} claims, ${counts(["evidence"])} evidence, ${counts(["source", "file"])} sources`
     : tab === "argument" ? `${counts(["claim"])} claims, ${g.edges.length} links between them`
+    : tab === "knowledge" ? `${counts(["concept"])} concepts, ${counts(["source", "file"])} sources, ${counts(["claim"])} claims, ${counts(["question"])} questions`
     : `${counts(["section"])} sections, ${counts(["source", "file"])} sources`;
-  const name = tab === "evidence" ? "Evidence map" : tab === "argument" ? "Argument map" : "Source map";
+  const name = tab === "evidence" ? "Evidence map" : tab === "argument" ? "Argument map" : tab === "knowledge" ? "Knowledge map" : "Source map";
   const focused = current ? byId.get(current) ?? null : null;
 
   return (
@@ -321,7 +350,8 @@ function Details({ n, g, byId, p, onFocus }: { n: MapNode | null; g: MapGraph; b
       {n.flags.length ? <div className="fo-ev-meta">{n.flags.map((f) => <span key={f} className="fo-tag" data-tone={tone(f)}>{FLAG_WORD[f]}</span>)}</div> : null}
       {n.gaps.length ? <ul className="fo-gaps">{n.gaps.map((x) => <li key={x}>{x}</li>)}</ul> : null}
       {open ? <button className="fo-primary" onClick={open}>{openWord(n)}</button>
-        : <p className="fo-muted">{n.kind === "evidence" ? "Your own observation: there is no file to open." : "No file to open for this source."}</p>}
+        : <p className="fo-muted">{n.kind === "evidence" ? "Your own observation: there is no file to open."
+          : n.kind === "concept" || n.kind === "definition" || n.kind === "question" ? "Open Learning in Project insights to see it." : "No file to open for this source."}</p>}
       <div className="fo-label">Connections</div>
       {links.length === 0 ? <p className="fo-muted">None yet.</p> : (
         <ul className="fo-map-links">
@@ -336,7 +366,7 @@ function Details({ n, g, byId, p, onFocus }: { n: MapNode | null; g: MapGraph; b
                 {e.via === "claim" ? <span className="fo-muted"> · through a cited claim</span> : e.via === "evidence" ? <span className="fo-muted"> · through cited evidence</span> : null}
                 <span className={e.basis === "suggested" ? "fo-tag" : "fo-muted"} data-tone={e.basis === "suggested" ? "warn" : undefined}> {e.basis === "suggested" ? "Suggested, not accepted" : `· ${BASIS_WORD[e.basis]}`}</span>
                 {e.unanswered ? <span className="fo-tag" data-tone="danger"> Not answered yet</span> : null}
-                {e.reason ? <div className="fo-muted">Reason given: {e.reason}</div> : null}
+                {e.reason ? <div className="fo-muted">{e.relation === "mentions" ? "Counted by Folio: " : e.relation === "connected" ? "The assistant's statement: " : "Reason given: "}{e.reason}</div> : null}
               </li>
             );
           })}
@@ -348,20 +378,25 @@ function Details({ n, g, byId, p, onFocus }: { n: MapNode | null; g: MapGraph; b
 
 function tone(f: MapFlag): string | undefined {
   if (f === "contested" || f === "unanswered_challenge" || f === "quote_not_found") return "danger";
-  if (f === "tentative" || f === "gap" || f === "kind_suggested" || f === "proposed" || f === "not_cited" || f === "unused") return "warn";
+  if (f === "tentative" || f === "gap" || f === "kind_suggested" || f === "proposed" || f === "not_cited" || f === "unused"
+    || f === "open_question" || f === "uncertainty" || f === "no_source") return "warn";
   if (f === "quote_found") return "ok";
   return undefined;
 }
 
 function Legend({ tab }: { tab: Exclude<MapTab, "timeline"> }) {
-  const rels: MapRelation[] = tab === "sources" ? ["cites", "contains"] : tab === "argument" ? ["supports", "challenges", "qualifies", "rests_on"] : ["supports", "challenges", "qualifies", "rests_on", "taken_from"];
+  const rels: MapRelation[] = tab === "sources" ? ["cites", "contains"] : tab === "argument" ? ["supports", "challenges", "qualifies", "rests_on"]
+    : tab === "knowledge" ? ["defines", "related", "mentions", "about", "connected", "taken_from"]
+    : ["supports", "challenges", "qualifies", "rests_on", "taken_from"];
   return (
     <ul className="fo-map-legend" aria-label="Key">
       {rels.map((r) => (
         <li key={r}><svg width="26" height="10" aria-hidden="true"><line x1="0" y1="5" x2="26" y2="5" stroke={RELATION_COLOUR[r]} strokeWidth="2.5" /></svg><span style={{ color: RELATION_COLOUR[r] }}>{r === "rests_on" ? "rests on" : r === "taken_from" ? "taken from" : REL_OUT[r]}</span></li>
       ))}
       {tab !== "sources" ? <li><svg width="26" height="10" aria-hidden="true"><line x1="0" y1="5" x2="26" y2="5" stroke="#5f5850" strokeWidth="2" strokeDasharray="5 4" /></svg><span>suggested, not accepted</span></li> : null}
-      {tab === "sources" ? <li><span>thicker line: more citations</span></li> : <li><span className="fo-map-dot" aria-hidden="true" /> <span>has gaps</span></li>}
+      {tab === "sources" ? <li><span>thicker line: more citations</span></li>
+        : tab === "knowledge" ? <li><span>“occurs in”: counted by Folio in the source's text; thicker line: more often</span></li>
+        : <li><span className="fo-map-dot" aria-hidden="true" /> <span>has gaps</span></li>}
     </ul>
   );
 }

@@ -964,6 +964,43 @@ await page.waitForTimeout(800);
 await shot("89-insights-activity-timeline");
 await contrast("activity timeline");
 
+// Learning (ADR-0056): a concept in the student's own words, an uncertainty, the connections
+// Folio found in the sources (with why), and the learning review — never a score — which the
+// student chooses to include in the reports. Then the knowledge map draws them.
+await page.getByRole("tab", { name: "Learning", exact: true }).click();
+await page.getByRole("button", { name: "Add a concept", exact: true }).click();
+const conceptDialog = page.getByRole("dialog", { name: "Mark as a concept" });
+await conceptDialog.getByRole("textbox", { name: "Term", exact: true }).fill("accountability");
+await conceptDialog.getByLabel("Your definition, in your own words").fill("Having to answer for a decision, whether or not anyone is blamed.");
+await conceptDialog.getByRole("button", { name: "Save concept" }).click();
+await conceptDialog.waitFor({ state: "detached" });
+await page.getByRole("heading", { name: "accountability", exact: true }).waitFor();
+await page.getByLabel("Something I am unsure about").check();
+await page.getByLabel("New uncertainty").fill("Is accountability the same as responsibility?");
+await page.getByRole("button", { name: "Add uncertainty" }).click();
+await page.getByText("Is accountability the same as responsibility?").first().waitFor();
+await page.getByRole("region", { name: "Connections" }).waitFor();
+await shot("135-learning-concepts-questions-connections");
+await contrast("learning");
+await page.getByRole("tab", { name: "Learning review" }).click();
+await page.getByRole("region", { name: "What have I learned so far?" }).waitFor();
+await page.getByLabel("Include this review in my provenance and instructor reports").check();
+await page.getByText("Included. Your reflections are included too.").waitFor();
+await shot("136-learning-review");
+await contrast("learning review");
+await page.getByRole("button", { name: "Maps" }).click();
+await page.getByRole("button", { name: "Hide the project panel" }).click();
+await page.getByRole("button", { name: "Hide the side panel" }).click();
+await page.getByRole("tablist", { name: "Maps" }).getByRole("tab", { name: "Knowledge map" }).click();
+await page.locator("#fo-map-panel .fo-map-svg").first().waitFor();
+await page.getByRole("button", { name: /^Concept: accountability/ }).focus();
+await shot("137-map-knowledge");
+await contrast("knowledge map");
+await page.getByRole("button", { name: "Back to the paper" }).click();
+await page.getByRole("button", { name: "Show the project panel" }).click();
+await page.getByRole("button", { name: "Show the side panel" }).click();
+await page.getByRole("button", { name: "Project insights" }).click();
+
 // ---------------------------------------------------------------------------------------------
 step("dark");
 await page.getByLabel("Theme").selectOption("dark");

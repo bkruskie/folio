@@ -14,6 +14,7 @@ import { Arriving, Findings, LearningQuestions, RetrievalFooter, Stopped, outcom
 import { failureText } from "../data/transport.ts";
 import { ModelsPanel } from "./ModelsPanel.tsx";
 import { keptWords, usePaperTarget } from "./paper/paperTarget.ts";
+import { askRequests } from "./learning/bus.ts";
 
 export interface AssistantPanelProps {
   api: AssistantApi;
@@ -38,6 +39,17 @@ export function AssistantPanel({ api, projectId, assets, onOpenSource }: Assista
   const [problem, setProblem] = useState<string | null>(null);
   const [showModels, setShowModels] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+
+  // Something elsewhere (Learning) asks to discuss a question: choose its mode and type it in.
+  useEffect(() => {
+    const take = (r: { mode: AssistMode; question: string }) => {
+      askRequests.take(); setMode(r.mode); setQuestion(r.question);
+      setTimeout(() => document.getElementById("fo-ask")?.focus(), 0);
+    };
+    const first = askRequests.take();
+    if (first) take(first);
+    return askRequests.on(take);
+  }, []);
 
   const load = useCallback(async () => {
     try {
@@ -93,6 +105,15 @@ export function AssistantPanel({ api, projectId, assets, onOpenSource }: Assista
     } catch (e) { return failureText(e); }
   };
 
+  // A statement that draws on passages of two or more sources can become a suggested connection,
+  // which the student accepts or rejects in Learning.
+  const proposeConnection = async (sessionId: string, messageId: string, ix: number): Promise<string> => {
+    try {
+      const r = await api.proposeConnections!(projectId, sessionId, messageId, [ix]);
+      return r.proposed.length ? "Suggested as a connection. Accept or reject it in Project insights › Learning." : r.refused.map((x) => x.reason).join(" ");
+    } catch (e) { return failureText(e); }
+  };
+
   const act = async (f: () => Promise<unknown>) => {
     setProblem(null);
     try { await f(); await load(); } catch (e) { setProblem(failureText(e)); }
@@ -129,7 +150,8 @@ export function AssistantPanel({ api, projectId, assets, onOpenSource }: Assista
           <li key={asked.id} className="fo-turn">
             <div className="fo-asked">{asked.content ?? "(deleted)"}</div>
             {reply ? <Reply msg={reply} onOpenSource={onOpenSource}
-              onComment={current && reply.paper ? (ix) => proposeComments(current.id, reply.id, ix) : undefined} /> : null}
+              onComment={current && reply.paper ? (ix) => proposeComments(current.id, reply.id, ix) : undefined}
+              onConnect={current && api.proposeConnections && open(current) ? (ix) => proposeConnection(current.id, reply.id, ix) : undefined} /> : null}
           </li>
         ))}
         {pending ? (
@@ -198,12 +220,14 @@ function exchanges(messages: AiMessageView[]): { asked: AiMessageView; reply: Ai
   return out;
 }
 
-function Reply({ msg, onOpenSource, onComment }: {
+function Reply({ msg, onOpenSource, onComment, onConnect }: {
   msg: AiMessageView;
   onOpenSource?: ((assetId: string) => void) | undefined;
   onComment?: ((indices: number[]) => Promise<string>) | undefined;
+  onConnect?: ((index: number) => Promise<string>) | undefined;
 }) {
   const [shown, setShown] = useState<number | null>(null);
+  const [connected, setConnected] = useState<Record<number, string>>({});
   if (msg.content == null) return <div className="fo-muted">Deleted. The record keeps only that this exchange happened.</div>;
   if (outcomeOf(msg.outcome) === "cancelled") return <><Stopped content={msg.content} /><RetrievalFooter note={msg.retrieval} /></>;
   if (msg.error) return <div className="fo-assist-problem">The model did not answer: {msg.error}</div>;
@@ -242,6 +266,10 @@ function Reply({ msg, onOpenSource, onComment }: {
                   ))}
                 </div>
                 {s.problems.length ? <ul className="fo-gaps">{s.problems.map((p) => <li key={p}>{p}</li>)}</ul> : null}
+                {onConnect && new Set(s.passages.map((n) => msg.context.find((p) => p.n === n)?.asset_id).filter(Boolean)).size >= 2 ? (
+                  connected[i] ? <div className="fo-muted" role="status">{connected[i]}</div>
+                    : <button className="fo-link" onClick={() => void onConnect(i).then((t) => setConnected((c) => ({ ...c, [i]: t })))}>Suggest as a connection between these sources</button>
+                ) : null}
               </li>
             ))}
           </ul>
