@@ -127,7 +127,7 @@ a Word file someone renamed `.pdf`, a 300 MB scan, a 300-page book.
 | One PDF for the instructor | Instructor report saved as one PDF (about 57 KB for a short paper). |
 | The instructor opens the project file and verifies the record | Opens on his computer as a new project; record intact; **same fingerprint** as the student's. |
 | An honest AI statement | "No AI sessions recorded" from the record. |
-| A read-only review mode for the instructor | Not yet: the project opens as an ordinary project — see R4. |
+| A read-only review mode for the instructor | **Built (ADR-0053, ADR-0054):** "Review a .folio file (read-only)" opens the file itself, verified, without adding it to his projects; closing it removes Folio's copy. The scenario checks the same fingerprint, the refused edit, the banner and that nothing is left behind. |
 
 ## 12. Ana moves between a library PC and her Mac (`12-move-computers`)
 
@@ -191,6 +191,39 @@ builds are several times faster in the core.
 | Restart after kill -9 | 0.4–0.6 s | — |
 | Seal / open a project file with a password | 2.2–3.1 s / 2.1–2.9 s | — |
 
+## Release build (2 December 2026, ADR-0054)
+
+The bridge built once with `cargo build --release -p folio --example screens_bridge` (11 min on
+the 2-core VM; the release folder was deleted afterwards), the UI from `npm run build`, scenarios
+11, 13 and 14 run against it (`BRIDGE=… node e2e/scenarios/run.mjs 11 13 14`), Chrome, same VM
+with other builds running beside it. One run each; 0 problems.
+
+| Measure | Release | Debug (above) |
+|---|---|---|
+| Cold start: process start → core ready (port open) | 205–209 ms | — |
+| Cold start: process start → window shows Folio (empty data folder) | 0.51–0.60 s | — |
+| Open a project with 200 sources (core) | 15 ms | 7–15 ms |
+| Open that project in the window until 200 sources are listed | 0.29 s | 0.3–0.4 s |
+| List / search 200 sources | 2.7 ms / 3.5 ms | — / 3 ms |
+| Filter 200 sources to one by name (window) | 116 ms | — |
+| Import 200 Markdown notes | 4.2 s | 5.4 s |
+| Open the 30,000-word paper in the editor | 0.49–0.60 s | 0.35–0.66 s |
+| First save, 30,000 words (core) | 25 ms | 0.19–0.21 s |
+| Save after a one-paragraph edit (core) | 18 ms | 0.17–0.24 s |
+| Read the paper back (`document.get`) | 5.8 ms | — |
+| Autosave after typing (1.2 s pause + save), 30,000 words | 1.30 s | 1.8 s |
+| Typing latency, median / 95th percentile (with live pagination on) | 17 ms / 40 ms | 17–19 ms / 20–48 ms |
+| Writing check, fast pass / again (cache) / deep pass, whole thesis | 0.93 s / 9 ms / 3.0 s | 1.1–1.4 s / 20–30 ms / 4.2–4.9 s |
+| Originality check of the latest save (report's own timing) | 77 ms | 0.66 s |
+| Citation check, whole project | 19 ms | 85–96 ms |
+| Export DOCX / PDF, 30,000 words | 14 ms / 0.18 s | 0.05 s / 1.1–1.7 s |
+| Instructor report (short paper) | 56.5 KB | 57 KB |
+
+The first release run measured typing at 32 ms median: the live page boundaries were recomputed
+on every keystroke. They are now worked out only when new pages arrive or blocks are added or
+removed, and mapped through ordinary typing; the rerun gave 17 ms (one task over 50 ms, 68 ms,
+while typing).
+
 ## Fixes made from these scenarios
 
 1. **Whole-work citations** (Paper › Cite): sources listed with an optional page; a clear next step when nothing can be cited yet.
@@ -213,6 +246,8 @@ requests), `app/src/host/assist.rs` (failure words), and the scenarios themselve
 
 **Status (ADR-0053):** R1, R2, R3, R4, R6, R7, R8 and R9 are built and their scenarios now prove
 them (10, 01, 14, 11, 06/07, 05, CI job, the empty state); R5 belongs to the grammar workstream.
+**ADR-0054:** R4 now reviews a `.folio` file without bringing it in; R7 shows the exact line OCR
+read a quotation from (Tesseract's word boxes), the whole picture on request.
 
 Priority: **P1** a student can lose work or be misrepresented; **P2** a common dead end or a lot
 of friction; **P3** polish.

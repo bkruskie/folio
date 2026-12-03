@@ -89,22 +89,39 @@ function decorations(state: EditorState, st: PagesState): DecorationSet {
   return DecorationSet.create(state.doc, decos);
 }
 
+type Held = PagesState & { decos: DecorationSet };
+
+// Decorations are worked out when new pages arrive or blocks are added or removed, and only
+// mapped through ordinary typing: typing in a long paper stays as cheap as without pages.
+const heldKey = new PluginKey<Held>("folioPagesDecos");
+
 export const LivePages = Extension.create({
   name: "livePages",
   addProseMirrorPlugins() {
-    return [new Plugin<PagesState>({
-      key: pagesKey,
+    return [new Plugin<Held>({
+      key: heldKey,
       state: {
-        init: () => ({ starts: [], on: false, columns: 1 }),
-        apply: (tr, v) => {
+        init: () => ({ starts: [], on: false, columns: 1, decos: DecorationSet.empty }),
+        apply: (tr, v, old, now) => {
           const m = tr.getMeta(pagesKey) as Partial<PagesState> | undefined;
-          return m ? { starts: Array.isArray(m.starts) ? m.starts : [], on: !!m.on, columns: m.columns ?? 1 } : v;
+          if (m) {
+            const st = { starts: Array.isArray(m.starts) ? m.starts : [], on: !!m.on, columns: m.columns ?? 1 };
+            return { ...st, decos: decorations(now, st) };
+          }
+          if (!tr.docChanged) return v;
+          if (tr.doc.childCount !== old.doc.childCount) return { ...v, decos: decorations(now, v) };
+          return { ...v, decos: v.decos.map(tr.mapping, tr.doc) };
         },
       },
-      props: { decorations(state) { const st = pagesKey.getState(state); return st ? decorations(state, st) : null; } },
+      props: { decorations(state) { return heldKey.getState(state)?.decos ?? null; } },
     })];
   },
 });
+
+/** What the editor last drew (tests). */
+export function pagesState(state: EditorState): PagesState | undefined {
+  return heldKey.getState(state);
+}
 
 export type PagesFetch = (documentId: string, body: unknown) => Promise<PageLayout>;
 
@@ -120,7 +137,7 @@ export function useLivePages(editor: Editor | null, fetch: PagesFetch | undefine
       if (editor.isDestroyed) return;
       editor.view.dispatch(editor.state.tr.setMeta(pagesKey, { starts, on: on && !!fetch, columns }).setMeta("addToHistory", false));
     };
-    const prev = pagesKey.getState(editor.state);
+    const prev = pagesState(editor.state);
     publish(prev?.starts ?? []);
     if (!fetch || !on) { setPages(null); return; }
     let timer: ReturnType<typeof setTimeout> | null = null;
