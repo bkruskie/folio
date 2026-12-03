@@ -83,7 +83,7 @@ export function ConceptDialog({ api, projectId, onSaved }: { api: LearningApi; p
         </div>
         {where ? <p className="fo-muted">{where}</p> : null}
         <label className="fo-field fo-field-inline">
-          <span><input type="checkbox" checked={linkDictionary} onChange={(e) => setLinkDictionary(e.target.checked)} />{" "}{t("learning.linkTheReferenceEntryFor")}{(req?.reference && "word" in req.reference ? req.reference.word : term.trim()) || t("learning.thisTerm")}”</span>
+          <span><input type="checkbox" checked={linkDictionary} onChange={(e) => setLinkDictionary(e.target.checked)} />{" "}{t("learning.linkTheReferenceEntryFor", { term: (req?.reference && "word" in req.reference ? req.reference.word : term.trim()) || t("learning.thisTerm") })}</span>
         </label>
         {problem ? <p className="fo-map-problem" role="alert">{problem}</p> : null}
       </div>

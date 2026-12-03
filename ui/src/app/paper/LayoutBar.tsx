@@ -737,7 +737,7 @@ export function PageSetupDialog({ editor, settings, onSettings, onClose }: {
         <Pt label={t("layout.spaceBetween")} value={p.column_gap ?? null} onChange={set("column_gap")} min={0} max={144} hint="36" />
       </fieldset>
       <fieldset><legend>{t("layout.headersAndFooters")}</legend>
-        <p className="fo-muted">{t("layout.leftCentreAndRightFields")}</p>
+        <p className="fo-muted">{t("layout.leftCentreAndRightFields", { fields: "{page}, {pages}, {title}, {author}, {running_head}" })}</p>
         <HfFields label={t("layout.header")} value={p.header} onChange={(v) => set("header")(v ?? null)} />
         <HfFields label={t("layout.footer")} value={p.footer} onChange={(v) => set("footer")(v ?? null)} />
         <label className="fo-check"><input type="checkbox" checked={!!shown.different_first_page} onChange={(e) => set("different_first_page")(e.target.checked)} />{" "}{t("layout.differentFirstPage")}</label>

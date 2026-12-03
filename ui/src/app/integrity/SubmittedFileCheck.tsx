@@ -33,7 +33,7 @@ export function SubmittedFileCheck({ api }: { api: IntegrityApi }) {
           {!result.ok ? result.summary
             : result.check.matches.length ? (
               <>
-                <strong>{result.check.file_name}</strong>{" "}{t("integrity.isExactly")}{" "}{result.check.matches.length === 1 ? t("integrity.anExport") : t("integrity.exports", { matchesCount: result.check.matches.length })}{" "}{t("integrity.thisProjectRecorded")}
+                <strong>{result.check.file_name}</strong>{" "}{t("integrity.isExactlyExports", { count: result.check.matches.length })}
                 <ul>
                   {result.check.matches.map((m, i) => (
                     <li key={i}>{t("integrity.exported", { paper: m.paper ?? t("integrity.aPaperNoLongerInProject"), format: formatWord(m.format), when: when(m.at) })}

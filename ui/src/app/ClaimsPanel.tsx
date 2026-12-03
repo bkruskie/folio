@@ -248,7 +248,7 @@ function LinkItem({ c, l, claims, evidence, act }: { c: ClaimView; l: ClaimLinkV
           {changing === "relation" ? <p className="fo-claim-reads">{t("claims.reads")}{" "}{linkSentence(c, newRelation, l.target, claims, evidence)}</p> : null}
           <label className="fo-field"><span>{t("claims.whyKeptInTheRecord")}</span>
             <input value={reason} maxLength={1000} onChange={(e) => setReason(e.target.value)} autoFocus /></label>
-          <p className="fo-muted">{t("claims.theLinkStaysInThe")}{changing === "relation" ? t("claims.andANewLinkIs") : ""}.</p>
+          <p className="fo-muted">{changing === "relation" ? t("claims.theLinkStaysReplaced") : t("claims.theLinkStaysInThe")}</p>
           <div className="fo-dialog-actions">
             <button type="button" className="fo-link" onClick={() => setChanging(null)}>{t("claims.cancel")}</button>
             <button type="submit" className="fo-primary" disabled={!reason.trim()}>{changing === "withdraw" ? t("claims.withdrawLink") : t("claims.changeLink")}</button>

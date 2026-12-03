@@ -47,7 +47,7 @@ export function OldFiguresBanner({ api, documentId, revision, onConvert }: OldFi
   return (
     <section className="fo-oldfig" aria-label={t("paper.olderFigures")}>
       <p>
-        {figures.length === 1 ? t("paper.thisPaperHas1Figure") : t("paper.thisPaperHasFigures", { figuresCount: figures.length })}{" "}{t("paper.placedBeforeFolioNumberedAnd")}{" "}{figures.length === 1 ? t("paper.itIs") : t("paper.theyAre")}{" "}{t("paper.numberedByPlaceAndCredited")}
+        {t("paper.olderFiguresIntro", { count: figures.length })}
       </p>
       <div className="fo-oldfig-actions">
         <button className="fo-link" aria-expanded={open} onClick={() => setOpen((o) => !o)}>{open ? t("paper.hideDetails") : t("paper.showWhatChanges")}</button>

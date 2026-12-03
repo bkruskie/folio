@@ -145,7 +145,7 @@ export function CommentBar({ quote, onSubmit, onCancel }: { quote: string; onSub
   const [text, setText] = useState("");
   return (
     <form className="fo-findbar" onSubmit={(e) => { e.preventDefault(); if (text.trim()) onSubmit(text.trim()); }}>
-      <span className="fo-muted">{t("paper.on")}{quote.length > 40 ? `${quote.slice(0, 40)}…` : quote}”</span>
+      <span className="fo-muted">{t("paper.onQuote", { quote: quote.length > 40 ? `${quote.slice(0, 40)}…` : quote })}</span>
       <input aria-label={t("paper.comment")} autoFocus value={text} maxLength={4000} placeholder={t("paper.yourComment")} onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => { if (e.key === "Escape") onCancel(); }} />
       <button type="submit" disabled={!text.trim()}>{t("paper.addComment")}</button>

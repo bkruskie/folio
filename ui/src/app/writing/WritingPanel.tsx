@@ -271,10 +271,11 @@ function WritingSettings({ api, projectId, documentId, onChanged, onProblem }: {
   const harperOff = s.rules_off.filter((r) => r.startsWith("harper:"));
   return (
     <div className="fo-wc-settings">
-      <label className="fo-label" htmlFor="fo-wc-dialect">{t("writing.english")}</label>
+      <label className="fo-label" htmlFor="fo-wc-dialect">{t("writing.paperLanguage")}</label>
       <select id="fo-wc-dialect" value={s.dialect} onChange={(e) => void run(() => api.setDialect(projectId, documentId, e.target.value as WritingDialect))}>
         {DIALECTS.map((d) => <option key={d.value} value={d.value}>{d.label}</option>)}
       </select>
+      <p className="fo-muted">{t("writing.englishOnly")}</p>
       <fieldset className="fo-wc-rules">
         <legend className="fo-label">{t("writing.rulesForThisPaper")}</legend>
         {rules.map((r) => (

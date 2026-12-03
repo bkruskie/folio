@@ -107,7 +107,7 @@ export function GroupDialog({ api, projectId, isOpen, onClose, onNotice, onProbl
       </>}>
       <div className="fo-people">
         {passedOn ? (
-          <p className="fo-people-note" role="status">{t("people.youPassedThisProjectTo")}{" "}{state?.other_name || t("people.aGroupMember")} {" "}{t("people.onThisCopyIsRead", { whenStateAt: when(state?.at) })}</p>
+          <p className="fo-people-note" role="status">{t("people.youPassedThisProjectToOn", { name: state?.other_name || t("people.aGroupMember"), when: when(state?.at) })}</p>
         ) : null}
         <section aria-labelledby="fo-people-you">
           <h3 id="fo-people-you" className="fo-label"><KeyRound size={14} aria-hidden="true" />{" "}{t("people.youOnThisComputer")}</h3>

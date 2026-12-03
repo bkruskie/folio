@@ -231,7 +231,7 @@ export function Paper({ api, projectId, evidence, claims, onProblem, references,
           <Button onPress={() => setConfirmArchive(null)}>{t("paper.cancel")}</Button>
           <Button variant="danger" onPress={() => { const d = confirmArchive; setConfirmArchive(null); if (d) void archive(d); }}>{t("paper.archive3")}</Button>
         </>}>
-        <p>{t("paper.thePaperLeavesTheList")}{api.unarchive ? t("paper.andYouCanBringIt") : ""}.</p>
+        <p>{api.unarchive ? t("paper.thePaperLeavesTheListBack") : t("paper.thePaperLeavesTheList")}</p>
       </Dialog>
       {undo && api.unarchive ? (
         <div className="fo-findbar" role="status">

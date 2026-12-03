@@ -94,7 +94,7 @@ export function Findings({ findings, paper, onShowPassage, shown, onComment }: {
     <section aria-label={t("assistant.reviewFindings")}>
       {paper ? (
         <p className="fo-muted fo-assist-hint">
-          {t("assistant.reviewedAsSavedVersionParagraphs", { document_name: paper.document_name, revision: paper.revision, paragraphsCount: paper.paragraphs.length })}{paper.omitted ? t("assistant.laterParagraphsLeftOutFor", { omitted: paper.omitted }) : ""}){reviewedAgainst(paper)}{t("assistant.theseAreTheAssistantS")}
+          {t("assistant.reviewedAsSaved", { name: paper.document_name, revision: paper.revision, paragraphs: paper.paragraphs.length, omitted: paper.omitted ?? 0, against: reviewedAgainst(paper) })}
         </p>
       ) : null}
       {findings.length === 0 ? <div className="fo-muted">{t("assistant.theReviewReportedNoFindings")}</div> : null}
