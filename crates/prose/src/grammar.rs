@@ -12,6 +12,7 @@ use crate::text::{Text, Tk};
 
 mod clause;
 mod confusion;
+mod frames;
 pub(crate) mod learner;
 
 /// A sentence as a list of solid tokens (words, numbers, punctuation) with tags.
@@ -3249,6 +3250,21 @@ fn clause_wide(s: &S<'_>, i: usize) -> Option<usize> {
     plain.then_some(v)
 }
 
+/// A word that opened a sentence, as it reads inside one: lower case, unless it is "I", a name
+/// the parser saw, or a word the word list knows only with a capital ("Americans", "Roosevelt").
+fn lower_word(w: &str, name: bool) -> String {
+    let lower = w.to_lowercase();
+    let lex = lexicon::get();
+    let capital_only = w.chars().next().is_some_and(char::is_uppercase)
+        && lex.exact(&lower).is_none()
+        && lex.lookup(w).is_some();
+    if w == "I" || name || capital_only || w.chars().skip(1).any(char::is_uppercase) {
+        w.to_string()
+    } else {
+        lower
+    }
+}
+
 /// Comma splices and fused sentences, from the clause parser (`clause::joins`): two
 /// independent clauses joined by a comma alone, or by nothing.
 fn comma_splice(cx: &mut Ctx<'_>, s: &S<'_>) {
@@ -3279,11 +3295,7 @@ fn comma_splice(cx: &mut Ctx<'_>, s: &S<'_>) {
                     let chars = &v.t.chars;
                     let phrase: String = chars[v.span(c + 1).0..v.span(pc).0].iter().collect();
                     let subj = v.surface(ra);
-                    let lower = if subj == "I" || sj.kind == clause::SubjKind::Name {
-                        subj.clone()
-                    } else {
-                        subj.to_lowercase()
-                    };
+                    let lower = lower_word(&subj, sj.kind == clause::SubjKind::Name);
                     let first = v.surface(c + 1);
                     let phrase_lower = if v.tag(c + 1) == Tag::Proper {
                         phrase.clone()
@@ -3302,11 +3314,7 @@ fn comma_splice(cx: &mut Ctx<'_>, s: &S<'_>) {
                     )
                 } else if clause::adjacent(&v, c, c + 1) && v.word(c + 1) {
                     let next = v.surface(c + 1);
-                    let lower = if next == "I" {
-                        next.clone()
-                    } else {
-                        next.to_lowercase()
-                    };
+                    let lower = lower_word(&next, sj.kind == clause::SubjKind::Name && sj.a == c + 1);
                     let mut sugs = vec![format!("; {lower}"), format!(". {}", match_case("A", &next))];
                     if !j.right.linked {
                         sugs.push(format!(", and {lower}"));
@@ -3342,11 +3350,7 @@ fn comma_splice(cx: &mut Ctx<'_>, s: &S<'_>) {
                 let first = v.surface(p);
                 let prev = v.surface(p - 1);
                 let subj = v.surface(ra);
-                let lower_subj = if subj == "I" || sj.kind == clause::SubjKind::Name {
-                    subj.clone()
-                } else {
-                    subj.to_lowercase()
-                };
+                let lower_subj = lower_word(&subj, sj.kind == clause::SubjKind::Name);
                 let phrase_upper = format!("{}{}", match_case("A", &first), &phrase[first.len()..]);
                 let msg = format!(
                     "Two complete sentences are joined here; \"{phrase}\" can end the first one or start the second."
@@ -3369,11 +3373,7 @@ fn comma_splice(cx: &mut Ctx<'_>, s: &S<'_>) {
                 );
                 let (a, b, sugs) = if clause::adjacent(&v, p - 1, p) {
                     let prev = v.surface(p - 1);
-                    let lower = if next == "I" || sj.kind == clause::SubjKind::Name {
-                        next.clone()
-                    } else {
-                        next.to_lowercase()
-                    };
+                    let lower = lower_word(&next, sj.kind == clause::SubjKind::Name);
                     (
                         v.span(p - 1).0,
                         v.span(p).1,
@@ -3392,7 +3392,9 @@ fn comma_splice(cx: &mut Ctx<'_>, s: &S<'_>) {
                     && !j.phrase
                     && v.is(sj.head, &["he", "she", "they", "we", "i"])
                     && sj.a == p
-                    && clause::complement(&v, &j.right.vg);
+                    && clause::complement(&v, &j.right.vg)
+                    // (not when only the verb's frames say the clause is complete)
+                    && clause::object_after(&v, &j.right.vg);
                 if sure {
                     cx.push("run_on", a, b, msg, sugs);
                 } else {
@@ -3515,29 +3517,94 @@ fn fragment(cx: &mut Ctx<'_>, s: &S<'_>) {
             && s.bits(i) & (L::VERB | L::VERB_S | L::PAST | L::PART | L::ING) != 0
             && (s.bits(i) & L::NOMINAL == 0
                 // an instruction: "Plot a histogram…", "Next, put the candies…"
-                || opening && s.bits(i) & L::VERB != 0 && matches!(s.tag(i + 1), Tag::Det | Tag::Poss | Tag::Pron | Tag::Num | Tag::Adj))
+                || opening && s.bits(i) & L::VERB != 0 && matches!(s.tag(i + 1), Tag::Det | Tag::Poss | Tag::Pron | Tag::Subj | Tag::Num | Tag::Adj | Tag::Noun | Tag::Plural))
             && !(i > 0 && matches!(s.tag(i - 1), Tag::Det | Tag::Poss | Tag::Adj | Tag::Prep)))
             || s.w(i).contains('\'')
             || s.w(i).contains('\u{2019}')
     };
-    let verbless = !(start..s.len()).any(could_be_verb);
+    // A word the lexicon allows as a finite verb right after a subject, whatever the tagger
+    // chose ("This led to…", "American women saw…", "They each record…", "…the South fell to…").
+    let finite_by_lexicon = |i: usize| {
+        let w = s.w(i);
+        let finite = s.bits(i) & (L::VERB_S | L::PAST) != 0
+            || crate::lexicon::irregular(w).is_some_and(|(_, past, _)| *past == w);
+        let mut b = i;
+        while b > start && (matches!(s.tag(b - 1), Tag::Adv) || s.is(b - 1, &["each", "all", "both"])) {
+            b -= 1;
+        }
+        let after_subject = b > start && matches!(s.tag(b - 1), Tag::Subj | Tag::Plural | Tag::Proper);
+        s.word(i)
+            && i > start
+            && ((finite
+                && (matches!(s.tag(i - 1), Tag::Noun | Tag::Plural | Tag::Proper | Tag::Subj | Tag::Pron | Tag::Num | Tag::Ing)
+                    || s.is(i - 1, &["this", "that", "these", "those", "each", "all", "both"])
+                    || (s.tag(i - 1) == Tag::Adj && s.bits(i - 1) & L::NOMINAL != 0 && s.bits(i) & L::VERB_S != 0)
+                    // after an aside: "This, in turn, led…", "The coefficient, r, tells…"
+                    || (matches!(s.tag(i - 1), Tag::Punct(',' | '\u{2014}' | '\u{2013}'))
+                        && matches!(
+                            s.tag(start),
+                            Tag::Det | Tag::Num | Tag::Subj | Tag::Noun | Tag::Plural | Tag::Proper | Tag::Adj
+                        ))))
+                || (s.bits(i) & L::VERB != 0 && after_subject))
+    };
+    // "Round to the nearest whole number.", "Go to Appendix E…": an instruction.
+    let instruction = s.word(start)
+        && s.bits(start) & L::VERB != 0
+        && matches!(s.tag(start + 1), Tag::To | Tag::Prep)
+        && s.surface(start).chars().next().is_some_and(char::is_uppercase);
+    let verbless = !instruction && !(start..s.len()).any(|i| could_be_verb(i) || finite_by_lexicon(i));
     let capitals = (start + 1..s.len())
         .filter(|&i| s.word(i) && s.surface(i).chars().next().is_some_and(char::is_uppercase))
         .count();
     // A reference or a title, not a sentence: mostly capitalised words, or "(2011)".
-    let reference = capitals * 2 > words
+    let reference = capitals * 2 >= words.saturating_sub(1)
         || (1..s.len())
             .any(|i| s.tag(i) == Tag::Num && s.surface(i).len() == 4 && s.tag(i - 1) == Tag::Punct('('));
     // "Because of the war.", "Especially after the attack.", "Leading to a new law.": an
     // opening phrase with no finite verb anywhere after it.
-    let opener = s.is(start, &["especially", "particularly"])
+    let opener = s.is(start, &["especially", "particularly", "including"])
         || (s.is(start, &["because"]) && s.is(start + 1, &["of"]))
+        || (s.is(start, &["such"]) && s.is(start + 1, &["as"]))
         || (s.tag(start) == Tag::Ing && s.surface(start).chars().next().is_some_and(char::is_uppercase));
     let modal_need = (0..s.len()).any(|i| {
         s.is(i, &["need", "dare", "ought"])
             && matches!(s.tag(i + 1), Tag::Neg | Tag::To | Tag::Be | Tag::Verb)
     });
-    if opener && !verbless && words >= 4 && !reference && !modal_need && !clause::any_finite(&v) {
+    // "Including…" and "Such as…" open a sentence only before a plainly finite verb ("Including
+    // the students in the design improves usability").
+    let strict = s.is(start, &["including", "such"]);
+    // "Especially the Middle East.", "Including Martin Luther King Jr.": these openers make a
+    // phrase, never a title, with or without a verb.
+    let phrase_opener = strict || s.is(start, &["especially", "particularly"]);
+    if opener
+        && (!verbless || phrase_opener)
+        && (strict
+            || !(start + 1..s.len()).any(|i| {
+                let w = s.w(i);
+                finite_by_lexicon(i)
+                    // after an opening -ing phrase, any word that can be a finite verb and is not
+                    // inside a noun phrase or after "to": "Ignoring …, Bacon, with …, pursued…"
+                    || (s.tag(start) == Tag::Ing
+                        && s.word(i)
+                        && (s.bits(i) & (L::VERB_S | L::PAST) != 0
+                            || crate::lexicon::irregular(w).is_some_and(|(_, past, _)| *past == w))
+                        && !matches!(s.tag(i - 1), Tag::Det | Tag::Prep | Tag::To)
+                        && !s.is(i - 1, &["which", "who", "that", "whom"]))
+            }))
+        && words >= 4
+        && (!reference || phrase_opener)
+        && !modal_need
+        && !clause::main_finite(
+            &v,
+            first_word(&v)
+                + if s.tag(start) == Tag::Ing || strict && s.is(start, &["including"]) {
+                    1
+                } else {
+                    2
+                },
+            strict,
+        )
+    {
         let (a, b) = s.range(start, last);
         cx.push_maybe(
             "fragment",
@@ -3697,6 +3764,81 @@ mod tests {
         assert!(found("If you are not sure, ask.")
             .iter()
             .all(|(r, _)| r != "fragment"));
+        // ADR-0050 §15: sentences with a main clause the tagger misreads are not fragments.
+        for ok in [
+            "If the sample size increases, the standard deviation of the mean decreases.",
+            "Although many farmers lost their land, some found work in the growing cities.",
+            "Whenever possible, use active voice.",
+            "When in doubt, leave it out.",
+            "Only when the data are normal can we use this test.",
+            "Including the subscribers in the design improves usability.",
+            "Especially important is the choice of the sample size.",
+            "This led to a debate among citizens over immigration.",
+            "They each record their times for twenty commutes.",
+            "Round to the nearest whole number.",
+            "Confounding makes it difficult to draw valid conclusions.",
+            "Nationally, 80 percent of adults own an automobile.",
+            "Since the war was fought over slavery, questions of freedom, equality, and justice were central.",
+        ] {
+            assert!(
+                found(ok).iter().all(|(r, _)| r != "fragment"),
+                "{ok}: {:?}",
+                found(ok)
+            );
+        }
+        for bad in [
+            "Including revocation in the event of loss or theft.",
+            "Such as the cost of housing and the price of food.",
+            "Especially the Middle East.",
+            "Although the sample was large and the response rate was high.",
+            "While many historians, including several in the South, disagree with this view.",
+        ] {
+            assert!(
+                found(bad).iter().any(|(r, _)| r == "fragment"),
+                "{bad}: {:?}",
+                found(bad)
+            );
+        }
+        // Verb frames: a clause after a noun with nothing missing is a new sentence; one with a
+        // gap is a relative clause without "that".
+        assert!(
+            found("The model was trained on older data it did not account for the change in prices.")
+                .iter()
+                .any(|(r, _)| r == "run_on")
+        );
+        assert!(found("We collected the data the results were clear.")
+            .iter()
+            .any(|(r, _)| r == "run_on"));
+        for ok in [
+            "The data we collected showed a clear trend.",
+            "The survey the results came from was small.",
+            "The method it relies on in this study is new.",
+            "They told me about a prospectus they had worked on a few months earlier.",
+            "Amid disputes over the direction the company should take, Jobs clashed with the board.",
+        ] {
+            assert!(
+                found(ok)
+                    .iter()
+                    .all(|(r, _)| r != "run_on" && r != "comma_splice"),
+                "{ok}: {:?}",
+                found(ok)
+            );
+        }
+        // Instructions: two joined by a comma are a splice; a series closed by "and" is not.
+        let f = with_sugs("Plot the data, label the axes.", "comma_splice");
+        assert_eq!(f[0].1, vec!["; label", ". Label", ", and label"]);
+        assert!(found("Open the file, select the text, and press the key.")
+            .iter()
+            .all(|(r, _)| r != "comma_splice"));
+        // A name keeps its capital in a fix.
+        let f = with_sugs(
+            "Planters moved to Georgia to start new plantations, Americans were driving west.",
+            "comma_splice",
+        );
+        assert!(
+            f.iter().any(|(_, s)| s.contains(&"; Americans".to_string())),
+            "{f:?}"
+        );
         // Agreement across a relative clause.
         assert!(found("The studies that the committee reviewed was flawed.")
             .contains(&("agreement".into(), "was".into())));

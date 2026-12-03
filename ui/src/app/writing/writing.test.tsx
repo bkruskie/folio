@@ -174,6 +174,27 @@ describe("the writing panel", () => {
     expect(screen.getByText(/Folio is not sure here/)).toBeTruthy();
   });
 
+  test("fixes are listed best first, each with the whole sentence it makes", async () => {
+    const e = makeEditor(body());
+    const api = fakeApi([issue({
+      key: "k3", rule: "spelling", suggestions: ["results", "result"],
+      previews: ["The results rose  by 12%.", "The result rose  by 12%."],
+    })]);
+    const { container } = render(<Harness editor={e} api={api} />);
+    await screen.findByText(/Grammar checked in depth/);
+    fireEvent.click(screen.getByRole("button", { name: /not in Folio's dictionary/ }));
+    const fixes = screen.getByRole("list", { name: "Fixes, best first" });
+    const buttons = Array.from(fixes.querySelectorAll("button"));
+    expect(buttons.map((b) => b.textContent)).toEqual(["Use “results”", "Use “result”"]);
+    expect(buttons[0]!.className).toContain("fo-primary");
+    expect(fixes.textContent).toContain("The result rose");
+    // The preview describes its button, so a screen reader hears the sentence it would make.
+    const described = document.getElementById(buttons[1]!.getAttribute("aria-describedby")!);
+    expect(described?.textContent).toBe("The result rose  by 12%.");
+    const r = await axe.run(container, { rules: { "color-contrast": { enabled: false } } });
+    expect(r.violations.map((v) => v.id)).toEqual([]);
+  });
+
   test("settings list the rules and the project's dictionary", async () => {
     const e = makeEditor(body());
     const api = fakeApi([]);

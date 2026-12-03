@@ -10,7 +10,11 @@
 //! `FOLIO_EVAL_HARPER=1` adds Harper alone and Folio + Harper (slow).
 //! `FOLIO_EVAL_LOCAL=/dir` also scores `clean_local.tsv` / `errors_local.tsv` from that folder
 //! (evaluation-only data that may not be committed, ADR-0050).
-//! `FOLIO_EVAL_SHOW=category` lists that category's misses and false flags.
+//! `FOLIO_EVAL_SHOW=category` lists that category's misses and false flags — of the tune split
+//! only: sets kept for reporting (test, local) are scored without listing their sentences.
+//! `FOLIO_EVAL_BY_MESSAGE=<rule>` counts that rule's clean-text flags by confidence and message
+//! (which branch of a rule fires), without showing sentences.
+//! `FOLIO_PROBE=<file>` with the ignored test `probe` prints the findings for each line of a file.
 //!
 //! The test fails when Folio's own engine falls below the golden numbers in `GOLDEN` (with a
 //! tolerance), so a change that helps one category and hurts another is seen.
@@ -209,7 +213,12 @@ fn score_clean(who: Who, sentences: &[String], show: &str) -> CleanScore {
         for i in &found {
             s.flags += 1;
             s.sure += u32::from(sure(i));
-            *s.by_rule.entry(i.rule.clone()).or_insert(0) += 1;
+            let key = if std::env::var("FOLIO_EVAL_BY_MESSAGE").is_ok_and(|r| r == i.rule) {
+                format!("{} {:?} {}", i.rule, i.confidence, i.message)
+            } else {
+                i.rule.clone()
+            };
+            *s.by_rule.entry(key).or_insert(0) += 1;
             if who == Who::Own && (show == "clean" || show == "all" || show == i.rule) {
                 eprintln!("  FALSE {} {:?} on {:?}: {t}", i.rule, i.confidence, i.flagged);
             }
@@ -256,7 +265,21 @@ fn per_k(flags: u32, words: u32) -> String {
 }
 
 fn evaluate(name: &str, err: &[ErrCase], cl: &[String]) -> Vec<(Who, SetResult)> {
-    let show = std::env::var("FOLIO_EVAL_SHOW").unwrap_or_default();
+    evaluate_as(name, err, cl, true)
+}
+
+/// Sets reported but never tuned on (`test`, the local set) are scored without listing their
+/// sentences: `FOLIO_EVAL_SHOW` lists misses and flags of the tune split only (ADR-0050 §15).
+fn evaluate_reported(name: &str, err: &[ErrCase], cl: &[String]) -> Vec<(Who, SetResult)> {
+    evaluate_as(name, err, cl, false)
+}
+
+fn evaluate_as(name: &str, err: &[ErrCase], cl: &[String], may_show: bool) -> Vec<(Who, SetResult)> {
+    let show = if may_show {
+        std::env::var("FOLIO_EVAL_SHOW").unwrap_or_default()
+    } else {
+        String::new()
+    };
     let mut whos = vec![Who::Own];
     if prose::HARPER && std::env::var("FOLIO_EVAL_HARPER").is_ok() {
         whos.extend([Who::Harper, Who::Both]);
@@ -312,7 +335,8 @@ fn evaluate(name: &str, err: &[ErrCase], cl: &[String]) -> Vec<(Who, SetResult)>
 }
 
 /// Golden numbers for Folio's own engine (recall %, per category, measured 2026-12-02, ADR-0050
-/// §12; comma splices, run-ons and fragments 2026-12-03 with the clause parser, §14)
+/// §12; comma splices, run-ons and fragments 2026-12-03 with the clause parser, §14; comma
+/// splices and run-ons again with verb frames and instructions, §16)
 /// and the clean-text ceilings (flags per 1,000 words). A change must not drop a category's
 /// recall by more than `TOL_RECALL` points, nor raise the false-flag rates above the ceilings.
 const GOLDEN_TUNE: &[(&str, u32)] = &[
@@ -321,7 +345,7 @@ const GOLDEN_TUNE: &[(&str, u32)] = &[
     ("agreement", 59),
     ("article_mass", 99),
     ("article_missing", 26),
-    ("comma_splice", 41),
+    ("comma_splice", 43),
     ("confusable", 69),
     ("countable", 98),
     ("fragment", 94),
@@ -343,7 +367,7 @@ const GOLDEN_TEST: &[(&str, u32)] = &[
     ("agreement", 66),
     ("article_mass", 89),
     ("article_missing", 24),
-    ("comma_splice", 45),
+    ("comma_splice", 46),
     ("confusable", 72),
     ("countable", 98),
     ("fragment", 94),
@@ -351,7 +375,7 @@ const GOLDEN_TEST: &[(&str, u32)] = &[
     ("preposition", 55),
     ("realword_other", 62),
     ("repeated_word", 98),
-    ("run_on", 24),
+    ("run_on", 26),
     ("spelling_keyboard", 98),
     ("spelling_phonetic", 96),
     ("then_than", 81),
@@ -446,14 +470,14 @@ fn own_engine_on_english_learner_errors() {
         &errors(include_str!("data/eval/esl_tune.tsv")),
         &clean(include_str!("data/eval/clean_tune.tsv")),
     );
-    let test = evaluate(
+    let test = evaluate_reported(
         "English-learner set, test (learner tips on)",
         &errors(include_str!("data/eval/esl_test.tsv")),
         &clean(include_str!("data/eval/clean_test.tsv")),
     );
     TIPS.with(|t| t.set(false));
     if std::env::var("FOLIO_EVAL_SHOW").is_err() {
-        evaluate(
+        evaluate_reported(
             "English-learner set, test (learner tips off: the default)",
             &errors(include_str!("data/eval/esl_test.tsv")),
             &[],
@@ -483,7 +507,7 @@ fn own_engine_on_injected_errors_and_clean_text() {
         &errors(include_str!("data/eval/errors_tune.tsv")),
         &clean(include_str!("data/eval/clean_tune.tsv")),
     );
-    let test = evaluate(
+    let test = evaluate_reported(
         "test split (for reporting)",
         &errors(include_str!("data/eval/errors_test.tsv")),
         &clean(include_str!("data/eval/clean_test.tsv")),
@@ -491,7 +515,7 @@ fn own_engine_on_injected_errors_and_clean_text() {
     if let Ok(dir) = std::env::var("FOLIO_EVAL_LOCAL") {
         let e = std::fs::read_to_string(format!("{dir}/errors_local.tsv")).unwrap();
         let c = std::fs::read_to_string(format!("{dir}/clean_local.tsv")).unwrap();
-        evaluate(
+        evaluate_reported(
             "local evaluation-only set (not committed)",
             &errors(&e),
             &clean(&c),
@@ -499,4 +523,36 @@ fn own_engine_on_injected_errors_and_clean_text() {
     }
     check_golden("tune", &tune[0].1, GOLDEN_TUNE);
     check_golden("test", &test[0].1, GOLDEN_TEST);
+}
+
+/// `FOLIO_PROBE=<file> cargo test -p prose --test grammar_eval probe -- --ignored --nocapture`
+/// prints Folio's own findings (spelling, grammar, punctuation) for every line of the file, with
+/// their fixes — for probing sentences written by hand or taken from the tune split.
+#[test]
+#[ignore]
+fn probe() {
+    let Ok(path) = std::env::var("FOLIO_PROBE") else {
+        return;
+    };
+    let only = std::env::var("FOLIO_PROBE_RULE").unwrap_or_default();
+    let text = std::fs::read_to_string(path).unwrap();
+    for (n, line) in text.lines().enumerate() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let found: Vec<WritingIssue> = run(Who::Own, line, n)
+            .into_iter()
+            .filter(|i| only.is_empty() || only.split(',').any(|r| r == i.rule))
+            .collect();
+        if found.is_empty() {
+            eprintln!("ok    {line}");
+        }
+        for i in found {
+            eprintln!(
+                "FLAG  {} {:?} {:?} -> {:?}: {line}\n      {}",
+                i.rule, i.confidence, i.flagged, i.suggestions, i.message
+            );
+        }
+    }
 }

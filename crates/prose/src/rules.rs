@@ -1437,8 +1437,8 @@ fn looks_like_citation(inner: &str, style: DocumentStyle, open: char) -> bool {
     false
 }
 
-/// Long run-ons and dependent-clause fragments by words alone (comma splices and fused
-/// sentences use the tagger, in `grammar`).
+/// Long run-ons by words alone (comma splices, fused sentences and fragments use the tagger and
+/// the clause parser, in `grammar`).
 fn sentence_shape(cx: &mut Ctx<'_>) {
     let sentences = cx.t.sentences.clone();
     for s in &sentences {
@@ -1446,7 +1446,6 @@ fn sentence_shape(cx: &mut Ctx<'_>) {
         if words.is_empty() {
             continue;
         }
-        let first = cx.w(words[0]);
         // Run-on: very long with little punctuation.
         let n_words = s.words;
         let inner_punct = (s.t0..s.t1)
@@ -1470,25 +1469,8 @@ fn sentence_shape(cx: &mut Ctx<'_>) {
                 vec![],
             );
         }
-        // Fragment: a dependent clause standing alone.
-        let ends_q = cx.t.chars.get(s.end.saturating_sub(1)) == Some(&'?');
-        let two: String = words
-            .iter()
-            .take(2)
-            .map(|&i| cx.w(i))
-            .collect::<Vec<_>>()
-            .join(" ");
-        let dependent = SUBORDINATORS.iter().any(|x| first == *x || two == *x);
-        let has_comma = (s.t0..s.t1).any(|i| matches!(cx.t.toks[i].kind, Tk::Punct(',' | ';' | ':')));
-        if dependent && !has_comma && !ends_q && n_words <= 15 {
-            cx.push(
-                "fragment",
-                s.start,
-                s.end,
-                "This reads as part of a sentence.",
-                vec![],
-            );
-        }
+        // Fragments are found by the clause parser (`grammar::fragment`), which checks for a main
+        // clause instead of counting words (ADR-0050 §15).
     }
 }
 

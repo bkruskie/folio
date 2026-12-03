@@ -18,6 +18,7 @@
 //! Every decision errs towards silence: a misread sentence should give no finding rather than
 //! a false one.
 
+use super::frames;
 use super::{comparative, first_word, possessive, REPORTING, REPORTING_ING, S};
 use crate::lexicon::tag as L;
 use crate::tagger::Tag;
@@ -856,6 +857,8 @@ pub(super) enum SubjKind {
     Bare,
     /// "tens of thousands of workers", "many of the rest"
     Quantity,
+    /// No subject: an instruction ("…, round your answers").
+    Imperative,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -1101,6 +1104,11 @@ fn confirmed(s: &S<'_>, sj: &Subj, vg: &Vg) -> bool {
                     personal
                         || object
                         || (sj.kind == SubjKind::Name && !s.punct(n))
+                        // a verb used without an object has no passive participle: "the farmers
+                        // suffered" is a clause, not "farmers who were suffered" (WordNet frames)
+                        || (intransitive_at(s, m)
+                            && (s.punct(n) || matches!(s.tag(n), Tag::Prep | Tag::Adv))
+                            && !later_finite(s, n, s.len()))
                         // "tens of thousands of southerners moved into Georgia": a long
                         // subject, a phrase after the verb and no other verb after it
                         || (sj.long && s.tag(n) == Tag::Prep && !later_finite(s, n, s.len()))
@@ -1334,11 +1342,74 @@ pub(super) fn opening_phrase(s: &S<'_>, start: usize) -> Option<usize> {
 
 /// An imperative opening the segment: "Limit each paragraph…", "Use the following data…".
 fn imperative_at(s: &S<'_>, p: usize) -> bool {
+    capital(s, p) && imperative_verb(s, p)
+}
+
+/// A base form with its object after it, as an instruction starts: "Plot the data", "Write out
+/// all numbers", "round your answers".
+fn imperative_verb(s: &S<'_>, p: usize) -> bool {
+    // "Write out all numbers": a particle between the verb and its object.
+    let o = if s.is(p + 1, &["out", "up", "down", "off", "back", "in"]) && s.tag(p + 1) == Tag::Prep {
+        p + 2
+    } else {
+        p + 1
+    };
     s.word(p)
         && s.bits(p) & L::VERB != 0
-        && capital(s, p)
-        && (s.bits(p) & L::NOMINAL == 0 || matches!(s.tag(p + 1), Tag::Det | Tag::Poss))
-        && matches!(s.tag(p + 1), Tag::Det | Tag::Poss | Tag::Pron | Tag::Num)
+        && matches!(s.tag(p), Tag::Verb | Tag::Noun | Tag::Other)
+        && (s.bits(p) & L::NOMINAL == 0 || matches!(s.tag(o), Tag::Det | Tag::Poss))
+        && matches!(s.tag(o), Tag::Det | Tag::Poss | Tag::Pron | Tag::Num)
+}
+
+/// After an instruction, a comma and another instruction ("Use the data to calculate the
+/// answers, round your answers to four places"; "…, then follow with numerals"): two
+/// sentences, as with any other clause (ADR-0050 §15).
+fn imperative_join(s: &S<'_>, m: &Main, c: usize, b: usize) -> Option<Join> {
+    let then = s.is(c + 1, &["then"]);
+    let q = if then { c + 2 } else { c + 1 };
+    // ("…, then follow with numerals": after "then", a verb with a phrase is an instruction too.)
+    let verb = imperative_verb(s, q)
+        || (then && s.word(q) && s.bits(q) & L::VERB != 0 && matches!(s.tag(q + 1), Tag::Prep | Tag::Adv));
+    if q >= b || !verb || s.tag(q) == Tag::Noun && s.tag(q - 1) != Tag::Punct(',') {
+        return None;
+    }
+    // A series closed by ", and …" ("Open the file, select the text, and press Delete.").
+    if (c + 1..b).any(|x| {
+        s.tag(x) == Tag::Punct(',')
+            && s.is(x + 1, &["and", "or"])
+            && (imperative_verb(s, x + 2) || s.is(x + 2, &["then"]) || ic_at(s, x + 2).is_some())
+    }) {
+        return None;
+    }
+    // ("Plot the mean, median and mode": a list, not a clause.)
+    if s.tag(q) == Tag::Noun && !matches!(s.tag(q + 1), Tag::Det | Tag::Poss | Tag::Pron) {
+        return None;
+    }
+    let subj = Subj {
+        a: q,
+        end: q,
+        head: q,
+        kind: SubjKind::Imperative,
+        long: false,
+    };
+    Some(Join {
+        at: At::Comma(c),
+        left: m.p,
+        left_whole: m.whole,
+        imperative: m.imperative,
+        right: Ic {
+            a: c + 1,
+            subj,
+            vg: Vg {
+                a: q,
+                main: q,
+                end: q + 1,
+                fin: Fin::Yes,
+            },
+            linked: false,
+        },
+        phrase: false,
+    })
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1453,8 +1524,16 @@ fn segment(s: &S<'_>, a: usize, b: usize, out: &mut Vec<Join>) {
                 s.is(j, SUBORDINATORS)
                     && !(j + 1..i).any(|x| plain_finite(s, x) || matches!(s.tag(x), Tag::Past | Tag::VerbS))
             });
-            if cands.contains(&i) && !in_sub {
-                if let Some(ic) = ic_main(s, i) {
+            // "Led by an Ottawa man named Pontiac, …", "Stung by the criticism, …": an opening
+            // participle phrase is not the main clause.
+            let participle_opener = i == a
+                && s.bits(i) & (L::PART | L::PAST) != 0
+                && s.is(
+                    i + 1,
+                    &["by", "in", "to", "with", "from", "as", "on", "at", "for"],
+                );
+            if cands.contains(&i) && !in_sub && !participle_opener {
+                if let Some(ic) = ic_main(s, i).filter(|ic| !gap_in_opener(s, i, ic)) {
                     if ic.vg.main < b {
                         main = Some(Main {
                             p: i,
@@ -1496,7 +1575,13 @@ fn segment(s: &S<'_>, a: usize, b: usize, out: &mut Vec<Join>) {
         }
         let Some(m) = main else { break };
         let joined = if s.tag(i) == Tag::Punct(',') {
-            comma_join(s, &m, i, b, so_such(i))
+            comma_join(s, &m, i, b, so_such(i)).or_else(|| {
+                if m.imperative {
+                    imperative_join(s, &m, i, b)
+                } else {
+                    None
+                }
+            })
         } else if i > m.v && s.word(i) && !s.punct(i - 1) && words >= 6 && !so_such(i) {
             fused_join(s, &m, i, a, b)
         } else {
@@ -1507,7 +1592,7 @@ fn segment(s: &S<'_>, a: usize, b: usize, out: &mut Vec<Join>) {
                 p: j.right.a,
                 v: j.right.vg.main,
                 whole: false,
-                imperative: false,
+                imperative: j.right.subj.kind == SubjKind::Imperative,
                 personal: j.right.subj.kind == SubjKind::Personal,
             });
             i = j.right.vg.main + 1;
@@ -1520,20 +1605,33 @@ fn segment(s: &S<'_>, a: usize, b: usize, out: &mut Vec<Join>) {
     // president, the Act was in place, and…"), or three with no "and": a series, which many
     // styles allow.
     // (Joins after the series' closing ", and …" clause are not part of it.)
+    let clause_after = |p: usize| {
+        ic_at(s, p).is_some() || (s.is(p, &["then"]) && imperative_verb(s, p + 1)) || imperative_verb(s, p)
+    };
     let closing = (a..b)
-        .filter(|&c| s.tag(c) == Tag::Punct(',') && s.is(c + 1, &["and", "or"]) && ic_at(s, c + 2).is_some())
+        .filter(|&c| s.tag(c) == Tag::Punct(',') && s.is(c + 1, &["and", "or"]) && clause_after(c + 2))
         .max();
     let before = |j: &Join| matches!(j.at, At::Comma(c) if closing.is_none_or(|k| c < k));
     if let Some(first) = found.iter().filter(|j| before(j)).map(|j| j.left).min() {
         let end = closing.unwrap_or(b);
         let clause_commas = (first..end)
-            .filter(|&c| s.tag(c) == Tag::Punct(',') && !s.is(c - 1, LINKING) && ic_at(s, c + 1).is_some())
+            .filter(|&c| s.tag(c) == Tag::Punct(',') && !s.is(c - 1, LINKING) && clause_after(c + 1))
             .count();
         if clause_commas >= 2 {
             found.retain(|j| !before(j));
         }
     }
     out.extend(found);
+}
+
+/// "Amid disputes over the direction the company should take, Jobs clashed…": inside an opening
+/// prepositional phrase, a clause whose verb is mostly used with an object and has none before
+/// the comma is a relative clause without "that" (WordNet's frames), not the main clause.
+fn gap_in_opener(s: &S<'_>, i: usize, ic: &Ic) -> bool {
+    s.tag(i) == Tag::Prep
+        && s.tag(s.skip_adv(ic.vg.end)) == Tag::Punct(',')
+        && !object_after(s, &ic.vg)
+        && frames::of(s.w(ic.vg.main), None).is_some_and(frames::Frames::transitive)
 }
 
 /// A clause whose subject the parser cannot read ("Between one-quarter and one-third of the
@@ -1649,7 +1747,9 @@ fn comma_join(s: &S<'_>, m: &Main, c: usize, b: usize, so_such: bool) -> Option<
         return None;
     }
     let next = c + 1;
-    if matches!(s.tag(next), Tag::Conj | Tag::Sub | Tag::Wh) || s.punct(next) || s.is(next, &["that", "then"])
+    if matches!(s.tag(next), Tag::Conj | Tag::Sub | Tag::Wh)
+        || s.punct(next)
+        || s.is(next, &["that", "then", "whose"])
     {
         return None;
     }
@@ -2189,7 +2289,10 @@ fn fused_join(s: &S<'_>, m: &Main, p: usize, a: usize, b: usize) -> Option<Join>
                 }
             }
         }
-        if !object_after(s, &right.vg) && sj.kind != SubjKind::Quantity {
+        if !object_after(s, &right.vg)
+            && !complete_without_object(s, &right.vg)
+            && sj.kind != SubjKind::Quantity
+        {
             return None;
         }
         let idiom = s.is(right.vg.main, &["took", "takes", "take"])
@@ -2250,7 +2353,7 @@ fn fused_join(s: &S<'_>, m: &Main, p: usize, a: usize, b: usize) -> Option<Join>
 
 /// What a clause after a noun must have to be read as a new sentence rather than a relative
 /// clause without "that": an object or complement right after its verb (no gap).
-fn object_after(s: &S<'_>, vg: &Vg) -> bool {
+pub(super) fn object_after(s: &S<'_>, vg: &Vg) -> bool {
     let m = vg.main;
     let n = s.skip_adv(m + 1);
     // ("the previous week" is a time phrase; "longer hours" is an object.)
@@ -2272,6 +2375,47 @@ fn object_after(s: &S<'_>, vg: &Vg) -> bool {
         }
         _ => false,
     }
+}
+
+/// A verb almost always used without an object or a clause (WordNet's frames): "rose", "came",
+/// "suffered" is not one.
+fn intransitive_at(s: &S<'_>, i: usize) -> bool {
+    s.word(i) && frames::of(s.w(i), None).is_some_and(|f| f.object <= 10 && f.alone >= 80 && f.clause <= 20)
+}
+
+/// A verb that WordNet's frames say is mostly used without an object ("rose", "depends",
+/// "came"), followed by nothing that could leave a gap: the end of the clause, an adverb, or a
+/// preposition with its own object ("…it did not account for the change", "prices rose in
+/// 1980"). Such a clause after a noun is a new sentence, not a relative clause without "that"
+/// (ADR-0050 §15). A preposition left without an object ("the survey the results came from")
+/// is a gap.
+pub(super) fn complete_without_object(s: &S<'_>, vg: &Vg) -> bool {
+    let m = vg.main;
+    if !s.word(m) || matches!(s.tag(m), Tag::Be | Tag::Have | Tag::Do | Tag::Modal) {
+        return false;
+    }
+    let n = s.skip_adv(m + 1);
+    let np_follows = |k: usize| {
+        matches!(
+            s.tag(k),
+            Tag::Det | Tag::Poss | Tag::Noun | Tag::Plural | Tag::Proper | Tag::Num | Tag::Pron | Tag::Adj
+        )
+    };
+    // ("worked on a few months earlier": a time phrase after the preposition leaves it stranded.)
+    let time_after = |k: usize| {
+        time_word(s, k)
+            || np_core(s, k).is_some_and(|(_, h)| s.is(h, TIME_NOUNS))
+            || (s.is(k, &["a"]) && s.is(k + 1, &["few", "couple"]))
+    };
+    if s.tag(n) == Tag::Prep && np_follows(n + 1) && !time_after(n + 1) {
+        // "account for the change": a prepositional verb with its object.
+        if frames::of(s.w(m), Some(s.w(n))).is_some() {
+            return true;
+        }
+        return frames::of(s.w(m), None).is_some_and(|f| f.intransitive());
+    }
+    let ends = s.punct(n) || matches!(s.tag(n), Tag::Conj) || (n > m + 1 && s.tag(n - 1) == Tag::Adv);
+    ends && frames::of(s.w(m), None).is_some_and(|f| f.intransitive() && f.clause <= 20)
 }
 
 /// A plainly finite verb later in the same stretch (before punctuation, a conjunction or a
@@ -2299,14 +2443,39 @@ fn later_finite(s: &S<'_>, from: usize, b: usize) -> bool {
 // ---------------------------------------------------------------------------------------------
 // Fragments and relative clauses
 
-/// The sentence has a finite verb anywhere (with or without a subject we can see), or an
-/// instruction.
-pub(super) fn any_finite(s: &S<'_>) -> bool {
-    // (Not one that only a relative word introduces: "Including the treaty, which ended the
-    // war." has no main verb.)
-    chunks(s).iter().any(|c| {
-        c.kind == Kind::Vg && c.fin != Fin::No && !(c.a > 0 && s.is(c.a - 1, &["which", "who", "whom"]))
-    })
+/// For a sentence opened by a phrase ("Including…", "Such as…", "Because of…", an -ing word): a
+/// finite verb that is not the verb of a clause embedded in the phrase ("…about how many times
+/// they have visited", "…, which ended the war"). Each subordinator, relative or question word
+/// takes the next verb group as its own. Chunks before `from` (the opening words) are skipped.
+/// With `strict`, a verb must be plainly finite.
+pub(super) fn main_finite(s: &S<'_>, from: usize, strict: bool) -> bool {
+    let mut owed = 0usize;
+    let mut last = None;
+    for c in chunks(s).into_iter().filter(|c| c.a >= from) {
+        let k = last.replace(c.kind);
+        let last = k;
+        match c.kind {
+            // ("if that claim were true": one clause, one verb owed)
+            // ("how to interpret…" owes nothing)
+            Kind::Sub | Kind::Rel
+                if !matches!(last, Some(Kind::Sub | Kind::Rel)) && s.tag(c.b) != Tag::To =>
+            {
+                owed += 1
+            }
+            Kind::Vg if c.fin != Fin::No => {
+                if owed > 0 {
+                    owed -= 1;
+                } else if !strict || c.fin == Fin::Yes {
+                    return true;
+                }
+            }
+            // (a subordinate clause's verb comes before its comma: "as slaves, the Spanish
+            // rebuilt…")
+            Kind::Comma => owed = 0,
+            _ => {}
+        }
+    }
+    false
 }
 
 /// For a subordinate clause opening the sentence ("Because the votes were counted…"), whether a
@@ -2319,12 +2488,15 @@ pub(super) fn main_after_sub(s: &S<'_>, a: usize) -> bool {
     // "Unless otherwise noted all figures…", "When asked, …": a subordinator without a subject
     // of its own; any clause after it is the main clause.
     let r = s.skip_adv(a + 1);
-    let reduced = matches!(s.tag(r), Tag::Past | Tag::Part | Tag::Ing | Tag::Prep)
+    let c1 = (a + 2..n).find(|&j| s.tag(j) == Tag::Punct(','));
+    let reduced = matches!(s.tag(r), Tag::Past | Tag::Part | Tag::Ing)
         || (s.tag(r) == Tag::Adj && matches!(s.tag(r + 1), Tag::Punct(_) | Tag::Prep | Tag::To));
-    if reduced && (r + 1..n).any(|p| any_clause(s, p)) {
+    // ("While in general, …" too, but only after its comma: "While in general you should
+    // write…" is the subordinate clause's own subject and verb.)
+    let after_comma = |p: usize| s.tag(r) != Tag::Prep || c1.is_some_and(|c| p > c);
+    if (reduced || s.tag(r) == Tag::Prep) && (r + 1..n).any(|p| after_comma(p) && any_clause(s, p)) {
         return true;
     }
-    let c1 = (a + 2..n).find(|&j| s.tag(j) == Tag::Punct(','));
     let stop = c1.unwrap_or(n);
     // The subordinate clause's own subject and verb, before the first comma.
     let own = (a + 1..stop).find_map(|j| {
@@ -2339,16 +2511,54 @@ pub(super) fn main_after_sub(s: &S<'_>, a: usize) -> bool {
     // conjunction, with a verb that can be finite, or an instruction.
     let sep = |j: usize| matches!(s.tag(j), Tag::Punct(',' | '\u{2014}' | '\u{2013}'));
     let mut c = (a + 2..n).find(|&j| sep(j));
+    // The piece before this comma was an aside inside the subordinate clause (", including…,",
+    // ", who…,", ", with…,"): a verb opening this piece is the subordinate clause's own verb
+    // ("While many historians, including several in the South, disagree…").
+    let mut aside = false;
+    // The piece before this comma had no verb (an item of a list).
+    let mut list_before = c1.is_some_and(|c| !(a + 1..c).any(|j| s.tag(j).verbal()));
     while let Some(ci) = c {
         let next = (ci + 1..n).find(|&j| sep(j)).unwrap_or(n);
         let p = ci + 1;
         let opens_sub = matches!(s.tag(p), Tag::Conj | Tag::Sub | Tag::Wh)
             || (s.is(p, &["that", "which", "who"]) && s.tag(p) != Tag::Det);
-        if !opens_sub {
+        let continues_sub = aside && own.is_none();
+        aside = matches!(s.tag(p), Tag::Prep | Tag::Ing)
+            || s.is(
+                p,
+                &[
+                    "including",
+                    "such",
+                    "especially",
+                    "particularly",
+                    "which",
+                    "who",
+                    "whom",
+                    "whose",
+                ],
+            );
+        // ", and" closing a list of noun phrases ("questions of freedom, equality, and justice
+        // were central…"): the verb after it can be the main clause's.
+        let list_end = s.tag(p) == Tag::Conj
+            && !matches!(s.tag(p + 1), Tag::Sub | Tag::Wh)
+            && list_before
+            && maybe_finite_in(s, p, next);
+        list_before = !(p..next).any(|j| s.tag(j).verbal() || s.tag(j) == Tag::Ing);
+        if list_end {
+            return true;
+        }
+        if !opens_sub && !continues_sub {
             let q = s.skip_adv(p);
             if imperative_like(s, q)
                 || s.is(p, &["please", "be", "let", "do", "don't", "see", "note"])
                 || (s.word(q) && s.bits(q) & L::VERB != 0 && s.punct(q + 1) && q + 2 >= next)
+                // an instruction the tagger read as a noun: "If possible, avoid jargon.",
+                // "When in doubt, leave it out."
+                || (s.word(q)
+                    && s.bits(q) & L::VERB != 0
+                    && !matches!(s.tag(q), Tag::Det | Tag::Prep | Tag::Sub | Tag::Conj | Tag::Wh)
+                    && (s.word(q + 1) || s.tag(q + 1) == Tag::Subj))
+                || maybe_finite_in(s, p, next)
             {
                 return true;
             }
@@ -2386,6 +2596,14 @@ pub(super) fn main_after_sub(s: &S<'_>, a: usize) -> bool {
         // No clause of its own and nothing after a comma: "When that was over.", "When asked."
         return false;
     };
+    // An inverted main clause: "Only when the data are normal can we use this test."
+    if (v + 1..stop).any(|p| {
+        matches!(s.tag(p), Tag::Modal | Tag::Be | Tag::Have | Tag::Do)
+            && matches!(s.tag(p + 1), Tag::Subj | Tag::There)
+            && !s.is(p, &["to"])
+    }) {
+        return true;
+    }
     // No comma: a clause right after the subordinate clause's own words.
     for p in v + 1..stop {
         let prev = s.tag(p - 1);
@@ -2400,7 +2618,19 @@ pub(super) fn main_after_sub(s: &S<'_>, a: usize) -> bool {
                     "away", "on",
                 ],
             );
+        // (Not inside a compound noun: "the response rate was high".)
+        let compound = matches!(prev, Tag::Noun | Tag::Proper) && matches!(s.tag(p), Tag::Noun | Tag::Plural);
+        // "If all else fails just take the commas out…": an instruction after a missing comma.
+        if matches!(
+            prev,
+            Tag::Adv | Tag::VerbS | Tag::Past | Tag::Noun | Tag::Plural | Tag::Pron
+        ) && s.tag(p) == Tag::Verb
+            && matches!(s.tag(p + 1), Tag::Det | Tag::Poss | Tag::Pron)
+        {
+            return true;
+        }
         if !ends
+            || compound
             || s.is(p - 1, RELATIVE_NOUNS)
             || s.is(p - 1, COMPLEMENT)
             || s.is(p - 1, COMPLEMENT_ADJ)
@@ -2409,11 +2639,51 @@ pub(super) fn main_after_sub(s: &S<'_>, a: usize) -> bool {
         {
             continue;
         }
-        if any_clause(s, p) {
+        // Right after a verb, a noun phrase is its object unless the next verb is plainly finite
+        // or the new subject a pronoun: "…supported the ideas presented in…" is one clause;
+        // "When Coolidge left office the economy collapsed" is two.
+        let q = if s.is(p, LINKING) { s.skip_adv(p + 1) } else { p };
+        let after_verb = matches!(prev, Tag::Past | Tag::Part);
+        if subject(s, q).is_some_and(|sj| {
+            verb_group(s, s.skip_adv(sj.end)).is_some_and(|vg| {
+                vg.fin == Fin::Yes || vg.fin == Fin::Maybe && (!after_verb || s.tag(q) == Tag::Subj)
+            })
+        }) || (s.tag(q) == Tag::There && finite_aux(s, s.skip_adv(q + 1)))
+        {
             return true;
         }
     }
     false
+}
+
+/// A word in `p..next` that the lexicon allows as a finite verb (an -s form or a past), after a
+/// word that can end a subject ("the standard deviation of the mean decreases", "some found
+/// work"), whatever the tagger chose for it: a fragment is reported only when no main clause is
+/// possible (ADR-0050 §15).
+fn maybe_finite_in(s: &S<'_>, p: usize, next: usize) -> bool {
+    (p + 1..next.min(s.len())).any(|j| {
+        let prev = s.skip_back(j);
+        s.word(j)
+            && (s.bits(j) & (L::VERB_S | L::PAST) != 0
+                || past_like_base(s, j)
+                || finite_aux(s, j)
+                || crate::lexicon::irregular(s.w(j)).is_some_and(|(_, past, _)| *past == s.w(j)))
+            && prev >= p
+            && !s.is(prev, &["which", "who", "whom", "that", "to", "whose"])
+            && (matches!(
+                s.tag(prev),
+                Tag::Noun | Tag::Plural | Tag::Proper | Tag::Subj | Tag::Pron | Tag::Num
+            ) || (s.tag(prev) == Tag::Adj
+                && s.bits(prev) & L::NOMINAL != 0
+                && s.tag(prev - 1) == Tag::Det)
+                || s.is(
+                    prev,
+                    &[
+                        "some", "many", "most", "all", "both", "several", "few", "others", "these", "those",
+                        "each", "one", "this",
+                    ],
+                ))
+    })
 }
 
 fn any_clause(s: &S<'_>, p: usize) -> bool {

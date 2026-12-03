@@ -151,8 +151,14 @@ pub struct WritingIssue {
     pub message: String,
     /// The words the issue covers.
     pub flagged: String,
-    /// Replacements the student may apply (never applied by Folio). Empty: explain only.
+    /// Replacements the student may apply (never applied by Folio). Empty: explain only. At most
+    /// three, best first; for grammar and punctuation, only fixes Folio checked: applied, the
+    /// sentence is no longer flagged for this rule and has no new finding of another rule.
     pub suggestions: Vec<String>,
+    /// For each suggestion, the whole sentence as it would read with it (to preview the fix).
+    #[serde(default)]
+    #[ts(as = "Option<Vec<String>>", optional)]
+    pub previews: Vec<String>,
 }
 
 /// A rule: what it checks, in plain words, and why it matters in academic writing.
