@@ -15,6 +15,7 @@ import { failureText } from "../../data/transport.ts";
 import { peopleApi } from "../../data/people.ts";
 import { Why } from "../Guide.tsx";
 import "./learning.css";
+import { formatDate } from "../../i18n/index.ts";
 
 export interface LearningReviewProps {
   learning: LearningApi;
@@ -24,12 +25,14 @@ export interface LearningReviewProps {
   onOpenLearning?: ((id: string) => void) | undefined;
   onOpenClaim?: ((id: string) => void) | undefined;
   onOpenPassage?: ((assetId: string, charStart: number | null) => void) | undefined;
+  /** Open the paper at a passage (where a concept is used). */
+  onOpenSection?: ((segmentId: string) => void) | undefined;
 }
 
 const MORE = 8;
-const when = (ms: number) => new Date(ms).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+const when = (ms: number) => formatDate(new Date(ms), { dateStyle: "medium", timeStyle: "short" });
 
-export function LearningReviewPanel({ learning, provenance, projectId, onOpenLearning, onOpenClaim, onOpenPassage }: LearningReviewProps) {
+export function LearningReviewPanel({ learning, provenance, projectId, onOpenLearning, onOpenClaim, onOpenPassage, onOpenSection }: LearningReviewProps) {
   const [r, setR] = useState<Review | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [text, setText] = useState("");
@@ -65,8 +68,18 @@ export function LearningReviewPanel({ learning, provenance, projectId, onOpenLea
       case "concept": case "question": case "entry": return onOpenLearning ? () => onOpenLearning(i.id) : null;
       case "claim": return onOpenClaim ? () => onOpenClaim(i.id) : null;
       case "source": return i.asset_id && onOpenPassage ? () => onOpenPassage(i.asset_id!, null) : null;
+      // A link opens what it starts from: a claim, or a concept or question in Learning.
+      case "link": {
+        const to = i.opens;
+        if (!to) return null;
+        if (to.startsWith("clm_")) return onOpenClaim ? () => onOpenClaim(to) : null;
+        return onOpenLearning ? () => onOpenLearning(to) : null;
+      }
+      default: return null;
     }
   };
+  const where = (i: ReviewItem): (() => void) | null =>
+    i.segment_id && onOpenSection ? () => onOpenSection(i.segment_id!) : null;
   return (
     <div className="fo-learn-review">
       <PanelHeader icon={ClipboardCheck} title="Learning review" level={3} help={<Why concept="learningReview" />} />
@@ -86,7 +99,7 @@ export function LearningReviewPanel({ learning, provenance, projectId, onOpenLea
         <label><input type="checkbox" checked={choosing ?? r.shared_in_reports} aria-describedby="fo-learn-share-hint" onChange={(e) => void share(e.target.checked)} /> Include this review in my provenance and instructor reports</label>
         <p className="fo-muted" id="fo-learn-share-hint">{(choosing ?? r.shared_in_reports) ? "Included. Your reflections are included too." : "Left out unless you choose. The choice is kept in the record."}</p>
       </div>
-      {r.sections.map((s) => <Section key={s.topic} topic={s.topic} question={s.question} summary={s.summary} rule={s.rule} items={s.items} open={open} />)}
+      {r.sections.map((s) => <Section key={s.topic} topic={s.topic} question={s.question} summary={s.summary} rule={s.rule} items={s.items} open={open} where={where} />)}
       <section aria-labelledby="fo-learn-refl-title">
         <PanelHeader icon={NotebookPen} title="Your reflections" level={3} id="fo-learn-refl-title" />
         {r.reflections.length === 0 ? <p className="fo-muted">None yet. What surprised you? What would you look into next?</p> : (
@@ -106,8 +119,9 @@ export function LearningReviewPanel({ learning, provenance, projectId, onOpenLea
   );
 }
 
-function Section({ topic, question, summary, rule, items, open }: {
+function Section({ topic, question, summary, rule, items, open, where }: {
   topic: ReviewTopic; question: string; summary: string; rule: string; items: ReviewItem[]; open: (i: ReviewItem) => (() => void) | null;
+  where?: ((i: ReviewItem) => (() => void) | null) | undefined;
 }) {
   const [all, setAll] = useState(false);
   const shown = all ? items : items.slice(0, MORE);
@@ -125,6 +139,7 @@ function Section({ topic, question, summary, rule, items, open }: {
                 {go ? <button className="fo-link" onClick={go}>{i.text}</button> : <span>{i.text}</span>}
                 {i.claim_kind ? <span className="fo-tag">{claimLabel(i.claim_kind)}</span> : null}
                 {i.detail ? <div className="fo-muted">{i.detail}</div> : null}
+                {where?.(i) ? <button className="fo-link fo-learn-where" onClick={where(i)!} aria-label={`Show “${i.text}” in your paper`}>Show in your paper</button> : null}
               </li>
             );
           })}

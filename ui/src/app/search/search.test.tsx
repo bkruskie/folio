@@ -1,4 +1,4 @@
-// Search everything (ADR-0063) against a fake core: results grouped with snippets highlighted,
+// Search everything (ADR-0064) against a fake core: results grouped with snippets highlighted,
 // AI labelled, the count announced, arrow keys from the box through the results, filters sent as
 // asked, a result opening its place; the library search includes only chosen projects. Axe-clean.
 import { describe, expect, test, vi } from "vitest";

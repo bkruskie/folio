@@ -15,6 +15,7 @@ import type { OriginalityReport } from "../contracts/OriginalityReport";
 import { JUDGEMENT, KIND_WORD, placeWords, type OriginalityApi } from "../data/originality.ts";
 import { failureText } from "../data/transport.ts";
 import "./originality.css";
+import { formatDateTime } from "../i18n/index.ts";
 
 export interface OriginalityProps {
   api: OriginalityApi;
@@ -227,7 +228,7 @@ export function Originality({ api, projectId, paperBody, onClose, onOpenSection,
           <>
             <p className="fo-or-status">
               {report.stale ? "The paper has been saved since this check; a new one runs after each save. " : null}
-              Checked {new Date(report.computed_at).toLocaleString()} (version {report.revision}) against {report.corpus.files} file{report.corpus.files === 1 ? "" : "s"} and {report.corpus.other_papers} other paper{report.corpus.other_papers === 1 ? "" : "s"}, in {report.duration_ms} ms; {report.passages_checked} passage{report.passages_checked === 1 ? "" : "s"} matched again, {report.passages_reused} unchanged.
+              Checked {formatDateTime(new Date(report.computed_at))} (version {report.revision}) against {report.corpus.files} file{report.corpus.files === 1 ? "" : "s"} and {report.corpus.other_papers} other paper{report.corpus.other_papers === 1 ? "" : "s"}, in {report.duration_ms} ms; {report.passages_checked} passage{report.passages_checked === 1 ? "" : "s"} matched again, {report.passages_reused} unchanged.
             </p>
             <table className="fo-or-counts">
               <caption>{report.matched_words} of the paper's {report.paper_words} words are in a match. Each word is counted once, under the most serious category that covers it.</caption>

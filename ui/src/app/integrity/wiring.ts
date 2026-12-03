@@ -3,6 +3,7 @@
 import { Stamp } from "lucide-react";
 import type { IntegrityApi } from "../../data/integrity.ts";
 import type { Command } from "../commands.ts";
+import { t, useT } from "../../i18n/index.ts";
 
 export function checkpointCommands({ integrity, needProject, open }: {
   integrity: IntegrityApi | null | undefined;
@@ -10,8 +11,8 @@ export function checkpointCommands({ integrity, needProject, open }: {
   open: () => void;
 }): Command[] {
   return [
-    { id: "checkpoint", group: "Project", label: "Checkpoint for my instructor…", icon: Stamp,
-      keywords: "fingerprint record hand in proof integrity milestone anchor",
-      unavailable: needProject ?? (integrity ? undefined : "Not available here."), run: open },
+    { id: "checkpoint", group: t("integrity.project"), label: t("integrity.checkpointForMyInstructor2"), icon: Stamp,
+      keywords: t("integrity.fingerprintRecordHandInProof"),
+      unavailable: needProject ?? (integrity ? undefined : t("integrity.notAvailableHere")), run: open },
   ];
 }

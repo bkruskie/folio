@@ -19,10 +19,11 @@ use rusqlite::Connection;
 use serde_json::Value;
 
 use csm::{
-    Basis, ClaimKind, ClaimRelation, ClaimView, ConceptView, ConnectionEnd, ConnectionKind, EvidenceState,
-    EvidenceView, InquiryKind, KnowledgeConnection, KnowledgeConnections, LearningKind, LearningLinkRole,
-    LearningReview, LearningTargetKind, LearningView, LinkTarget, MapEdge, MapFlag, MapGraph, MapNode,
-    MapNodeKind, MapRelation, QuestionStatus, ReviewItem, ReviewItemKind, ReviewSection, ReviewTopic,
+    Basis, ClaimKind, ClaimRelation, ClaimView, ConceptRelation, ConceptView, ConnectionEnd, ConnectionKind,
+    EdgeAuthor, EvidenceState, EvidenceView, InquiryKind, KnowledgeConnection, KnowledgeConnections,
+    LearningKind, LearningLinkRole, LearningLinkView, LearningReview, LearningTargetKind, LearningView,
+    LinkTarget, MapEdge, MapFlag, MapGraph, MapLinkKind, MapNode, MapNodeKind, MapRelation, QuestionStatus,
+    ReviewItem, ReviewItemKind, ReviewSection, ReviewTopic,
 };
 
 use crate::provreport::Block;
@@ -160,7 +161,7 @@ fn concept_sources(c: &ConceptView, ev: &HashMap<String, EvidenceView>, lib: &Li
         .map(|s| s.to_string())
         .filter(|s| lib.labels.contains_key(s))
         .collect();
-    for l in c.links.iter().filter(|l| l.removed_at.is_none()) {
+    for l in c.links.iter().filter(|l| l.counts()) {
         match l.target_kind {
             LearningTargetKind::Source if lib.labels.contains_key(&l.target_id) => {
                 out.insert(l.target_id.clone());
@@ -457,7 +458,7 @@ fn term_counts(text: &str) -> (Counts, u32) {
 }
 
 /// How often a concept's term occurs in a text, as whole words, ignoring case.
-fn occurrences(text: &str, term: &str) -> (u32, Option<u32>) {
+pub(crate) fn occurrences(text: &str, term: &str) -> (u32, Option<u32>) {
     let want: Vec<String> = tokens(term).into_iter().map(|t| t.word).collect();
     if want.is_empty() {
         return (0, None);
@@ -870,7 +871,36 @@ fn edge(from: &str, to: &str, relation: MapRelation, basis: Basis) -> MapEdge {
         count: 1,
         via: None,
         unanswered: false,
+        drawn_by: match basis {
+            Basis::Observed => Some(EdgeAuthor::Folio),
+            Basis::Declared => Some(EdgeAuthor::Student),
+            Basis::Suggested => Some(EdgeAuthor::Assistant),
+        },
+        link_kind: None,
+        concept_relation: None,
     }
+}
+
+/// An edge for a learning link the student can change from the map: its id is the link's.
+fn link_edge(from: &str, to: &str, relation: MapRelation, l: &LearningLinkView) -> MapEdge {
+    let basis = if l.state == EvidenceState::Accepted {
+        Basis::Declared
+    } else {
+        Basis::Suggested
+    };
+    let mut e = edge(from, to, relation, basis);
+    e.id = l.id.to_string();
+    e.reason = l.note.clone();
+    e.link_kind = Some(MapLinkKind::Learning);
+    e.drawn_by = Some(match (l.suggested_by.is_some(), l.state) {
+        (false, _) => EdgeAuthor::Student,
+        (true, EvidenceState::Accepted) => EdgeAuthor::AssistantAccepted,
+        (true, _) => EdgeAuthor::Assistant,
+    });
+    if l.target_kind == LearningTargetKind::Concept && l.role == LearningLinkRole::Related {
+        e.concept_relation = Some(l.relation.unwrap_or(ConceptRelation::RelatedTo));
+    }
+    e
 }
 
 /// Concepts ↔ definitions ↔ sources ↔ claims ↔ questions.
@@ -899,7 +929,11 @@ pub fn knowledge_map(conn: &Connection) -> rusqlite::Result<MapGraph> {
         let mut n = node(&cid, MapNodeKind::Concept, clip(&c.term, LABEL));
         n.basis = Some(Basis::Declared);
         let linked = concept_sources(c, &ev, &lib);
-        let mut detail = vec!["Your concept".to_string()];
+        let mut detail = vec![match (&c.origin_words, c.origin_basis) {
+            (Some(w), Some(Basis::Observed)) => format!("Met in {w} (checked by Folio)"),
+            (Some(w), _) => format!("Met in {w} (you said so)"),
+            (None, _) => "Your concept".to_string(),
+        }];
         if !c.earlier.is_empty() {
             n.flags.push(MapFlag::Revised);
             detail.push(format!(
@@ -921,17 +955,26 @@ pub fn knowledge_map(conn: &Connection) -> rusqlite::Result<MapGraph> {
         n.detail = Some(detail.join(" · "));
         nodes.push(n);
 
-        // The student's own definition.
-        let did = format!("{cid}#definition");
-        let mut d = node(&did, MapNodeKind::Definition, clip(&c.definition, LABEL));
-        d.basis = Some(Basis::Declared);
-        d.detail = Some("Your definition, in your own words".into());
-        defs.push(d);
-        edges.push(edge(&did, &cid, MapRelation::Defines, Basis::Declared));
+        // The student's own definition (none yet when the term was marked in one step).
+        if !c.definition.trim().is_empty() {
+            let did = format!("{cid}#definition");
+            let mut d = node(&did, MapNodeKind::Definition, clip(&c.definition, LABEL));
+            d.basis = Some(Basis::Declared);
+            d.detail = Some("Your definition, in your own words".into());
+            defs.push(d);
+            edges.push(edge(&did, &cid, MapRelation::Defines, Basis::Declared));
+        }
 
-        for k in &linked {
+        // Sources named on the concept itself (changed in Learning); linked sources and the
+        // sources of linked passages are drawn from the links below.
+        for k in c
+            .source_ids
+            .iter()
+            .map(|s| s.to_string())
+            .filter(|k| lib.labels.contains_key(k))
+        {
             sources.insert(k.clone());
-            edges.push(edge(&cid, k, MapRelation::Related, Basis::Declared));
+            edges.push(edge(&cid, &k, MapRelation::Related, Basis::Declared));
         }
         for (k, count) in mentioned {
             sources.insert(k.clone());
@@ -944,16 +987,20 @@ pub fn knowledge_map(conn: &Connection) -> rusqlite::Result<MapGraph> {
             ));
             edges.push(e);
         }
-        for l in c.links.iter().filter(|l| l.removed_at.is_none()) {
+        // The student's links, and the assistant's waiting suggestions (dashed); rejected and
+        // removed ones are not drawn.
+        for l in c
+            .links
+            .iter()
+            .filter(|l| l.removed_at.is_none() && l.state != EvidenceState::Rejected)
+        {
             match (l.target_kind, l.role) {
                 (LearningTargetKind::Evidence, LearningLinkRole::Defines) => {
                     if let Some(e) = ev.get(&l.target_id) {
                         if !evidence_ids.contains(&l.target_id) {
                             evidence_ids.push(l.target_id.clone());
                         }
-                        let mut x = edge(&l.target_id, &cid, MapRelation::Defines, Basis::Declared);
-                        x.reason = l.note.clone();
-                        edges.push(x);
+                        edges.push(link_edge(&l.target_id, &cid, MapRelation::Defines, l));
                         if let Some(k) = lib.key_of_evidence(e) {
                             sources.insert(k);
                         }
@@ -963,19 +1010,21 @@ pub fn knowledge_map(conn: &Connection) -> rusqlite::Result<MapGraph> {
                     if !claim_ids.contains(&l.target_id) {
                         claim_ids.push(l.target_id.clone());
                     }
-                    let mut x = edge(&cid, &l.target_id, MapRelation::Related, Basis::Declared);
-                    x.reason = l.note.clone();
-                    edges.push(x);
+                    edges.push(link_edge(&cid, &l.target_id, MapRelation::Related, l));
                 }
                 (LearningTargetKind::Concept, _) => {
-                    let mut x = edge(&cid, &l.target_id, MapRelation::Related, Basis::Declared);
-                    x.reason = l.note.clone();
-                    edges.push(x);
+                    edges.push(link_edge(&cid, &l.target_id, MapRelation::Related, l));
+                }
+                (LearningTargetKind::Source, _) if lib.labels.contains_key(&l.target_id) => {
+                    sources.insert(l.target_id.clone());
+                    edges.push(link_edge(&cid, &l.target_id, MapRelation::Related, l));
                 }
                 (LearningTargetKind::Evidence, _) => {
                     if let Some(k) = ev.get(&l.target_id).and_then(|e| lib.key_of_evidence(e)) {
                         sources.insert(k.clone());
-                        edges.push(edge(&cid, &k, MapRelation::Related, Basis::Declared));
+                        let mut x = link_edge(&cid, &k, MapRelation::Related, l);
+                        x.link_kind = None;
+                        edges.push(x);
                     }
                 }
                 _ => {}
@@ -1005,7 +1054,7 @@ pub fn knowledge_map(conn: &Connection) -> rusqlite::Result<MapGraph> {
             .into(),
         );
         qnodes.push(n);
-        for l in q.links.iter().filter(|l| l.removed_at.is_none()) {
+        for l in q.links.iter().filter(|l| l.counts()) {
             let to = match l.target_kind {
                 LearningTargetKind::Claim if claims.contains_key(&l.target_id) => {
                     if !claim_ids.contains(&l.target_id) {
@@ -1029,8 +1078,11 @@ pub fn knowledge_map(conn: &Connection) -> rusqlite::Result<MapGraph> {
                 LearningTargetKind::Concept | LearningTargetKind::Question => l.target_id.clone(),
                 _ => continue,
             };
-            let mut x = edge(&qid, &to, MapRelation::About, Basis::Declared);
-            x.reason = l.note.clone();
+            let mut x = link_edge(&qid, &to, MapRelation::About, l);
+            if to != l.target_id {
+                // Drawn to the evidence's source: change it in Learning, where the passage is.
+                x.link_kind = None;
+            }
             edges.push(x);
         }
     }
@@ -1053,6 +1105,11 @@ pub fn knowledge_map(conn: &Connection) -> rusqlite::Result<MapGraph> {
         }
         let mut add = |from: &str, to: &str| {
             let mut x = edge(from, to, MapRelation::Connected, basis);
+            x.drawn_by = Some(if basis == Basis::Declared {
+                EdgeAuthor::AssistantAccepted
+            } else {
+                EdgeAuthor::Assistant
+            });
             x.id = format!("{}>{from}>{to}", s.id);
             x.reason = Some(clip(&s.text, 200));
             edges.push(x);
@@ -1193,6 +1250,9 @@ fn claim_item(c: &ClaimView, detail: String) -> ReviewItem {
         detail: Some(detail),
         claim_kind: Some(c.kind),
         asset_id: None,
+        document_id: None,
+        segment_id: None,
+        opens: None,
     }
 }
 
@@ -1231,6 +1291,181 @@ fn standing_words(c: &ClaimView) -> String {
     out
 }
 
+/// One paper as saved: document id, name, and (segment id, text) per passage.
+type PaperText = (String, String, Vec<(String, String)>);
+
+/// The project's papers (not archived) as saved.
+fn paper_texts(conn: &Connection) -> rusqlite::Result<Vec<PaperText>> {
+    let mut out = Vec::new();
+    for d in crate::documents::list(conn)? {
+        if d.status == csm::DocumentStatus::Archived {
+            continue;
+        }
+        if let Some(v) = crate::documents::get(conn, d.id)? {
+            out.push((
+                d.id.to_string(),
+                d.name.clone(),
+                crate::documents::text_segments(&v.body),
+            ));
+        }
+    }
+    Ok(out)
+}
+
+/// Where a concept was met, for the review.
+fn met_words(c: &ConceptView) -> String {
+    match (&c.origin_words, c.origin_basis) {
+        (Some(w), Some(Basis::Observed)) => format!("met in {w} (checked by Folio)"),
+        (Some(w), _) => format!("met in {w} (you said so)"),
+        (None, _) => "where you met it is not recorded".into(),
+    }
+}
+
+/// Concepts whose term is in a paper (with the first passage) and the rest.
+fn concepts_in_paper(
+    conn: &Connection,
+    learning: &LearningView,
+) -> rusqlite::Result<(Vec<ReviewItem>, Vec<ReviewItem>)> {
+    let papers = paper_texts(conn)?;
+    let (mut used, mut unused) = (Vec::new(), Vec::new());
+    for c in &learning.concepts {
+        let mut count = 0u32;
+        let mut first: Option<(String, String)> = None;
+        let mut names: Vec<String> = Vec::new();
+        for (doc, name, segs) in &papers {
+            let mut here = 0;
+            for (seg, text) in segs {
+                let (n, _) = occurrences(text, &c.term);
+                if n > 0 && first.is_none() {
+                    first = Some((doc.clone(), seg.clone()));
+                }
+                here += n;
+            }
+            if here > 0 {
+                count += here;
+                names.push(format!("“{name}”"));
+            }
+        }
+        let mut item = ReviewItem::new(ReviewItemKind::Concept, c.id.to_string(), c.term.clone(), None);
+        let met = met_words(c);
+        match first {
+            Some((doc, seg)) => {
+                item.detail = Some(format!(
+                    "Used {} in {} · {met}",
+                    plural(count as usize, "time", "times"),
+                    names.join(", ")
+                ));
+                item.document_id = Some(doc);
+                item.segment_id = Some(seg);
+                used.push(item);
+            }
+            None => {
+                let mut d = met;
+                if let Some(f) = d.get_mut(0..1) {
+                    f.make_ascii_uppercase();
+                }
+                if c.definition.trim().is_empty() {
+                    d.push_str(" · not defined in your own words yet");
+                }
+                item.detail = Some(d);
+                unused.push(item);
+            }
+        }
+    }
+    Ok((used, unused))
+}
+
+/// Links in force, drawn by the student (first) and the assistant's suggestions the student
+/// accepted (second). Claim links: the student's when no session suggested them.
+fn own_links(learning: &LearningView, claims: &[ClaimView]) -> (Vec<ReviewItem>, Vec<ReviewItem>) {
+    let label: HashMap<String, String> = claims
+        .iter()
+        .map(|c| (c.id.to_string(), clip(&c.text, 80)))
+        .chain(
+            learning
+                .concepts
+                .iter()
+                .map(|c| (c.id.to_string(), c.term.clone())),
+        )
+        .chain(
+            learning
+                .questions
+                .iter()
+                .map(|q| (q.id.to_string(), clip(&q.text, 80))),
+        )
+        .collect();
+    let name = |id: &str| label.get(id).cloned().unwrap_or_else(|| id.to_string());
+    let (mut own, mut accepted) = (Vec::new(), Vec::new());
+    for c in claims.iter().filter(|c| !c.withdrawn) {
+        for l in c.links.iter().filter(|l| l.state == EvidenceState::Accepted) {
+            let (what, from) = match &l.target {
+                LinkTarget::Claim { id } => ("Claim", name(&id.to_string())),
+                LinkTarget::Evidence { .. } => ("Evidence", "a piece of evidence".to_string()),
+            };
+            let verb = match l.relation {
+                ClaimRelation::Supports => "supports",
+                ClaimRelation::Challenges => "challenges",
+                ClaimRelation::Qualifies => "qualifies",
+                ClaimRelation::RestsOn => "is a ground for",
+            };
+            let mut item = ReviewItem::new(
+                ReviewItemKind::Link,
+                l.id.to_string(),
+                format!("{from} {verb} “{}”", clip(&c.text, 80)),
+                Some(format!("{what} → claim")),
+            );
+            item.opens = Some(c.id.to_string());
+            if l.suggested_by.is_some() {
+                item.detail = Some(format!(
+                    "{what} → claim · the assistant suggested it; you accepted it"
+                ));
+                accepted.push(item);
+            } else {
+                own.push(item);
+            }
+        }
+    }
+    let all = learning
+        .concepts
+        .iter()
+        .flat_map(|c| c.links.iter())
+        .chain(learning.questions.iter().flat_map(|q| q.links.iter()));
+    for l in all.filter(|l| l.counts()) {
+        let verb = match (l.role, l.relation) {
+            (LearningLinkRole::Defines, _) => "is defined by".to_string(),
+            (LearningLinkRole::About, _) => "is about".to_string(),
+            (LearningLinkRole::Related, Some(r)) => r.words().to_string(),
+            (LearningLinkRole::Related, None) => "is related to".to_string(),
+        };
+        let target = match l.target_kind {
+            LearningTargetKind::Evidence => "a passage of a source".to_string(),
+            LearningTargetKind::Source => "a source".to_string(),
+            _ => format!("“{}”", name(&l.target_id)),
+        };
+        let mut item = ReviewItem::new(
+            ReviewItemKind::Link,
+            l.id.to_string(),
+            format!("“{}” {verb} {target}", name(&l.from_id)),
+            Some(if l.from_id.starts_with("cpt_") {
+                "Concept link".into()
+            } else {
+                "Question link".into()
+            }),
+        );
+        item.opens = Some(l.from_id.clone());
+        if l.suggested_by.is_some() {
+            item.detail = Some(format!(
+                "{} · the assistant suggested it; you accepted it",
+                item.detail.clone().unwrap_or_default()
+            ));
+            accepted.push(item);
+        } else {
+            own.push(item);
+        }
+    }
+    (own, accepted)
+}
+
 /// The learning review: the spec's questions answered from the record.
 pub fn review(conn: &Connection) -> rusqlite::Result<LearningReview> {
     let learning: LearningView = crate::learning::view(conn)?;
@@ -1262,6 +1497,9 @@ pub fn review(conn: &Connection) -> rusqlite::Result<LearningReview> {
             detail: e.before.as_ref().map(|b| format!("You used to think: {b}")),
             claim_kind: None,
             asset_id: None,
+            document_id: None,
+            segment_id: None,
+            opens: None,
         })
         .collect();
     items.extend(answered.iter().map(|q| ReviewItem {
@@ -1274,6 +1512,9 @@ pub fn review(conn: &Connection) -> rusqlite::Result<LearningReview> {
         }),
         claim_kind: None,
         asset_id: None,
+        document_id: None,
+        segment_id: None,
+        opens: None,
     }));
     if let Some(p) = learning
         .entries
@@ -1288,6 +1529,9 @@ pub fn review(conn: &Connection) -> rusqlite::Result<LearningReview> {
             detail: Some("Where you last said you stand".into()),
             claim_kind: None,
             asset_id: None,
+            document_id: None,
+            segment_id: None,
+            opens: None,
         });
     }
     sections.push(ReviewSection {
@@ -1330,7 +1574,7 @@ pub fn review(conn: &Connection) -> rusqlite::Result<LearningReview> {
         .iter()
         .map(|c| {
             let id = c.id.to_string();
-            let live_links: Vec<_> = c.links.iter().filter(|l| l.removed_at.is_none()).collect();
+            let live_links: Vec<_> = c.links.iter().filter(|l| l.counts()).collect();
             let defs = live_links
                 .iter()
                 .filter(|l| l.role == LearningLinkRole::Defines)
@@ -1340,7 +1584,11 @@ pub fn review(conn: &Connection) -> rusqlite::Result<LearningReview> {
                 .filter(|l| l.target_kind == LearningTargetKind::Claim)
                 .count();
             let srcs = concept_sources(c, &ev, &lib).len();
-            let mut d = vec![format!("Your definition: {}", clip(&c.definition, 200))];
+            let mut d = vec![if c.definition.trim().is_empty() {
+                "Not defined in your own words yet".to_string()
+            } else {
+                format!("Your definition: {}", clip(&c.definition, 200))
+            }];
             if !c.earlier.is_empty() {
                 d.push(format!("revised {}", plural(c.earlier.len(), "time", "times")));
             }
@@ -1364,9 +1612,17 @@ pub fn review(conn: &Connection) -> rusqlite::Result<LearningReview> {
                 detail: Some(d.join(" · ")),
                 claim_kind: None,
                 asset_id: None,
+                document_id: None,
+                segment_id: None,
+                opens: None,
             }
         })
         .collect();
+    let defined = learning
+        .concepts
+        .iter()
+        .filter(|c| !c.definition.trim().is_empty())
+        .count();
     let with_sources = learning
         .concepts
         .iter()
@@ -1376,11 +1632,63 @@ pub fn review(conn: &Connection) -> rusqlite::Result<LearningReview> {
         topic: ReviewTopic::Concepts,
         question: "Which concepts have I explained in my own words?".into(),
         summary: format!(
-            "{} with your own definition; {} linked to a source.",
-            plural(learning.concepts.len(), "concept", "concepts"),
+            "{} with your own definition{}; {} linked to a source.",
+            plural(defined, "concept", "concepts"),
+            if defined < learning.concepts.len() {
+                format!(
+                    " ({} still to define)",
+                    learning.concepts.len() - defined
+                )
+            } else {
+                String::new()
+            },
             with_sources
         ),
         rule: "Folio cannot tell whether you understand something. It lists the concepts you defined yourself, how often you revised them, and what you linked them to.".into(),
+        items,
+    });
+
+    // 2b. Concepts used in the paper, and where each was met; concepts met but not used.
+    let (used, unused) = concepts_in_paper(conn, &learning)?;
+    let n_used = used.len();
+    sections.push(ReviewSection {
+        topic: ReviewTopic::ConceptsUsed,
+        question: "Which concepts have I used in my paper, and where did I meet them?".into(),
+        summary: format!(
+            "{} of {} {} in your paper.",
+            n_used,
+            plural(learning.concepts.len(), "concept", "concepts"),
+            if n_used == 1 { "is" } else { "are" }
+        ),
+        rule: "Folio looks for each concept's term in your papers' saved text as whole words, ignoring case, and shows where you marked it as met. Using a word is not the same as explaining it: that is for you to judge.".into(),
+        items: used,
+    });
+    sections.push(ReviewSection {
+        topic: ReviewTopic::ConceptsUnused,
+        question: "Which concepts have I met but not used yet?".into(),
+        summary: format!(
+            "{} not in your paper yet.",
+            plural(unused.len(), "concept is", "concepts are")
+        ),
+        rule: "Concepts whose term Folio does not find in your papers' saved text (whole words, ignoring case). Not every concept belongs in the paper.".into(),
+        items: unused,
+    });
+
+    // 2c. Links the student drew themselves (accepted suggestions listed apart).
+    let (own, accepted) = own_links(&learning, &claims);
+    let n_own = own.len();
+    let n_acc = accepted.len();
+    let mut items = own;
+    items.extend(accepted);
+    sections.push(ReviewSection {
+        topic: ReviewTopic::OwnLinks,
+        question: "Which links have I drawn myself?".into(),
+        summary: format!(
+            "{} you drew yourself; {} the assistant suggested and you accepted (listed after yours).",
+            plural(n_own, "link", "links"),
+            n_acc
+        ),
+        rule: "Links between claims, evidence, concepts and questions that are in force, with who drew each as the record has it. Waiting suggestions and removed links are not counted.".into(),
         items,
     });
 
@@ -1523,6 +1831,9 @@ pub fn review(conn: &Connection) -> rusqlite::Result<LearningReview> {
                 ),
                 claim_kind: None,
                 asset_id: None,
+                document_id: None,
+                segment_id: None,
+                opens: None,
             })
             .collect(),
     });
@@ -1544,6 +1855,9 @@ pub fn review(conn: &Connection) -> rusqlite::Result<LearningReview> {
             detail: Some(why),
             claim_kind: None,
             asset_id: Some(a),
+            document_id: None,
+            segment_id: None,
+            opens: None,
         });
     }
     let unread = items.len();
@@ -1559,6 +1873,9 @@ pub fn review(conn: &Connection) -> rusqlite::Result<LearningReview> {
             detail: Some("Linked to no source yet".into()),
             claim_kind: None,
             asset_id: None,
+            document_id: None,
+            segment_id: None,
+            opens: None,
         });
     }
     let lonely = items.len() - unread;

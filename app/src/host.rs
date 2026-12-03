@@ -122,11 +122,17 @@ pub const ASSISTANT_MAY: &[&str] = &[
     domain::claims::PROPOSE_LINK,
     domain::comments::PROPOSE,
     domain::learning::PROPOSE_CONNECTION,
+    domain::learning::PROPOSE_LINKS,
 ];
 /// Turn statements of a recorded answer into connections the assistant suggests (a session
 /// action: the student asks; Folio reads each statement and its passages from the record).
 /// Payload: `{ session_id, message_id, statements: [index], concept_id? }`.
 pub const ASSIST_CONNECTIONS: &str = "assistant.propose_connections";
+/// Turn statements of a recorded answer that name two or more of the student's concepts into
+/// links the assistant suggests between them (a session action: the student asks; Folio reads
+/// each statement and finds the concepts it names). Payload: `{ session_id, message_id,
+/// statements: [index] }` (ADR-0062).
+pub const ASSIST_CONCEPT_LINKS: &str = "assistant.propose_concept_links";
 /// Turn Review findings into comments the assistant proposes on the paper (a session action:
 /// the student asks; Folio reads each finding from the recorded exchange and proposes it as the
 /// assistant of that session). Payload: `{ session_id, message_id, findings: [index] }`.
@@ -198,7 +204,7 @@ pub struct CoreHost {
 /// The open project's projections: the search index follows its events.
 struct Projections {
     search: SearchProjection,
-    /// Everything else in the project (ADR-0063).
+    /// Everything else in the project (ADR-0064).
     find: domain::find::FindProjection,
 }
 impl Subscriber for Projections {
@@ -878,6 +884,10 @@ impl CoreHost {
                 drop(core);
                 return self.propose_connections(cmd);
             }
+            ASSIST_CONCEPT_LINKS => {
+                drop(core);
+                return self.propose_concept_links(cmd);
+            }
             REBUILD_SEARCH => {
                 let id = core.open_project_id().ok_or_else(no_project)?;
                 let mut conn = self.project_conn(id)?;
@@ -1119,6 +1129,16 @@ impl CoreHost {
     /// The instructor report (one PDF): the paper as exported, the citation check, the AI use
     /// statement and the process summary, the record's fingerprint (its last hash) on every page.
     pub fn export_instructor_report(&self, document_id: &str) -> Result<(String, Vec<u8>), ErrorEnvelope> {
+        self.export_instructor_report_in(document_id, csm::ReportLang::En)
+    }
+
+    /// The instructor report with Folio's headings and phrases in a language (ADR-0063); the
+    /// paper, the student's words and the sources are never translated.
+    pub fn export_instructor_report_in(
+        &self,
+        document_id: &str,
+        lang: csm::ReportLang,
+    ) -> Result<(String, Vec<u8>), ErrorEnvelope> {
         let p = self.paper_for_export(document_id)?;
         let (facts, sections) = {
             let core = self.core.lock().map_err(|_| stopped())?;
@@ -1141,15 +1161,21 @@ impl CoreHost {
             let refs = domain::citecheck::references(conn, style, true)
                 .map_err(|_| internal("Could not build the reference list."))?;
             let fail = |_| internal("Could not write the report.");
-            let ai = domain::provreport::ai_statement_parts(conn, &project, now).map_err(fail)?;
-            let made = domain::provreport::project_report_parts(conn, &project, now).map_err(fail)?;
+            let ai = domain::provreport::localize(
+                domain::provreport::ai_statement_parts(conn, &project, now).map_err(fail)?,
+                lang,
+            );
+            let made = domain::provreport::localize(
+                domain::provreport::project_report_parts(conn, &project, now).map_err(fail)?,
+                lang,
+            );
             let blocks =
                 |b: &[domain::provreport::Block]| -> Result<Vec<export::ReportBlock>, ErrorEnvelope> {
                     serde_json::from_value(domain::provreport::blocks_json(b))
                         .map_err(|_| internal("Could not write the report."))
                 };
             let sections = vec![
-                export::citation_report_blocks(&p.name, &check, &refs),
+                export::citation_report_blocks_in(&p.name, &check, &refs, lang),
                 blocks(&ai.blocks)?,
                 blocks(&made.blocks)?,
             ];
@@ -1168,20 +1194,38 @@ impl CoreHost {
                 sections,
             )
         };
-        let bytes = export::instructor_pdf(&p.body, &p.settings, &p.sources, &p.files, &facts, &sections)
-            .map_err(|e| {
-                ErrorEnvelope::new(
-                    ErrorCode::ValidationPayload,
-                    format!("{e} Nothing was exported."),
-                    "export",
-                )
-            })?;
+        let bytes = export::instructor_pdf_in(
+            &p.body,
+            &p.settings,
+            &p.sources,
+            &p.files,
+            &facts,
+            &sections,
+            lang,
+        )
+        .map_err(|e| {
+            ErrorEnvelope::new(
+                ErrorCode::ValidationPayload,
+                format!("{e} Nothing was exported."),
+                "export",
+            )
+        })?;
         Ok((p.name, bytes))
     }
 
     /// Write the instructor report at a path the user chose. Written beside, then renamed.
     pub fn export_instructor_report_to(&self, document_id: &str, path: &Path) -> Result<u64, ErrorEnvelope> {
-        let (_, bytes) = self.export_instructor_report(document_id)?;
+        self.export_instructor_report_to_in(document_id, path, csm::ReportLang::En)
+    }
+
+    /// As `export_instructor_report_to`, in a language.
+    pub fn export_instructor_report_to_in(
+        &self,
+        document_id: &str,
+        path: &Path,
+        lang: csm::ReportLang,
+    ) -> Result<u64, ErrorEnvelope> {
+        let (_, bytes) = self.export_instructor_report_in(document_id, lang)?;
         let fail = |_| internal("The file could not be saved there. Nothing was changed.");
         let part = path.with_extension(format!("pdf.{}.part", std::process::id()));
         std::fs::write(&part, &bytes).map_err(fail)?;
@@ -1473,7 +1517,7 @@ impl CoreHost {
     }
 
     /// The open project's projections: the passage index and the index of everything else
-    /// (built now if an older Folio never built it, ADR-0063).
+    /// (built now if an older Folio never built it, ADR-0064).
     fn projections(&self, id: Id<kinds::Project>) -> Option<Projections> {
         let search = self.project_conn(id).ok()?;
         let mut find = self.project_conn(id).ok()?;
@@ -1648,7 +1692,8 @@ impl CoreHost {
                     _ => export::ReportFormat::Markdown,
                 };
                 let name = args["title"].as_str().unwrap_or("this project");
-                Ok(json!({ "text": export::citation_report(name, &check, &refs, fmt) }))
+                let lang = csm::ReportLang::from_tag(args["lang"].as_str().unwrap_or("en"));
+                Ok(json!({ "text": export::citation_report_in(name, &check, &refs, fmt, lang) }))
             }
             // The process record (ADR provenance): work sessions, milestones, research use,
             // timeline, traces, learning, and the deterministic reports. All read-only.
@@ -1762,10 +1807,11 @@ impl CoreHost {
                             .map(|p| p.name)
                     })
                     .unwrap_or_else(|| "this project".into());
+                let lang = csm::ReportLang::from_tag(args["lang"].as_str().unwrap_or("en"));
                 let r = if name == "provenance.ai_statement" {
-                    domain::provreport::ai_statement(db.conn(), &title, csm::now_ms())
+                    domain::provreport::ai_statement_in(db.conn(), &title, csm::now_ms(), lang)
                 } else {
-                    domain::provreport::project_report(db.conn(), &title, csm::now_ms())
+                    domain::provreport::project_report_in(db.conn(), &title, csm::now_ms(), lang)
                 };
                 encode(r.map_err(|_| internal("Could not write the report."))?)
             }
@@ -2270,7 +2316,7 @@ impl CoreHost {
                 }
                 encode(search::query(db.conn(), text, 30).map_err(|_| internal("Search failed."))?)
             }
-            // One search across everything in the project (ADR-0063).
+            // One search across everything in the project (ADR-0064).
             "search.everything" => {
                 let db = core.project_db().ok_or_else(no_project)?;
                 let q: csm::FindQuery = serde_json::from_value(args["query"].clone()).map_err(|_| {
@@ -2305,7 +2351,7 @@ impl CoreHost {
                     .collect();
                 Ok(json!(people))
             }
-            // Search across the projects the student included, read-only (ADR-0063).
+            // Search across the projects the student included, read-only (ADR-0064).
             "library.search" => {
                 let text = args["text"].as_str().unwrap_or("");
                 if text.chars().count() > 500 {
@@ -3667,6 +3713,33 @@ mod tests {
                     json!({"message_id": "m", "statement": 0}),
                     None,
                     5
+                ),
+                &id,
+            ))
+            .is_err());
+        // Links between concepts: the same — asked for by the student, run as the assistant of
+        // an open session (refused here: no such session), never sent by the window itself.
+        let e = h
+            .execute(in_project(
+                command(
+                    ASSIST_CONCEPT_LINKS,
+                    json!({"session_id": Id::<kinds::AiSession>::new(), "message_id": "msg_x", "statements": [1]}),
+                    None,
+                    6,
+                ),
+                &id,
+            ))
+            .expect("asked")
+            .0;
+        assert_eq!(e["proposed"], json!([]));
+        assert_eq!(e["refused"][0]["statement"], json!(1));
+        assert!(h
+            .execute(in_project(
+                command(
+                    "learning.link.propose",
+                    json!({"message_id": "m", "statement": 0}),
+                    None,
+                    7
                 ),
                 &id,
             ))

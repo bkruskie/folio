@@ -1,5 +1,5 @@
 // One search across everything in a project, and across the projects the student included
-// (ADR-0063). Read-only queries; including a project in library search is a recorded choice.
+// (ADR-0064). Read-only queries; including a project in library search is a recorded choice.
 import type { FindQuery } from "../contracts/FindQuery";
 import type { FindResults } from "../contracts/FindResults";
 import type { LibrarySearch } from "../contracts/LibrarySearch";

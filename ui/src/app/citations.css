@@ -21,7 +21,7 @@
 .fo-cc-suggest { margin: 0 0 4px; font-size: 12.5px; color: var(--fo-warn); font-style: italic; }
 .fo-relevance { display: flex; flex-direction: column; gap: 6px; border-top: 1px dashed var(--fo-line); padding-top: 8px; }
 .fo-relevance input { flex: 1 1 220px; }
-.fo-refs li { font: 15px/1.9 var(--fo-font-serif); padding-left: 2em; text-indent: -2em; }
+.fo-refs li { font: 15px/1.9 var(--fo-font-serif); padding-inline-start: 2em; text-indent: -2em; }
 .fo-ref-missing { color: var(--fo-danger); font: 12px/1.5 var(--fo-font-ui); text-indent: 0; }
 .fo-cc-exported { flex-basis: 100%; font-size: 13px; color: var(--fo-ink); }
 .fo-cc .fo-row-actions { flex-wrap: wrap; align-items: center; }

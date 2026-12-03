@@ -13,6 +13,7 @@ import { requestLookup, type ReferenceApi } from "../../data/reference.ts";
 import { failureText } from "../../data/transport.ts";
 import { ORIGIN_META } from "../paper/extensions.ts";
 import { blockText } from "../writing/writingText.ts";
+import { t, useT } from "../../i18n/index.ts";
 import "./reference.css";
 
 export interface SelectedWord {
@@ -30,25 +31,25 @@ export interface SelectedWord {
 /** The selected words as a place in one passage, or why not. */
 export function selectedWord(state: EditorState): SelectedWord | string {
   const { from, to, $from } = state.selection;
-  if (from === to) return "Select a word in your paper to see synonyms.";
+  if (from === to) return t("reference.selectAWordInYour");
   for (let d = $from.depth; d > 0; d -= 1) {
     const n = $from.node(d);
     if (!n.isTextblock) continue;
     const blockStart = $from.start(d);
-    if (to > blockStart + n.content.size) return "Select words within one paragraph.";
+    if (to > blockStart + n.content.size) return t("reference.selectWordsWithinOneParagraph");
     let quoted = false;
     for (let k = d - 1; k > 0; k -= 1) if ($from.node(k).type.name === "blockquote") quoted = true;
     const passage = blockText(n);
     const start = from - blockStart;
     const end = to - blockStart;
     const word = passage.slice(start, end).trim();
-    if (!word || word.length > 100) return "Select one word (or a short phrase).";
+    if (!word || word.length > 100) return t("reference.selectOneWordOrA");
     // Trim surrounding spaces from the offsets too.
     const lead = passage.slice(start, end).length - passage.slice(start, end).trimStart().length;
     const trail = passage.slice(start, end).length - passage.slice(start, end).trimEnd().length;
     return { passage, start: start + lead, end: end - trail, word, blockQuote: quoted, from: from + lead, to: to - trail };
   }
-  return "Select a word in your paper to see synonyms.";
+  return t("reference.selectAWordInYour");
 }
 
 /** The transaction that applies a synonym, only if the words are still where they were. */
@@ -60,6 +61,7 @@ export function applySynonym(state: EditorState, at: SelectedWord, replacement: 
 }
 
 export function SynonymsPanel({ editor, api }: { editor: Editor; api: ReferenceApi }) {
+  const t = useT();
   const [at, setAt] = useState<SelectedWord | null>(null);
   const [why, setWhy] = useState<string | null>(null);
   const [r, setR] = useState<ThesaurusResult | null>(null);
@@ -80,32 +82,32 @@ export function SynonymsPanel({ editor, api }: { editor: Editor; api: ReferenceA
   useEffect(() => { void read(); }, [read]);
   // A new selection in the paper is read after a short pause (a collapsed cursor is ignored).
   useEffect(() => {
-    let t: ReturnType<typeof setTimeout> | undefined;
+    let tx: ReturnType<typeof setTimeout> | undefined;
     const changed = () => {
       if (editor.state.selection.empty) return;
-      clearTimeout(t);
-      t = setTimeout(() => void read(), 250);
+      clearTimeout(tx);
+      tx = setTimeout(() => void read(), 250);
     };
     editor.on("selectionUpdate", changed);
-    return () => { clearTimeout(t); editor.off("selectionUpdate", changed); };
+    return () => { clearTimeout(tx); editor.off("selectionUpdate", changed); };
   }, [editor, read]);
 
   const apply = (replacement: string, sense: string) => {
     if (!at || !r || r.quoted) return;
     const tr = applySynonym(editor.state, at, replacement, sense);
-    if (!tr) { setNotice("The words changed since you chose them. Select the word again."); return; }
+    if (!tr) { setNotice(t("reference.theWordsChangedSinceYou")); return; }
     editor.view.dispatch(tr);
     editor.commands.focus();
-    setNotice(`Replaced “${at.word}” with “${replacement}”. Your passage history records it as a thesaurus change.`);
+    setNotice(t("reference.replacedWithYourPassageHistory", { word: at.word, replacement }));
     setR(null);
     setAt(null);
   };
 
   return (
-    <aside className="fo-syn" aria-label="Synonyms">
+    <aside className="fo-syn" aria-label={t("reference.synonyms")}>
       <div className="fo-ref-row">
-        <h3 className="fo-syn-title"><BookOpen size={15} aria-hidden="true" /> Synonyms</h3>
-        <button type="button" className="fo-secondary" onClick={() => void read()} title="Read the selected word again"><RefreshCw size={14} aria-hidden="true" /> Selected word</button>
+        <h3 className="fo-syn-title"><BookOpen size={15} aria-hidden="true" />{" "}{t("reference.synonyms")}</h3>
+        <button type="button" className="fo-secondary" onClick={() => void read()} title={t("reference.readTheSelectedWordAgain")}><RefreshCw size={14} aria-hidden="true" />{" "}{t("reference.selectedWord")}</button>
       </div>
       <div aria-live="polite">
         {notice ? <p className="fo-ref-notice" role="status">{notice}</p> : null}
@@ -113,11 +115,11 @@ export function SynonymsPanel({ editor, api }: { editor: Editor; api: ReferenceA
       </div>
       {problem ? <p className="fo-ref-problem" role="alert">{problem}</p> : null}
       {r && at ? <>
-        <p><strong>{r.word}</strong>{r.lemma && r.lemma !== r.word.toLowerCase() ? <> · {r.form_here ?? "form"} of <em>{r.lemma}</em></> : null}
-          {r.class_here ? <span className="fo-muted"> · used here as a {r.class_here}</span> : null}</p>
+        <p><strong>{r.word}</strong>{r.lemma && r.lemma !== r.word.toLowerCase() ? <> · {t("reference.formOf", { form: r.form_here ?? t("reference.form") })} <em>{r.lemma}</em></> : null}
+          {r.class_here ? <span className="fo-muted"> {" "}{t("reference.usedHereAsA", { class_here: r.class_here })}</span> : null}</p>
         {r.refusal ? <p className={r.quoted ? "fo-ref-caution" : "fo-muted"} role={r.quoted ? "alert" : undefined}>
           {r.quoted ? <AlertTriangle size={14} aria-hidden="true" /> : null}<span>{r.refusal}</span></p> : null}
-        <button type="button" className="fo-link" onClick={() => requestLookup({ term: r.lemma ?? r.word, from: "paper" })}>Look it up in the Reference panel</button>
+        <button type="button" className="fo-link" onClick={() => requestLookup({ term: r.lemma ?? r.word, from: "paper" })}>{t("reference.lookItUpInThe")}</button>
         {r.groups.map((g) => (
           <section key={g.sense_id} className="fo-syn-group" data-fits={g.fits} aria-label={`${g.class}: ${g.definition}`}>
             <p className="fo-ref-def">{g.definition} <span className="fo-ref-tag">{g.class}</span></p>
@@ -130,7 +132,7 @@ export function SynonymsPanel({ editor, api }: { editor: Editor; api: ReferenceA
                 return (
                   <div key={o.word} className="fo-syn-option">
                     <button type="button" className="fo-secondary" disabled={off} aria-describedby={o.cautions.length ? id : undefined}
-                      title={off ? (r.quoted ? "Quoted words are never replaced" : "Another part of speech than in your sentence") : `Replace with ${o.replacement}`}
+                      title={off ? (r.quoted ? t("reference.quotedWordsAreNeverReplaced") : t("reference.anotherPartOfSpeechThan")) : t("reference.replaceWith", { replacement: o.replacement })}
                       onClick={() => apply(o.replacement, g.sense_id)}>
                       <Replace size={13} aria-hidden="true" /> {o.replacement}
                     </button>

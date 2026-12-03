@@ -1,4 +1,4 @@
-// Encyclopedia extras (ADR-0063): pictures in an article, decoded from the file itself by the
+// Encyclopedia extras (ADR-0064): pictures in an article, decoded from the file itself by the
 // extractor child (never fetched from the network), and indexing an encyclopedia's whole
 // articles in the background (with progress, stoppable from the task list, resumable).
 import { useCallback, useEffect, useState } from "react";
@@ -7,8 +7,10 @@ import type { ArticlePicture } from "../../contracts/ArticlePicture";
 import type { ReferenceApi } from "../../data/reference.ts";
 import { failureText } from "../../data/transport.ts";
 import { announce } from "../../components/guide.tsx";
+import { t, useT } from "../../i18n/index.ts";
 
 export function ArticlePictureView({ image, load }: { image: ArticleImage; load: (path: string) => Promise<ArticlePicture> }) {
+  const t = useT();
   const [pic, setPic] = useState<ArticlePicture | null>(null);
   const [why, setWhy] = useState<string | null>(null);
   useEffect(() => {
@@ -16,9 +18,9 @@ export function ArticlePictureView({ image, load }: { image: ArticleImage; load:
     load(image.path).then((p) => { if (live) setPic(p); }, (e) => { if (live) setWhy(failureText(e)); });
     return () => { live = false; };
   }, [image.path, load]);
-  const alt = image.alt || "A picture from the article (no description in the file)";
-  if (why) return <p className="fo-muted">Picture not shown: {why}</p>;
-  if (!pic) return <p className="fo-muted" aria-busy="true">Loading a picture from the file…</p>;
+  const alt = image.alt || t("search.zim.noAlt");
+  if (why) return <p className="fo-muted">{t("search.zim.notShown", { why })}</p>;
+  if (!pic) return <p className="fo-muted" aria-busy="true">{t("search.zim.loading")}</p>;
   return (
     <figure className="fo-ref-figure">
       <img src={pic.data_url} width={pic.width} height={pic.height} alt={alt} />
@@ -30,6 +32,7 @@ export function ArticlePictureView({ image, load }: { image: ArticleImage; load:
 type Status = Awaited<ReturnType<NonNullable<ReferenceApi["fullTextStatus"]>>>;
 
 export function WholeArticles({ api, packId }: { api: ReferenceApi; packId: string }) {
+  const t = useT();
   const [status, setStatus] = useState<Status | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const load = useCallback(() => { api.fullTextStatus?.(packId).then(setStatus, () => setStatus(null)); }, [api, packId]);
@@ -43,7 +46,7 @@ export function WholeArticles({ api, packId }: { api: ReferenceApi; packId: stri
   const start = async () => {
     try {
       await api.indexWholeArticles?.(packId);
-      announce("Indexing the whole articles in the background. You can keep working.");
+      announce(t("search.zim.started"));
       setStatus({ ...status, state: "running" });
     } catch (e) { setProblem(failureText(e)); }
   };
@@ -51,13 +54,13 @@ export function WholeArticles({ api, packId }: { api: ReferenceApi; packId: stri
   return (
     <div className="fo-ref-notice">
       {status.state === "running" ? (
-        <p role="status">Indexing whole articles: {status.done.toLocaleString()} of {status.total.toLocaleString()} ({pct}%). Stop it from the task list; it continues where it stopped.</p>
+        <p role="status">{t("search.zim.running", { done: status.done, total: status.total, pct })}</p>
       ) : status.state === "capped" ? (
-        <p>Whole articles are indexed up to Folio's size limit; the rest are found by their opening words.</p>
+        <p>{t("search.zim.capped")}</p>
       ) : (
         <>
-          <p>Only the opening of each article is searchable{status.state === "partial" ? ` (whole articles: ${status.done.toLocaleString()} of ${status.total.toLocaleString()} so far)` : ""}. Index the whole articles to find words anywhere in them. It runs in the background, on this computer.</p>
-          <button type="button" className="fo-secondary" onClick={() => void start()}>{status.state === "partial" ? "Continue indexing whole articles" : "Index whole articles"}</button>
+          <p>{status.state === "partial" ? t("search.zim.partial", { done: status.done, total: status.total }) : t("search.zim.openingOnly")}</p>
+          <button type="button" className="fo-secondary" onClick={() => void start()}>{status.state === "partial" ? t("search.zim.continue") : t("search.zim.start")}</button>
         </>
       )}
       {problem ? <p className="fo-ref-problem" role="alert">{problem}</p> : null}

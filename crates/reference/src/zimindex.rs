@@ -135,7 +135,7 @@ impl ZimIndexDb {
                 m.execute(params!["namespace", ix.namespace]).map_err(fail)?;
                 m.execute(params!["coverage", coverage(ix)]).map_err(fail)?;
                 // Opening words are stored at their article's place (rowid = place + 1), so
-                // whole articles read later replace them in place (ADR-0063).
+                // whole articles read later replace them in place (ADR-0064).
                 m.execute(params!["layout", "seq"]).map_err(fail)?;
                 m.execute(params!["articles", ix.articles.to_string()])
                     .map_err(fail)?;
@@ -237,7 +237,7 @@ impl ZimIndexDb {
             .ok()
     }
 
-    /// How far whole-article indexing has come (ADR-0063).
+    /// How far whole-article indexing has come (ADR-0064).
     pub fn fulltext(&self) -> FullText {
         let n = |k: &str| self.meta_now(k).and_then(|v| v.parse().ok()).unwrap_or(0u64);
         FullText {

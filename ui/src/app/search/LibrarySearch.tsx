@@ -1,4 +1,4 @@
-// Search across projects from the library (ADR-0063): only the projects the student included
+// Search across projects from the library (ADR-0064): only the projects the student included
 // are searched, each read in place (nothing is copied between projects). Opening a result opens
 // its project.
 import { useCallback, useEffect, useId, useState } from "react";
@@ -8,12 +8,14 @@ import type { ProjectSummary } from "../../contracts/ProjectSummary";
 import type { SearchApi } from "../../data/search.ts";
 import { failureText } from "../../data/transport.ts";
 import { announce } from "../../components/guide.tsx";
-import { KIND_LABEL, Snippet } from "./SearchPanel.tsx";
+import { kindLabel, Snippet } from "./SearchPanel.tsx";
+import { useT } from "../../i18n/index.ts";
 import "./search.css";
 
 export function LibrarySearch({ api, projects, onOpenProject }: {
   api: SearchApi; projects: ProjectSummary[]; onOpenProject: (id: string) => void;
 }) {
+  const t = useT();
   const [text, setText] = useState("");
   const [shared, setShared] = useState<string[]>([]);
   const [results, setResults] = useState<Results | null>(null);
@@ -28,7 +30,7 @@ export function LibrarySearch({ api, projects, onOpenProject }: {
       api.library(text).then((r) => {
         if (!live) return;
         setResults(r); setProblem(null);
-        announce(r.projects.length === 0 ? "No included project matches." : `${r.projects.length} ${r.projects.length === 1 ? "project matches" : "projects match"}.`);
+        announce(r.projects.length === 0 ? t("search.lib.noneMatch") : t("search.lib.projectsMatch", { count: r.projects.length }));
       }, (e) => { if (live) setProblem(failureText(e)); });
     }, 200);
     return () => { live = false; clearTimeout(timer); };
@@ -39,33 +41,33 @@ export function LibrarySearch({ api, projects, onOpenProject }: {
   const active = projects.filter((p) => p.status === "active");
   return (
     <section className="fo-libsearch" aria-labelledby="fo-libsearch-title">
-      <h2 id="fo-libsearch-title" className="fo-label">Search your projects</h2>
+      <h2 id="fo-libsearch-title" className="fo-label">{t("search.lib.title")}</h2>
       <div className="fo-find-box">
         <Search size={14} aria-hidden="true" focusable="false" />
-        <input type="search" aria-label="Search the included projects" aria-describedby={hintId} value={text}
-          onChange={(e) => setText(e.target.value)} placeholder="Titles, papers and sources" />
+        <input type="search" aria-label={t("search.lib.boxLabel")} aria-describedby={hintId} value={text}
+          onChange={(e) => setText(e.target.value)} placeholder={t("search.lib.placeholder")} />
       </div>
-      <p id={hintId} className="fo-muted">{shared.length === 0 ? "No project is included yet: choose which ones below." : `Searches ${shared.length} included ${shared.length === 1 ? "project" : "projects"}, read-only.`}</p>
+      <p id={hintId} className="fo-muted">{shared.length === 0 ? t("search.lib.noneIncluded") : t("search.lib.searchesIncluded", { count: shared.length })}</p>
       {problem ? <p className="fo-ref-problem" role="alert">{problem}</p> : null}
       {results ? (
-        <ul className="fo-find-list" aria-label="Projects that match">
+        <ul className="fo-find-list" aria-label={t("search.lib.matches")}>
           {results.projects.map((p) => (
             <li key={p.project_id} className="fo-libsearch-project">
               <button type="button" className="fo-find-hit" onClick={() => onOpenProject(p.project_id)}>
                 <span className="fo-find-hit-title">{p.project_name}</span>
-                <span className="fo-muted">{p.name_matched ? "Title matches · " : ""}{p.total} {p.total === 1 ? "match" : "matches"} inside</span>
+                <span className="fo-muted">{p.name_matched ? t("search.lib.titleMatches") : ""}{t("search.lib.matchesInside", { count: p.total })}</span>
                 {p.hits.slice(0, 3).map((h, i) => (
-                  <span key={i} className="fo-find-snippet"><span className="fo-muted">{KIND_LABEL[h.kind]}: </span><Snippet text={h.snippet} /></span>
+                  <span key={i} className="fo-find-snippet"><span className="fo-muted">{t("search.lib.kindPrefix", { kind: kindLabel(h.kind) })}</span><Snippet text={h.snippet} /></span>
                 ))}
                 {p.problem ? <span className="fo-muted">{p.problem}</span> : null}
               </button>
             </li>
           ))}
-          {results.not_shared > 0 ? <li className="fo-muted">{results.not_shared} {results.not_shared === 1 ? "project is" : "projects are"} not included.</li> : null}
+          {results.not_shared > 0 ? <li className="fo-muted">{t("search.lib.notIncluded", { count: results.not_shared })}</li> : null}
         </ul>
       ) : null}
       <details className="fo-libsearch-which">
-        <summary>Which projects are searched</summary>
+        <summary>{t("search.lib.which")}</summary>
         <ul className="fo-libsearch-choices">
           {active.map((p) => (
             <li key={p.id}>

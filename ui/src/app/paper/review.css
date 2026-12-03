@@ -12,10 +12,10 @@
 .fo-comment { display: flex; flex-direction: column; gap: 4px; }
 .fo-comment[data-active] { border-color: var(--fo-accent); }
 .fo-comment[data-status="suggested"] { border-style: dashed; }
-.fo-comment-quote { text-align: left; background: none; border: 0; padding: 0; color: var(--fo-ink); font: italic 13px/1.4 var(--fo-font-serif); cursor: pointer; }
+.fo-comment-quote { text-align: start; background: none; border: 0; padding: 0; color: var(--fo-ink); font: italic 13px/1.4 var(--fo-font-serif); cursor: pointer; }
 .fo-comment-quote:disabled { cursor: default; color: var(--fo-muted); text-decoration: line-through; }
 .fo-comment-actions { display: flex; gap: 6px; flex-wrap: wrap; }
-.fo-replies { list-style: none; margin: 0; padding: 0 0 0 10px; border-left: 2px solid var(--fo-line); display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+.fo-replies { list-style: none; margin: 0; padding: 0 0 0 10px; border-inline-start: 2px solid var(--fo-line); display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
 .fo-reply { display: flex; gap: 6px; align-items: flex-end; }
 .fo-reply textarea { flex: 1; }
 .fo-findbar input[aria-label="Comment"] { flex: 1 1 320px; }
@@ -38,9 +38,9 @@
 .fo-dialog h2 { margin: 0 0 var(--fo-space-2); padding-bottom: var(--fo-space-3); border-bottom: 1px solid var(--fo-line); font: var(--fo-type-title-weight) var(--fo-type-title-size)/var(--fo-type-title-line) var(--fo-font-serif); }
 .fo-dialog-actions { justify-content: flex-end; padding-top: var(--fo-space-3); border-top: 1px solid var(--fo-line); margin-top: var(--fo-space-2); }
 /* A figure's label and credit, rendered by the core from its structure (never typed). */
-.fo-prose .fo-figure-caption { font-size: var(--fo-type-body-sm-size); line-height: 1.5; text-align: left; color: var(--fo-ink); user-select: none; }
+.fo-prose .fo-figure-caption { font-size: var(--fo-type-body-sm-size); line-height: 1.5; text-align: start; color: var(--fo-ink); user-select: none; }
 .fo-prose .fo-figure-caption:empty { display: none; }
-.fo-prose .fo-figure-tools { font: var(--fo-type-body-sm-size)/1.4 var(--fo-font-ui); text-align: left; }
+.fo-prose .fo-figure-tools { font: var(--fo-type-body-sm-size)/1.4 var(--fo-font-ui); text-align: start; }
 .fo-prose .fo-figure-title-input { width: 100%; max-width: 32em; }
 .fo-dialog-form { display: flex; flex-direction: column; gap: 8px; }
 
@@ -48,11 +48,11 @@
 .fo-oldfig { padding: 8px 14px; background: var(--fo-info-bg); color: var(--fo-ink); border-bottom: 1px solid var(--fo-line); font-size: var(--fo-type-body-sm-size); }
 .fo-oldfig p { margin: 0 0 6px; }
 .fo-oldfig-actions { display: flex; gap: 10px; align-items: center; }
-.fo-oldfig-list { margin: 8px 0 0; padding-left: 20px; }
+.fo-oldfig-list { margin: 8px 0 0; padding-inline-start: 20px; }
 .fo-oldfig-list li { margin-bottom: 6px; }
 .fo-oldfig-k { color: var(--fo-ink-soft); }
 .fo-oldfig-v { white-space: pre-wrap; }
 .fo-oldfig-note { color: var(--fo-ink-soft); }
 .fo-oldfig-error { color: var(--fo-danger); }
 .fo-draft p { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-.fo-draft-preview { margin: 4px 0 8px; padding: 4px 10px; border-left: 3px solid var(--fo-line); font-family: var(--fo-font-serif); color: var(--fo-ink); }
+.fo-draft-preview { margin: 4px 0 8px; padding: 4px 10px; border-inline-start: 3px solid var(--fo-line); font-family: var(--fo-font-serif); color: var(--fo-ink); }

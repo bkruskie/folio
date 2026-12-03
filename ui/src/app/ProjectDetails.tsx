@@ -8,6 +8,7 @@ import type { DocumentStyle } from "../contracts/DocumentStyle";
 import type { DocumentsApi } from "../data/documents.ts";
 import { failureText } from "../data/transport.ts";
 import { STYLE_NAMES } from "./paper/TitlePageDialog.tsx";
+import { t, useT } from "../i18n/index.ts";
 
 /** The details as the student typed them: trimmed; empty kept empty. */
 export function cleanDetails(d: AssignmentDetails): AssignmentDetails {
@@ -25,6 +26,7 @@ export function ProjectDetailsDialog({ api, projectId, onClose, onProblem }: {
   onClose: () => void;
   onProblem?: (e: unknown) => void;
 }) {
+  const t = useT();
   const [d, setD] = useState<AssignmentDetails | null>(null);
   const [revision, setRevision] = useState(0);
   const [saving, setSaving] = useState(false);
@@ -56,34 +58,34 @@ export function ProjectDetailsDialog({ api, projectId, onClose, onProblem }: {
     <div className="fo-dialog-backdrop" onKeyDown={(e) => { if (e.key === "Escape") onClose(); }}>
       <div className="fo-dialog" role="dialog" aria-modal="true" aria-labelledby="fo-details-h">
       <form className="fo-dialog-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
-        <h2 id="fo-details-h">Project details</h2>
-        <p className="fo-muted">What your assignment asks, in your words. Review reads these instructions unless you type others for one question; new papers start in the required style. What you leave empty stays empty.</p>
-        {!d ? <p className="fo-muted">Loading…</p> : <>
+        <h2 id="fo-details-h">{t("details.projectDetails")}</h2>
+        <p className="fo-muted">{t("details.whatYourAssignmentAsksIn")}</p>
+        {!d ? <p className="fo-muted">{t("details.loading")}</p> : <>
           <label className="fo-field">
-            <span>Assignment instructions</span>
+            <span>{t("details.assignmentInstructions")}</span>
             <textarea value={d.instructions} maxLength={8000} rows={5} autoFocus
               onChange={(e) => setD({ ...d, instructions: e.target.value })} />
           </label>
-          {text("research_question", "Research question")}
-          {text("discipline", "Discipline")}
+          {text("research_question", t("details.researchQuestion"))}
+          {text("discipline", t("details.discipline"))}
           <label className="fo-field">
-            <span>Required citation style</span>
+            <span>{t("details.requiredCitationStyle")}</span>
             <select value={d.citation_style ?? ""} onChange={(e) => setD({ ...d, citation_style: (e.target.value || null) as DocumentStyle | null })}>
-              <option value="">Not stated</option>
+              <option value="">{t("details.notStated")}</option>
               {(Object.keys(STYLE_NAMES) as DocumentStyle[]).map((k) => <option key={k} value={k}>{STYLE_NAMES[k]}</option>)}
             </select>
           </label>
-          <p className="fo-muted">Papers you already started keep their own style (change it under Title page…).</p>
+          <p className="fo-muted">{t("details.papersYouAlreadyStartedKeep")}</p>
           <label className="fo-field">
-            <span>Formatting requirements</span>
-            <textarea value={d.formatting} maxLength={4000} rows={2} placeholder="e.g. 12-point font, double spaced, 1,500–2,000 words"
+            <span>{t("details.formattingRequirements")}</span>
+            <textarea value={d.formatting} maxLength={4000} rows={2} placeholder={t("details.eG12PointFont")}
               onChange={(e) => setD({ ...d, formatting: e.target.value })} />
           </label>
         </>}
         {error ? <p className="fo-muted" role="alert">{error}</p> : null}
         <div className="fo-dialog-actions">
-          <button type="button" className="fo-link" onClick={onClose}>Cancel</button>
-          <button type="submit" className="fo-primary" disabled={saving || !d}>{saving ? "Saving…" : "Save"}</button>
+          <button type="button" className="fo-link" onClick={onClose}>{t("details.cancel")}</button>
+          <button type="submit" className="fo-primary" disabled={saving || !d}>{saving ? t("details.saving") : t("details.save")}</button>
         </div>
       </form>
       </div>

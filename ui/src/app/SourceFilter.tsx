@@ -11,6 +11,7 @@ import type { EvidenceView } from "../contracts/EvidenceView";
 import type { SourceKind } from "../contracts/SourceKind";
 import type { SourceView } from "../contracts/SourceView";
 import { KINDS } from "./SourceDetails.tsx";
+import { t, useT } from "../i18n/index.ts";
 
 export type SortBy = "name" | "added" | "read" | "cited";
 export interface SourceQuery {
@@ -72,45 +73,46 @@ export function filterSources(assets: AssetSummary[], f: SourceFacts, q: SourceQ
 export function SourceFilter({ q, onChange, shown, total, citedKnown }: {
   q: SourceQuery; onChange: (q: SourceQuery) => void; shown: number; total: number; citedKnown: boolean;
 }) {
+  const t = useT();
   const id = useId();
   const set = <K extends keyof SourceQuery>(k: K, v: SourceQuery[K]) => onChange({ ...q, [k]: v });
   const active = q.text || q.kind || q.state || q.evidence || q.verified;
   return (
-    <div className="fo-srcfilter" role="search" aria-label="Find a source">
+    <div className="fo-srcfilter" role="search" aria-label={t("sources.findASource")}>
       <div className="fo-srcfilter-search">
         <Search size={14} aria-hidden="true" focusable="false" />
-        <input type="search" aria-label="Search sources by name, title or author" placeholder="Search sources"
+        <input type="search" aria-label={t("sources.searchSourcesByNameTitle")} placeholder={t("sources.searchSources")}
           value={q.text} maxLength={200} onChange={(e) => set("text", e.target.value)}
           onKeyDown={(e) => { if (e.key === "Escape" && q.text) { e.stopPropagation(); set("text", ""); } }} />
       </div>
       <div className="fo-srcfilter-row">
-        <label htmlFor={`${id}-kind`}>Kind</label>
+        <label htmlFor={`${id}-kind`}>{t("sources.kind")}</label>
         <select id={`${id}-kind`} value={q.kind} onChange={(e) => set("kind", e.target.value as SourceQuery["kind"])}>
-          <option value="">Any</option>
+          <option value="">{t("sources.any")}</option>
           {KINDS.map((k) => <option key={k.kind} value={k.kind}>{k.label}</option>)}
-          <option value="none">No details yet</option>
+          <option value="none">{t("sources.noDetailsYet")}</option>
         </select>
-        <label htmlFor={`${id}-state`}>State</label>
+        <label htmlFor={`${id}-state`}>{t("sources.state")}</label>
         <select id={`${id}-state`} value={q.state} onChange={(e) => set("state", e.target.value as SourceQuery["state"])}>
-          <option value="">Any</option><option value="read">Read</option><option value="reading">Being read</option><option value="failed">Could not be read</option>
+          <option value="">{t("sources.any")}</option><option value="read">{t("sources.read")}</option><option value="reading">{t("sources.beingRead")}</option><option value="failed">{t("sources.couldNotBeRead")}</option>
         </select>
-        <label htmlFor={`${id}-ev`}>Evidence</label>
+        <label htmlFor={`${id}-ev`}>{t("sources.evidence")}</label>
         <select id={`${id}-ev`} value={q.evidence} onChange={(e) => set("evidence", e.target.value as SourceQuery["evidence"])}>
-          <option value="">Any</option><option value="with">Has evidence</option><option value="without">No evidence yet</option>
+          <option value="">{t("sources.any")}</option><option value="with">{t("sources.hasEvidence")}</option><option value="without">{t("sources.noEvidenceYet")}</option>
         </select>
-        <label htmlFor={`${id}-ver`}>Details</label>
+        <label htmlFor={`${id}-ver`}>{t("sources.details")}</label>
         <select id={`${id}-ver`} value={q.verified} onChange={(e) => set("verified", e.target.value as SourceQuery["verified"])}>
-          <option value="">Any</option><option value="yes">All verified</option><option value="no">Not all verified</option>
+          <option value="">{t("sources.any")}</option><option value="yes">{t("sources.allVerified")}</option><option value="no">{t("sources.notAllVerified")}</option>
         </select>
-        <label htmlFor={`${id}-sort`}>Sort</label>
+        <label htmlFor={`${id}-sort`}>{t("sources.sort")}</label>
         <select id={`${id}-sort`} value={q.sort} onChange={(e) => set("sort", e.target.value as SortBy)}>
-          <option value="added">Date added</option><option value="name">Name</option><option value="read">Last read</option>
-          {citedKnown ? <option value="cited">Most cited</option> : null}
+          <option value="added">{t("sources.dateAdded")}</option><option value="name">{t("sources.name")}</option><option value="read">{t("sources.lastRead")}</option>
+          {citedKnown ? <option value="cited">{t("sources.mostCited")}</option> : null}
         </select>
       </div>
       <p className="fo-muted fo-srcfilter-count" role="status" aria-live="polite">
-        {active ? `${shown} of ${total} files` : `${total} files`}
-        {active ? <> · <button className="fo-link" onClick={() => onChange({ ...NO_QUERY, sort: q.sort })}>Clear filters</button></> : null}
+        {active ? t("sources.ofFiles", { shown, total }) : t("sources.files", { total })}
+        {active ? <> · <button className="fo-link" onClick={() => onChange({ ...NO_QUERY, sort: q.sort })}>{t("sources.clearFilters")}</button></> : null}
       </p>
     </div>
   );
@@ -125,7 +127,7 @@ export function useSourceFacts(
   useEffect(() => {
     if (!enabled || !research || !openId) { setF(null); return; }
     let live = true;
-    const t = setTimeout(() => void (async () => {
+    const tx = setTimeout(() => void (async () => {
       const sources = await research.sources().catch(() => [] as SourceView[]);
       const lastRead = new Map<string, number>();
       if (provenance) {
@@ -152,7 +154,7 @@ export function useSourceFacts(
       }
       if (live) setF({ sources, lastRead, cited });
     })(), 150);
-    return () => { live = false; clearTimeout(t); };
+    return () => { live = false; clearTimeout(tx); };
   }, [research, provenance, citations, openId, pulse, enabled]);
   return useMemo(() => (f ? { ...f, evidence } : null), [f, evidence]);
 }

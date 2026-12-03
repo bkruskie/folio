@@ -345,7 +345,7 @@ pub struct ArticleSection {
     /// paragraphs. Links out of the file are not kept.
     #[serde(default)]
     pub links: Vec<ArticleLink>,
-    /// Pictures in this section, stored in the same file (ADR-0063): shown by asking the
+    /// Pictures in this section, stored in the same file (ADR-0064): shown by asking the
     /// extractor child for them; nothing is ever fetched from the network.
     #[serde(default)]
     pub images: Vec<ArticleImage>,

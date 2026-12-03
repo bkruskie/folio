@@ -11,6 +11,7 @@ import type { WritingSettingsView } from "../contracts/WritingSettingsView";
 import type { WritingSummary } from "../contracts/WritingSummary";
 import { makeCommand } from "./contractCheck.ts";
 import type { CoreTransport } from "./transport.ts";
+import { t, useT } from "../i18n/index.ts";
 
 export interface WritingApi {
   check(req: WritingCheckRequest): Promise<WritingReport>;
@@ -26,32 +27,32 @@ export interface WritingApi {
   record(projectId: string, documentId: string): Promise<unknown>;
 }
 
-export function writingFrom(t: CoreTransport): WritingApi | null {
-  const writingCheck = t.writingCheck?.bind(t);
+export function writingFrom(tr: CoreTransport): WritingApi | null {
+  const writingCheck = tr.writingCheck?.bind(tr);
   if (!writingCheck) return null;
   const doc = (id: string) => ({ record_id: id, expected_revision: null });
   return {
     check: (req) => writingCheck(req),
-    settings: (document_id) => t.query("writing.settings", { document_id }),
-    rules: (document_id) => t.query("writing.rules", { document_id }),
-    summary: () => t.query("writing.summary"),
-    setRule: (p, d, rule, on) => t.execute(makeCommand("writing.rule.set", p, { rule, on }, doc(d))),
-    setDialect: (p, d, dialect) => t.execute(makeCommand("writing.dialect.set", p, { dialect }, doc(d))),
-    ignore: (p, d, i) => t.execute(makeCommand("writing.issue.ignore", p,
+    settings: (document_id) => tr.query("writing.settings", { document_id }),
+    rules: (document_id) => tr.query("writing.rules", { document_id }),
+    summary: () => tr.query("writing.summary"),
+    setRule: (p, d, rule, on) => tr.execute(makeCommand("writing.rule.set", p, { rule, on }, doc(d))),
+    setDialect: (p, d, dialect) => tr.execute(makeCommand("writing.dialect.set", p, { dialect }, doc(d))),
+    ignore: (p, d, i) => tr.execute(makeCommand("writing.issue.ignore", p,
       { segment_id: i.segment_id, rule: i.rule, flagged: i.flagged, category: i.category }, doc(d))),
-    addWord: (p, word) => t.execute(makeCommand("writing.word.add", p, { word })),
-    removeWord: (p, word) => t.execute(makeCommand("writing.word.remove", p, { word })),
-    record: (p, d) => t.execute(makeCommand("writing.check.record", p, {}, doc(d))),
+    addWord: (p, word) => tr.execute(makeCommand("writing.word.add", p, { word })),
+    removeWord: (p, word) => tr.execute(makeCommand("writing.word.remove", p, { word })),
+    record: (p, d) => tr.execute(makeCommand("writing.check.record", p, {}, doc(d))),
   };
 }
 
 export const CATEGORY_WORDS: Record<WritingCategory, string> = {
-  spelling: "Spelling", grammar: "Grammar", punctuation: "Punctuation", style: "Academic style",
-  consistency: "Consistency", readability: "Readability", evidence: "Evidence",
+  get spelling() { return t("data.spelling"); }, get grammar() { return t("data.grammar"); }, get punctuation() { return t("data.punctuation"); }, get style() { return t("data.academicStyle"); },
+  get consistency() { return t("data.consistency"); }, get readability() { return t("data.readability"); }, get evidence() { return t("data.evidence"); },
 };
 
 /** The line under each category, so the kind is clear without colour. */
 export const CATEGORY_LINE: Record<WritingCategory, string> = {
-  spelling: "wavy line", grammar: "double line", punctuation: "solid line", style: "dotted line",
-  consistency: "dashed line", readability: "no underline (listed only)", evidence: "thick dashed line",
+  get spelling() { return t("data.wavyLine"); }, get grammar() { return t("data.doubleLine"); }, get punctuation() { return t("data.solidLine"); }, get style() { return t("data.dottedLine"); },
+  get consistency() { return t("data.dashedLine"); }, get readability() { return t("data.noUnderlineListedOnly"); }, get evidence() { return t("data.thickDashedLine"); },
 };

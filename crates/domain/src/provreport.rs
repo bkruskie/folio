@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 
 use rusqlite::{Connection, OptionalExtension};
 
-use csm::{RenderedReport, TimestampMs};
+use csm::{RenderedReport, ReportLang, TimestampMs};
 
 use crate::provenance::{milestones, source_use, work_summary};
 
@@ -65,6 +65,11 @@ pub fn markdown(blocks: &[Block]) -> String {
 
 /// A complete HTML document of the blocks, every text escaped.
 pub fn html(title: &str, blocks: &[Block]) -> String {
+    html_in(ReportLang::En, title, blocks)
+}
+
+/// As `html`, with the document's language set (ADR-0063).
+pub fn html_in(lang: ReportLang, title: &str, blocks: &[Block]) -> String {
     let esc = |s: &str| {
         s.replace('&', "&amp;")
             .replace('<', "&lt;")
@@ -72,10 +77,11 @@ pub fn html(title: &str, blocks: &[Block]) -> String {
             .replace('"', "&quot;")
     };
     let mut out = format!(
-        "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><title>{}</title>\
+        "<!doctype html>\n<html lang=\"{}\"><head><meta charset=\"utf-8\"><title>{}</title>\
 <style>body{{font:15px/1.6 Georgia,serif;max-width:46rem;margin:2rem auto;padding:0 1rem;color:#24211e}}\
 table{{border-collapse:collapse;font:13px/1.4 system-ui,sans-serif}}td,th{{border-bottom:1px solid #ddd;padding:4px 8px;text-align:left}}\
 h1,h2,h3{{font-family:system-ui,sans-serif}}</style></head><body>\n",
+        lang.tag(),
         esc(title)
     );
     for b in blocks {
@@ -570,14 +576,64 @@ pub struct Parts {
 
 impl Parts {
     fn render(self) -> RenderedReport {
+        self.render_in(ReportLang::En)
+    }
+
+    fn render_in(self, lang: ReportLang) -> RenderedReport {
         RenderedReport {
             markdown: markdown(&self.blocks),
-            html: html(&self.title, &self.blocks),
+            html: html_in(lang, &self.title, &self.blocks),
             title: self.title,
             fingerprint: self.fingerprint,
             record_intact: self.record_intact,
         }
     }
+}
+
+/// A report in another language (ADR-0063): Folio's headings, table headers and fixed sentences
+/// are translated; the student's and the sources' words (titles, notes, names, quotations) are
+/// values and stay as they are. A sentence with no translation stays in English.
+pub fn localize(parts: Parts, lang: ReportLang) -> Parts {
+    if lang == ReportLang::En {
+        return parts;
+    }
+    let tr = |s: &String| lang.translate(s);
+    Parts {
+        title: lang.translate(&parts.title),
+        blocks: parts
+            .blocks
+            .iter()
+            .map(|b| match b {
+                Block::H(l, t) => Block::H(*l, tr(t)),
+                Block::P(t) => Block::P(tr(t)),
+                Block::Bullets(items) => Block::Bullets(items.iter().map(tr).collect()),
+                // Header cells are Folio's words; body cells are recorded values.
+                Block::Table(h, rows) => Block::Table(h.iter().map(tr).collect(), rows.clone()),
+            })
+            .collect(),
+        fingerprint: parts.fingerprint,
+        record_intact: parts.record_intact,
+    }
+}
+
+/// The AI usage statement in a language.
+pub fn ai_statement_in(
+    conn: &Connection,
+    project: &str,
+    now: TimestampMs,
+    lang: ReportLang,
+) -> rusqlite::Result<RenderedReport> {
+    ai_statement_parts(conn, project, now).map(|p| localize(p, lang).render_in(lang))
+}
+
+/// The project report in a language.
+pub fn project_report_in(
+    conn: &Connection,
+    project: &str,
+    now: TimestampMs,
+    lang: ReportLang,
+) -> rusqlite::Result<RenderedReport> {
+    project_report_parts(conn, project, now).map(|p| localize(p, lang).render_in(lang))
 }
 
 /// The AI usage statement.

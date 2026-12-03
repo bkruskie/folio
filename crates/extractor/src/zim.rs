@@ -1170,7 +1170,7 @@ impl Zim {
     }
 
     /// Whole articles' text for Folio's full-text index, from place `from` on, until about
-    /// `budget` characters were read (ADR-0063). Each article is cut at
+    /// `budget` characters were read (ADR-0064). Each article is cut at
     /// [`MAX_FULLTEXT_ARTICLE_CHARS`]. `next` is where the following batch starts (None at the
     /// end).
     pub fn texts_from(&self, from: u64, budget: usize) -> Result<ZimTexts, String> {

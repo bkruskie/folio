@@ -29,7 +29,7 @@
 .fo-panelhead-title { margin: 0; font-size: var(--fo-type-label-size); line-height: var(--fo-type-label-line); font-weight: 600; letter-spacing: .07em; text-transform: uppercase; color: var(--fo-ink-soft); }
 
 /* Empty states. */
-.fo-emptystate { display: flex; flex-direction: column; align-items: flex-start; gap: var(--fo-space-3); padding: var(--fo-space-4) var(--fo-space-3); color: var(--fo-ink-soft); text-align: left; }
+.fo-emptystate { display: flex; flex-direction: column; align-items: flex-start; gap: var(--fo-space-3); padding: var(--fo-space-4) var(--fo-space-3); color: var(--fo-ink-soft); text-align: start; }
 .fo-emptystate-icon { color: var(--fo-muted); }
 .fo-emptystate-title { margin: 0; font-weight: 600; color: var(--fo-ink); }
 .fo-emptystate-text { font-size: var(--fo-type-body-sm-size); line-height: var(--fo-type-body-sm-line); }
@@ -42,12 +42,12 @@
 .fo-help-btn { display: inline-flex; align-items: center; gap: 3px; background: none; border: 0; padding: 1px 4px; border-radius: var(--fo-radius-sm); color: var(--fo-accent); font-size: var(--fo-type-body-sm-size); text-transform: none; letter-spacing: 0; font-weight: 500; }
 .fo-help-btn:hover { background: var(--fo-accent-tint); }
 .fo-help-box {
-  position: absolute; top: calc(100% + 4px); left: 0; z-index: 40; width: min(340px, 80vw); box-sizing: border-box;
+  position: absolute; top: calc(100% + 4px); inset-inline-start: 0; z-index: 40; width: min(340px, 80vw); box-sizing: border-box;
   padding: var(--fo-space-4); background: var(--fo-panel); color: var(--fo-ink); border: 1px solid var(--fo-line-strong);
   border-radius: var(--fo-radius-lg); box-shadow: var(--fo-elev-popover);
-  font: 400 var(--fo-type-body-size)/var(--fo-type-body-line) var(--fo-font-ui); text-transform: none; letter-spacing: 0; text-align: left;
+  font: 400 var(--fo-type-body-size)/var(--fo-type-body-line) var(--fo-font-ui); text-transform: none; letter-spacing: 0; text-align: start;
 }
-.fo-right .fo-help-box, .fo-help-box[data-align="end"] { left: auto; right: 0; }
+.fo-right .fo-help-box, .fo-help-box[data-align="end"] { inset-inline-start: auto; inset-inline-end: 0; }
 .fo-help-head { display: flex; align-items: center; justify-content: space-between; gap: var(--fo-space-3); margin-bottom: var(--fo-space-2); }
 .fo-help-box p { margin: 0 0 var(--fo-space-3); }
 .fo-help-box dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: var(--fo-space-2) var(--fo-space-4); font-size: var(--fo-type-body-sm-size); }

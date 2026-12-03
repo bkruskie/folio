@@ -168,11 +168,11 @@ export interface Queries extends ComputeQueries {
   "reference.article.search": import("../contracts/ArticleSearch").ArticleSearch;
   "reference.article": import("../contracts/ArticleView").ArticleView;
   "reference.article.fulltext": import("../contracts/ArticleTextSearch").ArticleTextSearch;
-  /** A picture stored in an encyclopedia file, decoded in the extractor child (ADR-0063). */
+  /** A picture stored in an encyclopedia file, decoded in the extractor child (ADR-0064). */
   "reference.article.picture": import("../contracts/ArticlePicture").ArticlePicture;
-  /** How far whole-article indexing of an encyclopedia has come (ADR-0063). */
+  /** How far whole-article indexing of an encyclopedia has come (ADR-0064). */
   "reference.pack.fulltext_status": { state: "none" | "running" | "partial" | "capped" | "complete"; done: number; total: number; chars: number; cut: number; layout: boolean; coverage: string };
-  /** One search across everything in the open project (ADR-0063). */
+  /** One search across everything in the open project (ADR-0064). */
   "search.everything": import("../contracts/FindResults").FindResults;
   /** The project's members, for the search's person filter. */
   "search.people": { id: string; name: string }[];
@@ -248,7 +248,9 @@ export interface QueryArgs {
   "document.old_figures": { document_id: string };
   "citations.check": { style?: CitationStyle };
   "references.list": { style?: CitationStyle; cited_only?: boolean };
-  "citations.report": { style?: CitationStyle; format?: "markdown" | "html"; title?: string };
+  "citations.report": { style?: CitationStyle; format?: "markdown" | "html"; title?: string; lang?: string };
+  "provenance.ai_statement": { lang?: string };
+  "provenance.report": { lang?: string };
   "runtime.connections": { backend: "ollama" | "lm_studio"; address?: string };
   "models.test": { role: "writing" | "reasoning" | "vision" | "embeddings" };
   "models.doctor": { model_id: string };

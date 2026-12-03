@@ -1,9 +1,10 @@
-# ADR-0063: Search everything in a project, search across projects, whole-article encyclopedia search and pictures, Word 97-2003 import
+# ADR-0064: Search everything in a project, search across projects, whole-article encyclopedia search and pictures, Word 97-2003 import
 
 Status: accepted (built). Extends ADR-0026 (search projection, T3.6), ADR-0052/0055 (Reference
 panel, ZIM files read in the extractor child), ADR-0045/0048 (extractor sandbox, source details).
-Numbering: written as 0062 on the `agent/search` branch and renamed 0063 because the concepts
-branch took 0062; the integrator renumbers migrations (project 34/35, app 15) on merge.
+Numbering: written as 0062 on the `agent/search` branch and renamed 0064 (0062 is concepts, 0063
+the interface language). Project migrations 35 (`find_everything`) and 36 (`assets_more_types`),
+app migration 15 (`library_search`).
 
 ## Context
 
@@ -88,7 +89,7 @@ anchors dropped. Properties from `SummaryInformation`/`DocumentSummaryInformatio
 details (medium/low confidence). Encrypted and Word 95 files are refused with a reason; macros
 are never read, only noticed; every length is checked against its stream; text capped at 20
 million characters. A fuzz test damages a generated file 3,000 ways: no panic. Project migration
-35 widens `assets.media_type` to `.odt`, `.rtf` and `.doc`.
+36 widens `assets.media_type` to `.odt`, `.rtf` and `.doc`.
 
 ### 5. Window
 
@@ -106,6 +107,5 @@ articles". Styles use tokens only (`search.css`).
 * Person attribution comes from the record's first actor; group contributions per segment remain
   in provenance, not in search.
 * Not done: headers, footnotes and comments of `.doc` files; `.xls`/`.ppt` 97-2003; GIF/SVG
-  pictures; searching earlier versions across projects; the e2e scenario
-  `ui/e2e/scenarios/18-search-everything.mjs` was written but not run here (it needs the built
-  bridge).
+  pictures; searching earlier versions across projects. Scenario:
+  `ui/e2e/scenarios/19-search-everything.mjs`.

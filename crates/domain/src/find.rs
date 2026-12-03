@@ -1,4 +1,4 @@
-//! `find`: one search across everything in a project (ADR-0063), and across projects from the
+//! `find`: one search across everything in a project (ADR-0064), and across projects from the
 //! library.
 //!
 //! A projection, like [`crate::search`]: it reads the project's own tables and writes only its
@@ -42,7 +42,7 @@ type Groups = HashMap<FindKind, (u64, Vec<(f64, FindHit)>)>;
 
 /// Project-database migration: the index of everything but source text.
 pub const FIND_V1: Migration = Migration {
-    version: 34,
+    version: 35,
     name: "find_everything",
     sql: "
         CREATE TABLE find_rows (

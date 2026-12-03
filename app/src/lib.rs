@@ -959,8 +959,11 @@ fn export_document_dialog(
     host: tauri::State<'_, CoreHost>,
     document_id: String,
     format: String,
+    lang: Option<String>,
 ) -> Result<(), String> {
     use tauri_plugin_dialog::DialogExt;
+    // The language of Folio's own words in an instructor report (ADR-0063); the paper never changes.
+    let lang = csm::ReportLang::from_tag(lang.as_deref().unwrap_or("en"));
     // "instructor": the instructor report, one PDF (paper, citation check, AI use, process).
     let instructor = format == "instructor";
     let Some(fmt) = (if instructor {
@@ -972,7 +975,7 @@ fn export_document_dialog(
     };
     // Check there is something to export before asking where to put it.
     let (name, _) = if instructor {
-        host.export_instructor_report(&document_id)
+        host.export_instructor_report_in(&document_id, lang)
     } else {
         host.export_document(&document_id, fmt)
     }
@@ -1015,7 +1018,7 @@ fn export_document_dialog(
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default();
             let written = if instructor {
-                host.export_instructor_report_to(&document_id, &path)
+                host.export_instructor_report_to_in(&document_id, &path, lang)
             } else {
                 host.export_document_to(&document_id, fmt, &path)
             };

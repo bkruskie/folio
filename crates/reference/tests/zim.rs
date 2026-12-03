@@ -292,7 +292,7 @@ fn a_decompression_bomb_stops_at_the_limit() {
     assert!(z.read_article("Albany").is_err());
 }
 
-/// ADR-0063: whole articles are indexed in batches after the opening words, replacing them in
+/// ADR-0064: whole articles are indexed in batches after the opening words, replacing them in
 /// place; a word only far into an article is found afterwards, and the coverage says so.
 #[test]
 fn whole_articles_are_added_in_batches_and_found_word_for_word() {
@@ -341,7 +341,7 @@ fn whole_articles_are_added_in_batches_and_found_word_for_word() {
     assert!(ZimIndexDb::add_batch(&at, &other, false, false).is_err());
 }
 
-/// ADR-0063: pictures in an article are listed by their path in the file, and decoded (in the
+/// ADR-0064: pictures in an article are listed by their path in the file, and decoded (in the
 /// child, here in-process) as PNG; links out of the file are never pictures.
 #[test]
 fn pictures_in_articles_come_from_the_file_only() {

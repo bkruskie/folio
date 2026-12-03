@@ -33,7 +33,7 @@ pub struct SearchResults {
     pub truncated: bool,
 }
 
-// ---- Searching everything in a project (ADR-0063) -------------------------------------------
+// ---- Searching everything in a project (ADR-0064) -------------------------------------------
 
 /// What a project-wide search hit is. Grouped in this order in the results: the student's own
 /// material first, then sources, then what the assistant wrote and what code printed.

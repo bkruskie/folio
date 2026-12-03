@@ -34,8 +34,8 @@ const VIEW: LearningView = {
     id: "cpt_1", term: "accountability", definition: "Having to answer for a decision.", source_ids: [], earlier: ["Being blamed."],
     origin: { type: "source", asset_id: AID, char_start: 0, char_end: 14, page: 1 }, reference: { type: "dictionary", word: "accountability" },
     links: [
-      { id: "rel_1", from_id: "cpt_1", target_kind: "evidence", target_id: "evd_1", role: "defines", note: null, created_at: T0, removed_at: null, removed_reason: null },
-      { id: "rel_2", from_id: "cpt_1", target_kind: "claim", target_id: "clm_1", role: "related", note: null, created_at: T0, removed_at: T0, removed_reason: "Mistake" },
+      { id: "rel_1", from_id: "cpt_1", target_kind: "evidence", target_id: "evd_1", role: "defines", note: null, created_at: T0, removed_at: null, removed_reason: null, state: "accepted" },
+      { id: "rel_2", from_id: "cpt_1", target_kind: "claim", target_id: "clm_1", role: "related", note: null, created_at: T0, removed_at: T0, removed_reason: "Mistake", state: "accepted" },
     ],
     revision: 2, created_at: T0,
   }],
@@ -132,7 +132,7 @@ describe("Learning panel", () => {
     expect(within(card).getByText(/Marked in Thresholds and blame, page 1/)).toBeTruthy();
     expect(within(card).getByText(/Reference: accountability/)).toBeTruthy();
     expect(within(card).getByText("Defined in the source by")).toBeTruthy();
-    expect(within(card).getByText("1 removed link kept in the record with the reasons.")).toBeTruthy();
+    expect(within(card).getByText("1 removed or relabelled link kept in the record with the reasons.")).toBeTruthy();
     await userEvent.click(within(card).getByRole("button", { name: "Open" }));
     expect(open).toHaveBeenCalledWith(AID, 0);
     // Connections: each says how Folio knows it.
@@ -203,10 +203,9 @@ describe("Learning panel", () => {
     await user.click(await screen.findByRole("button", { name: "Mark “autonomous systems” as a concept" }));
     const dialog = await screen.findByRole("dialog", { name: "Mark as a concept" });
     expect((within(dialog).getByLabelText("Term") as HTMLInputElement).value).toBe("autonomous systems");
-    expect(within(dialog).getByText(/Marked in a source/)).toBeTruthy();
-    await user.click(within(dialog).getByRole("button", { name: "Save concept" }));
-    expect(within(dialog).getByText(/Write a definition/)).toBeTruthy();
-    expect(sent.some((c) => c.command_type === "learning.concept.add")).toBe(false);
+    // Where it was met: the selection, checked by Folio (the other choices are declared).
+    expect((within(dialog).getByLabelText(/In a source: Folio keeps the place/) as HTMLInputElement).checked).toBe(true);
+    expect(within(dialog).getByText(/Kept as observed/)).toBeTruthy();
     await user.type(within(dialog).getByLabelText("Your definition, in your own words"), "Machines that act without a person deciding each step.");
     await user.click(within(dialog).getByRole("button", { name: "Save concept" }));
     const add = sent.find((c) => c.command_type === "learning.concept.add")!;
@@ -244,7 +243,8 @@ describe("Marking a selection", () => {
 
   test("the command palette entries are there and say why when they cannot run", async () => {
     const cmds = learningCommands({ learning: null, needProject: "Open a project first.", showInsights: () => {}, showMaps: () => {} });
-    expect(cmds.map((c) => c.label)).toEqual(["Mark selection as a concept", "Learning: concepts, questions and connections", "Add a question or uncertainty", "Learning review", "Knowledge map"]);
+    expect(cmds.map((c) => c.label)).toEqual(["Mark selection as a concept", "Mark selection as a concept now, define it later (Ctrl+Shift+K)",
+      "Show or hide my concepts in the paper", "Learning: concepts, questions and connections", "Add a question or uncertainty", "Learning review", "Knowledge map"]);
     expect(cmds.every((c) => c.unavailable === "Open a project first." && c.icon)).toBe(true);
     const { learning } = fakeCore();
     const maps = vi.fn();

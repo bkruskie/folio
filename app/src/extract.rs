@@ -251,7 +251,7 @@ impl Child {
         }
     }
 
-    /// One batch of whole articles of a ZIM file from place `from` (ADR-0063), read in the
+    /// One batch of whole articles of a ZIM file from place `from` (ADR-0064), read in the
     /// child under limits.
     pub fn zim_texts(&self, file: std::fs::File, from: u64) -> Result<extractor::zim::ZimTexts, String> {
         let len = file.metadata().map(|m| m.len()).unwrap_or(0);

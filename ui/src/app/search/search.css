@@ -1,4 +1,4 @@
-/* Search everything (ADR-0063). Shared classes come from system.css. */
+/* Search everything (ADR-0064). Shared classes come from system.css. */
 .fo-find-modal {
   width: min(52rem, calc(100vw - 2 * var(--fo-space-6)));
   max-height: calc(100vh - 2 * var(--fo-space-7));

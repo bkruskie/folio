@@ -28,6 +28,8 @@ import type { LearningApi } from "../data/learning.ts";
 import { LearningPanel, type LinkSources } from "./learning/LearningPanel.tsx";
 import { LearningReviewPanel } from "./learning/LearningReview.tsx";
 import { learningRequests } from "./learning/bus.ts";
+import { formatDate } from "../i18n/index.ts";
+import { useT } from "../i18n/index.ts";
 
 type Tab = "timeline" | "research" | "learning" | "review" | "work" | "ai" | "writing";
 const TABS: { id: Tab; label: string }[] = [
@@ -42,7 +44,7 @@ const STRAND_WORD: Record<Strand, string> = {
   research: "Research", writing: "Writing", ai: "Assistant", claims: "Claims", learning: "Learning", work: "Work", project: "Project",
 };
 
-const when = (ms: number) => new Date(ms).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+const when = (ms: number) => formatDate(new Date(ms), { dateStyle: "medium", timeStyle: "short" });
 
 /** A readable line for one recorded event. Unknown event types are shown by their name. */
 export function eventWords(t: string, payload: unknown): string {
@@ -95,9 +97,11 @@ export interface InsightsLearningProps {
   research?: LinkSources | null | undefined;
   onOpenPassage?: ((assetId: string, charStart: number | null) => void) | undefined;
   onOpenClaim?: ((claimId: string) => void) | undefined;
+  /** Open the paper at a passage (the learning review's "where used"). */
+  onOpenSection?: ((segmentId: string) => void) | undefined;
 }
 
-export function Insights({ api, projectId, onClose, writing, learning, research, onOpenPassage, onOpenClaim }: { api: ProvenanceApi; projectId: string; onClose: () => void; writing?: WritingApi | null | undefined } & InsightsLearningProps) {
+export function Insights({ api, projectId, onClose, writing, learning, research, onOpenPassage, onOpenClaim, onOpenSection }: { api: ProvenanceApi; projectId: string; onClose: () => void; writing?: WritingApi | null | undefined } & InsightsLearningProps) {
   const [tab, setTab] = useState<Tab>(() => {
     const r = learning ? learningRequests.take() : null;
     return r ? r.tab : "timeline";
@@ -150,7 +154,7 @@ export function Insights({ api, projectId, onClose, writing, learning, research,
           onOpenPassage={onOpenPassage} onOpenClaim={onOpenClaim} /> : null}
         {tab === "learning" && !learning ? <LearningTab view={learningView} api={api} projectId={projectId} act={act} /> : null}
         {tab === "review" && learning ? <LearningReviewPanel learning={learning} provenance={api} projectId={projectId}
-          onOpenLearning={(id) => { setFocusId(id); setTab("learning"); }} onOpenClaim={onOpenClaim} onOpenPassage={onOpenPassage} /> : null}
+          onOpenLearning={(id) => { setFocusId(id); setTab("learning"); }} onOpenClaim={onOpenClaim} onOpenPassage={onOpenPassage} onOpenSection={onOpenSection} /> : null}
         {tab === "work" ? <WorkTab work={work} /> : null}
         {tab === "ai" ? <ReportTab report={statement} api={api} fail={fail} /> : null}
         {tab === "writing" && writing ? <WritingSummaryView api={writing} onProblem={fail} /> : null}
@@ -458,20 +462,21 @@ export function RecordingControl({ api, projectId }: { api: ProvenanceApi; proje
   const refresh = useCallback(() => { void api.work().then((w) => setPaused(w.recording_paused), () => setPaused(null)); }, [api]);
   useEffect(() => { refresh(); const stop = api.watch(refresh); return () => stop(); }, [api, refresh]);
   const [asking, setAsking] = useState(false);
+  const t = useT();
   if (paused == null) return null;
-  const dialog = <ReasonDialog title="Pause recording?" label="Reason (optional)" required={false}
-    description="The pause and its length will appear in your reports." confirm="Pause" isOpen={asking}
+  const dialog = <ReasonDialog title={t("shell.pauseRecordingQ")} label={t("shell.reasonOptional")} required={false}
+    description={t("shell.pauseShownInReports")} confirm={t("shell.pause")} isOpen={asking}
     onCancel={() => setAsking(false)} onConfirm={(r) => { setAsking(false); void api.pause(projectId, r || undefined).then(refresh); }} />;
   return paused ? (
     <span className="fo-paused" role="status">
-      Recording paused — shown in your reports
-      <button className="fo-link fo-link--light" onClick={() => void api.resume(projectId).then(refresh)}>Resume</button>
+      {t("shell.recordingPaused")}
+      <button className="fo-link fo-link--light" onClick={() => void api.resume(projectId).then(refresh)}>{t("shell.resume")}</button>
     </span>
   ) : (
     <>
-      <button className="fo-link" title="Pausing stops activity recording. The pause and its length are shown in your reports."
+      <button className="fo-link" title={t("shell.pausingStopsRecording")}
         onClick={() => setAsking(true)}>
-        Recording · Pause
+        {t("shell.recordingPause")}
       </button>
       {dialog}
     </>

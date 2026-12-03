@@ -175,7 +175,7 @@ describe("review mode, OCR words, cautions and dialogs", () => {
       anchorRecord,
     };
     render(<ReviewBanner research={research as never} onOpenNormally={() => {}} onClose={() => {}} />);
-    expect(await screen.findByText(/does not agree with the record in 1 place\(s\): AI session ais_1/)).toBeInTheDocument();
+    expect(await screen.findByText(/does not agree with the record in 1 place: AI session ais_1/)).toBeInTheDocument();
     const field = screen.getByLabelText(/Earlier fingerprint/);
     const compare = screen.getByRole("button", { name: "Compare" });
     expect(compare).toBeDisabled();

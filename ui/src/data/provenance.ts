@@ -16,6 +16,7 @@ import type { WorkSummary } from "../contracts/WorkSummary";
 import { makeCommand } from "./contractCheck.ts";
 import { EventClient } from "./eventClient.ts";
 import { subscription, type CoreTransport, type Subscription } from "./transport.ts";
+import { reportLang } from "../i18n/index.ts";
 
 export interface ProvenanceApi {
   work(): Promise<WorkSummary>;
@@ -50,8 +51,9 @@ export function provenanceFrom(t: CoreTransport): ProvenanceApi {
     timeline: (after = 0, limit = 500) => t.query("provenance.timeline", { after, limit }),
     trace: (id) => t.query("provenance.trace", { id }),
     learning: () => t.query("learning.view"),
-    aiStatement: () => t.query("provenance.ai_statement"),
-    report: () => t.query("provenance.report"),
+    // Folio's own words in the interface language; the student's never change (ADR-0063).
+    aiStatement: () => t.query("provenance.ai_statement", { lang: reportLang() }),
+    report: () => t.query("provenance.report", { lang: reportLang() }),
     heartbeat: (p, kind) => run("activity.heartbeat", p, { kind }),
     pause: (p, reason) => run("recording.pause", p, reason ? { reason } : {}),
     resume: (p) => run("recording.resume", p, {}),

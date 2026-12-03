@@ -20,6 +20,7 @@ import { INFORMAL_LABELS, currentPaper, onLookup, takeLookup, type ReferenceApi 
 import { failureText } from "../../data/transport.ts";
 import { PacksScreen } from "./PacksScreen.tsx";
 import { ArticlePictureView, WholeArticles } from "../search/ZimExtras.tsx";
+import { t, useT } from "../../i18n/index.ts";
 import "./reference.css";
 
 export interface ReferencePanelProps {
@@ -41,6 +42,7 @@ type Results = {
 };
 
 export function ReferencePanel({ api, projectId, documentId, initial }: ReferencePanelProps) {
+  const t = useT();
   const [term, setTerm] = useState(initial ?? "");
   const [results, setResults] = useState<Results | null>(null);
   const [overview, setOverview] = useState<PacksOverview | null>(null);
@@ -92,17 +94,17 @@ export function ReferencePanel({ api, projectId, documentId, initial }: Referenc
 
   const keep = async (entry: CiteEntry, what: string) => {
     if (!api.keep) return;
-    setNotice(`Keeping ${what} as a source…`);
+    setNotice(t("reference.keepingAsASource", { what }));
     try {
       await api.keep(entry);
-      setNotice(`${what} is now a source in this project, with a copy you can quote from. Check its details under Sources.`);
+      setNotice(t("reference.isNowASourceIn", { what }));
     } catch (e) { setNotice(null); setProblem(failureText(e)); }
   };
   const openOnline = async (service: string, name: string) => {
     setProblem(null);
     try {
       await api.openOnline(service, results?.term ?? term);
-      setNotice(`Opened in your browser (${name}). To cite it, keep the page with Folio Capture, then set its kind to dictionary entry.`);
+      setNotice(t("reference.openedInYourBrowserTo", { name }));
     } catch (e) { setProblem(failureText(e)); }
   };
   const openArticle = async (packId: string, path: string) => {
@@ -111,52 +113,52 @@ export function ReferencePanel({ api, projectId, documentId, initial }: Referenc
   // A link inside an article opens the linked article; Back returns to the one before.
   const followLink = async (packId: string, path: string) => {
     setProblem(null);
-    try { const next = await api.article(packId, path); setTrail((t) => [...t, next]); } catch (e) { setProblem(failureText(e)); }
+    try { const next = await api.article(packId, path); setTrail((tx) => [...tx, next]); } catch (e) { setProblem(failureText(e)); }
   };
   const canKeep = !!api.keep && !!projectId;
 
   return (
-    <div className="fo-refpanel" aria-label="Reference">
+    <div className="fo-refpanel" aria-label={t("reference.reference")}>
       <form className="fo-ref-search" role="search" onSubmit={(e) => { e.preventDefault(); void lookUp(term); }}>
-        <label htmlFor="fo-ref-q" className="fo-label">Look up</label>
-        <input id="fo-ref-q" value={term} maxLength={100} placeholder="A word, phrase or topic" onChange={(e) => setTerm(e.target.value)} />
-        <button type="submit" className="fo-primary" disabled={!term.trim() || busy} aria-label="Look up"><Search size={14} aria-hidden="true" />Look up</button>
+        <label htmlFor="fo-ref-q" className="fo-label">{t("reference.lookUp")}</label>
+        <input id="fo-ref-q" value={term} maxLength={100} placeholder={t("reference.aWordPhraseOrTopic")} onChange={(e) => setTerm(e.target.value)} />
+        <button type="submit" className="fo-primary" disabled={!term.trim() || busy} aria-label={t("reference.lookUp")}><Search size={14} aria-hidden="true" />{t("reference.lookUp")}</button>
       </form>
       <div className="fo-ref-row">
-        <button type="button" className="fo-secondary" onClick={() => setPacksOpen(true)}><Package size={14} aria-hidden="true" /> Packs{overview ? ` (${overview.installed.length})` : ""}</button>
+        <button type="button" className="fo-secondary" onClick={() => setPacksOpen(true)}><Package size={14} aria-hidden="true" />{" "}{t("reference.packs")}{overview ? ` (${overview.installed.length})` : ""}</button>
         {results && projectId && results.dictionary.entries.length ? <button type="button" className="fo-secondary"
           onClick={() => conceptRequests.request({ term: results.term, reference: { type: "dictionary", word: results.term } })}>
-          <Lightbulb size={14} aria-hidden="true" /> Mark “{results.term}” as a concept</button> : null}
+          <Lightbulb size={14} aria-hidden="true" /> {" "}{t("reference.markAsAConcept", { term: results.term })}</button> : null}
       </div>
       <div aria-live="polite">
-        {busy ? <p className="fo-muted">Looking up…</p> : null}
+        {busy ? <p className="fo-muted">{t("reference.lookingUp")}</p> : null}
         {notice ? <p className="fo-ref-notice" role="status">{notice}</p> : null}
       </div>
       {problem ? <p className="fo-ref-problem" role="alert">{problem}</p> : null}
       {article ? <Article picture={api.picture ? (path) => api.picture!(article.pack.id, path) : undefined} view={article} from={trail.length > 1 ? trail[trail.length - 2]!.title : null}
-          onBack={() => setTrail((t) => t.slice(0, -1))} onLink={(path) => void followLink(article.pack.id, path)}
+          onBack={() => setTrail((tx) => tx.slice(0, -1))} onLink={(path) => void followLink(article.pack.id, path)}
           onKeep={canKeep ? () => void keep({ type: "article", pack_id: article.pack.id, path: article.path }, `“${article.title}”`) : undefined} />
         : results ? <>
           <Dictionary d={results.dictionary} onLook={(w) => void lookUp(w)}
-            onKeep={canKeep && results.dictionary.entries.length ? () => void keep({ type: "dictionary", word: results.term }, `The WordNet entry for “${results.term}”`) : undefined} />
+            onKeep={canKeep && results.dictionary.entries.length ? () => void keep({ type: "dictionary", word: results.term }, t("reference.wordnetEntryFor", { term: results.term })) : undefined} />
           {results.packs.map((p) => <PackResult key={p.pack.id} r={p}
-            onKeep={canKeep && p.entries.length ? () => void keep({ type: "pack_entry", pack_id: p.pack.id, word: results.term }, `The ${p.pack.name} entry for “${results.term}”`) : undefined} />)}
+            onKeep={canKeep && p.entries.length ? () => void keep({ type: "pack_entry", pack_id: p.pack.id, word: results.term }, t("reference.packEntryFor", { pack: p.pack.name, term: results.term })) : undefined} />)}
           {results.articles.map((a) => {
             const words = results.texts.find((x) => x.pack.id === a.pack.id);
-            const extra = words?.hits.filter((h) => !a.hits.some((t) => t.path === h.path)) ?? [];
+            const extra = words?.hits.filter((h) => !a.hits.some((tx) => tx.path === h.path)) ?? [];
             return (
               <section key={a.pack.id} className="fo-ref-section" aria-labelledby={`fo-ref-enc-${a.pack.id}`}>
                 <h3 id={`fo-ref-enc-${a.pack.id}`}><Library size={15} aria-hidden="true" /> {a.pack.name}</h3>
-                <h4>Titles</h4>
-                {a.hits.length === 0 ? <p className="fo-muted">No article titles start with “{a.query}”.</p> : (
+                <h4>{t("reference.titles")}</h4>
+                {a.hits.length === 0 ? <p className="fo-muted">{t("reference.noArticleTitlesStartWith", { query: a.query })}</p> : (
                   <ul className="fo-ref-list">
                     {a.hits.map((h) => <li key={h.path}><button type="button" className="fo-link" onClick={() => void openArticle(a.pack.id, h.path)}>{h.title}</button></li>)}
                   </ul>
                 )}
-                {a.more ? <p className="fo-muted">More titles start this way; type more of the title.</p> : null}
+                {a.more ? <p className="fo-muted">{t("reference.moreTitlesStartThisWay")}</p> : null}
                 {words ? <>
-                  <h4>Articles that use these words</h4>
-                  {extra.length === 0 ? <p className="fo-muted">{words.hits.length ? "Only the articles above." : `No article uses “${words.query}”.`}</p> : (
+                  <h4>{t("reference.articlesThatUseTheseWords")}</h4>
+                  {extra.length === 0 ? <p className="fo-muted">{words.hits.length ? t("reference.onlyTheArticlesAbove") : t("reference.noArticleUses", { query: words.query })}</p> : (
                     <ul className="fo-ref-list">
                       {extra.map((h) => (
                         <li key={h.path}>
@@ -166,8 +168,8 @@ export function ReferencePanel({ api, projectId, documentId, initial }: Referenc
                       ))}
                     </ul>
                   )}
-                  {words.more ? <p className="fo-muted">More articles use these words; add a word to narrow them.</p> : null}
-                  <p className="fo-ref-attr">Searched on this computer in Folio's own index. {words.coverage}</p>
+                  {words.more ? <p className="fo-muted">{t("reference.moreArticlesUseTheseWords")}</p> : null}
+                  <p className="fo-ref-attr">{t("reference.searchedOnThisComputerIn", { coverage: words.coverage })}</p>
                   {api.fullTextStatus && api.indexWholeArticles ? <WholeArticles api={api} packId={a.pack.id} /> : null}
                 </> : null}
                 <Attribution licence={a.pack.licence} attribution={a.pack.attribution} />
@@ -175,7 +177,7 @@ export function ReferencePanel({ api, projectId, documentId, initial }: Referenc
             );
           })}
           {results.problems.map((p) => <p key={p} className="fo-ref-problem" role="alert">{p}</p>)}
-        </> : <p className="fo-muted">Look up a word for its meanings, synonyms and forms, or a topic in an installed encyclopedia. Select a word in your paper and choose Synonyms to replace it.</p>}
+        </> : <p className="fo-muted">{t("reference.lookUpAWordFor")}</p>}
       {overview && (results || article) ? <Online overview={overview} term={results?.term ?? term} onOpen={openOnline} /> : null}
       {packsOpen ? <PacksScreen api={api} projectId={projectId} documentId={documentId ?? currentPaper()} onClose={() => { setPacksOpen(false); void loadOverview(); }} /> : null}
     </div>
@@ -183,65 +185,70 @@ export function ReferencePanel({ api, projectId, documentId, initial }: Referenc
 }
 
 function Attribution({ work, licence, attribution }: { work?: ReferenceWork; licence?: string; attribution?: string }) {
+  const t = useT();
   const l = work?.licence ?? licence;
   const a = work?.attribution ?? attribution;
-  return <p className="fo-ref-attr">{a}{l ? ` · Licence: ${l}` : ""}</p>;
+  return <p className="fo-ref-attr">{a}{l ? t("reference.licence", { l }) : ""}</p>;
 }
 
 function Words({ label, words, onLook }: { label: string; words: string[]; onLook: (w: string) => void }) {
+  const t = useT();
   if (!words.length) return null;
   return (
     <div className="fo-ref-row" role="group" aria-label={label}>
       <span className="fo-ref-rowlabel">{label}</span>
-      {words.map((w) => <button key={w} type="button" className="fo-ref-chip" onClick={() => onLook(w)} aria-label={`${label}: ${w}. Look it up`}>{w}</button>)}
+      {words.map((w) => <button key={w} type="button" className="fo-ref-chip" onClick={() => onLook(w)} aria-label={t("reference.lookItUp", { label, w })}>{w}</button>)}
     </div>
   );
 }
 
 function Sense({ s, onLook }: { s: WordSense; onLook: (w: string) => void }) {
+  const t = useT();
   return (
     <li>
       <span className="fo-ref-def">{s.definition}</span>{" "}
       {s.category ? <span className="fo-ref-tag">{s.category}</span> : null}{" "}
-      {s.labels.map((l) => <span key={l.kind + l.text} className="fo-ref-tag" data-tone={l.kind === "usage" ? "warn" : "info"}>{l.kind === "region" ? `Region: ${l.text}` : l.kind === "topic" ? `Field: ${l.text}` : l.text}</span>)}
+      {s.labels.map((l) => <span key={l.kind + l.text} className="fo-ref-tag" data-tone={l.kind === "usage" ? "warn" : "info"}>{l.kind === "region" ? t("reference.region", { text: l.text }) : l.kind === "topic" ? t("reference.field", { text: l.text }) : l.text}</span>)}
       {s.examples.map((x) => <q key={x} className="fo-ref-ex">{x}</q>)}
-      <Words label="Synonyms" words={s.synonyms} onLook={onLook} />
-      <Words label="Similar" words={s.similar} onLook={onLook} />
-      <Words label="Opposites" words={s.antonyms} onLook={onLook} />
-      <Words label="Broader" words={s.broader} onLook={onLook} />
-      <Words label="Narrower" words={s.narrower} onLook={onLook} />
-      <Words label="Related" words={s.related} onLook={onLook} />
+      <Words label={t("reference.synonyms")} words={s.synonyms} onLook={onLook} />
+      <Words label={t("reference.similar")} words={s.similar} onLook={onLook} />
+      <Words label={t("reference.opposites")} words={s.antonyms} onLook={onLook} />
+      <Words label={t("reference.broader")} words={s.broader} onLook={onLook} />
+      <Words label={t("reference.narrower")} words={s.narrower} onLook={onLook} />
+      <Words label={t("reference.related")} words={s.related} onLook={onLook} />
     </li>
   );
 }
 
 function Dictionary({ d, onLook, onKeep }: { d: DictionaryLookup; onLook: (w: string) => void; onKeep?: (() => void) | undefined }) {
+  const t = useT();
   return (
     <section className="fo-ref-section" aria-labelledby="fo-ref-dict">
-      <h3 id="fo-ref-dict"><BookOpen size={15} aria-hidden="true" /> Dictionary and thesaurus · {d.work.name} {d.work.edition}</h3>
-      {d.spelling ? <p className="fo-muted">Spelling: American <strong>{d.spelling.us}</strong> · British <strong>{d.spelling.uk}</strong></p> : null}
+      <h3 id="fo-ref-dict"><BookOpen size={15} aria-hidden="true" /> {" "}{t("reference.dictionaryAndThesaurus", { name: d.work.name, edition: d.work.edition })}</h3>
+      {d.spelling ? <p className="fo-muted">{t("reference.spellingAmerican")}{" "}<strong>{d.spelling.us}</strong>{" "}{t("reference.british")}{" "}<strong>{d.spelling.uk}</strong></p> : null}
       {d.entries.length === 0 ? <>
-        <p className="fo-muted">The built-in dictionary has no entry for “{d.query}”. It may be recent, slang or a name: try an installed pack or an online dictionary below.</p>
-        {d.did_you_mean.length ? <Words label="Did you mean" words={d.did_you_mean} onLook={onLook} /> : null}
+        <p className="fo-muted">{t("reference.theBuiltInDictionaryHas", { query: d.query })}</p>
+        {d.did_you_mean.length ? <Words label={t("reference.didYouMean")} words={d.did_you_mean} onLook={onLook} /> : null}
       </> : d.entries.map((e) => (
         <article key={`${e.lemma}-${e.class}`} className="fo-ref-entry" aria-label={`${e.lemma}, ${e.class}`}>
           <h4>{e.lemma} <span className="fo-muted">{e.class}</span></h4>
-          {e.form_of ? <p className="fo-muted">“{d.query}” is the {e.form_of}.</p> : null}
+          {e.form_of ? <p className="fo-muted">{t("reference.isThe", { query: d.query, form_of: e.form_of })}</p> : null}
           {e.inflections.length ? <p className="fo-muted">{e.inflections.map((i) => `${i.label}: ${i.form}`).join(" · ")}</p> : null}
           <ol>{e.senses.map((s) => <Sense key={s.id} s={s} onLook={onLook} />)}</ol>
         </article>
       ))}
       <Attribution work={d.work} />
-      {onKeep ? <button type="button" className="fo-secondary" onClick={onKeep}><Quote size={14} aria-hidden="true" /> Keep as a source</button> : null}
+      {onKeep ? <button type="button" className="fo-secondary" onClick={onKeep}><Quote size={14} aria-hidden="true" />{" "}{t("reference.keepAsASource")}</button> : null}
     </section>
   );
 }
 
 function PackResult({ r, onKeep }: { r: PackLookup; onKeep?: (() => void) | undefined }) {
+  const t = useT();
   return (
     <section className="fo-ref-section" aria-labelledby={`fo-ref-pack-${r.pack.id}`}>
       <h3 id={`fo-ref-pack-${r.pack.id}`}><Package size={15} aria-hidden="true" /> {r.pack.name}</h3>
-      {r.entries.length === 0 ? <p className="fo-muted">No entry for “{r.query}”.</p> : r.entries.map((e, i) => (
+      {r.entries.length === 0 ? <p className="fo-muted">{t("reference.noEntryFor", { query: r.query })}</p> : r.entries.map((e, i) => (
         <article key={i} className="fo-ref-entry" aria-label={`${e.word}${e.pos ? `, ${e.pos}` : ""}`}>
           <h4>{e.word} {e.pos ? <span className="fo-muted">{e.pos}</span> : null} {e.pronunciations.length ? <span className="fo-muted">{e.pronunciations.join(", ")}</span> : null}</h4>
           <ol>{e.senses.map((s, k) => (
@@ -251,12 +258,12 @@ function PackResult({ r, onKeep }: { r: PackLookup; onKeep?: (() => void) | unde
               {s.examples.map((x) => <q key={x} className="fo-ref-ex">{x}</q>)}
             </li>
           ))}</ol>
-          {e.etymology ? <p className="fo-muted">Etymology: {e.etymology}</p> : null}
-          {e.forms.length ? <p className="fo-muted">Forms: {e.forms.join(", ")}</p> : null}
+          {e.etymology ? <p className="fo-muted">{t("reference.etymology", { etymology: e.etymology })}</p> : null}
+          {e.forms.length ? <p className="fo-muted">{t("reference.forms", { eFormsJoin: e.forms.join(", ") })}</p> : null}
         </article>
       ))}
-      <Attribution licence={r.pack.licence} attribution={`${r.pack.attribution}${r.pack.data_date ? ` · data of ${r.pack.data_date}` : ""}`} />
-      {onKeep ? <button type="button" className="fo-secondary" onClick={onKeep}><Quote size={14} aria-hidden="true" /> Keep as a source</button> : null}
+      <Attribution licence={r.pack.licence} attribution={r.pack.attribution + (r.pack.data_date ? t("reference.dataOf", { data_date: r.pack.data_date }) : "")} />
+      {onKeep ? <button type="button" className="fo-secondary" onClick={onKeep}><Quote size={14} aria-hidden="true" />{" "}{t("reference.keepAsASource")}</button> : null}
     </section>
   );
 }
@@ -269,6 +276,7 @@ export function Snippet({ text }: { text: string }) {
 
 /** A paragraph with its links to other articles of the same file as buttons. */
 export function LinkedParagraph({ text, links, onLink }: { text: string; links: ArticleSection["links"]; onLink: (path: string) => void }) {
+  const t = useT();
   const chars = Array.from(text);
   const sorted = [...links].sort((a, b) => a.start - b.start);
   const out: React.ReactNode[] = [];
@@ -278,7 +286,7 @@ export function LinkedParagraph({ text, links, onLink }: { text: string; links: 
     if (l.start > at) out.push(chars.slice(at, l.start).join(""));
     const words = chars.slice(l.start, l.end).join("");
     out.push(<button key={i} type="button" className="fo-ref-inlink" onClick={() => onLink(l.path)}
-      aria-label={`${words}: open this article`}>{words}</button>);
+      aria-label={t("reference.openThisArticle", { words })}>{words}</button>);
     at = l.end;
   });
   if (at < chars.length) out.push(chars.slice(at).join(""));
@@ -288,12 +296,13 @@ export function LinkedParagraph({ text, links, onLink }: { text: string; links: 
 function Article({ view, from, onBack, onLink, onKeep, picture }: { view: ArticleView; from: string | null; onBack: () => void;
   onLink: (path: string) => void; onKeep?: (() => void) | undefined;
   picture?: ((path: string) => Promise<import("../../contracts/ArticlePicture").ArticlePicture>) | undefined }) {
+  const t = useT();
   return (
     <article className="fo-ref-section fo-ref-article" aria-labelledby="fo-ref-article-title">
-      <button type="button" className="fo-secondary" onClick={onBack}><ArrowLeft size={14} aria-hidden="true" /> {from ? `Back to “${from}”` : "Back to results"}</button>
+      <button type="button" className="fo-secondary" onClick={onBack}><ArrowLeft size={14} aria-hidden="true" /> {from ? t("reference.backTo", { from }) : t("reference.backToResults")}</button>
       <h3 id="fo-ref-article-title"><Library size={15} aria-hidden="true" /> {view.title}</h3>
-      {view.redirected_from ? <p className="fo-muted">Reached from “{view.redirected_from}”.</p> : null}
-      <p className="fo-muted">{view.pack.name} · snapshot {view.snapshot_date ?? "date not stated"} · revision {view.revision ?? "not recorded in the file"}</p>
+      {view.redirected_from ? <p className="fo-muted">{t("reference.reachedFrom", { redirected_from: view.redirected_from })}</p> : null}
+      <p className="fo-muted">{t("reference.snapshotRevision", { name: view.pack.name, date: view.snapshot_date ?? t("reference.dateNotStated"), revision: view.revision ?? t("reference.notRecordedInFile") })}</p>
       {view.sections.map((s, i) => (
         <div key={i}>
           {s.heading ? <h4>{s.heading}</h4> : null}
@@ -304,25 +313,26 @@ function Article({ view, from, onBack, onLink, onKeep, picture }: { view: Articl
           {picture ? (s.images ?? []).filter((im) => im.before_paragraph >= s.paragraphs.length).map((im, j) => <ArticlePictureView key={`e${j}`} image={im} load={picture} />) : null}
         </div>
       ))}
-      {view.truncated ? <p className="fo-muted">The article is longer; Folio shows its first part.</p> : null}
-      {view.url ? <p className="fo-ref-attr">Original address: <span className="fo-ref-mono">{view.url}</span></p> : null}
+      {view.truncated ? <p className="fo-muted">{t("reference.theArticleIsLongerFolio")}</p> : null}
+      {view.url ? <p className="fo-ref-attr">{t("reference.originalAddress")}{" "}<span className="fo-ref-mono">{view.url}</span></p> : null}
       <Attribution licence={view.pack.licence} attribution={view.pack.attribution} />
-      {onKeep ? <button type="button" className="fo-secondary" onClick={onKeep}><Quote size={14} aria-hidden="true" /> Keep as a source</button> : null}
+      {onKeep ? <button type="button" className="fo-secondary" onClick={onKeep}><Quote size={14} aria-hidden="true" />{" "}{t("reference.keepAsASource")}</button> : null}
     </article>
   );
 }
 
 function Online({ overview, term, onOpen }: { overview: PacksOverview; term: string; onOpen: (service: string, name: string) => void }) {
+  const t = useT();
   const strict = overview.strict_isolation;
   return (
     <section className="fo-ref-section" aria-labelledby="fo-ref-online">
-      <h3 id="fo-ref-online"><Globe size={15} aria-hidden="true" /> Online, in your browser</h3>
-      {strict ? <p className="fo-muted" id="fo-ref-strict">Strict network isolation is on, so Folio opens nothing online. Turn it off in the Offline menu if you want to.</p> : null}
+      <h3 id="fo-ref-online"><Globe size={15} aria-hidden="true" />{" "}{t("reference.onlineInYourBrowser")}</h3>
+      {strict ? <p className="fo-muted" id="fo-ref-strict">{t("reference.strictNetworkIsolationIsOn")}</p> : null}
       <ul className="fo-ref-list">
         {overview.online.map((s) => (
           <li key={s.id}>
             <button type="button" className="fo-secondary" disabled={strict || !term.trim()} aria-describedby={`fo-ref-caution-${s.id}${strict ? " fo-ref-strict" : ""}`}
-              onClick={() => onOpen(s.id, s.name)}><ExternalLink size={14} aria-hidden="true" /> Open “{term}” in {s.name}</button>
+              onClick={() => onOpen(s.id, s.name)}><ExternalLink size={14} aria-hidden="true" /> {" "}{t("reference.openIn", { term, name: s.name })}</button>
             <p className={s.kind === "slang" ? "fo-ref-caution" : "fo-ref-attr"} id={`fo-ref-caution-${s.id}`}>
               {s.kind === "slang" ? <AlertTriangle size={14} aria-hidden="true" /> : null}<span>{s.caution} {s.how}</span>
             </p>

@@ -32,6 +32,11 @@ pub const LINK_REMOVE: &str = "learning.link.remove";
 pub const PROPOSE_CONNECTION: &str = "learning.connection.propose";
 pub const DECIDE_CONNECTION: &str = "learning.connection.decide";
 pub const SHARE_REVIEW: &str = "learning.review.share";
+pub const LINK_RELABEL: &str = "learning.link.relabel";
+pub const PROPOSE_LINKS: &str = "learning.link.propose";
+pub const DECIDE_LINK: &str = "learning.link.decide";
+/// Most concept links one statement of an answer can suggest.
+const MAX_SUGGESTED_LINKS: usize = 6;
 
 const MAX_TEXT: usize = 8_000;
 const MAX_TERM: usize = 200;
@@ -145,6 +150,31 @@ pub const LEARNING_V2: Migration = Migration {
     ",
 };
 
+/// Project-database migration: typed links between concepts, links the assistant suggested
+/// (waiting until the student decides), and relabelled links (the old one kept, removed with a
+/// reason, and named by its replacement) — ADR-0062.
+pub const LEARNING_V3: Migration = Migration {
+    version: 34,
+    name: "learning_map_links",
+    sql: "
+        ALTER TABLE learning_links ADD COLUMN relation TEXT
+            CHECK (relation IS NULL OR relation IN ('related_to','kind_of','part_of','example_of','causes','depends_on','contrasts_with'));
+        ALTER TABLE learning_links ADD COLUMN state TEXT NOT NULL DEFAULT 'accepted'
+            CHECK (state IN ('proposed','accepted','rejected'));
+        ALTER TABLE learning_links ADD COLUMN suggested_by TEXT;
+        ALTER TABLE learning_links ADD COLUMN message_id TEXT;
+        ALTER TABLE learning_links ADD COLUMN replaces TEXT;
+        ALTER TABLE learning_links ADD COLUMN decided_at INTEGER;
+        ALTER TABLE learning_links ADD COLUMN decided_note TEXT;
+        CREATE TRIGGER learning_links_typed BEFORE UPDATE ON learning_links
+            WHEN NEW.relation IS NOT OLD.relation OR NEW.suggested_by IS NOT OLD.suggested_by
+              OR NEW.message_id IS NOT OLD.message_id OR NEW.replaces IS NOT OLD.replaces
+              OR (NEW.state IS NOT OLD.state AND OLD.state <> 'proposed')
+              OR (NEW.decided_at IS NOT OLD.decided_at AND OLD.decided_at IS NOT NULL)
+            BEGIN SELECT RAISE(ABORT, 'a learning link keeps its relation and author; a suggestion is decided once'); END;
+    ",
+};
+
 pub fn grant(policy: &mut Policy) {
     for c in [
         RECORD,
@@ -157,15 +187,18 @@ pub fn grant(policy: &mut Policy) {
         LINK_REMOVE,
         DECIDE_CONNECTION,
         SHARE_REVIEW,
+        LINK_RELABEL,
+        DECIDE_LINK,
     ] {
         policy.grant(c, &[ActorClass::User]);
     }
     policy.grant(SUGGEST_CHANGE, &[ActorClass::Assistant]);
     policy.grant(PROPOSE_CONNECTION, &[ActorClass::Assistant]);
+    policy.grant(PROPOSE_LINKS, &[ActorClass::Assistant]);
 }
 
 pub fn register(core: &mut Core) {
-    let handlers: [(&'static str, crate::Handler); 12] = [
+    let handlers: [(&'static str, crate::Handler); 15] = [
         (RECORD, record),
         (CONCEPT_ADD, concept_add),
         (CONCEPT_UPDATE, concept_update),
@@ -178,6 +211,9 @@ pub fn register(core: &mut Core) {
         (PROPOSE_CONNECTION, propose_connection),
         (DECIDE_CONNECTION, decide_connection),
         (SHARE_REVIEW, share_review),
+        (LINK_RELABEL, link_relabel),
+        (PROPOSE_LINKS, propose_links),
+        (DECIDE_LINK, decide_link),
     ];
     for (command_type, handler) in handlers {
         core.register(CommandSpec {
@@ -252,16 +288,24 @@ pub fn view(conn: &Connection) -> rusqlite::Result<LearningView> {
         let mut hs =
             conn.prepare("SELECT definition FROM concept_history WHERE concept_id = ?1 ORDER BY at, rowid")?;
         let earlier: Vec<String> = hs.query_map([&id], |r| r.get(0))?.collect::<Result<_, _>>()?;
+        let origin: Option<ConceptOrigin> = origin
+            .map(|o| serde_json::from_str(&o).map_err(|e| bad(6, e.to_string())))
+            .transpose()?;
+        let (origin_words, origin_excerpt) = match &origin {
+            Some(o) => origin_words(conn, o, &term)?,
+            None => (None, None),
+        };
         concepts.push(ConceptView {
+            origin_basis: origin.as_ref().map(ConceptOrigin::basis),
+            origin_words,
+            origin_excerpt,
             links: links_of(&id),
             id: id.parse().map_err(|e: csm::IdError| bad(0, e.to_string()))?,
             term,
             definition,
             source_ids: serde_json::from_str(&sources).map_err(|e| bad(3, e.to_string()))?,
             earlier,
-            origin: origin
-                .map(|o| serde_json::from_str(&o).map_err(|e| bad(6, e.to_string())))
-                .transpose()?,
+            origin,
             reference: reference
                 .map(|o| serde_json::from_str(&o).map_err(|e| bad(7, e.to_string())))
                 .transpose()?,
@@ -320,10 +364,129 @@ pub fn view(conn: &Connection) -> rusqlite::Result<LearningView> {
     })
 }
 
+fn clip_words(s: &str, n: usize) -> String {
+    let s = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    if s.chars().count() <= n {
+        return s;
+    }
+    let mut out: String = s.chars().take(n).collect();
+    out.push('…');
+    out
+}
+
+/// The sentence around character `at` of `text` (at most 240 characters).
+fn sentence_at(text: &str, at: usize) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let at = at.min(chars.len());
+    let stop = |c: char| matches!(c, '.' | '!' | '?' | '\n');
+    let start = chars[..at].iter().rposition(|c| stop(*c)).map_or(0, |i| i + 1);
+    let end = chars[at..]
+        .iter()
+        .position(|c| stop(*c))
+        .map_or(chars.len(), |i| at + i + 1);
+    clip_words(&chars[start..end].iter().collect::<String>(), 240)
+}
+
+/// Where a concept was met, in words, and the words Folio has from there (read from the record:
+/// the source's text, the saved paper, the recorded answer; the student's own note otherwise).
+fn origin_words(
+    conn: &Connection,
+    o: &ConceptOrigin,
+    term: &str,
+) -> rusqlite::Result<(Option<String>, Option<String>)> {
+    Ok(match o {
+        ConceptOrigin::Source {
+            asset_id,
+            char_start,
+            char_end,
+            page,
+        } => {
+            let name = crate::assets::get(conn, *asset_id)?
+                .map(|a| a.name)
+                .unwrap_or_else(|| "a source no longer in the project".into());
+            let words = match page {
+                Some(p) => format!("page {p} of {name}"),
+                None => name,
+            };
+            let text: Option<String> = conn
+                .query_row(
+                    "SELECT text FROM assets WHERE id = ?1",
+                    [asset_id.to_string()],
+                    |r| r.get(0),
+                )
+                .optional()?
+                .flatten();
+            let excerpt = text.map(|t| {
+                t.chars()
+                    .skip(*char_start as usize)
+                    .take(char_end.saturating_sub(*char_start) as usize)
+                    .collect::<String>()
+            });
+            (Some(words), excerpt.map(|e| clip_words(&e, 200)))
+        }
+        ConceptOrigin::Paper {
+            document_id,
+            segment_id,
+        } => match crate::documents::get(conn, *document_id)? {
+            Some(d) => {
+                let seg = crate::documents::text_segments(&d.body)
+                    .into_iter()
+                    .find(|(s, _)| s == segment_id)
+                    .map(|(_, t)| t);
+                let excerpt = seg.map(|t| match crate::knowledge::occurrences(&t, term).1 {
+                    Some(at) => sentence_at(&t, at as usize),
+                    None => clip_words(&t, 200),
+                });
+                (Some(format!("your paper “{}”", d.summary.name)), excerpt)
+            }
+            None => (Some("a paper no longer in the project".into()), None),
+        },
+        ConceptOrigin::Assistant {
+            session_id,
+            message_id,
+        } => {
+            let row: Option<(Option<String>, String, i64)> = conn
+                .query_row(
+                    "SELECT m.content, s.model_name, m.created_at FROM ai_messages m JOIN ai_sessions s ON s.id = m.session_id
+                     WHERE m.id = ?1 AND m.session_id = ?2",
+                    params![message_id, session_id.to_string()],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+                .optional()?;
+            match row {
+                Some((content, model, _)) => {
+                    let excerpt = content.and_then(|c| {
+                        crate::knowledge::occurrences(&c, term)
+                            .1
+                            .map(|at| sentence_at(&c, at as usize))
+                    });
+                    (
+                        Some(format!("an explanation from the assistant ({model})")),
+                        excerpt,
+                    )
+                }
+                None => (
+                    Some("an explanation from the assistant (that session was deleted)".into()),
+                    None,
+                ),
+            }
+        }
+        ConceptOrigin::Lecture { note } => (Some(format!("a lecture: {note}")), None),
+        ConceptOrigin::OwnIdea { note } => (
+            Some(match note {
+                Some(n) => format!("your own idea: {n}"),
+                None => "your own idea".into(),
+            }),
+            None,
+        ),
+    })
+}
+
 /// Every learning link (removed ones too, with their reasons), oldest first.
 pub fn links(conn: &Connection) -> rusqlite::Result<Vec<LearningLinkView>> {
     let mut st = conn.prepare(
-        "SELECT id, from_id, target_kind, target_id, role, note, created_at, removed_at, removed_reason
+        "SELECT id, from_id, target_kind, target_id, role, note, created_at, removed_at, removed_reason,
+                relation, state, suggested_by, replaces
          FROM learning_links ORDER BY created_at, id",
     )?;
     let out = st
@@ -341,6 +504,27 @@ pub fn links(conn: &Connection) -> rusqlite::Result<Vec<LearningLinkView>> {
                 created_at: r.get(6)?,
                 removed_at: r.get(7)?,
                 removed_reason: r.get(8)?,
+                relation: r
+                    .get::<_, Option<String>>(9)?
+                    .map(|x| csm::ConceptRelation::parse(&x).ok_or_else(|| bad(9, x)))
+                    .transpose()?,
+                state: {
+                    let st: String = r.get(10)?;
+                    match st.as_str() {
+                        "proposed" => csm::EvidenceState::Proposed,
+                        "rejected" => csm::EvidenceState::Rejected,
+                        "accepted" => csm::EvidenceState::Accepted,
+                        _ => return Err(bad(10, st)),
+                    }
+                },
+                suggested_by: r
+                    .get::<_, Option<String>>(11)?
+                    .map(|x| x.parse().map_err(|e: csm::IdError| bad(11, e.to_string())))
+                    .transpose()?,
+                replaces: r
+                    .get::<_, Option<String>>(12)?
+                    .map(|x| x.parse().map_err(|e: csm::IdError| bad(12, e.to_string())))
+                    .transpose()?,
             })
         })?
         .collect::<Result<Vec<_>, _>>()?;
@@ -422,6 +606,17 @@ fn text(ctx: &HandlerCtx<'_>, s: &str, max: usize, what: &str) -> Result<String,
     }
     Ok(t.to_string())
 }
+/// The student's definition: their own words, or empty (to write later).
+fn definition_text(ctx: &HandlerCtx<'_>, s: &str) -> Result<String, ErrorEnvelope> {
+    let t = s.trim();
+    if t.chars().count() > MAX_TEXT {
+        return Err(invalid(
+            ctx,
+            &format!("Write the definition in at most {MAX_TEXT} characters."),
+        ));
+    }
+    Ok(t.to_string())
+}
 fn opt_text(ctx: &HandlerCtx<'_>, s: &Option<String>, what: &str) -> Result<Option<String>, ErrorEnvelope> {
     match s.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         None => Ok(None),
@@ -498,7 +693,11 @@ fn record(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvel
 }
 
 /// Check where a term was marked and return the origin as stored (page from the file itself).
-fn checked_origin(ctx: &HandlerCtx<'_>, o: &ConceptOrigin) -> Result<ConceptOrigin, ErrorEnvelope> {
+fn checked_origin(
+    ctx: &HandlerCtx<'_>,
+    o: &ConceptOrigin,
+    term: Option<&str>,
+) -> Result<ConceptOrigin, ErrorEnvelope> {
     match o {
         ConceptOrigin::Source {
             asset_id,
@@ -554,6 +753,44 @@ fn checked_origin(ctx: &HandlerCtx<'_>, o: &ConceptOrigin) -> Result<ConceptOrig
             }
             Ok(o.clone())
         }
+        ConceptOrigin::Assistant {
+            session_id,
+            message_id,
+        } => {
+            let row: Option<(String, Option<String>)> = ctx
+                .tx()
+                .query_row(
+                    "SELECT session_id, content FROM ai_messages WHERE id = ?1 AND role = 'assistant'",
+                    [message_id],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()
+                .map_err(|e| storage(ctx, e))?;
+            let Some((owner, content)) = row else {
+                return Err(invalid(ctx, "That answer of the assistant is not on record."));
+            };
+            if owner != session_id.to_string() {
+                return Err(invalid(ctx, "That answer belongs to another session."));
+            }
+            let term = term.unwrap_or("");
+            if crate::knowledge::occurrences(content.as_deref().unwrap_or(""), term).0 == 0 {
+                return Err(invalid(
+                    ctx,
+                    "The term is not in that answer: mark it where the assistant used it.",
+                ));
+            }
+            Ok(o.clone())
+        }
+        ConceptOrigin::Lecture { note } => {
+            let note = text(ctx, note, 500, "lecture or class it came from")?;
+            Ok(ConceptOrigin::Lecture { note })
+        }
+        ConceptOrigin::OwnIdea { note } => Ok(ConceptOrigin::OwnIdea {
+            note: match note.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
+                None => None,
+                Some(n) => Some(text(ctx, n, 500, "note")?),
+            },
+        }),
     }
 }
 
@@ -579,7 +816,9 @@ fn checked_reference(
 fn concept_add(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvelope> {
     let p: ConceptInput = decode(ctx, payload)?;
     let term = text(ctx, &p.term, MAX_TERM, "term")?;
-    let definition = text(ctx, &p.definition, MAX_TEXT, "definition in your own words")?;
+    // Marking a term in one step leaves the definition to write later (an empty one is shown
+    // as "not defined in your own words yet", never counted as explained).
+    let definition = definition_text(ctx, &p.definition)?;
     sources_exist(ctx, &p.source_ids)?;
     if p.corrects_misconception.is_some() || p.why_changed.is_some() {
         return Err(invalid(
@@ -587,7 +826,11 @@ fn concept_add(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, Error
             "A new concept has no earlier definition to correct.",
         ));
     }
-    let origin = p.origin.as_ref().map(|o| checked_origin(ctx, o)).transpose()?;
+    let origin = p
+        .origin
+        .as_ref()
+        .map(|o| checked_origin(ctx, o, Some(&term)))
+        .transpose()?;
     let reference = checked_reference(ctx, &p.reference)?;
     let id: Id<kinds::Concept> = Id::new();
     let now = csm::now_ms();
@@ -626,7 +869,7 @@ fn concept_update(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, Er
         .expected_revision
         .ok_or_else(|| invalid(ctx, "Say the revision you saw."))?;
     let term = text(ctx, &p.term, MAX_TERM, "term")?;
-    let definition = text(ctx, &p.definition, MAX_TEXT, "definition in your own words")?;
+    let definition = definition_text(ctx, &p.definition)?;
     sources_exist(ctx, &p.source_ids)?;
     if p.origin.is_some() {
         return Err(invalid(ctx, "Where a term was first marked is kept as it was."));
@@ -649,6 +892,12 @@ fn concept_update(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, Er
         )
     })?;
     let corrects = p.corrects_misconception == Some(true);
+    if corrects && (old.is_empty() || definition.is_empty()) {
+        return Err(invalid(
+            ctx,
+            "A corrected misunderstanding needs an earlier definition and a new one.",
+        ));
+    }
     if corrects && old == definition {
         return Err(invalid(
             ctx,
@@ -671,7 +920,7 @@ fn concept_update(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, Er
             "This concept changed since you opened it. Nothing was changed.",
         ));
     }
-    if old != definition {
+    if old != definition && !old.is_empty() {
         // The earlier definition is kept: understanding that changed is part of the record.
         ctx.tx()
             .execute(
@@ -812,29 +1061,286 @@ fn link_add(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnv
         }
         _ => {}
     }
+    let concept_pair = from_kind == LearningTargetKind::Concept
+        && p.target_kind == LearningTargetKind::Concept
+        && p.role == LearningLinkRole::Related;
+    if p.relation.is_some() && !concept_pair {
+        return Err(invalid(
+            ctx,
+            "Only a link between two concepts has a relation such as “is a kind of”.",
+        ));
+    }
     let note = opt_text(ctx, &p.note, "note")?;
-    let dup: bool = ctx
-        .tx()
-        .query_row(
-            "SELECT EXISTS (SELECT 1 FROM learning_links WHERE from_id = ?1 AND target_id = ?2 AND role = ?3 AND removed_at IS NULL)",
-            params![p.from_id, p.target_id, p.role.as_str()],
-            |r| r.get(0),
-        )
-        .map_err(|e| storage(ctx, e))?;
-    if dup {
+    if live_link_between(ctx, &p.from_id, &p.target_id, p.role, concept_pair)? {
         return Err(invalid(ctx, "These are already linked."));
     }
     let id: Id<kinds::Relationship> = Id::new();
     let now = csm::now_ms();
     ctx.tx()
         .execute(
-            "INSERT INTO learning_links (id, from_id, target_kind, target_id, role, note, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![id.to_string(), p.from_id, p.target_kind.as_str(), p.target_id, p.role.as_str(), note, now],
+            "INSERT INTO learning_links (id, from_id, target_kind, target_id, role, note, created_at, relation) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![id.to_string(), p.from_id, p.target_kind.as_str(), p.target_id, p.role.as_str(), note, now,
+                p.relation.map(csm::ConceptRelation::as_str)],
         )
         .map_err(|e| storage(ctx, e))?;
     let out = json!({ "id": id, "from_id": p.from_id, "target_kind": p.target_kind, "target_id": p.target_id,
-        "role": p.role, "note": note });
+        "role": p.role, "note": note, "relation": p.relation, "drawn_by": "student" });
     ctx.emit("learning.link_added", Some(id.to_string()), None, out.clone());
+    Ok(out)
+}
+
+/// Is there already a live link (the student's or a waiting suggestion) between these? Between
+/// two concepts either direction counts: "A causes B" and "B is related to A" are one pair.
+fn live_link_between(
+    ctx: &HandlerCtx<'_>,
+    from: &str,
+    to: &str,
+    role: LearningLinkRole,
+    either_way: bool,
+) -> Result<bool, ErrorEnvelope> {
+    ctx.tx()
+        .query_row(
+            "SELECT EXISTS (SELECT 1 FROM learning_links WHERE role = ?3 AND removed_at IS NULL AND state <> 'rejected'
+               AND ((from_id = ?1 AND target_id = ?2) OR (?4 AND from_id = ?2 AND target_id = ?1)))",
+            params![from, to, role.as_str(), either_way],
+            |r| r.get(0),
+        )
+        .map_err(|e| storage(ctx, e))
+}
+
+/// A link as stored, for the handlers that change one.
+struct StoredLink {
+    from_id: String,
+    target_kind: String,
+    target_id: String,
+    role: String,
+    note: Option<String>,
+    relation: Option<String>,
+    state: String,
+    suggested_by: Option<String>,
+    removed: bool,
+}
+
+fn stored_link(ctx: &HandlerCtx<'_>, id: &Id<kinds::Relationship>) -> Result<StoredLink, ErrorEnvelope> {
+    ctx.tx()
+        .query_row(
+            "SELECT from_id, target_kind, target_id, role, note, relation, state, suggested_by, removed_at IS NOT NULL
+             FROM learning_links WHERE id = ?1",
+            [id.to_string()],
+            |r| {
+                Ok(StoredLink {
+                    from_id: r.get(0)?,
+                    target_kind: r.get(1)?,
+                    target_id: r.get(2)?,
+                    role: r.get(3)?,
+                    note: r.get(4)?,
+                    relation: r.get(5)?,
+                    state: r.get(6)?,
+                    suggested_by: r.get(7)?,
+                    removed: r.get(8)?,
+                })
+            },
+        )
+        .optional()
+        .map_err(|e| storage(ctx, e))?
+        .ok_or_else(|| {
+            ctx.error(
+                ErrorCode::NotFoundRecord,
+                "That link does not exist. Nothing was changed.",
+            )
+        })
+}
+
+fn target_link(ctx: &HandlerCtx<'_>) -> Result<Id<kinds::Relationship>, ErrorEnvelope> {
+    let t = ctx
+        .target()
+        .ok_or_else(|| invalid(ctx, "Say which link this is for."))?;
+    t.record_id
+        .parse()
+        .map_err(|_| invalid(ctx, "That is not a link."))
+}
+
+/// `learning.link.relabel`: a concept-to-concept link gets another relation. Links are never
+/// edited: the old one is removed with a reason ("relabelled as …") and a new one, naming the
+/// old one, takes its place in the same step. Who drew it first is kept on the new one.
+fn link_relabel(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvelope> {
+    let p: csm::RelabelLearningLink = decode(ctx, payload)?;
+    let old_id = target_link(ctx)?;
+    let old = stored_link(ctx, &old_id)?;
+    if old.removed {
+        return Err(invalid(ctx, "That link was removed."));
+    }
+    if old.state != "accepted" {
+        return Err(invalid(
+            ctx,
+            "Accept or reject the assistant's suggestion first; then you can relabel it.",
+        ));
+    }
+    if !(old.from_id.starts_with("cpt_") && old.target_kind == "concept" && old.role == "related") {
+        return Err(invalid(
+            ctx,
+            "Only a link between two concepts has a relation to change.",
+        ));
+    }
+    let was = old
+        .relation
+        .as_deref()
+        .and_then(csm::ConceptRelation::parse)
+        .unwrap_or(csm::ConceptRelation::RelatedTo);
+    if was == p.relation {
+        return Err(invalid(ctx, "The link already says that."));
+    }
+    let why = opt_text(ctx, &p.reason, "reason")?;
+    let reason = match &why {
+        Some(w) => format!("Relabelled: {} → {}. {w}", was.words(), p.relation.words()),
+        None => format!("Relabelled: {} → {}", was.words(), p.relation.words()),
+    };
+    let now = csm::now_ms();
+    ctx.tx()
+        .execute(
+            "UPDATE learning_links SET removed_at = ?2, removed_reason = ?3 WHERE id = ?1 AND removed_at IS NULL",
+            params![old_id.to_string(), now, reason],
+        )
+        .map_err(|e| storage(ctx, e))?;
+    let id: Id<kinds::Relationship> = Id::new();
+    ctx.tx()
+        .execute(
+            "INSERT INTO learning_links (id, from_id, target_kind, target_id, role, note, created_at, relation, state, suggested_by, replaces)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'accepted', ?9, ?10)",
+            params![
+                id.to_string(),
+                old.from_id,
+                old.target_kind,
+                old.target_id,
+                old.role,
+                old.note,
+                now,
+                p.relation.as_str(),
+                old.suggested_by,
+                old_id.to_string()
+            ],
+        )
+        .map_err(|e| storage(ctx, e))?;
+    let out = json!({ "id": id, "replaces": old_id, "from_id": old.from_id, "target_id": old.target_id,
+        "relation": p.relation, "was": was, "reason": reason });
+    ctx.emit(
+        "learning.link_relabelled",
+        Some(id.to_string()),
+        None,
+        out.clone(),
+    );
+    Ok(out)
+}
+
+/// `learning.link.propose` (the assistant, inside its session): one statement of an answer it
+/// gave names two or more of the student's concepts; Folio reads the statement from the record,
+/// finds the concepts whose terms it uses (whole words, ignoring case) and suggests an untyped
+/// link between each pair not yet linked. The assistant supplies only which statement. The links
+/// are `proposed`: drawn dashed, counted for nothing until the student accepts them.
+fn propose_links(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvelope> {
+    let csm::Actor::Assistant { session_id } = ctx.actor().clone() else {
+        return Err(ctx.error(ErrorCode::AuthDenied, "Only the assistant suggests links."));
+    };
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Propose {
+        message_id: String,
+        statement: u32,
+    }
+    let p: Propose = decode(ctx, payload)?;
+    let row: Option<(String, Option<String>)> = ctx
+        .tx()
+        .query_row(
+            "SELECT session_id, answer FROM ai_messages WHERE id = ?1 AND role = 'assistant'",
+            [&p.message_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()
+        .map_err(|e| storage(ctx, e))?;
+    let Some((owner, answer)) = row else {
+        return Err(invalid(ctx, "That answer is not on record."));
+    };
+    if owner != session_id.to_string() {
+        return Err(invalid(ctx, "That answer belongs to another session."));
+    }
+    let answer: csm::CheckedAnswer = answer
+        .as_deref()
+        .and_then(|a| serde_json::from_str(a).ok())
+        .ok_or_else(|| invalid(ctx, "That answer has no checked statements."))?;
+    let st = answer
+        .statements
+        .get(p.statement as usize)
+        .ok_or_else(|| invalid(ctx, "That statement is not in the answer."))?;
+    let concepts: Vec<(String, String)> = {
+        let mut q = ctx
+            .tx()
+            .prepare("SELECT id, term FROM concepts ORDER BY created_at, id")
+            .map_err(|e| storage(ctx, e))?;
+        let rows = q
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .and_then(|r| r.collect::<Result<Vec<_>, _>>())
+            .map_err(|e| storage(ctx, e))?;
+        rows
+    };
+    let named: Vec<&(String, String)> = concepts
+        .iter()
+        .filter(|(_, term)| crate::knowledge::occurrences(&st.text, term).0 > 0)
+        .collect();
+    if named.len() < 2 {
+        return Err(invalid(
+            ctx,
+            "This statement names fewer than two of your concepts, so there is no link to suggest.",
+        ));
+    }
+    let statement = clip_words(&st.text, 1_000);
+    let now = csm::now_ms();
+    let mut made = Vec::new();
+    for (i, a) in named.iter().enumerate() {
+        for b in &named[i + 1..] {
+            if made.len() >= MAX_SUGGESTED_LINKS {
+                break;
+            }
+            if live_link_between(ctx, &a.0, &b.0, LearningLinkRole::Related, true)? {
+                continue;
+            }
+            let id: Id<kinds::Relationship> = Id::new();
+            ctx.tx()
+                .execute(
+                    "INSERT INTO learning_links (id, from_id, target_kind, target_id, role, note, created_at, state, suggested_by, message_id)
+                     VALUES (?1, ?2, 'concept', ?3, 'related', ?4, ?5, 'proposed', ?6, ?7)",
+                    params![id.to_string(), a.0, b.0, statement, now, session_id.to_string(), p.message_id],
+                )
+                .map_err(|e| storage(ctx, e))?;
+            let out = json!({ "id": id, "from_id": a.0, "target_id": b.0, "session_id": session_id,
+                "message_id": p.message_id, "statement": p.statement, "basis": "suggested" });
+            ctx.emit("learning.link_suggested", Some(id.to_string()), None, out.clone());
+            made.push(out);
+        }
+    }
+    if made.is_empty() {
+        return Err(invalid(ctx, "Those concepts are already linked."));
+    }
+    Ok(json!({ "suggested": made }))
+}
+
+/// `learning.link.decide` (student): accept or reject a link the assistant suggested. Accepting
+/// makes it count (who suggested it is kept); a rejected one is kept and no longer drawn.
+fn decide_link(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvelope> {
+    let p: csm::DecideLearningLink = decode(ctx, payload)?;
+    let id = target_link(ctx)?;
+    let l = stored_link(ctx, &id)?;
+    if l.state != "proposed" || l.removed {
+        return Err(invalid(ctx, "That link is not waiting for your answer."));
+    }
+    let note = opt_text(ctx, &p.note, "note")?;
+    ctx.tx()
+        .execute(
+            "UPDATE learning_links SET state = ?2, decided_at = ?3, decided_note = ?4 WHERE id = ?1 AND state = 'proposed'",
+            params![id.to_string(), if p.accept { "accepted" } else { "rejected" }, csm::now_ms(), note],
+        )
+        .map_err(|e| storage(ctx, e))?;
+    let out = json!({ "id": id, "accepted": p.accept, "note": note, "from_id": l.from_id, "target_id": l.target_id });
+    ctx.emit("learning.link_decided", Some(id.to_string()), None, out.clone());
     Ok(out)
 }
 
@@ -847,6 +1353,12 @@ fn link_remove(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, Error
         .record_id
         .parse()
         .map_err(|_| invalid(ctx, "That is not a link."))?;
+    if stored_link(ctx, &id)?.state == "proposed" {
+        return Err(invalid(
+            ctx,
+            "This is the assistant's suggestion: accept or reject it instead.",
+        ));
+    }
     let n = ctx
         .tx()
         .execute(

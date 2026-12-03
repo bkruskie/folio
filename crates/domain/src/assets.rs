@@ -76,10 +76,10 @@ pub const ASSETS_V1: Migration = Migration {
 };
 
 /// Project-database migration: the file types imported since the last widening of `assets`
-/// (OpenDocument text and Rich Text, ADR-0055, and Word 97-2003 `.doc`, ADR-0063). The table is
+/// (OpenDocument text and Rich Text, ADR-0055, and Word 97-2003 `.doc`, ADR-0064). The table is
 /// rebuilt the same way as in `SOURCE_DETAILS_V2` (migrations run with foreign keys off).
 pub const ASSETS_V4_TYPES: Migration = Migration {
-    version: 35,
+    version: 36,
     name: "assets_more_types",
     sql: "
         CREATE TABLE assets_v4 (

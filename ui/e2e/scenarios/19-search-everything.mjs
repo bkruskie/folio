@@ -1,7 +1,7 @@
 // Priya remembers a phrase but not where she wrote or read it: in a note, a source, her paper or
 // an answer from the assistant? She searches everything at once (Ctrl+Shift+E), moves through
 // the results with the keyboard, and opens one exactly where it was found. Later, from the
-// library, she searches only the projects she chose to include (ADR-0063).
+// library, she searches only the projects she chose to include (ADR-0064).
 import { command } from "./lib.mjs";
 export const persona = "Student who remembers a phrase but not where it was";
 

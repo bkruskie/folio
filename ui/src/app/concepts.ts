@@ -3,6 +3,7 @@
 // for a student meeting Folio for the first time; no jargon that is not explained.
 import { CLAIM_KINDS } from "../data/research.ts";
 import { JUDGEMENT } from "../data/originality.ts";
+import { t } from "../i18n/index.ts";
 
 export type ConceptId =
   | "sources" | "evidence" | "claims" | "basis" | "record" | "originality" | "citationCheck"
@@ -17,138 +18,142 @@ export interface Concept {
   list?: { term: string; text: string }[];
 }
 
-export const CONCEPTS: Record<ConceptId, Concept> = {
-  sources: {
-    title: "Sources",
+/** Each concept is written when it is shown, in the interface language. */
+const CONCEPT_TEXT: Record<ConceptId, () => Concept> = {
+  sources: () => ({
+    title: t("guide.concept.sources.title"),
     body: [
-      "A source is a whole file you brought into this project: a PDF, a Word file, a web page you saved, a picture, your notes. Folio keeps the original exactly as it was and reads its text on this computer.",
-      "You never cite a whole file at once. You read it, then save the exact parts you need as evidence.",
+      t("guide.concept.sources.body1"),
+      t("guide.concept.sources.body2"),
     ],
-  },
-  evidence: {
-    title: "Evidence, not just sources",
+  }),
+  evidence: () => ({
+    title: t("guide.concept.evidence.title"),
     body: [
-      "Evidence is one exact piece of a source: a quotation, a statistic, a figure, a paraphrase, or an observation of your own. Folio saves it with its place (page and characters), so anyone can go back to it.",
-      "A source is the book; evidence is the sentence on page 12 you rely on. A quotation is checked word for word against the source; if it is not there, Folio says so.",
-      "To save evidence, open a source in the Source tab and select a passage.",
+      t("guide.concept.evidence.body1"),
+      t("guide.concept.evidence.body2"),
+      t("guide.concept.evidence.body3"),
     ],
-  },
-  claims: {
-    title: "Claims and their kinds",
+  }),
+  claims: () => ({
+    title: t("guide.concept.claims.title"),
     body: [
-      "A claim is a statement your paper makes. You say what kind of statement it is and what evidence it rests on; Folio shows how well it stands (how much evidence, from how many sources, any challenge not yet answered).",
-      "The kind matters because each kind needs different support:",
+      t("guide.concept.claims.body1"),
+      t("guide.concept.claims.body2"),
     ],
     list: CLAIM_KINDS.map((k) => ({ term: k.label, text: k.hint })),
-  },
-  basis: {
-    title: "Observed, declared, suggested",
+  }),
+  basis: () => ({
+    title: t("guide.concept.basis.title"),
     body: [
-      "Folio labels where every piece of information came from, so nothing suggested is ever shown as fact.",
+      t("guide.concept.basis.body1"),
     ],
     list: [
-      { term: "Observed", text: "Folio saw it happen or read it in a file (for example, a title found in a PDF's properties, or words read by OCR)." },
-      { term: "Declared", text: "You said so (you typed it, chose it, or confirmed it)." },
-      { term: "Suggested", text: "The assistant or a model proposed it. It counts for nothing until you accept it." },
+      { term: t("guide.concept.basis.term1"), text: t("guide.concept.basis.text1") },
+      { term: t("guide.concept.basis.term2"), text: t("guide.concept.basis.text2") },
+      { term: t("guide.concept.basis.term3"), text: t("guide.concept.basis.text3") },
     ],
-  },
-  record: {
-    title: "The record",
+  }),
+  record: () => ({
+    title: t("guide.concept.record.title"),
     body: [
-      "Every change in a project (an import, a saved quote, a sentence written, an AI suggestion accepted) is written to the project's record, in order, on this computer.",
-      "Each entry is chained to the one before it with a fingerprint, so if anything in the record were changed afterwards, Folio would show where. “Record intact” means the chain checks out.",
-      "The record is how Folio can later show how your paper was made: it is transparency for you and your instructor, not surveillance. It never leaves your computer unless you export it.",
+      t("guide.concept.record.body1"),
+      t("guide.concept.record.body2"),
+      t("guide.concept.record.body3"),
     ],
-  },
-  originality: {
-    title: "What each kind of match means",
+  }),
+  originality: () => ({
+    title: t("guide.concept.originality.title"),
     body: [
-      "Folio compares your paper with the sources in this project only, on this computer, and with what the record shows about how each passage got into the paper. There is no single score and no style-based “AI detection”.",
-      "Each match is put in one category, so you know what to do about it:",
+      t("guide.concept.originality.body1"),
+      t("guide.concept.originality.body2"),
     ],
     list: Object.values(JUDGEMENT).map((j) => ({ term: j.label, text: j.short })),
-  },
-  citationCheck: {
-    title: "How each citation is checked",
+  }),
+  citationCheck: () => ({
+    title: t("guide.concept.citationCheck.title"),
     body: [
-      "A citation is not “verified” just because a reference exists. Folio checks each one in six steps and shows which are done:",
+      t("guide.concept.citationCheck.body1"),
     ],
     list: [
-      { term: "1. Source identified", text: "The citation points to a source in the project." },
-      { term: "2. Details verified", text: "Author, title, date and so on are filled in and confirmed by you." },
-      { term: "3. Evidence extracted", text: "The exact passage is saved with its place." },
-      { term: "4. Linked to a claim", text: "The evidence supports a statement in your paper." },
-      { term: "5. Relevance reviewed", text: "You decided that it really supports the claim. Only you can do this step." },
-      { term: "6. Formatting validated", text: "The citation and reference follow the chosen style (APA, MLA, Chicago, IEEE)." },
+      { term: t("guide.concept.citationCheck.term1"), text: t("guide.concept.citationCheck.text1") },
+      { term: t("guide.concept.citationCheck.term2"), text: t("guide.concept.citationCheck.text2") },
+      { term: t("guide.concept.citationCheck.term3"), text: t("guide.concept.citationCheck.text3") },
+      { term: t("guide.concept.citationCheck.term4"), text: t("guide.concept.citationCheck.text4") },
+      { term: t("guide.concept.citationCheck.term5"), text: t("guide.concept.citationCheck.text5") },
+      { term: t("guide.concept.citationCheck.term6"), text: t("guide.concept.citationCheck.text6") },
     ],
-  },
-  assistant: {
-    title: "The assistant",
+  }),
+  assistant: () => ({
+    title: t("guide.concept.assistant.title"),
     body: [
-      "The assistant runs on a model on this computer; nothing is sent anywhere. It answers from your sources and Folio checks its quotes word for word.",
-      "It only proposes. Nothing it says changes your paper, your evidence or your claims until you accept it, and every session is recorded so your AI use can be stated honestly.",
-      "You never have to use it.",
+      t("guide.concept.assistant.body1"),
+      t("guide.concept.assistant.body2"),
+      t("guide.concept.assistant.body3"),
     ],
-  },
-  paper: {
-    title: "The paper",
+  }),
+  paper: () => ({
+    title: t("guide.concept.paper.title"),
     body: [
-      "Your paper is saved automatically on this computer as you write. Each paragraph keeps its own history, so you can see how a passage changed and restore an earlier wording.",
-      "Insert citations from your evidence (Insert › Citation), so every citation points to the exact passage it rests on.",
+      t("guide.concept.paper.body1"),
+      t("guide.concept.paper.body2"),
     ],
-  },
-  maps: {
-    title: "Reading the pictures",
+  }),
+  maps: () => ({
+    title: t("guide.concept.maps.title"),
     body: [
-      "Maps draw the same records as pictures: which claims rest on which evidence and sources, how claims challenge each other, which sections cite which sources, and when the work was done. Choose anything on a map to go to it.",
+      t("guide.concept.maps.body1"),
     ],
-  },
-  insights: {
-    title: "Where these numbers come from",
+  }),
+  insights: () => ({
+    title: t("guide.concept.insights.title"),
     body: [
-      "Insights are written from the record: how each source was used, how your time was spent, the milestones found in the record, and the statement of AI use you can hand in with your paper.",
+      t("guide.concept.insights.body1"),
     ],
-  },
-  knowledge: {
-    title: "Concepts in your own words",
+  }),
+  knowledge: () => ({
+    title: t("guide.concept.knowledge.title"),
     body: [
-      "A concept is a term you want to understand. Mark it where you met it (select it in a source or your paper, then Mark as a concept) and write what it means in your own words.",
-      "You can revise a definition at any time; Folio keeps every earlier one, because how your understanding changed is part of the record. If the earlier one was a misunderstanding, say so and it is kept as a corrected misconception.",
-      "Link a concept to a passage that defines it in a source, to the claims it matters for, and to your questions. The knowledge map draws all of it. Nothing here is graded.",
+      t("guide.concept.knowledge.body1"),
+      t("guide.concept.knowledge.body2"),
+      t("guide.concept.knowledge.body3"),
     ],
-  },
-  connections: {
-    title: "Where these connections come from",
+  }),
+  connections: () => ({
+    title: t("guide.concept.connections.title"),
     body: [
-      "Each connection says how Folio knows it:",
+      t("guide.concept.connections.body1"),
     ],
     list: [
-      { term: "Recurring words", text: "Words and phrases Folio counted in your sources' text on this computer (TF-IDF: frequent in some sources, not common to all of them)." },
-      { term: "Used together", text: "Sources that support the same claims, or that you cite together in the paper." },
-      { term: "Shared concept", text: "Sources you linked to the same concept." },
-      { term: "Disagreement", text: "Sources on two sides of a challenge in your claims." },
-      { term: "Assistant's suggestion", text: "The assistant proposed it from passages of your sources. It counts for nothing until you accept it." },
+      { term: t("guide.concept.connections.term1"), text: t("guide.concept.connections.text1") },
+      { term: t("guide.concept.connections.term2"), text: t("guide.concept.connections.text2") },
+      { term: t("guide.concept.connections.term3"), text: t("guide.concept.connections.text3") },
+      { term: t("guide.concept.connections.term4"), text: t("guide.concept.connections.text4") },
+      { term: t("guide.concept.connections.term5"), text: t("guide.concept.connections.text5") },
     ],
-  },
-  learningReview: {
-    title: "What the learning review is (and is not)",
+  }),
+  learningReview: () => ({
+    title: t("guide.concept.learningReview.title"),
     body: [
-      "The review answers questions like “What have I learned so far?” from your own records: your concepts and definitions, questions, claims and their standing, the sources you opened.",
-      "Folio cannot tell whether you understand something, and it never scores or grades learning. Each answer says the rule it used, so you can judge it yourself.",
-      "It stays private unless you tick “Include this review in my reports”; that choice is kept in the record.",
+      t("guide.concept.learningReview.body1"),
+      t("guide.concept.learningReview.body2"),
+      t("guide.concept.learningReview.body3"),
     ],
-  },
-  glass: {
-    title: "Glass Screen",
+  }),
+  glass: () => ({
+    title: t("guide.concept.glass.title"),
     body: [
-      "Glass Screen looks at pictures, charts and scanned pages. It keeps three things apart: what is visibly there (the picture and the words OCR read), what a model suggests it means, and what you describe and confirm.",
+      t("guide.concept.glass.body1"),
     ],
-  },
-  nextSteps: {
-    title: "Next steps",
+  }),
+  nextSteps: () => ({
+    title: t("guide.concept.nextSteps.title"),
     body: [
-      "A research paper usually goes: find sources, save the evidence you need, state your claims, write the draft, check the citations, check originality, export. Each step here is ticked from what is actually in your project, never guessed.",
-      "You can do them in any order; the list only shows what is done and what is next.",
+      t("guide.concept.nextSteps.body1"),
+      t("guide.concept.nextSteps.body2"),
     ],
-  },
+  }),
 };
+
+/** A concept in the interface language. */
+export function concept(id: ConceptId): Concept { return CONCEPT_TEXT[id](); }

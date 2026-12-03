@@ -86,6 +86,7 @@ pub const PROJECT: &[Migration] = &[
     crate::learning::LEARNING_V2,
     crate::people::PEOPLE_PROJECT_V1,
     crate::group::GROUP_PROJECT_V2,
+    crate::learning::LEARNING_V3,
     crate::find::FIND_V1,
     crate::assets::ASSETS_V4_TYPES,
 ];

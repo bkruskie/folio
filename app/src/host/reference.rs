@@ -30,7 +30,7 @@ use reference::zimindex::ZimIndexDb;
 use super::{internal, no_project, stopped, CoreHost};
 
 /// The background job that indexes an encyclopedia's whole articles, batch by batch, in the
-/// extractor child (ADR-0063): resumable (each batch records where the next starts),
+/// extractor child (ADR-0064): resumable (each batch records where the next starts),
 /// cancelable between batches, and stopped at [`reference::zimindex::MAX_FULLTEXT_CHARS`].
 pub fn fulltext_jobs(
     child: impl Fn() -> Result<crate::extract::Child, String> + Send + Sync + 'static,
@@ -339,7 +339,7 @@ impl CoreHost {
                     coverage: z.coverage(),
                 }))
             })(),
-            // A picture in an article, decoded in the child from the file itself (ADR-0063).
+            // A picture in an article, decoded in the child from the file itself (ADR-0064).
             "reference.article.picture" => (|| {
                 let (_, file, ix) = self.zim_for(args["pack_id"].as_str().unwrap_or(""))?;
                 let path = args["path"].as_str().unwrap_or("");

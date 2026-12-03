@@ -12,27 +12,29 @@ import type { MergeOutcome } from "../../contracts/MergeOutcome";
 import type { MergePassage } from "../../contracts/MergePassage";
 import type { MergePlan } from "../../contracts/MergePlan";
 import { Button, Dialog } from "../../components/index.tsx";
+import { t, useT } from "../../i18n/index.ts";
 import "./merge.css";
 
 export function outcomeWords(o: MergeOutcome, from: string): string {
   switch (o) {
-    case "ours": return "Changed in your copy only: kept";
-    case "theirs": return `Changed in ${from}'s copy only: taken from it`;
-    case "added_ours": return "Written in your copy only: kept";
-    case "added_theirs": return `Written in ${from}'s copy only: taken in`;
-    case "deleted_ours": return "Deleted in your copy, unchanged in theirs: stays deleted";
-    case "deleted_theirs": return `Deleted in ${from}'s copy, unchanged in yours: deleted`;
-    case "conflict": return "Changed in both copies: your choice";
+    case "ours": return t("people.changedInYourCopyOnly");
+    case "theirs": return t("people.mergeTheirs", { from });
+    case "added_ours": return t("people.writtenInYourCopyOnly");
+    case "added_theirs": return t("people.mergeAddedTheirs", { from });
+    case "deleted_ours": return t("people.deletedInYourCopyUnchanged");
+    case "deleted_theirs": return t("people.mergeDeletedTheirs", { from });
+    case "conflict": return t("people.changedInBothCopiesYour");
   }
 }
 
 type Choice = { choice: MergeChoice; text: string };
 
 function Words({ label, text, by }: { label: string; text: string | null | undefined; by?: string[] }) {
+  const t = useT();
   return (
     <div className="fo-merge-side">
       <div className="fo-label">{label}{by && by.length ? <span className="fo-muted"> — {by.join(", ")}</span> : null}</div>
-      {text == null ? <p className="fo-muted fo-merge-words">(not there: deleted or not yet written)</p> : <p className="fo-merge-words">{text || "(empty)"}</p>}
+      {text == null ? <p className="fo-muted fo-merge-words">{t("people.notThereDeletedOrNot")}</p> : <p className="fo-merge-words">{text || t("people.empty")}</p>}
     </div>
   );
 }
@@ -40,30 +42,31 @@ function Words({ label, text, by }: { label: string; text: string | null | undef
 function Conflict({ p, n, from, value, onChange }: {
   p: MergePassage; n: number; from: string; value: Choice | undefined; onChange: (c: Choice) => void;
 }) {
+  const t = useT();
   const name = `fo-merge-${p.key}`;
   const textId = `${name}-text`;
   const pick = (choice: MergeChoice) => onChange({ choice, text: value?.text ?? (choice === "edited" ? (p.ours ?? p.theirs ?? "") : "") });
   return (
     <fieldset className="fo-merge-conflict">
-      <legend>Passage {n}: changed in both copies</legend>
+      <legend>{t("people.passageChangedInBothCopies", { n })}</legend>
       <div className="fo-merge-sides">
-        <Words label="When the copies parted" text={p.base} />
-        <Words label="Your copy" text={p.ours} by={p.ours_by} />
-        <Words label={`${from}'s copy`} text={p.theirs} by={p.theirs_by} />
+        <Words label={t("people.whenTheCopiesParted")} text={p.base} />
+        <Words label={t("people.yourCopy")} text={p.ours} by={p.ours_by} />
+        <Words label={t("people.sCopy", { from })} text={p.theirs} by={p.theirs_by} />
       </div>
       <div className="fo-merge-choices">
         <label className="fo-check"><input type="radio" name={name} checked={value?.choice === "ours"} onChange={() => pick("ours")} />
-          <span>{p.ours == null ? "Keep it deleted (as in your copy)" : "Keep your version"}</span></label>
+          <span>{p.ours == null ? t("people.keepItDeletedAsIn") : t("people.keepYourVersion")}</span></label>
         <label className="fo-check"><input type="radio" name={name} checked={value?.choice === "theirs"} onChange={() => pick("theirs")} />
-          <span>{p.theirs == null ? `Delete it (as in ${from}'s copy)` : `Take ${from}'s version`}</span></label>
+          <span>{p.theirs == null ? t("people.deleteItAsInS", { from }) : t("people.takeSVersion", { from })}</span></label>
         {p.editable ? (
           <label className="fo-check"><input type="radio" name={name} checked={value?.choice === "edited"} onChange={() => pick("edited")} />
-            <span>Write your own words</span></label>
-        ) : <p className="fo-muted">This passage holds citations, notes or a figure: choose one of the two versions.</p>}
+            <span>{t("people.writeYourOwnWords")}</span></label>
+        ) : <p className="fo-muted">{t("people.thisPassageHoldsCitationsNotes")}</p>}
       </div>
       {value?.choice === "edited" ? (
         <>
-          <label htmlFor={textId} className="fo-muted">Your words for passage {n} (recorded as yours)</label>
+          <label htmlFor={textId} className="fo-muted">{t("people.yourWordsForPassageRecorded", { n })}</label>
           <textarea id={textId} rows={4} maxLength={20000} value={value.text} onChange={(e) => onChange({ choice: "edited", text: e.target.value })} />
         </>
       ) : null}
@@ -75,6 +78,7 @@ export function MergeView({ plan, isOpen, busy, onCombine, onCancel }: {
   plan: MergePlan; isOpen: boolean; busy: boolean;
   onCombine: (decisions: MergeDecision[]) => void; onCancel: () => void;
 }) {
+  const t = useT();
   const [chosen, setChosen] = useState<Record<string, Choice>>({});
   const from = plan.from_name;
   const needed = useMemo(() => [
@@ -90,19 +94,19 @@ export function MergeView({ plan, isOpen, busy, onCombine, onCancel }: {
   }));
   let n = 0;
   return (
-    <Dialog title={`Combine ${from}'s copy with yours`} isOpen={isOpen} onClose={onCancel}
+    <Dialog title={t("people.combineSCopyWithYours", { from })} isOpen={isOpen} onClose={onCancel}
       actions={<>
-        <Button onPress={onCancel}>Not now</Button>
+        <Button onPress={onCancel}>{t("people.notNow")}</Button>
         <Button variant="primary" onPress={combine} isPending={busy}
-          disabledReason={left > 0 ? `Choose for ${left} more passage${left === 1 ? "" : "s"} or item${left === 1 ? "" : "s"} first.` : undefined}>
-          <GitMerge size={14} aria-hidden="true" /> Combine the copies
+          disabledReason={left > 0 ? t("people.chooseForMorePassageOr", { left }) : undefined}>
+          <GitMerge size={14} aria-hidden="true" />{" "}{t("people.combineTheCopies2")}
         </Button>
       </>}>
-      <div className="fo-people fo-merge" tabIndex={0} role="group" aria-label="What combining the two copies does">
+      <div className="fo-people fo-merge" tabIndex={0} role="group" aria-label={t("people.whatCombiningTheTwoCopies")}>
         <p>{plan.explanation}</p>
-        <p className="fo-muted">You share the first {plan.base_events} recorded actions; since then your copy has {plan.ours_new} and {from}'s {plan.theirs_new}.</p>
+        <p className="fo-muted">{t("people.youShareTheFirstRecorded", { base_events: plan.base_events, ours_new: plan.ours_new, from, theirs_new: plan.theirs_new })}</p>
         <p role="status" aria-live="polite" className={left ? "fo-warn" : "fo-people-ok"}>
-          {needed.length === 0 ? "Nothing was changed in both copies: nothing to choose." : `${done} of ${needed.length} decision${needed.length === 1 ? "" : "s"} made.`}
+          {needed.length === 0 ? t("people.nothingWasChangedInBoth") : t("people.ofDecisionMade", { done, neededCount: needed.length })}
         </p>
 
         {plan.documents.map((d) => {
@@ -111,11 +115,11 @@ export function MergeView({ plan, isOpen, busy, onCombine, onCancel }: {
           const head = `fo-merge-doc-${d.document_id}`;
           return (
             <section key={d.document_id} aria-labelledby={head}>
-              <h3 id={head} className="fo-label">{d.title || "Paper"}{d.new_from_theirs ? ` — a new paper from ${from}'s copy, taken in whole` : ""}</h3>
+              <h3 id={head} className="fo-label">{d.title || t("people.paper")}{d.new_from_theirs ? t("people.aNewPaperFromS", { from }) : ""}</h3>
               {conflicts.map((p) => { n += 1; return <Conflict key={p.key} p={p} n={n} from={from} value={chosen[p.key]} onChange={(c) => set(p.key, c)} />; })}
               {oneSided.length ? (
                 <details className="fo-merge-auto">
-                  <summary>{oneSided.length} passage{oneSided.length === 1 ? "" : "s"} changed in one copy only (taken as they are)</summary>
+                  <summary>{t("people.changedInOneCopyOnly", { count: oneSided.length })}</summary>
                   <ul className="fo-people-passages">
                     {oneSided.map((p) => (
                       <li key={p.key}>
@@ -132,10 +136,10 @@ export function MergeView({ plan, isOpen, busy, onCombine, onCancel }: {
 
         {plan.items.length ? (
           <section aria-labelledby="fo-merge-items">
-            <h3 id="fo-merge-items" className="fo-label">Sources, evidence, claims, comments and more</h3>
+            <h3 id="fo-merge-items" className="fo-label">{t("people.sourcesEvidenceClaimsCommentsAnd")}</h3>
             <table className="fo-people-table">
-              <caption className="fo-muted">Joined by identity: what is only in {from}'s copy is added; what only they changed is taken.</caption>
-              <thead><tr><th scope="col">Kind</th><th scope="col">Added</th><th scope="col">Taken from {from}'s copy</th></tr></thead>
+              <caption className="fo-muted">{t("people.joinedByIdentityWhatIs", { from })}</caption>
+              <thead><tr><th scope="col">{t("people.kind")}</th><th scope="col">{t("people.added")}</th><th scope="col">{t("people.takenFromSCopy", { from })}</th></tr></thead>
               <tbody>{plan.items.map((c) => <tr key={c.kind}><th scope="row">{c.kind}</th><td>{c.added}</td><td>{c.taken}</td></tr>)}</tbody>
             </table>
           </section>
@@ -146,11 +150,11 @@ export function MergeView({ plan, isOpen, busy, onCombine, onCancel }: {
           const v = chosen[c.key];
           return (
             <fieldset key={c.key} className="fo-merge-conflict">
-              <legend>{c.kind}: {c.label} — changed in both copies</legend>
+              <legend>{t("people.changedInBothCopies", { kind: c.kind, label: c.label })}</legend>
               <label className="fo-check"><input type="radio" name={name} checked={v?.choice === "ours"} onChange={() => set(c.key, { choice: "ours", text: "" })} />
-                <span>Keep yours: {c.ours}</span></label>
+                <span>{t("people.keepYours", { ours: c.ours })}</span></label>
               <label className="fo-check"><input type="radio" name={name} checked={v?.choice === "theirs"} onChange={() => set(c.key, { choice: "theirs", text: "" })} />
-                <span>Take {from}'s: {c.theirs}</span></label>
+                <span>{t("people.takeS", { from, theirs: c.theirs })}</span></label>
             </fieldset>
           );
         })}

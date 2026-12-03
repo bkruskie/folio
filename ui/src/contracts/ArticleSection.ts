@@ -9,7 +9,7 @@ export type ArticleSection = { heading: string | null, level: number, paragraphs
  */
 links: Array<ArticleLink>, 
 /**
- * Pictures in this section, stored in the same file (ADR-0063): shown by asking the
+ * Pictures in this section, stored in the same file (ADR-0064): shown by asking the
  * extractor child for them; nothing is ever fetched from the network.
  */
 images: Array<ArticleImage>, };

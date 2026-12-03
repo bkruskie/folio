@@ -224,7 +224,7 @@ pub enum Response {
     ZimArticle { version: u32, article: zim::ZimArticle },
     /// A dictionary pack that checked out, with every entry (`mode: "pack_verify"`, file handle).
     Pack { version: u32, pack: pack::VerifiedPack },
-    /// Whole articles for the full-text index (`mode: "zim_texts"`, file handle, ADR-0063).
+    /// Whole articles for the full-text index (`mode: "zim_texts"`, file handle, ADR-0064).
     ZimTexts { version: u32, batch: zim::ZimTexts },
 }
 

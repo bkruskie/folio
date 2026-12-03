@@ -17,6 +17,7 @@ import type { SourceChange } from "../contracts/SourceChange";
 import { makeCommand } from "./contractCheck.ts";
 import { EventClient } from "./eventClient.ts";
 import { subscription, type CoreTransport, type RecordAnchor, type RecordCheck, type Subscription } from "./transport.ts";
+import { t, useT } from "../i18n/index.ts";
 
 export interface ResearchApi {
   sources(): Promise<SourceView[]>;
@@ -79,12 +80,12 @@ export interface ResearchApi {
 /** Events that reload the research lists (and with them the record). */
 const RESEARCH_EVENT = /^(source|evidence|asset|claim)\./;
 
-export function researchFrom(t: CoreTransport): ResearchApi {
+export function researchFrom(tr: CoreTransport): ResearchApi {
   const run = <T,>(type: string, projectId: string, payload: unknown, target: { record_id: string; expected_revision: number | null } | null = null) =>
-    t.execute(makeCommand(type, projectId, payload, target)) as Promise<T>;
+    tr.execute(makeCommand(type, projectId, payload, target)) as Promise<T>;
   return {
-    sources: () => t.query("sources.list"),
-    evidence: () => t.query("evidence.list", {}),
+    sources: () => tr.query("sources.list"),
+    evidence: () => tr.query("evidence.list", {}),
     createSource: (p, kind, fields, assetId, fromFile) =>
       run("source.create", p, { kind, fields, ...(assetId ? { asset_id: assetId } : {}), ...(fromFile?.length ? { from_file: fromFile } : {}) }),
     updateSource: (p, s, kind, fields, fromFile) =>
@@ -93,18 +94,18 @@ export function researchFrom(t: CoreTransport): ResearchApi {
       run("source.verify", p, { fields, verified }, { record_id: s.id, expected_revision: s.revision }),
     markSource: (p, s, marks, note) => run("source.mark", p, { marks, note }, { record_id: s.id, expected_revision: s.revision }),
     confirmOcr: (p, e, matches) => run("evidence.confirm_ocr", p, { matches }, { record_id: e.id, expected_revision: e.revision }),
-    detect: (assetId) => t.query("source.detect", { asset_id: assetId }),
+    detect: (assetId) => tr.query("source.detect", { asset_id: assetId }),
     addReference: (p, kind, fields, assetId, index) =>
       run("source.create", p, { kind, fields, from_reference: { asset_id: assetId, index } }),
     lookAgain: (p, assetId) => run("source.look_again", p, {}, { record_id: assetId, expected_revision: null }),
-    sourceHistory: (sourceId) => t.query("source.history", { source_id: sourceId }),
-    previewReference: (style, kind, fields) => t.query("reference.preview", { style, kind, fields }),
+    sourceHistory: (sourceId) => tr.query("source.history", { source_id: sourceId }),
+    previewReference: (style, kind, fields) => tr.query("reference.preview", { style, kind, fields }),
     capture: (p, asset_id, char_start, char_end, kind, note) =>
       run("evidence.capture", p, note ? { asset_id, char_start, char_end, kind, note } : { asset_id, char_start, char_end, kind }),
     observe: (p, text) => run("evidence.observe", p, { text }),
     decide: (p, e, accept, reason) =>
       run("evidence.decide", p, reason ? { accept, reason } : { accept }, { record_id: e.id, expected_revision: e.revision }),
-    claims: () => t.query("claims.list"),
+    claims: () => tr.query("claims.list"),
     createClaim: (p, text, kind, evidence) => run("claim.create", p, { text, kind, evidence }),
     linkClaim: (p, c, relation, to, reason) =>
       run("claim.link", p, reason ? { relation, to, reason } : { relation, to }, { record_id: c.id, expected_revision: c.revision }),
@@ -114,24 +115,24 @@ export function researchFrom(t: CoreTransport): ResearchApi {
     withdrawLink: (p, linkId, reason, replaceWith) =>
       run("claim.withdraw_link", p, replaceWith ? { reason, replace_with: replaceWith } : { reason }, { record_id: linkId, expected_revision: null }),
     withdrawClaim: (p, c) => run("claim.withdraw", p, {}, { record_id: c.id, expected_revision: c.revision }),
-    verifyRecord: () => t.query("record.verify"),
-    checkRecord: () => t.query("record.check"),
-    anchorRecord: (fingerprint) => t.query("record.anchor", { fingerprint }),
+    verifyRecord: () => tr.query("record.verify"),
+    checkRecord: () => tr.query("record.check"),
+    anchorRecord: (fingerprint) => tr.query("record.anchor", { fingerprint }),
     watch: (onChanged) => {
-      if (!t.subscribe) return subscription(() => {});
+      if (!tr.subscribe) return subscription(() => {});
       const client = new EventClient({
         onEvent: (d) => { if (RESEARCH_EVENT.test(d.event.event_type)) onChanged(); },
         onGap: () => onChanged(),
       });
-      return t.subscribe((d) => client.receive(d));
+      return tr.subscribe((d) => client.receive(d));
     },
     watchRecord: (onChanged) => {
-      if (!t.subscribe) return subscription(() => {});
+      if (!tr.subscribe) return subscription(() => {});
       const client = new EventClient({
         onEvent: (d) => { if (!RESEARCH_EVENT.test(d.event.event_type)) onChanged(); },
         onGap: () => onChanged(),
       });
-      return t.subscribe((d) => client.receive(d));
+      return tr.subscribe((d) => client.receive(d));
     },
   };
 }
@@ -140,25 +141,25 @@ export function researchFrom(t: CoreTransport): ResearchApi {
 export function placeOf(e: { kind?: string; locator: { page: number | null; line_start: number; line_end: number } | null }): string {
   const l = e.locator;
   // A figure is a region of a picture or page, not words: it has no text place to find.
-  if (!l) return e.kind === "figure" ? "Figure region" : "Not found in the source";
+  if (!l) return e.kind === "figure" ? t("data.figureRegion") : t("data.notFoundInTheSource");
   // Line numbers count lines of the whole extracted text, so on a paged source the page is
   // what a reader can find; lines are given only for sources without pages.
-  if (l.page != null) return `Page ${l.page}`;
-  return l.line_start === l.line_end ? `Line ${l.line_start}` : `Lines ${l.line_start}–${l.line_end}`;
+  if (l.page != null) return t("data.placePage", { page: l.page });
+  return l.line_start === l.line_end ? t("data.placeLine", { line: l.line_start }) : t("data.placeLines", { start: l.line_start, end: l.line_end });
 }
 
 /** Each kind of statement, in the words a student sees, and what it must rest on. */
 export const CLAIM_KINDS: { kind: ClaimKind; label: string; hint: string }[] = [
-  { kind: "quotation", label: "Quotation", hint: "The source's exact words" },
-  { kind: "paraphrase", label: "Paraphrase", hint: "One source's idea in your words" },
-  { kind: "summary", label: "Summary", hint: "A condensed account of a source" },
-  { kind: "statistic", label: "Statistic", hint: "A figure from a source" },
-  { kind: "synthesis", label: "Synthesis", hint: "Combines two or more sources" },
-  { kind: "interpretation", label: "Interpretation", hint: "Your reading of what a source means" },
-  { kind: "inference", label: "Inference", hint: "Follows from evidence you name" },
-  { kind: "assumption", label: "Assumption", hint: "Taken as given, and labelled so" },
-  { kind: "hypothesis", label: "Hypothesis or conjecture", hint: "Tentative; to be tested" },
-  { kind: "argument", label: "Your argument", hint: "Your own position" },
-  { kind: "observation", label: "Your observation", hint: "From your own notes or interviews" },
+  { kind: "quotation", get label() { return t("data.quotation"); }, get hint() { return t("data.theSourceSExactWords"); } },
+  { kind: "paraphrase", get label() { return t("data.paraphrase"); }, get hint() { return t("data.oneSourceSIdeaIn"); } },
+  { kind: "summary", get label() { return t("data.summary"); }, get hint() { return t("data.aCondensedAccountOfA"); } },
+  { kind: "statistic", get label() { return t("data.statistic"); }, get hint() { return t("data.aFigureFromASource"); } },
+  { kind: "synthesis", get label() { return t("data.synthesis"); }, get hint() { return t("data.combinesTwoOrMoreSources"); } },
+  { kind: "interpretation", get label() { return t("data.interpretation"); }, get hint() { return t("data.yourReadingOfWhatA"); } },
+  { kind: "inference", get label() { return t("data.inference"); }, get hint() { return t("data.followsFromEvidenceYouName"); } },
+  { kind: "assumption", get label() { return t("data.assumption"); }, get hint() { return t("data.takenAsGivenAndLabelled"); } },
+  { kind: "hypothesis", get label() { return t("data.hypothesisOrConjecture"); }, get hint() { return t("data.tentativeToBeTested"); } },
+  { kind: "argument", get label() { return t("data.yourArgument"); }, get hint() { return t("data.yourOwnPosition"); } },
+  { kind: "observation", get label() { return t("data.yourObservation"); }, get hint() { return t("data.fromYourOwnNotesOr"); } },
 ];
 export const claimLabel = (k: ClaimKind): string => CLAIM_KINDS.find((c) => c.kind === k)?.label ?? k;
