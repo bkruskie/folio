@@ -14,6 +14,7 @@
     "allow-export-package-dialog",
     "allow-import-package-dialog",
     "allow-review-package-dialog",
+    "allow-document-pages",
     "allow-import-package-unlock",
     "allow-import-package-cancel",
     "allow-back-up-now",

@@ -303,6 +303,8 @@ export interface CoreTransport {
   importPackageDialog?(): Promise<void>;
   /** Open a `.folio` file for review only, without bringing it in (desktop; ADR-0054). */
   reviewPackageDialog?(): Promise<void>;
+  /** Where each page begins as the PDF export lays out the editor's paper (ADR-0054). */
+  documentPages?(documentId: string, body: unknown): Promise<import("../contracts/PageLayout").PageLayout>;
   /** The password for a sealed file that the core is holding (by token, never by path). */
   importPackageUnlock?(token: string, password: string): Promise<void>;
   importPackageCancel?(): Promise<void>;

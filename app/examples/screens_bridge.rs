@@ -295,6 +295,13 @@ fn invoke(cmd: &str, args: &Value, root: &Path) -> Result<Value, Value> {
             Ok(result)
         }
         // As the app's `writing_check`.
+        "document_pages" => host
+            .document_pages(
+                args["documentId"].as_str().unwrap_or(""),
+                args.get("body").cloned(),
+            )
+            .map(|r| serde_json::to_value(r).unwrap_or(Value::Null))
+            .map_err(env),
         "writing_check" => {
             let req: csm::WritingCheckRequest =
                 serde_json::from_value(args["request"].clone()).map_err(|e| json!(e.to_string()))?;

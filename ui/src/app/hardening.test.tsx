@@ -56,3 +56,56 @@ describe("OCR word positions", () => {
     await noAxeViolations(container);
   });
 });
+
+import { Editor } from "@tiptap/core";
+import { paperExtensions } from "./paper/Paper.tsx";
+import { pagePosition, pagesKey, sectionColumns, useLivePages } from "./paper/pagination.ts";
+import { renderHook, waitFor } from "@testing-library/react";
+
+const SA = "seg_01a232ba910774afa1d223b5757c9f01";
+const SB = "seg_01a232ba910774afa1d223b5757c9f02";
+const SC = "seg_01a232ba910774afa1d223b5757c9f03";
+const para = (seg: string, text: string) => ({ type: "paragraph", attrs: { segmentId: seg }, content: [{ type: "text", text }] });
+function paperEditor() {
+  return new Editor({ element: document.createElement("div"), extensions: paperExtensions(), content: { type: "doc", content: [
+    para(SA, "First passage of the paper."),
+    { type: "sectionBreak", attrs: { kind: "continuous", setup: { columns: 2 } } },
+    para(SB, "alpha beta gamma delta epsilon zeta eta theta"),
+    { type: "sectionBreak", attrs: { kind: "continuous", setup: { columns: 1 } } },
+    para(SC, "Back to one column."),
+  ] } });
+}
+
+describe("live pagination", () => {
+  test("a page start inside a passage falls at the nearest word, and boundaries and columns are drawn", async () => {
+    const e = paperEditor();
+    const start = { number: "2", segment_id: SB, at: 0.3, after: false, columns: 2 };
+    const at = pagePosition(e.state.doc, start)!;
+    const $p = e.state.doc.resolve(at);
+    const before = $p.parent.textContent.slice(0, $p.parentOffset);
+    expect(before.endsWith(" ")).toBe(true);
+    expect(before.length).toBeGreaterThan(0);
+    expect(pagePosition(e.state.doc, { ...start, segment_id: "seg_missing" })).toBeNull();
+    expect(sectionColumns(e.state.doc, 1)).toEqual([1, 1, 2, 2, 1]);
+    e.view.dispatch(e.state.tr.setMeta(pagesKey, { starts: [{ ...start, segment_id: SA, at: 0 }, start, { number: "3", segment_id: SC, at: 0, after: false, columns: 1 }], on: true, columns: 1 }));
+    const lines = Array.from(e.view.dom.querySelectorAll(".fo-pageline")).map((x) => x.textContent);
+    expect(lines).toEqual(["Page 2", "Page 3"]);
+    // One-column blocks span the columns; the two-column passage flows in them.
+    const spans = Array.from(e.view.dom.querySelectorAll(".fo-colspan")).map((x) => x.textContent ?? "");
+    expect(spans.some((t) => t.includes("First passage"))).toBe(true);
+    expect(spans.some((t) => t.includes("alpha beta"))).toBe(false);
+    // The paper's text is unchanged by the boundaries.
+    expect(e.getText()).not.toContain("Page 2");
+    e.destroy();
+  });
+
+  test("the pages are asked for with the editor's current paper and counted", async () => {
+    const e = paperEditor();
+    const fetch = vi.fn(async () => ({ elapsed_ms: 5, pages: [{ number: "1", segment_id: SA, at: 0, after: false, columns: 1 }, { number: "2", segment_id: SC, at: 0, after: false, columns: 1 }] }));
+    const { result } = renderHook(() => useLivePages(e as never, fetch, "doc_1", true, 1));
+    await waitFor(() => expect(result.current).toEqual({ count: 2, fresh: true }));
+    expect(fetch).toHaveBeenCalledWith("doc_1", expect.objectContaining({ type: "doc" }));
+    expect(e.view.dom.querySelector(".fo-pageline")?.textContent).toBe("Page 2");
+    e.destroy();
+  });
+});

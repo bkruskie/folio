@@ -181,6 +181,25 @@ fn choose_lake_project(app: tauri::AppHandle, clear: bool) {
         });
 }
 
+/// Where each page begins as the PDF export lays out the editor's paper (ADR-0054), off the
+/// window's thread. `body` is the paper as it is now in the editor (saved or not).
+#[tauri::command]
+async fn document_pages(
+    app: tauri::AppHandle,
+    document_id: String,
+    body: Option<Value>,
+) -> Result<csm::PageLayout, ErrorEnvelope> {
+    tauri::async_runtime::spawn_blocking(move || app.state::<CoreHost>().document_pages(&document_id, body))
+        .await
+        .map_err(|_| {
+            ErrorEnvelope::new(
+                csm::ErrorCode::InternalInvariant,
+                "The pages could not be laid out.",
+                "pages",
+            )
+        })?
+}
+
 /// Check the paper's writing (Folio's deterministic checker, ADR-0046) off the window's thread.
 #[tauri::command]
 async fn writing_check(
@@ -1131,6 +1150,7 @@ pub fn run() {
             export_package_dialog,
             import_package_dialog,
             review_package_dialog,
+            document_pages,
             import_package_unlock,
             import_package_cancel,
             back_up_now,

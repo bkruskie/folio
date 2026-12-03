@@ -52,8 +52,8 @@ pub use citations::{
 pub use document::{
     ChangeOrigin, CreateDocument, DocumentSettings, DocumentStatus, DocumentStyle, DocumentSummary,
     DocumentVersionSummary, DocumentVersionView, DocumentView, DraftJournalWrite, DraftOffer,
-    InternalPasteSource, RenameDocument, RestoreDocument, SaveDocument, SegmentChange, SegmentHistory,
-    SegmentOriginReport, SegmentVersion, SetDocumentSettings,
+    InternalPasteSource, PageLayout, PageStartView, RenameDocument, RestoreDocument, SaveDocument,
+    SegmentChange, SegmentHistory, SegmentOriginReport, SegmentVersion, SetDocumentSettings,
 };
 pub use envelope::{
     Actor, CommandEnvelope, EventDelivery, EventEnvelope, Revision, Target, CONTRACT_VERSION,

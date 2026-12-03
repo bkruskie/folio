@@ -1186,6 +1186,109 @@ impl CoreHost {
         })
     }
 
+    /// Where each page begins when the PDF export lays out `body` (the editor's paper as it is
+    /// now, saved or not) with the paper's saved settings and sources (ADR-0054). Pictures are
+    /// given their real sizes but never decoded (blank samples, so nothing untrusted is read
+    /// here); nothing is written or recorded.
+    pub fn document_pages(
+        &self,
+        document_id: &str,
+        body: Option<Value>,
+    ) -> Result<csm::PageLayout, ErrorEnvelope> {
+        let started = std::time::Instant::now();
+        let (settings, body, sources, sizes) = {
+            let core = self.core.lock().map_err(|_| stopped())?;
+            let db = core.project_db().ok_or_else(no_project)?;
+            let conn = db.conn();
+            let (_, settings, saved) = domain::citecheck::document_body(conn, document_id)
+                .map_err(|_| internal("Could not read the document."))?
+                .ok_or_else(|| ErrorEnvelope::new(ErrorCode::NotFoundRecord, "No document yet.", "pages"))?;
+            let body = body.filter(|b| b["type"] == "doc").unwrap_or(saved);
+            let body = domain::citecheck::with_evidence_places(conn, &body)
+                .map_err(|_| internal("Could not read the evidence."))?;
+            let body = domain::paperfigures::expand(
+                conn,
+                &body,
+                export::Settings::from_json(&settings).citation_style(),
+            )
+            .map_err(|why| ErrorEnvelope::new(ErrorCode::ValidationPayload, why, "pages"))?;
+            let (body, computed) = domain::compute::expand_outputs(conn, &body)
+                .map_err(|_| internal("Could not read the computed outputs."))?;
+            let sources: Vec<cite::Source> = research::sources(conn)
+                .map_err(|_| internal("Could not read the sources."))?
+                .into_iter()
+                .map(|s| cite::Source {
+                    key: s.id.to_string(),
+                    kind: s.kind,
+                    fields: s.fields,
+                })
+                .collect();
+            let mut ids = Vec::new();
+            let mut figures = Vec::new();
+            image_ids(&body, &mut ids, &mut figures);
+            let mut sizes: Vec<(String, u32, u32)> = Vec::new();
+            for id in ids {
+                let size = id
+                    .parse::<Id<kinds::SourceAsset>>()
+                    .ok()
+                    .and_then(|a| domain::vision::visual(conn, a).ok().flatten())
+                    .and_then(|v| v.image)
+                    .map(|i| (i.width, i.height));
+                if let Some((w, h)) = size {
+                    sizes.push((id, w, h));
+                }
+            }
+            // A figure is a region of a picture or a page: the region's share of a page-sized
+            // picture (its source's size is not needed to place it closely enough).
+            for id in figures {
+                let area = id
+                    .parse::<Id<kinds::Evidence>>()
+                    .ok()
+                    .and_then(|e| domain::vision::figure(conn, e).ok().flatten())
+                    .map(|f| (f.area.w, f.area.h));
+                if let Some((w, h)) = area {
+                    sizes.push((id, (1700.0 * w).max(1.0) as u32, (2200.0 * h).max(1.0) as u32));
+                }
+            }
+            // Computed pictures: their PNG header says their size.
+            for (id, _, bytes) in computed {
+                if bytes.len() >= 24 && bytes.starts_with(b"\x89PNG") {
+                    let w = u32::from_be_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]);
+                    let h = u32::from_be_bytes([bytes[20], bytes[21], bytes[22], bytes[23]]);
+                    sizes.push((id, w, h));
+                }
+            }
+            (settings, body, sources, sizes)
+        };
+        let mut files = export::Assets::new();
+        for (id, w, h) in sizes {
+            // As large as the export would draw it (2,000 px a side at most), never decoded.
+            let k = (f64::from(extractor::MAX_EXPORT_PX) / f64::from(w.max(h).max(1))).min(1.0);
+            let (w, h) = (
+                ((f64::from(w) * k) as u32).max(1),
+                ((f64::from(h) * k) as u32).max(1),
+            );
+            if let Some(p) = export::Picture::new(w, h, vec![0u8; (w * h * 4) as usize]) {
+                files.insert(id, export::Asset::Picture(p));
+            }
+        }
+        let starts = export::page_starts(&body, &export::Settings::from_json(&settings), &sources, &files)
+            .map_err(|e| ErrorEnvelope::new(ErrorCode::ValidationPayload, e.to_string(), "pages"))?;
+        Ok(csm::PageLayout {
+            pages: starts
+                .into_iter()
+                .map(|s| csm::PageStartView {
+                    number: s.number,
+                    segment_id: s.segment,
+                    at: s.at,
+                    after: s.after,
+                    columns: s.columns,
+                })
+                .collect(),
+            elapsed_ms: started.elapsed().as_millis().min(u128::from(u32::MAX)) as u32,
+        })
+    }
+
     /// Write an export at a path the user chose in the save dialog. Written beside, then renamed.
     pub fn export_document_to(
         &self,
@@ -2236,6 +2339,48 @@ mod tests {
     fn in_project(mut c: Value, project: &str) -> Value {
         c["project_id"] = json!(project);
         c
+    }
+
+    #[test]
+    fn the_editors_paper_is_paginated_as_the_pdf_export_lays_it_out_without_saving() {
+        let (_d, h) = host();
+        let (created, _) = h
+            .execute(command("project.create", json!({"name": "Pages"}), None, 0x60))
+            .expect("create");
+        let pid = created["id"].as_str().expect("id").to_string();
+        h.execute(command("project.open", json!({}), Some((&pid, None)), 0x61))
+            .expect("open");
+        let (doc, _) = h
+            .execute(in_project(
+                command("document.create", json!({"name": "Long"}), None, 0x62),
+                &pid,
+            ))
+            .expect("doc");
+        let did = doc["summary"]["id"].as_str().expect("id").to_string();
+        // The editor's unsaved paper: forty long paragraphs.
+        let paras: Vec<Value> = (0..40)
+            .map(|i| {
+                let words = vec!["word"; 120].join(" ");
+                json!({ "type": "paragraph", "attrs": { "segmentId": format!("seg_01a1cdcbf7cb7a478afc86e0dc7f7c{i:02}") }, "content": [{ "type": "text", "text": words }] })
+            })
+            .collect();
+        let before = h.query("record.verify", &Value::Null).expect("v")["events"].clone();
+        let layout = h
+            .document_pages(&did, Some(json!({ "type": "doc", "content": paras })))
+            .expect("pages");
+        assert!(layout.pages.len() > 10, "{}", layout.pages.len());
+        assert!(layout.pages.iter().skip(1).all(|p| p.segment_id.is_some()));
+        assert!(
+            layout.pages.iter().any(|p| p.at > 0.0 && p.at < 1.0),
+            "a page begins inside a passage"
+        );
+        // The saved paper (empty: APA's title page and the first page); nothing was saved or
+        // recorded.
+        assert!(h.document_pages(&did, None).expect("saved").pages.len() <= 2);
+        assert_eq!(
+            h.query("record.verify", &Value::Null).expect("v")["events"],
+            before
+        );
     }
 
     #[test]
