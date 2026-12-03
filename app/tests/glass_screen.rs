@@ -171,6 +171,9 @@ fn a_picture_becomes_a_figure_with_layers_kept_apart_through_the_host() {
         .query("figures.list", &json!({ "asset_id": asset }))
         .expect("figures");
     assert_eq!(figs.as_array().expect("list").len(), 1);
+    // The figure, its readings and the vision session agree with the record (audit 2026-12).
+    let check = h.query("record.check", &Value::Null).expect("check");
+    assert_eq!(check["agrees"], true, "{check}");
 }
 
 /// OCR word positions (ADR-0055): a quotation cut from a picture's OCR text has its exact line

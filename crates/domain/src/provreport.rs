@@ -472,11 +472,23 @@ fn token_lines(f: &AiFacts) -> Vec<String> {
 
 pub(crate) fn record_footer(conn: &Connection) -> rusqlite::Result<(Block, String, bool)> {
     let c = crate::audit::verify_chain(conn)?;
-    let intact = c.broken_at.is_none();
+    // The chain covers the record's own rows; the project's tables are compared with it too, so
+    // an edit made outside Folio to what this report reads is named (audit 2026-12).
+    let data = crate::integrity::check(conn, crate::migrations::PROJECT)?;
+    let intact = c.broken_at.is_none() && data.agrees();
     let text = if intact {
         format!(
-            "Record: {} events, intact. Fingerprint {}. This report was written by Folio from recorded events only; it is not a certification of authorship.",
-            c.rows, c.head
+            "Record: {} events, intact. Fingerprint {}. {} This report was written by Folio from recorded events only; it is not a certification of authorship.",
+            c.rows,
+            c.head,
+            data.sentence()
+        )
+    } else if c.broken_at.is_none() {
+        format!(
+            "Record: {} events; its chain is intact, but {} Fingerprint {}.",
+            c.rows,
+            lower_first(&data.sentence()),
+            c.head
         )
     } else {
         format!(
@@ -486,6 +498,13 @@ pub(crate) fn record_footer(conn: &Connection) -> rusqlite::Result<(Block, Strin
         )
     };
     Ok((Block::P(text), c.head, intact))
+}
+
+fn lower_first(s: &str) -> String {
+    let mut c = s.chars();
+    c.next()
+        .map(|f| f.to_lowercase().chain(c).collect())
+        .unwrap_or_default()
 }
 
 fn limits(conn: &Connection, now: TimestampMs) -> rusqlite::Result<Vec<String>> {

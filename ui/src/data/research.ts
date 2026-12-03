@@ -16,7 +16,7 @@ import type { CitationStyle } from "../contracts/CitationStyle";
 import type { SourceChange } from "../contracts/SourceChange";
 import { makeCommand } from "./contractCheck.ts";
 import { EventClient } from "./eventClient.ts";
-import { subscription, type CoreTransport, type Subscription } from "./transport.ts";
+import { subscription, type CoreTransport, type RecordAnchor, type RecordCheck, type Subscription } from "./transport.ts";
 
 export interface ResearchApi {
   sources(): Promise<SourceView[]>;
@@ -65,6 +65,10 @@ export interface ResearchApi {
   withdrawClaim(projectId: string, c: ClaimView): Promise<ClaimView>;
   /** The project's record recomputed from its hash chain. */
   verifyRecord(): Promise<{ events: number; fingerprint: string; broken_at: number | null }>;
+  /** The chain and whether the project's data agrees with it (slower: on demand only). */
+  checkRecord?(): Promise<RecordCheck>;
+  /** Whether today's record contains an earlier fingerprint. */
+  anchorRecord?(fingerprint: string): Promise<RecordAnchor>;
   /** Called when sources or evidence may have changed (or events were missed). */
   watch(onChanged: () => void): Subscription;
   /** Called when the record grew through anything else: the paper, the assistant, Glass Screen,
@@ -111,6 +115,8 @@ export function researchFrom(t: CoreTransport): ResearchApi {
       run("claim.withdraw_link", p, replaceWith ? { reason, replace_with: replaceWith } : { reason }, { record_id: linkId, expected_revision: null }),
     withdrawClaim: (p, c) => run("claim.withdraw", p, {}, { record_id: c.id, expected_revision: c.revision }),
     verifyRecord: () => t.query("record.verify"),
+    checkRecord: () => t.query("record.check"),
+    anchorRecord: (fingerprint) => t.query("record.anchor", { fingerprint }),
     watch: (onChanged) => {
       if (!t.subscribe) return subscription(() => {});
       const client = new EventClient({

@@ -545,6 +545,11 @@ impl CoreHost {
     /// native folder dialog; `None` clears it. Folio only reads it: Lean is run there with
     /// `lake env lean`, which builds nothing.
     pub fn set_lake_project(&self, dir: Option<&Path>) -> Result<(Value, Vec<EventDelivery>), ErrorEnvelope> {
+        // `compute.lake.set` is host-only, so it never passes `execute`'s review check: a project
+        // open for review must refuse it here, or choosing a folder would write to its record.
+        if self.in_review() {
+            return Err(super::review_refusal());
+        }
         if let Some(d) = dir {
             if !(d.join("lakefile.lean").is_file() || d.join("lakefile.toml").is_file()) {
                 return Err(refuse("That folder is not a Lake project (it has no lakefile.lean or lakefile.toml). Nothing was changed."));
@@ -711,6 +716,9 @@ mod tests {
             .query("code.output", &json!({ "run_id": r2["id"], "idx": 2 }))
             .expect("out");
         assert_eq!(out["text"], "a,b\n1,2\n");
+        // The runs, the paper and their record agree (audit 2026-12).
+        let check = h.query("record.check", &Value::Null).expect("check");
+        assert_eq!(check["agrees"], true, "{check}");
     }
 
     #[test]

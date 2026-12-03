@@ -689,6 +689,9 @@ mod tests {
         // Sent twice, it is still one source.
         let (again, _) = h.capture_ingest(&bytes).expect("again");
         assert_eq!(again["duplicate"], json!(true));
+        // The capture, its source and its proposed passage agree with the record.
+        let check = h.query("record.check", &Value::Null).expect("check");
+        assert_eq!(check["agrees"], true, "{check}");
         assert_eq!(
             h.query("sources.list", &Value::Null)
                 .expect("s")

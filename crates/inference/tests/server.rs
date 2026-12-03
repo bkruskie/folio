@@ -109,6 +109,41 @@ fn starts_on_loopback_and_requires_the_launch_key() {
     s.stop();
 }
 
+/// Audit 2026-12: the server runs at log verbosity 4 (for its device report), and its standard
+/// error goes to Folio's logs folder. Prompts hold the student's paper and source passages, so
+/// neither a prompt nor an answer may reach that log. (llama.cpp prints request bodies at debug
+/// level; this pins that the pinned build at Folio's verbosity does not.)
+#[test]
+fn prompts_and_answers_never_reach_the_server_log() {
+    let dir = server_dir();
+    let m = manifest(&dir);
+    let logs = tempfile::tempdir().expect("tmp");
+    let log = logs.path().join("llama-server.log");
+    let mut cfg = config(dir, m);
+    cfg.log_file = Some(log.clone());
+    let s = LlamaServer::start(cfg);
+    let ep = s.wait_ready(READY).expect("ready");
+    let canary = "CANARYPRIVATEPROMPTQ7Z";
+    let body =
+        json!({"prompt": format!("{canary} the student's paragraph"), "n_predict": 8, "temperature": 0});
+    let (status, text) = post_json(&ep, "/completion", &body, true, Duration::from_secs(60)).expect("http");
+    assert_eq!(status, 200, "{text}");
+    let answer: serde_json::Value = serde_json::from_str(&text).expect("json");
+    let answer = answer["content"].as_str().unwrap_or_default().trim().to_string();
+    let chat = json!({"messages": [{"role": "user", "content": format!("{canary} chat")}], "max_tokens": 4});
+    let (status, _) =
+        post_json(&ep, "/v1/chat/completions", &chat, true, Duration::from_secs(60)).expect("http");
+    assert_eq!(status, 200);
+    s.stop();
+    let written = std::fs::read_to_string(&log).expect("the server wrote its log");
+    assert!(written.lines().count() > 10, "the log is the server's own report");
+    assert!(!written.contains(canary), "a prompt reached the server log");
+    // The tiny model's answer is noise; only look for it when it is long enough to be unique.
+    if answer.chars().count() >= 12 {
+        assert!(!written.contains(&answer), "an answer reached the server log");
+    }
+}
+
 #[test]
 fn the_server_reports_its_own_loading_progress() {
     let dir = server_dir();

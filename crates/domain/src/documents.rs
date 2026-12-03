@@ -58,7 +58,7 @@ const MAX_DEPTH: usize = 24;
 const MAX_NAME: usize = 200;
 const MAX_ATTR_TEXT: usize = 4_000;
 /// Longest text kept in an audit event payload; the full text is in `segment_history`.
-const EVENT_TEXT: usize = 2_000;
+pub(crate) const EVENT_TEXT: usize = 2_000;
 
 /// Project-database migration: documents, their versions and segment history.
 pub const DOCUMENTS_V1: Migration = Migration {
@@ -1168,7 +1168,10 @@ fn write_version(
         &format!("document.{}", v.kind),
         Some(id.to_string()),
         Some(Revision(revision)),
-        json!({ "summary": summary, "changes": changes.len(), "restored_from": v.restored_from }),
+        // The stored text's SHA-256 binds the paper to the record: a paper edited outside Folio
+        // no longer matches its last save (`integrity::check`, audit 2026-12).
+        json!({ "summary": summary, "changes": changes.len(), "restored_from": v.restored_from,
+                "body_sha256": crate::integrity::body_sha256(&body_text) }),
     );
     serde_json::to_value(&view).map_err(|_| ctx.error(ErrorCode::InternalInvariant, "encode"))
 }

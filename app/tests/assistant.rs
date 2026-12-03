@@ -711,4 +711,7 @@ fn review_uses_the_projects_assignment_and_its_findings_become_comments_the_stud
         .execute(command("comment.keep", Some(&pid), json!({}), Some((cid, 1))))
         .expect("kept");
     assert_eq!(kept["status"], "open");
+    // Sessions, answers, the paper and the comments agree with the record (audit 2026-12).
+    let check = h.query("record.check", &Value::Null).expect("check");
+    assert_eq!(check["agrees"], true, "{check}");
 }

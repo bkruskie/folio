@@ -45,6 +45,24 @@ impl Policy {
         self
     }
 
+    /// Which actor classes a command is granted to (empty: nobody). For audits and tests.
+    pub fn granted(&self, command_type: &str) -> Vec<ActorClass> {
+        let mut v: Vec<ActorClass> = self
+            .grants
+            .get(command_type)
+            .map(|g| g.iter().copied().collect())
+            .unwrap_or_default();
+        v.sort_by_key(|c| *c as u8);
+        v
+    }
+
+    /// Every command type that has a grant, sorted.
+    pub fn granted_commands(&self) -> Vec<String> {
+        let mut v: Vec<String> = self.grants.keys().cloned().collect();
+        v.sort();
+        v
+    }
+
     pub fn check(
         &self,
         actor: &Actor,

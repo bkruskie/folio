@@ -76,7 +76,7 @@ fn the_window_can_load_and_call_nothing_but_folio() {
         for s in sources {
             let ok = matches!(
                 *s,
-                "'self'" | "'unsafe-inline'" | "data:" | "ipc:" | "http://ipc.localhost"
+                "'self'" | "'unsafe-inline'" | "'none'" | "data:" | "ipc:" | "http://ipc.localhost"
             );
             assert!(ok, "{name} allows {s}");
             if *s == "'unsafe-inline'" {
@@ -88,6 +88,12 @@ fn the_window_can_load_and_call_nothing_but_folio() {
         get("script-src").is_none(),
         "scripts fall back to default-src 'self'"
     );
+    // Audit 2026-12: what default-src does not cover is closed explicitly. No plugins, no
+    // <base> to re-point relative URLs (an injected one would redirect Folio's own scripts), no
+    // form posting anywhere (injected markup cannot send typed text off), never framed.
+    for d in ["object-src", "base-uri", "form-action", "frame-ancestors"] {
+        assert_eq!(get(d), Some(vec!["'none'"]), "{d} must be 'none': {csp}");
+    }
 }
 
 #[test]

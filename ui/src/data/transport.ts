@@ -64,6 +64,10 @@ export interface Queries extends ComputeQueries {
   "claims.list": ClaimView[];
   /** The project's record recomputed: how many events, its fingerprint, and where it breaks. */
   "record.verify": { events: number; fingerprint: string; broken_at: number | null };
+  /** The chain plus whether the project's own tables agree with it (security audit 2026-12). */
+  "record.check": RecordCheck;
+  /** Does today's record contain an earlier fingerprint (kept outside this computer)? */
+  "record.anchor": RecordAnchor;
   // The process record and the reports written from it (provenance).
   "provenance.work": WorkSummary;
   "provenance.milestones": MilestoneView[];
@@ -192,6 +196,7 @@ export interface ComputeQueries {
 /** Queries that take arguments. */
 export interface QueryArgs {
   "compute.interpreters": { refresh?: boolean };
+  "record.anchor": { fingerprint: string };
   "code.runs": { document_id: string; segment_id?: string };
   "code.run": { run_id: string };
   "code.output": { run_id: string; idx: number };
@@ -370,4 +375,24 @@ export function isErrorEnvelope(e: unknown): e is ErrorEnvelope {
 /** A user-facing sentence for any failure. */
 export function failureText(e: unknown): string {
   return isErrorEnvelope(e) ? e.summary : "Something went wrong. Nothing was changed.";
+}
+
+/** `record.check`: the chain, and the project's data compared with it. */
+export interface RecordCheck {
+  events: number;
+  fingerprint: string;
+  broken_at: number | null;
+  /** True when every compared row matches its recorded event and the structure is Folio's own. */
+  agrees: boolean;
+  /** One sentence in plain words, as the reports print it. */
+  summary: string;
+  data: { compared: number; problem_count: number; papers_not_covered: number; problems: { area: string; record_id: string | null; detail: string }[] };
+}
+
+/** `record.anchor`: where an earlier fingerprint lies in today's record, if anywhere. */
+export interface RecordAnchor {
+  /** The fingerprint is the hash of this event, and the chain verifies up to it. */
+  found_at: number | null;
+  events: number;
+  broken_at: number | null;
 }
