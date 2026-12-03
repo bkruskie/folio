@@ -72,6 +72,8 @@ await page.keyboard.press("Control+Home");
 await page.keyboard.type("In short: ");
 await saved();
 await page.locator(".fo-prose p").first().click();
+// Papers open with no side panel: open the passage history.
+await page.getByRole("button", { name: "Passage history" }).click();
 await page.getByRole("complementary", { name: "Passage history" }).getByText("Edited").waitFor();
 await shot("23-passage-history-edited");
 await page.locator(".fo-prose p").nth(1).click();

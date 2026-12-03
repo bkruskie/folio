@@ -65,7 +65,8 @@ import { referenceApi, setCurrentPaper } from "../../data/reference.ts";
 import { SynonymsPanel } from "../reference/Synonyms.tsx";
 
 type Panel = "history" | "versions" | "comments" | "compare" | "writing" | "synonyms";
-let lastPanel: Panel | null = "history";
+// Papers open with no side panel, so the page has the room; the last one chosen is remembered.
+let lastPanel: Panel | null = null;
 
 export interface PaperProps {
   api: DocumentsApi;
