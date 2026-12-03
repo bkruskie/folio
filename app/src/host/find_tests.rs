@@ -1,4 +1,4 @@
-//! ADR-0062 on the host: one search across a project, kept current by its events, and the
+//! ADR-0063 on the host: one search across a project, kept current by its events, and the
 //! library's search across the projects the student included (read-only).
 
 use super::{CoreHost, DataDirs, CLOSE_PROJECT};
@@ -238,7 +238,7 @@ fn settle(h: &CoreHost) {
 }
 
 /// Word 97-2003 and Rich Text files are imported, read (by the extractor's own code, as in the
-/// child) and found by the project search; before ADR-0062 the store refused their types.
+/// child) and found by the project search; before ADR-0063 the store refused their types.
 #[test]
 fn word_97_2003_and_rich_text_files_are_imported_and_searchable() {
     let d = tempfile::tempdir().expect("tempdir");

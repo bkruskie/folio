@@ -27,6 +27,11 @@ export interface ReferenceApi {
   article(packId: string, path: string): Promise<ArticleView>;
   /** Articles whose words match, from Folio's own index of the encyclopedia (ADR-0055). */
   searchArticleText?: (packId: string, query: string) => Promise<ArticleTextSearch>;
+  /** A picture in an article, from the encyclopedia file itself (never the network). */
+  picture?: (packId: string, path: string) => Promise<import("../contracts/ArticlePicture").ArticlePicture>;
+  /** How far whole-article indexing has come, and starting (or continuing) it. */
+  fullTextStatus?: (packId: string) => Promise<import("./transport.ts").Queries["reference.pack.fulltext_status"]>;
+  indexWholeArticles?: (packId: string) => Promise<unknown>;
   /** Open a word (or a pack's download page) in the student's browser; returns the address. */
   openOnline(service: string, term: string): Promise<{ url: string }>;
   removePack(packId: string): Promise<unknown>;
@@ -48,6 +53,9 @@ export function referenceFrom(t: CoreTransport): ReferenceApi {
     searchArticles: (pack_id, query) => t.query("reference.article.search", { pack_id, query }),
     article: (pack_id, path) => t.query("reference.article", { pack_id, path }),
     searchArticleText: (pack_id, query) => t.query("reference.article.fulltext", { pack_id, query }),
+    picture: (pack_id, path) => t.query("reference.article.picture", { pack_id, path, max_px: 640 }),
+    fullTextStatus: (pack_id) => t.query("reference.pack.fulltext_status", { pack_id }),
+    indexWholeArticles: (id) => t.execute(makeCommand("reference.pack.fulltext", null, {}, { record_id: id, expected_revision: null })),
     openOnline: async (service, term) => (await t.execute(makeCommand("reference.online.open", null, { service, term }))) as { url: string },
     removePack: (id) => t.execute(makeCommand("reference.pack.remove", null, {}, { record_id: id, expected_revision: null })),
     setSpelling: (p, d, pack_id, on) => t.execute(makeCommand("reference.pack.spelling", p, { pack_id, on }, { record_id: d, expected_revision: null })),

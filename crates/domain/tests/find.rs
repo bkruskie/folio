@@ -1,4 +1,4 @@
-//! ADR-0062: one search across everything in a project, and its benchmark.
+//! ADR-0063: one search across everything in a project, and its benchmark.
 
 use std::time::Instant;
 
@@ -685,7 +685,7 @@ fn benchmark_small_project_answers_quickly() {
     bench(20, 100, 250, 150);
 }
 
-/// The ADR-0062 target: 200 sources, 20,000 pages, every query under 150 ms. Slow to build
+/// The ADR-0063 target: 200 sources, 20,000 pages, every query under 150 ms. Slow to build
 /// (≈ 5 million words), so run on demand:
 /// `cargo test -p domain --test find -- --ignored --nocapture`.
 #[test]

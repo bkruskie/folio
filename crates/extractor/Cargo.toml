@@ -20,7 +20,7 @@ miniz_oxide = "0.8"
 # Encyclopedia (Kiwix ZIM) clusters: pure-Rust xz and zstd (MIT), and the file's MD5 checksum
 # (RustCrypto, MIT/Apache-2.0). Read only here, in the limited child (ADR-0054).
 lzma-rs = "0.3"
-# Word 97-2003 (.doc) compound files (MIT); Word's own binary text is read by worddoc.rs (ADR-0062).
+# Word 97-2003 (.doc) compound files (MIT); Word's own binary text is read by worddoc.rs (ADR-0063).
 cfb = "0.14"
 ruzstd = "0.9"
 md-5 = "0.10"

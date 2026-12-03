@@ -1,4 +1,4 @@
-//! Word 97-2003 documents (`.doc`), read only in the limited extractor child (ADR-0062).
+//! Word 97-2003 documents (`.doc`), read only in the limited extractor child (ADR-0063).
 //!
 //! The file is an OLE compound file; the `cfb` crate (MIT) reads its streams. Word's own
 //! binary format is read here, by the published specification ([MS-DOC]): the File Information

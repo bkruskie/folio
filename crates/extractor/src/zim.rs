@@ -805,8 +805,15 @@ pub fn html_sections(html: &str, base: &str) -> (Vec<ArticleSection>, Option<Str
                     && !skip.iter().any(|t| SKIP.contains(&t.as_str()))
                 {
                     let attr = |k: &str| attrs.iter().find(|(a, _)| a == k).map(|(_, v)| v.as_str());
-                    let small = |k: &str| attr(k).and_then(|v| v.trim().parse::<u32>().ok()).is_some_and(|v| v < 40);
-                    if let Some(path) = attr("src").filter(|_| !small("width") && !small("height")).and_then(|s| link_target(base, s)) {
+                    let small = |k: &str| {
+                        attr(k)
+                            .and_then(|v| v.trim().parse::<u32>().ok())
+                            .is_some_and(|v| v < 40)
+                    };
+                    if let Some(path) = attr("src")
+                        .filter(|_| !small("width") && !small("height"))
+                        .and_then(|s| link_target(base, s))
+                    {
                         if let Some(sec) = sections.last_mut() {
                             pictures += 1;
                             sec.images.push(ArticleImage {
@@ -1163,7 +1170,7 @@ impl Zim {
     }
 
     /// Whole articles' text for Folio's full-text index, from place `from` on, until about
-    /// `budget` characters were read (ADR-0062). Each article is cut at
+    /// `budget` characters were read (ADR-0063). Each article is cut at
     /// [`MAX_FULLTEXT_ARTICLE_CHARS`]. `next` is where the following batch starts (None at the
     /// end).
     pub fn texts_from(&self, from: u64, budget: usize) -> Result<ZimTexts, String> {

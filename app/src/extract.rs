@@ -251,7 +251,7 @@ impl Child {
         }
     }
 
-    /// One batch of whole articles of a ZIM file from place `from` (ADR-0062), read in the
+    /// One batch of whole articles of a ZIM file from place `from` (ADR-0063), read in the
     /// child under limits.
     pub fn zim_texts(&self, file: std::fs::File, from: u64) -> Result<extractor::zim::ZimTexts, String> {
         let len = file.metadata().map(|m| m.len()).unwrap_or(0);
@@ -274,7 +274,12 @@ impl Child {
     }
 
     /// A picture stored in a ZIM file, decoded in the child and drawn again as PNG.
-    pub fn zim_picture(&self, file: std::fs::File, path: &str, max_px: u32) -> Result<(Vec<u8>, u32, u32), String> {
+    pub fn zim_picture(
+        &self,
+        file: std::fs::File,
+        path: &str,
+        max_px: u32,
+    ) -> Result<(Vec<u8>, u32, u32), String> {
         use base64::Engine;
         let limits = Limits {
             memory_bytes: 1024 * 1024 * 1024,
@@ -287,11 +292,17 @@ impl Child {
             &extractor::zim_request("zim_picture", Some(path), None, Some(max_px)),
             &limits,
         )? {
-            extractor::Response::Rendered { png, width, height, .. } => {
+            extractor::Response::Rendered {
+                png, width, height, ..
+            } => {
                 let png = base64::engine::general_purpose::STANDARD
                     .decode(png)
                     .map_err(|_| "The extractor returned an unreadable picture.".to_string())?;
-                if !png.starts_with(b"\x89PNG\r\n\x1a\n") || width == 0 || height == 0 || width.max(height) > max_px {
+                if !png.starts_with(b"\x89PNG\r\n\x1a\n")
+                    || width == 0
+                    || height == 0
+                    || width.max(height) > max_px
+                {
                     return Err("The extractor returned a picture of the wrong size.".into());
                 }
                 Ok((png, width, height))

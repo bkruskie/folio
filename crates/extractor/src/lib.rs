@@ -224,7 +224,7 @@ pub enum Response {
     ZimArticle { version: u32, article: zim::ZimArticle },
     /// A dictionary pack that checked out, with every entry (`mode: "pack_verify"`, file handle).
     Pack { version: u32, pack: pack::VerifiedPack },
-    /// Whole articles for the full-text index (`mode: "zim_texts"`, file handle, ADR-0062).
+    /// Whole articles for the full-text index (`mode: "zim_texts"`, file handle, ADR-0063).
     ZimTexts { version: u32, batch: zim::ZimTexts },
 }
 
@@ -1062,7 +1062,9 @@ pub fn serve_file(header: &str, file: std::fs::File, mut output: impl Write) -> 
                 }
             }
         }
-        Some("zim_texts") => match zim::Zim::from_file(file).and_then(|z| z.texts_from(req.from.unwrap_or(0), ZIM_TEXTS_BUDGET)) {
+        Some("zim_texts") => match zim::Zim::from_file(file)
+            .and_then(|z| z.texts_from(req.from.unwrap_or(0), ZIM_TEXTS_BUDGET))
+        {
             Ok(batch) => Response::ZimTexts {
                 version: PROTOCOL_VERSION,
                 batch,
@@ -1075,7 +1077,9 @@ pub fn serve_file(header: &str, file: std::fs::File, mut output: impl Write) -> 
             if path.is_empty() || path.len() > 2_000 {
                 refused("Which picture?".into())
             } else {
-                match zim::Zim::from_file(file).and_then(|z| z.picture(&path, req.max_px.unwrap_or(800).clamp(16, 1600))) {
+                match zim::Zim::from_file(file)
+                    .and_then(|z| z.picture(&path, req.max_px.unwrap_or(800).clamp(16, 1600)))
+                {
                     Ok((png, width, height)) => Response::Rendered {
                         version: PROTOCOL_VERSION,
                         png: base64::engine::general_purpose::STANDARD.encode(png),
@@ -1246,7 +1250,8 @@ pub fn parse_response(stdout: &[u8]) -> Result<Response, String> {
         | Response::Picture { version, .. }
         | Response::ZimIndexed { version, .. }
         | Response::ZimArticle { version, .. }
-        | Response::Pack { version, .. } => *version,
+        | Response::Pack { version, .. }
+        | Response::ZimTexts { version, .. } => *version,
     };
     if version != PROTOCOL_VERSION {
         return Err("The extractor speaks a different protocol version.".into());

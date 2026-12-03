@@ -198,7 +198,7 @@ pub struct CoreHost {
 /// The open project's projections: the search index follows its events.
 struct Projections {
     search: SearchProjection,
-    /// Everything else in the project (ADR-0062).
+    /// Everything else in the project (ADR-0063).
     find: domain::find::FindProjection,
 }
 impl Subscriber for Projections {
@@ -637,7 +637,7 @@ impl CoreHost {
         for (kind, job) in domain::originality::jobs() {
             sched.register(kind, job);
         }
-        for (kind, job) in reference::fulltext_jobs(|| glass::child()) {
+        for (kind, job) in reference::fulltext_jobs(glass::child) {
             sched.register(kind, job);
         }
         *self.scheduler.lock().map_err(|_| "scheduler lock".to_string())? = Some(sched);
@@ -1473,7 +1473,7 @@ impl CoreHost {
     }
 
     /// The open project's projections: the passage index and the index of everything else
-    /// (built now if an older Folio never built it, ADR-0062).
+    /// (built now if an older Folio never built it, ADR-0063).
     fn projections(&self, id: Id<kinds::Project>) -> Option<Projections> {
         let search = self.project_conn(id).ok()?;
         let mut find = self.project_conn(id).ok()?;
@@ -2270,7 +2270,7 @@ impl CoreHost {
                 }
                 encode(search::query(db.conn(), text, 30).map_err(|_| internal("Search failed."))?)
             }
-            // One search across everything in the project (ADR-0062).
+            // One search across everything in the project (ADR-0063).
             "search.everything" => {
                 let db = core.project_db().ok_or_else(no_project)?;
                 let q: csm::FindQuery = serde_json::from_value(args["query"].clone()).map_err(|_| {
@@ -2305,7 +2305,7 @@ impl CoreHost {
                     .collect();
                 Ok(json!(people))
             }
-            // Search across the projects the student included, read-only (ADR-0062).
+            // Search across the projects the student included, read-only (ADR-0063).
             "library.search" => {
                 let text = args["text"].as_str().unwrap_or("");
                 if text.chars().count() > 500 {

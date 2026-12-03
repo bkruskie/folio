@@ -41,7 +41,7 @@ const FORMATS: &[Format] = &[
         exts: &["pdf"],
         reaches: ReadLevel,
     },
-    // An OLE compound file: Word 97-2003 when named .doc (read in the child, ADR-0062); Excel
+    // An OLE compound file: Word 97-2003 when named .doc (read in the child, ADR-0063); Excel
     // and PowerPoint 97-2003 and other programs use the same container.
     Format {
         id: "ole",

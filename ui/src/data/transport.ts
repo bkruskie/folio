@@ -168,6 +168,18 @@ export interface Queries extends ComputeQueries {
   "reference.article.search": import("../contracts/ArticleSearch").ArticleSearch;
   "reference.article": import("../contracts/ArticleView").ArticleView;
   "reference.article.fulltext": import("../contracts/ArticleTextSearch").ArticleTextSearch;
+  /** A picture stored in an encyclopedia file, decoded in the extractor child (ADR-0063). */
+  "reference.article.picture": import("../contracts/ArticlePicture").ArticlePicture;
+  /** How far whole-article indexing of an encyclopedia has come (ADR-0063). */
+  "reference.pack.fulltext_status": { state: "none" | "running" | "partial" | "capped" | "complete"; done: number; total: number; chars: number; cut: number; layout: boolean; coverage: string };
+  /** One search across everything in the open project (ADR-0063). */
+  "search.everything": import("../contracts/FindResults").FindResults;
+  /** The project's members, for the search's person filter. */
+  "search.people": { id: string; name: string }[];
+  /** Search across the projects included in library search (read-only). */
+  "library.search": import("../contracts/LibrarySearch").LibrarySearch;
+  /** Projects included in library search. */
+  "library.search.shared": string[];
   // ADR-0053: the draft journal, importable types, review mode.
   /** Words typed before Folio closed that the saved paper lacks, offered back; null when none. */
   "draft.pending": import("../contracts/DraftOffer").DraftOffer | null;
@@ -257,6 +269,10 @@ export interface QueryArgs {
   "reference.article.search": { pack_id: string; query: string };
   "reference.article": { pack_id: string; path: string };
   "reference.article.fulltext": { pack_id: string; query: string };
+  "reference.article.picture": { pack_id: string; path: string; max_px?: number };
+  "reference.pack.fulltext_status": { pack_id: string };
+  "search.everything": { query: import("../contracts/FindQuery").FindQuery };
+  "library.search": { text: string };
   "source.history": { source_id: string };
   "originality.report": { document_id: string };
   "originality.export": { document_id: string };

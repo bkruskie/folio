@@ -1,4 +1,4 @@
-//! `find`: one search across everything in a project (ADR-0062), and across projects from the
+//! `find`: one search across everything in a project (ADR-0063), and across projects from the
 //! library.
 //!
 //! A projection, like [`crate::search`]: it reads the project's own tables and writes only its

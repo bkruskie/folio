@@ -135,9 +135,10 @@ impl ZimIndexDb {
                 m.execute(params!["namespace", ix.namespace]).map_err(fail)?;
                 m.execute(params!["coverage", coverage(ix)]).map_err(fail)?;
                 // Opening words are stored at their article's place (rowid = place + 1), so
-                // whole articles read later replace them in place (ADR-0062).
+                // whole articles read later replace them in place (ADR-0063).
                 m.execute(params!["layout", "seq"]).map_err(fail)?;
-                m.execute(params!["articles", ix.articles.to_string()]).map_err(fail)?;
+                m.execute(params!["articles", ix.articles.to_string()])
+                    .map_err(fail)?;
                 for (k, v) in &ix.metadata {
                     m.execute(params![format!("M/{k}"), v]).map_err(fail)?;
                 }
@@ -149,7 +150,9 @@ impl ZimIndexDb {
                         .map_err(fail)?;
                 }
                 let mut w = tx
-                    .prepare("INSERT OR REPLACE INTO texts (rowid, path, title, body) VALUES (?1, ?2, ?3, ?4)")
+                    .prepare(
+                        "INSERT OR REPLACE INTO texts (rowid, path, title, body) VALUES (?1, ?2, ?3, ?4)",
+                    )
                     .map_err(fail)?;
                 for x in &ix.texts {
                     w.execute(params![x.seq as i64 + 1, x.path, x.title, x.text])
@@ -234,7 +237,7 @@ impl ZimIndexDb {
             .ok()
     }
 
-    /// How far whole-article indexing has come (ADR-0062).
+    /// How far whole-article indexing has come (ADR-0063).
     pub fn fulltext(&self) -> FullText {
         let n = |k: &str| self.meta_now(k).and_then(|v| v.parse().ok()).unwrap_or(0u64);
         FullText {
@@ -253,7 +256,8 @@ impl ZimIndexDb {
     /// was reached.
     pub fn add_batch(path: &Path, batch: &ZimTexts, capped: bool, stopped: bool) -> Result<FullText, String> {
         let mut conn = Connection::open(path).map_err(fail)?;
-        conn.busy_timeout(std::time::Duration::from_secs(10)).map_err(fail)?;
+        conn.busy_timeout(std::time::Duration::from_secs(10))
+            .map_err(fail)?;
         let tx = conn.transaction().map_err(fail)?;
         let uuid: String = tx
             .query_row("SELECT value FROM meta WHERE key = 'uuid'", [], |r| r.get(0))
@@ -262,10 +266,12 @@ impl ZimIndexDb {
             return Err("That file is not the one this index was made from.".into());
         }
         let get = |k: &str| -> u64 {
-            tx.query_row("SELECT value FROM meta WHERE key = ?1", [k], |r| r.get::<_, String>(0))
-                .ok()
-                .and_then(|v| v.parse().ok())
-                .unwrap_or(0)
+            tx.query_row("SELECT value FROM meta WHERE key = ?1", [k], |r| {
+                r.get::<_, String>(0)
+            })
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0)
         };
         let chars = get("fulltext_chars") + batch.chars;
         let cut = get("fulltext_cut") + batch.cut;
@@ -315,7 +321,8 @@ impl ZimIndexDb {
     /// Mark indexing stopped (cancelled between batches) without adding anything.
     pub fn mark_stopped(path: &Path) -> Result<(), String> {
         let conn = Connection::open(path).map_err(fail)?;
-        conn.busy_timeout(std::time::Duration::from_secs(10)).map_err(fail)?;
+        conn.busy_timeout(std::time::Duration::from_secs(10))
+            .map_err(fail)?;
         conn.execute(
             "UPDATE meta SET value = 'partial' WHERE key = 'fulltext_state' AND value = 'running'",
             [],
