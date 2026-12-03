@@ -106,7 +106,12 @@ pub const ASSISTANT_MAY: &[&str] = &[
     domain::claims::SUGGEST_KIND,
     domain::claims::PROPOSE_LINK,
     domain::comments::PROPOSE,
+    domain::learning::PROPOSE_CONNECTION,
 ];
+/// Turn statements of a recorded answer into connections the assistant suggests (a session
+/// action: the student asks; Folio reads each statement and its passages from the record).
+/// Payload: `{ session_id, message_id, statements: [index], concept_id? }`.
+pub const ASSIST_CONNECTIONS: &str = "assistant.propose_connections";
 /// Turn Review findings into comments the assistant proposes on the paper (a session action:
 /// the student asks; Folio reads each finding from the recorded exchange and proposes it as the
 /// assistant of that session). Payload: `{ session_id, message_id, findings: [index] }`.
@@ -790,6 +795,10 @@ impl CoreHost {
             ASSIST_REVIEW_COMMENTS => {
                 drop(core);
                 return self.review_comments(cmd);
+            }
+            ASSIST_CONNECTIONS => {
+                drop(core);
+                return self.propose_connections(cmd);
             }
             REBUILD_SEARCH => {
                 let id = core.open_project_id().ok_or_else(no_project)?;
@@ -1617,6 +1626,28 @@ impl CoreHost {
                 encode(
                     domain::learning::view(db.conn())
                         .map_err(|_| internal("Could not read the learning record."))?,
+                )
+            }
+            // Knowledge development: computed connections, the learning review, the knowledge map.
+            "learning.connections" => {
+                let db = core.project_db().ok_or_else(no_project)?;
+                encode(
+                    domain::knowledge::connections(db.conn())
+                        .map_err(|_| internal("Could not find the connections."))?,
+                )
+            }
+            "learning.review" => {
+                let db = core.project_db().ok_or_else(no_project)?;
+                encode(
+                    domain::knowledge::review(db.conn())
+                        .map_err(|_| internal("Could not read the learning review."))?,
+                )
+            }
+            "maps.knowledge" => {
+                let db = core.project_db().ok_or_else(no_project)?;
+                encode(
+                    domain::knowledge::knowledge_map(db.conn())
+                        .map_err(|_| internal("Could not draw this map."))?,
                 )
             }
             "provenance.ai_statement" | "provenance.report" => {
@@ -3365,6 +3396,75 @@ mod tests {
                 .code,
             ErrorCode::NotFoundRecord
         );
+    }
+
+    #[test]
+    fn learning_connections_review_and_knowledge_map_are_queries_and_suggestions_need_a_session() {
+        let (_d, h) = host();
+        assert!(
+            h.query("learning.review", &Value::Null).is_err(),
+            "no project open"
+        );
+        let (created, _) = h
+            .execute(command("project.create", json!({"name": "Learning"}), None, 1))
+            .expect("create");
+        let id = created["id"].as_str().expect("id").to_string();
+        h.execute(command("project.open", json!({}), Some((&id, None)), 2))
+            .expect("open");
+        let (c, _) = h
+            .execute(in_project(
+                command(
+                    "learning.concept.add",
+                    json!({"term": "accountability", "definition": "Answering for a decision."}),
+                    None,
+                    3,
+                ),
+                &id,
+            ))
+            .expect("concept");
+        let concept = c["id"].as_str().expect("id").to_string();
+        let before = h.query("record.verify", &Value::Null).expect("verify")["events"].clone();
+        let km = h.query("maps.knowledge", &Value::Null).expect("knowledge map");
+        assert_eq!(km["nodes"][0]["id"], json!(concept));
+        assert_eq!(km["nodes"][0]["kind"], json!("concept"));
+        let r = h.query("learning.review", &Value::Null).expect("review");
+        assert_eq!(r["sections"][1]["topic"], json!("concepts"));
+        assert_eq!(r["shared_in_reports"], json!(false));
+        let cx = h
+            .query("learning.connections", &Value::Null)
+            .expect("connections");
+        assert_eq!(cx["sources_read"], json!(0));
+        assert_eq!(
+            h.query("record.verify", &Value::Null).expect("verify")["events"],
+            before,
+            "reading writes nothing"
+        );
+        // Suggesting a connection needs an open assistant session; the window cannot suggest.
+        let e = h
+            .execute(in_project(
+                command(
+                    ASSIST_CONNECTIONS,
+                    json!({"session_id": Id::<kinds::AiSession>::new(), "message_id": "msg_x", "statements": [0]}),
+                    None,
+                    4,
+                ),
+                &id,
+            ))
+            .expect("asked")
+            .0;
+        assert_eq!(e["proposed"], json!([]));
+        assert_eq!(e["refused"][0]["statement"], json!(0));
+        assert!(h
+            .execute(in_project(
+                command(
+                    "learning.connection.propose",
+                    json!({"message_id": "m", "statement": 0}),
+                    None,
+                    5
+                ),
+                &id,
+            ))
+            .is_err());
     }
 
     #[test]

@@ -80,6 +80,7 @@ pub const PROJECT: &[Migration] = &[
     crate::reference::SPELLING_V1,
     crate::research::FOLLOWUPS_V1,
     crate::ocrwords::OCR_WORDS_V1,
+    crate::learning::LEARNING_V2,
 ];
 
 /// Schema version of a fully migrated app database.

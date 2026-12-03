@@ -411,6 +411,7 @@ pub fn ai_facts(conn: &Connection) -> rusqlite::Result<AiFacts> {
             "claim.kind_suggested" => "suggested what kind of statement a claim is",
             "claim.link_proposed" => "proposed links between claims and evidence",
             "learning.position_change_suggested" => "noticed a possible change of position",
+            "learning.connection_suggested" => "suggested connections between sources",
             _ => continue,
         };
         *f.help.entry(label.into()).or_default() += n;
@@ -956,6 +957,8 @@ pub fn project_report_parts(conn: &Connection, project: &str, now: TimestampMs) 
 
     // Code runs and Lean checks, with where each block's code came from (ADR-0049).
     b.extend(crate::compute::report_blocks(conn, false)?);
+    // The learning review, only when the student chose to include it.
+    b.extend(crate::knowledge::report_blocks(conn)?);
     b.push(Block::H(2, "Limits of this record".into()));
     b.push(Block::Bullets(limits(conn, now)?));
     let (footer, fingerprint, intact) = record_footer(conn)?;

@@ -371,6 +371,12 @@ pub struct ConceptView {
     pub source_ids: Vec<crate::Id<crate::kinds::Source>>,
     /// Earlier definitions, oldest first.
     pub earlier: Vec<String>,
+    /// Where the student marked the term (a passage of a source, or a passage of the paper).
+    pub origin: Option<crate::ConceptOrigin>,
+    /// The Reference panel entry the student linked (dictionary, pack entry or article).
+    pub reference: Option<crate::CiteEntry>,
+    /// Links to source passages (definitions), sources, claims, other concepts and questions.
+    pub links: Vec<crate::LearningLinkView>,
     pub revision: crate::Revision,
     #[ts(type = "number")]
     pub created_at: TimestampMs,
@@ -386,6 +392,22 @@ pub struct ConceptInput {
     #[serde(default)]
     #[ts(as = "Vec<String>")]
     pub source_ids: Vec<crate::Id<crate::kinds::Source>>,
+    /// Where the term was marked (add only; kept as first marked).
+    #[serde(default)]
+    #[ts(optional)]
+    pub origin: Option<crate::ConceptOrigin>,
+    /// The Reference panel entry to link (`null` removes the link on update).
+    #[serde(default)]
+    #[ts(optional)]
+    pub reference: Option<crate::CiteEntry>,
+    /// Update only: the earlier definition was a misunderstanding. Folio records a corrected
+    /// misconception (before: the earlier definition; now: the new one) with this note.
+    #[serde(default)]
+    #[ts(optional)]
+    pub corrects_misconception: Option<bool>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub why_changed: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -424,6 +446,10 @@ pub struct QuestionView {
     pub text: String,
     pub status: QuestionStatus,
     pub note: Option<String>,
+    /// A question to answer, or something the student is still unsure about.
+    pub kind: crate::InquiryKind,
+    /// What it is about: concepts, claims, sources, evidence.
+    pub links: Vec<crate::LearningLinkView>,
     pub revision: crate::Revision,
     #[ts(type = "number")]
     pub created_at: TimestampMs,
@@ -464,6 +490,10 @@ pub struct LearningView {
     pub concepts: Vec<ConceptView>,
     pub questions: Vec<QuestionView>,
     pub suggestions: Vec<PositionSuggestionView>,
+    /// Connections the assistant suggested (and the student's answers).
+    pub connections: Vec<crate::ConnectionSuggestionView>,
+    /// The student chose to include the learning review in the reports.
+    pub review_shared: bool,
 }
 
 // ---------------------------------------------------------------------------------------------

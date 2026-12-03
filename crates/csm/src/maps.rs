@@ -30,6 +30,12 @@ pub enum MapNodeKind {
     /// A part of a paper: the text under one heading (id: the heading's `seg_…`), or the text
     /// before the first heading (id: `<doc id>#start`).
     Section,
+    /// A concept of the student's (`cpt_…`), knowledge map.
+    Concept,
+    /// The student's own definition of a concept (id: `<cpt id>#definition`), knowledge map.
+    Definition,
+    /// A question or remaining uncertainty (`qst_…`), knowledge map.
+    Question,
 }
 
 /// Plain facts about a node, each computed by a stated rule from the records.
@@ -69,6 +75,16 @@ pub enum MapFlag {
     SetAside,
     /// A claim withdrawn by the student (kept, drawn only where something still points at it).
     Withdrawn,
+    /// A question still open.
+    OpenQuestion,
+    /// Something the student marked as still uncertain.
+    Uncertainty,
+    /// A question the student answered or dropped.
+    Settled,
+    /// A concept whose definition the student revised (earlier ones kept).
+    Revised,
+    /// A concept linked to no source yet.
+    NoSource,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -123,6 +139,16 @@ pub enum MapRelation {
     Cites,
     /// The document `from` contains the section `to`.
     Contains,
+    /// The definition or source passage `from` defines the concept `to`.
+    Defines,
+    /// The concept `from` is related to `to` (the student linked them).
+    Related,
+    /// The question `from` is about `to`.
+    About,
+    /// The concept's term occurs in the source `to` (`count` times; counted by Folio).
+    Mentions,
+    /// A connection between sources or concepts: accepted (declared) or waiting (suggested).
+    Connected,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

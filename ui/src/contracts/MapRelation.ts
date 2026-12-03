@@ -3,4 +3,4 @@
 /**
  * How one node bears on another.
  */
-export type MapRelation = "supports" | "challenges" | "qualifies" | "rests_on" | "taken_from" | "cites" | "contains";
+export type MapRelation = "supports" | "challenges" | "qualifies" | "rests_on" | "taken_from" | "cites" | "contains" | "defines" | "related" | "about" | "mentions" | "connected";
