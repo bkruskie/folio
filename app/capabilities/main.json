@@ -40,6 +40,10 @@
     "allow-handoff-receive-unlock",
     "allow-handoff-decide",
     "allow-handoff-cancel",
+    "allow-person-new-key",
+    "allow-member-replace-key",
+    "allow-handoff-merge-plan",
+    "allow-handoff-merge",
     "core:event:allow-listen",
     "core:event:allow-unlisten",
     "core:window:allow-destroy"

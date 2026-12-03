@@ -384,7 +384,9 @@ impl CoreHost {
         let (rec, ev) = self.run_project(
             capture::RECORD,
             json!({ "asset_id": asset.id, "source_id": sid, "url": p.url, "title": p.title, "mode": p.mode,
-                "captured_at": p.captured_at, "fingerprint": asset.sha256, "pages": pages, "words": words }),
+                "captured_at": p.captured_at, "fingerprint": asset.sha256, "pages": pages, "words": words,
+                // Captured by the person at this computer (ADR-0060), not by Folio.
+                "requested_by": self.session.actor().person_id() }),
             None,
             true,
         )?;
@@ -684,6 +686,50 @@ mod tests {
         assert_eq!(
             std::fs::read_dir(d.path().join("captures")).expect("dir").count(),
             0
+        );
+
+        // The capture is recorded under the person at this computer, not Folio (ADR-0060).
+        let me = h.me().expect("me").id.to_string();
+        let people = h.query("people.contributions", &Value::Null).expect("people");
+        let mine = people
+            .as_array()
+            .expect("list")
+            .iter()
+            .find(|p| p["contributor"]["person_id"] == json!(me))
+            .expect("the person's row");
+        let sources = mine["areas"]
+            .as_array()
+            .expect("areas")
+            .iter()
+            .find(|a| a["area"] == "sources")
+            .and_then(|a| a["events"].as_u64())
+            .unwrap_or(0);
+        let conn = rusqlite::Connection::open(
+            d.path()
+                .join("projects")
+                .join(p["id"].as_str().expect("pid"))
+                .join("project.sqlite"),
+        )
+        .expect("db");
+        let payload: String = conn
+            .query_row(
+                "SELECT payload FROM audit WHERE event_type = 'capture.recorded'",
+                [],
+                |r| r.get(0),
+            )
+            .expect("capture event");
+        assert!(payload.contains(&me), "{payload}");
+        assert!(sources >= 1, "{people}");
+        let attributed = domain::people::attributed(&conn, 0).expect("attributed");
+        let capture = attributed
+            .iter()
+            .find(|e| e.event_type == "capture.recorded")
+            .expect("capture");
+        assert_eq!(
+            capture.contributor,
+            csm::Contributor::Person {
+                person_id: me.parse().expect("id")
+            }
         );
 
         // Sent twice, it is still one source.

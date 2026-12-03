@@ -28,9 +28,9 @@ use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
 use csm::{
-    kinds, Actor, AreaCount, Continuity, ContributionArea, Contributor, ErrorCode, ErrorEnvelope,
-    HandoffInspection, HandoffReceipt, HandoffView, Id, LocalPerson, MemberRole, MemberView, PassageChange,
-    PassageStep, PersonContribution, Revision, TimestampMs,
+    kinds, Actor, AreaCount, Continuity, ContributionArea, Contributor, DepartureView, ErrorCode,
+    ErrorEnvelope, HandoffInspection, HandoffReceipt, HandoffView, Id, LocalPerson, MemberRole, MemberView,
+    PassageChange, PassageStep, PersonContribution, Revision, TimestampMs,
 };
 use storage::Migration;
 
@@ -387,6 +387,13 @@ pub fn known_key(app: &Connection, person: &str) -> Result<Option<String>, Error
 /// already known is refused by the caller before this runs; the table refuses it too.
 pub fn remember_members(app: &Connection, members: &[MemberView]) -> Result<(), ErrorEnvelope> {
     for m in members {
+        // A new key the record reaches by signed changes from the one known here (checked when
+        // the file was inspected, ADR-0060).
+        if let Some(old) = known_key(app, &m.person_id.to_string())? {
+            if old != m.public_key {
+                crate::group::remember_key_change(app, &m.person_id.to_string(), &old, &m.public_key)?;
+            }
+        }
         app.execute(
             "INSERT INTO known_people (person_id, public_key, display_name, first_seen_at)
              VALUES (?1, ?2, ?3, ?4)
@@ -508,9 +515,23 @@ pub fn members(conn: &Connection, me: Option<Id<kinds::Person>>) -> Result<Vec<M
         .collect::<Result<_, _>>()
         .map_err(|_| read_err())?;
     let all = handoffs(conn)?;
+    let changes = crate::group::key_changes(conn, None);
     rows.into_iter()
         .map(|(id, name, key, role, at)| {
             let person_id: Id<kinds::Person> = id.parse().map_err(|_| read_err())?;
+            let key_changes = changes
+                .iter()
+                .filter(|k| k.person_id == person_id || k.new_person_id == Some(person_id))
+                .cloned()
+                .collect();
+            let departed = crate::group::departure(conn, &id).map(|(how, at, by, note)| DepartureView {
+                how,
+                at,
+                by_name: member_name(conn, &by)
+                    .filter(|n| !n.is_empty())
+                    .unwrap_or_else(|| "A member".into()),
+                note,
+            });
             let last_handoff = all
                 .iter()
                 .rev()
@@ -529,6 +550,8 @@ pub fn members(conn: &Connection, me: Option<Id<kinds::Person>>) -> Result<Vec<M
                 joined_at: at,
                 is_you: me == Some(person_id),
                 last_handoff,
+                key_changes,
+                departed,
             })
         })
         .collect()
@@ -547,17 +570,11 @@ fn member_name(conn: &Connection, person: &str) -> Option<String> {
 
 /// A member's public key as the **record** gives it (the `member.joined` event, which is in the
 /// hash chain), not the table (which an outside tool could change without breaking the chain).
+///
+/// After a key change (ADR-0060) this is the newest key, reached through changes each signed by
+/// the key before it; a change that does not verify gives no key (the record was altered).
 pub fn member_key_in_record(conn: &Connection, person: &str) -> rusqlite::Result<Option<String>> {
-    let payload: Option<String> = conn
-        .query_row(
-            "SELECT payload FROM audit WHERE event_type = 'member.joined' AND record_id = ?1 ORDER BY seq LIMIT 1",
-            [person],
-            |r| r.get(0),
-        )
-        .optional()?;
-    Ok(payload
-        .and_then(|p| serde_json::from_str::<Value>(&p).ok())
-        .and_then(|v| v["public_key"].as_str().map(str::to_string)))
+    Ok(crate::group::current_key(conn, person).ok().flatten())
 }
 
 fn join(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvelope> {
@@ -669,6 +686,14 @@ fn pass(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvelop
                 "You are not yet a member of this project. Nothing was passed on.",
             )
         })?;
+    if let Some(words) =
+        crate::group::departure_words(ctx.tx(), &crate::group::effective(ctx.tx(), &from.to_string()))
+    {
+        return Err(ctx.error(
+            ErrorCode::AuthDenied,
+            &format!("{words} A member who left cannot pass the project on. Nothing was passed on."),
+        ));
+    }
     if p.note.chars().count() > NOTE_MAX {
         return Err(ctx.error(
             ErrorCode::ValidationPayload,
@@ -942,7 +967,7 @@ pub fn area_of(event_type: &str) -> ContributionArea {
     let head = event_type.split('.').next().unwrap_or("");
     match head {
         "segment" | "document" | "writing" => ContributionArea::Paper,
-        "source" | "asset" => ContributionArea::Sources,
+        "source" | "asset" | "capture" => ContributionArea::Sources,
         "evidence" | "figure" => ContributionArea::Evidence,
         "claim" | "citation" => ContributionArea::Claims,
         "comment" => ContributionArea::Comments,
@@ -972,14 +997,62 @@ pub struct Attributed {
 /// (`requested_by` in the payload) to that person; other Folio events to Folio; events with no
 /// person (recorded before people were) to the project's owner.
 pub fn attributed(conn: &Connection, skip: u64) -> rusqlite::Result<Vec<Attributed>> {
+    attributed_excluding(conn, skip, None)
+}
+
+/// As [`attributed`], with the events of other copies combined into this one after `skip`
+/// (ADR-0060: each under its own person), except the copy combined by `exclude`.
+pub fn attributed_excluding(
+    conn: &Connection,
+    skip: u64,
+    exclude: Option<&str>,
+) -> rusqlite::Result<Vec<Attributed>> {
     let mut st = conn.prepare(
         "SELECT seq, at, actor, event_type, record_id, payload FROM audit ORDER BY seq LIMIT -1 OFFSET ?1",
     )?;
-    let rows: Vec<(i64, i64, String, String, Option<String>, String)> = st
+    let mut rows: Vec<(i64, i64, String, String, Option<String>, String)> = st
         .query_map([skip as i64], |r| {
             Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?))
         })?
         .collect::<Result<_, _>>()?;
+    let has_merged: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'merged_events')",
+        [],
+        |r| r.get(0),
+    )?;
+    if has_merged {
+        // Combinations after `skip`, and the ones carried inside their records.
+        let mut queue: Vec<(String, i64)> = rows
+            .iter()
+            .filter(|r| r.3 == "merge.recorded")
+            .filter_map(|r| r.4.clone().map(|id| (id, r.0)))
+            .collect();
+        let mut seen = std::collections::HashSet::new();
+        let mut carried = Vec::new();
+        while let Some((id, at_seq)) = queue.pop() {
+            if !seen.insert(id.clone()) || exclude == Some(id.as_str()) {
+                continue;
+            }
+            let mut m = conn.prepare(
+                "SELECT at, actor, event_type, record_id, payload FROM merged_events WHERE merge_id = ?1 ORDER BY n",
+            )?;
+            let got: Vec<(i64, String, String, Option<String>, String)> = m
+                .query_map([&id], |r| {
+                    Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+                })?
+                .collect::<Result<_, _>>()?;
+            for (at, actor, ty, rid, payload) in got {
+                if ty == "merge.recorded" {
+                    if let Some(r) = &rid {
+                        queue.push((r.clone(), at_seq));
+                    }
+                }
+                carried.push((at_seq, at, actor, ty, rid, payload));
+            }
+        }
+        rows.extend(carried);
+        rows.sort_by_key(|r| (r.0, r.1));
+    }
     // Who started each assistant session (read from the whole record: a session may have begun
     // before `skip`).
     let mut starters: HashMap<String, Contributor> = HashMap::new();
@@ -1054,11 +1127,32 @@ pub fn owner(conn: &Connection) -> rusqlite::Result<Option<Id<kinds::Person>>> {
 
 /// The owner's events are their person's: one contributor for "the owner" and "the owner's
 /// person", so a report never lists the same student twice.
-fn normalise(c: Contributor, owner: Option<Id<kinds::Person>>) -> Contributor {
+/// A person who continues a member whose key was lost (confirmed in person, ADR-0060) is that
+/// member: their work is counted under the member's name.
+fn normalise(
+    c: Contributor,
+    owner: Option<Id<kinds::Person>>,
+    cont: &HashMap<String, String>,
+) -> Contributor {
     match (c, owner) {
         (Contributor::Owner, Some(p)) => Contributor::Person { person_id: p },
+        (Contributor::Person { person_id }, _) => {
+            match cont.get(&person_id.to_string()).and_then(|x| x.parse().ok()) {
+                Some(p) => Contributor::Person { person_id: p },
+                None => Contributor::Person { person_id },
+            }
+        }
         (c, _) => c,
     }
+}
+
+/// True for a passage change that only carried words from one copy into another (ADR-0060):
+/// not the combiner's writing.
+fn carried_over(payload: &Value) -> bool {
+    payload["origins"].as_array().is_some_and(|os| {
+        os.iter()
+            .any(|o| o["type"] == "combined" && o["side"] != "edited")
+    })
 }
 
 /// A contributor's name as the record gives it.
@@ -1074,6 +1168,20 @@ pub fn name_of(conn: &Connection, c: &Contributor) -> (String, Option<String>) {
                 .optional()
                 .ok()
                 .flatten();
+            if let Some((_, member)) = crate::group::unconfirmed_claim(conn, &person_id.to_string()) {
+                let k = row.as_ref().map(|r| fingerprint(&r.1));
+                let n = row
+                    .as_ref()
+                    .map(|r| r.0.clone())
+                    .filter(|n| !n.is_empty())
+                    .unwrap_or_else(|| "A person".into());
+                let member = if member.is_empty() {
+                    "a member".to_string()
+                } else {
+                    member
+                };
+                return (format!("{n} (new key, not yet confirmed as {member})"), k);
+            }
             match row {
                 Some((n, k)) if !n.is_empty() => (n, Some(fingerprint(&k))),
                 Some((_, k)) => (
@@ -1091,12 +1199,23 @@ pub fn name_of(conn: &Connection, c: &Contributor) -> (String, Option<String>) {
 /// Contributions per person in the events after the first `skip`, people in order of their first
 /// event, Folio last.
 pub fn contributions(conn: &Connection, skip: u64) -> rusqlite::Result<Vec<PersonContribution>> {
+    contributions_excluding(conn, skip, None)
+}
+
+/// As [`contributions`], leaving out the events of the copy combined by `exclude` (the
+/// receiver's own work, when a received file combined it).
+pub fn contributions_excluding(
+    conn: &Connection,
+    skip: u64,
+    exclude: Option<&str>,
+) -> rusqlite::Result<Vec<PersonContribution>> {
     let owner = owner(conn)?;
+    let cont = crate::group::continues(conn);
     let mut order: Vec<Contributor> = Vec::new();
     let mut by: HashMap<Contributor, PersonContribution> = HashMap::new();
     let mut areas: HashMap<Contributor, BTreeMap<ContributionArea, u32>> = HashMap::new();
-    for e in attributed(conn, skip)? {
-        let c = normalise(e.contributor.clone(), owner);
+    for e in attributed_excluding(conn, skip, exclude)? {
+        let c = normalise(e.contributor.clone(), owner, &cont);
         let entry = by.entry(c.clone()).or_insert_with(|| {
             order.push(c.clone());
             let (name, fingerprint) = name_of(conn, &c);
@@ -1116,7 +1235,8 @@ pub fn contributions(conn: &Connection, skip: u64) -> rusqlite::Result<Vec<Perso
         entry.events += 1;
         entry.first_at = Some(entry.first_at.map_or(e.at, |f| f.min(e.at)));
         entry.last_at = Some(entry.last_at.map_or(e.at, |l| l.max(e.at)));
-        if e.event_type.starts_with("segment.") {
+        let carried = e.event_type.starts_with("segment.") && carried_over(&e.payload);
+        if e.event_type.starts_with("segment.") && !carried {
             if let Some(seg) = &e.record_id {
                 if !entry.passages.contains(seg) {
                     entry.passages.push(seg.clone());
@@ -1129,11 +1249,12 @@ pub fn contributions(conn: &Connection, skip: u64) -> rusqlite::Result<Vec<Perso
         if e.event_type == "code.run.recorded" || e.event_type == "proof.check.recorded" {
             entry.code_runs += 1;
         }
-        *areas
-            .entry(c)
-            .or_default()
-            .entry(area_of(&e.event_type))
-            .or_default() += 1;
+        let area = if carried || e.event_type.starts_with("merge.") {
+            ContributionArea::Group
+        } else {
+            area_of(&e.event_type)
+        };
+        *areas.entry(c).or_default().entry(area).or_default() += 1;
     }
     order.sort_by_key(|c| matches!(c, Contributor::Folio));
     Ok(order
@@ -1155,9 +1276,10 @@ pub fn contributions(conn: &Connection, skip: u64) -> rusqlite::Result<Vec<Perso
 /// change at a revision (`seg_…@revision`). For the contribution timeline.
 pub fn record_people(conn: &Connection) -> rusqlite::Result<HashMap<String, Contributor>> {
     let owner = owner(conn)?;
+    let cont = crate::group::continues(conn);
     let mut out = HashMap::new();
     for e in attributed(conn, 0)? {
-        let c = normalise(e.contributor, owner);
+        let c = normalise(e.contributor, owner, &cont);
         if let Some(r) = e.record_id {
             if e.event_type.starts_with("segment.") {
                 if let Some(rev) = e.payload["revision"].as_u64() {
@@ -1186,6 +1308,7 @@ pub fn segment_people(conn: &Connection, segment: &str) -> rusqlite::Result<Hash
         return Ok(out);
     }
     let owner = owner(conn)?;
+    let cont = crate::group::continues(conn);
     let mut st = conn.prepare(
         "SELECT actor, payload FROM audit WHERE record_id = ?1 AND event_type LIKE 'segment.%' ORDER BY seq",
     )?;
@@ -1195,8 +1318,29 @@ pub fn segment_people(conn: &Connection, segment: &str) -> rusqlite::Result<Hash
     for (actor, payload) in rows {
         let payload: Value = serde_json::from_str(&payload).unwrap_or(Value::Null);
         if let Some(rev) = payload["revision"].as_u64() {
-            let c = normalise(direct(&actor, &payload), owner);
-            out.entry(rev).or_insert_with(|| name_of(conn, &c).0);
+            let c = normalise(direct(&actor, &payload), owner, &cont);
+            // Words carried from another copy when two were combined: who wrote them there,
+            // and who combined them.
+            let from = payload["origins"].as_array().and_then(|os| {
+                os.iter().find_map(|o| {
+                    (o["type"] == "combined" && o["side"] == "theirs")
+                        .then(|| o["from_person"].as_str().and_then(|p| p.parse().ok()))
+                        .flatten()
+                })
+            });
+            let name = match from {
+                Some(p) => format!(
+                    "{} (combined by {})",
+                    name_of(
+                        conn,
+                        &normalise(Contributor::Person { person_id: p }, owner, &cont)
+                    )
+                    .0,
+                    name_of(conn, &c).0
+                ),
+                None => name_of(conn, &c).0,
+            };
+            out.entry(rev).or_insert(name);
         }
     }
     Ok(out)
@@ -1327,6 +1471,7 @@ pub fn passages_since(
     before: Option<&Connection>,
 ) -> rusqlite::Result<Vec<PassageChange>> {
     let owner = owner(conn)?;
+    let cont = crate::group::continues(conn);
     let now = passage_texts(conn)?;
     let then = match before {
         Some(b) => passage_texts(b)?,
@@ -1341,7 +1486,7 @@ pub fn passages_since(
         let Some(seg) = e.record_id.clone() else {
             continue;
         };
-        let c = normalise(e.contributor, owner);
+        let c = normalise(e.contributor, owner, &cont);
         let (name, _) = name_of(conn, &c);
         let doc = e.payload["document_id"].as_str().unwrap_or("").to_string();
         let entry = by.entry(seg.clone()).or_insert_with(|| {
@@ -1399,10 +1544,14 @@ pub fn inspect(
     file_name: String,
 ) -> Result<HandoffInspection, String> {
     let (handoff, key) = closing_handoff(staged, &project_id.to_string())?;
+    // Combinations of two copies in the record must check (ADR-0060).
+    crate::merge::verify(staged, &project_id.to_string())?;
     let members_now = members(staged, None).map_err(|e| e.summary)?;
+    let mut key_changes = Vec::new();
     // Every member's key in the table must be the one the record gives.
     for m in &members_now {
-        let in_record = member_key_in_record(staged, &m.person_id.to_string()).map_err(|e| e.to_string())?;
+        let history = crate::group::key_history(staged, &m.person_id.to_string())?;
+        let in_record = history.last().map(|k| k.key.clone());
         if in_record.as_deref() != Some(m.public_key.as_str()) {
             return Err(format!(
                 "The key listed for {} does not match the project's record. Nothing was changed.",
@@ -1414,7 +1563,15 @@ pub fn inspect(
             ));
         }
         if let Some(seen) = known_key(app, &m.person_id.to_string()).map_err(|e| e.summary)? {
-            if seen != m.public_key {
+            // A key this computer knew, followed by changes each signed by the key before it.
+            let known_earlier = history.iter().any(|k| k.key == seen);
+            if seen != m.public_key && known_earlier {
+                key_changes.extend(
+                    crate::group::key_changes(staged, Some(&m.person_id.to_string()))
+                        .into_iter()
+                        .filter(|c| c.kind == csm::KeyChangeKind::Rotated),
+                );
+            } else if seen != m.public_key {
                 return Err(format!(
                     "{} is signed in this file with a different key from the one this computer knows for them. It may not come from them. Nothing was changed.",
                     if m.display_name.is_empty() { "A member" } else { &m.display_name }
@@ -1446,6 +1603,9 @@ pub fn inspect(
                     == Some(head_new.as_str())
             {
                 (Continuity::AlreadyHave, n_new)
+            } else if let Some((_, base)) = crate::merge::merge_including(staged, *n, h) {
+                // Your copy, whole, was combined into this one: it continues it.
+                (Continuity::Continues, base)
             } else {
                 // Where the two copies parted: the last event they share.
                 (
@@ -1455,10 +1615,48 @@ pub fn inspect(
             }
         }
     };
+    let through_merge = local
+        .position
+        .as_ref()
+        .and_then(|(n, h)| crate::merge::merge_including(staged, *n, h))
+        .map(|(id, _)| id);
+    // A member recorded as gone (in the file or in this copy) passes nothing on after that.
+    let from = handoff.from_person.to_string();
+    let departed =
+        crate::group::departure_words(staged, &crate::group::effective(staged, &from)).or_else(|| {
+            local
+                .conn
+                .and_then(|c| crate::group::departure_words(c, &crate::group::effective(c, &from)))
+        });
+    // Lost keys replaced: shown with whether someone confirmed them in person.
+    key_changes.extend(
+        crate::group::key_changes(staged, None)
+            .into_iter()
+            .filter(|c| c.kind == csm::KeyChangeKind::Replaced),
+    );
+    key_changes.sort_by_key(|k| k.at);
+    let mut merge_refusal = None;
+    if continuity == Continuity::Concurrent {
+        let theirs_after = crate::audit::rows_after(staged, since).map_err(|e| e.to_string())?;
+        merge_refusal = if local.conn.is_none() {
+            Some("Your copy is not on this computer any more, so there is nothing to combine it with. Open it as a separate copy.".to_string())
+        } else {
+            crate::merge::refusal(&theirs_after, or_unnamed(&handoff.from_name))
+        };
+    }
+    if let Some(words) = &departed {
+        merge_refusal = Some(format!(
+            "{words} Folio does not take in work passed on after that. You can open it as a separate copy to look at it."
+        ));
+    }
     let explanation = match continuity {
         Continuity::New => format!(
             "You have not had this project before. {} passed it on; you will join as a member.",
             or_unnamed(&handoff.from_name)
+        ),
+        Continuity::Continues if through_merge.is_some() => format!(
+            "This file combined your copy with another one: every event of yours is kept in it unchanged, and the {} events from where the copies parted are new to you.",
+            n_new - since
         ),
         Continuity::Continues => format!(
             "This continues your copy exactly: the first {since} events are the ones you had, and {} are new.",
@@ -1467,16 +1665,28 @@ pub fn inspect(
         Continuity::AlreadyHave => {
             "You already have everything in this file (it is your own copy or an older one). Nothing needs to change.".into()
         }
-        Continuity::Concurrent => format!(
-            "Your copy and this file were both changed after they parted (they share the first {since} events). Folio cannot combine two copies yet — merging and real-time work come later — so continuing from it would lose work. You can open it as a separate copy beside yours, compare them, and carry changes across by hand."
+        Continuity::Concurrent => match &merge_refusal {
+            None => format!(
+                "Your copy and this file were both changed after they parted (they share the first {since} events), so taking it as it is would lose work. You can combine them: Folio takes what changed on one side only, shows you each passage and item changed on both sides to choose, and keeps both records whole. Or open it as a separate copy beside yours."
+            ),
+            Some(why) => format!(
+                "Your copy and this file were both changed after they parted (they share the first {since} events), so taking it as it is would lose work. {why}"
+            ),
+        },
+    };
+    let explanation = match (&departed, continuity) {
+        (Some(words), Continuity::New | Continuity::Continues) => format!(
+            "{words} Folio does not take in work passed on after that. You can open it as a separate copy to look at it."
         ),
+        _ => explanation,
     };
     let held_by = handoffs(staged)
         .map_err(|e| e.summary)?
         .into_iter()
         .filter(|h| h.events_before >= since)
         .collect();
-    let by_person = contributions(staged, since).map_err(|e| e.to_string())?;
+    let by_person =
+        contributions_excluding(staged, since, through_merge.as_deref()).map_err(|e| e.to_string())?;
     let passages = passages_since(staged, since, local.conn).map_err(|e| e.to_string())?;
     Ok(HandoffInspection {
         token,
@@ -1487,7 +1697,10 @@ pub fn inspect(
         handoff,
         first_contact,
         signature_verified: true,
-        can_continue: matches!(continuity, Continuity::New | Continuity::Continues),
+        can_continue: matches!(continuity, Continuity::New | Continuity::Continues) && departed.is_none(),
+        can_merge: continuity == Continuity::Concurrent && merge_refusal.is_none(),
+        merge_refusal,
+        key_changes,
         continuity,
         explanation,
         events_new: n_new.saturating_sub(since),
@@ -1645,8 +1858,92 @@ pub fn report_blocks(conn: &Connection, ai_only: bool) -> rusqlite::Result<Vec<c
                     .collect(),
             )
         });
+        b.extend(group_blocks(conn));
     }
     Ok(b)
+}
+
+/// Key changes, members who left and combined copies, for the provenance report (ADR-0060).
+fn group_blocks(conn: &Connection) -> Vec<crate::provreport::Block> {
+    use crate::provreport::{when, Block};
+    let mut b = Vec::new();
+    let changes = crate::group::key_changes(conn, None);
+    if !changes.is_empty() {
+        b.push(Block::H(3, "Key changes".into()));
+        b.push(Block::Bullets(
+            changes
+                .iter()
+                .map(|k| match k.kind {
+                    csm::KeyChangeKind::Rotated => format!(
+                        "{} — {} made a new key ({} → {}), signed with the old key",
+                        when(k.at),
+                        k.name,
+                        k.old_fingerprint,
+                        k.new_fingerprint
+                    ),
+                    csm::KeyChangeKind::Replaced => format!(
+                        "{} — {}'s key was replaced without the old one (new key {}); {}",
+                        when(k.at),
+                        k.name,
+                        k.new_fingerprint,
+                        match (&k.confirmed_by, k.confirmed_at) {
+                            (Some(by), Some(at)) => format!("confirmed in person by {by} on {}", when(at)),
+                            _ => "not confirmed by another member: the work recorded with the new key is shown apart".into(),
+                        }
+                    ),
+                })
+                .collect(),
+        ));
+    }
+    let gone: Vec<String> = members(conn, None)
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|m| crate::group::departure_words(conn, &m.person_id.to_string()))
+        .collect();
+    if !gone.is_empty() {
+        b.push(Block::H(3, "Members who left".into()));
+        b.push(Block::P(
+            "Their recorded work stays under their name; hand-offs they make afterwards are refused.".into(),
+        ));
+        b.push(Block::Bullets(gone));
+    }
+    let merges: Vec<(i64, String, String, i64, i64, String)> = conn
+        .prepare(
+            "SELECT m.at, COALESCE(a.display_name, ''), COALESCE(f.display_name, ''), m.ours_events - m.base_events,
+                    m.theirs_events - m.base_events, m.decisions
+             FROM merges m LEFT JOIN members a ON a.person_id = m.by_person LEFT JOIN members f ON f.person_id = m.from_person
+             ORDER BY m.at",
+        )
+        .and_then(|mut st| {
+            st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))?
+                .collect()
+        })
+        .unwrap_or_default();
+    if !merges.is_empty() {
+        b.push(Block::H(3, "Combined copies".into()));
+        b.push(Block::P(
+            "Two copies changed at the same time were combined: both records are kept whole, and the student chose each passage changed in both.".into(),
+        ));
+        b.push(Block::Bullets(
+            merges
+                .into_iter()
+                .map(|(at, by, from, o, t, d)| {
+                    let n = serde_json::from_str::<Value>(&d)
+                        .ok()
+                        .and_then(|v| v.as_array().map(Vec::len))
+                        .unwrap_or(0);
+                    format!(
+                        "{} — {} combined {}'s copy ({t} events) with their own ({o} events); {n} decision{} on passages or items changed in both (signed)",
+                        when(at),
+                        or_unnamed(&by),
+                        or_unnamed(&from),
+                        if n == 1 { "" } else { "s" }
+                    )
+                })
+                .collect(),
+        ));
+    }
+    b
 }
 
 #[cfg(test)]

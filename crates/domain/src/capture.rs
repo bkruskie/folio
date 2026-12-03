@@ -986,6 +986,10 @@ struct RecordPayload {
     /// the snapshot's text (see [`word_positions`]). Kept with the source's word positions.
     #[serde(default)]
     words: Vec<crate::ocrwords::PageWords>,
+    /// The person at this computer who captured the page (ADR-0060): Folio records the capture,
+    /// at their request, so it counts under their name rather than Folio's.
+    #[serde(default)]
+    requested_by: Option<Id<kinds::Person>>,
 }
 
 fn record(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvelope> {
@@ -1053,8 +1057,11 @@ fn record(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvel
             ],
         )
         .map_err(|e| io(ctx, e))?;
-    let body = json!({ "id": id, "asset_id": p.asset_id, "source_id": p.source_id, "url": p.url, "mode": p.mode,
+    let mut body = json!({ "id": id, "asset_id": p.asset_id, "source_id": p.source_id, "url": p.url, "mode": p.mode,
         "fingerprint": p.fingerprint, "pages": p.pages, "captured_at": p.captured_at });
+    if let Some(person) = p.requested_by {
+        body["requested_by"] = json!(person);
+    }
     ctx.emit("capture.recorded", Some(id.to_string()), None, body.clone());
     Ok(body)
 }

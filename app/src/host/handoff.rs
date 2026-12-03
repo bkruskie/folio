@@ -22,10 +22,10 @@ use super::{encode, internal, no_project, stopped, CoreHost};
 
 /// A received package waiting for the student's decision.
 pub(crate) struct PendingHandoff {
-    token: String,
-    staging: PathBuf,
-    package: PackageInfo,
-    inspection: HandoffInspection,
+    pub(super) token: String,
+    pub(super) staging: PathBuf,
+    pub(super) package: PackageInfo,
+    pub(super) inspection: HandoffInspection,
 }
 
 fn refuse(why: &str) -> ErrorEnvelope {
@@ -59,6 +59,8 @@ impl CoreHost {
         let Some(pid) = core.open_project_id() else {
             return Ok(());
         };
+        // A new key made since this project was last open here is recorded first (ADR-0060).
+        self.record_key_change(core)?;
         let me = people::local_person(core.app_db().conn())?.ok_or_else(|| internal("No person."))?;
         let cmd = CommandEnvelope::new(
             people::JOIN,
@@ -245,7 +247,7 @@ impl CoreHost {
         }
     }
 
-    fn inspect_staged(
+    pub(super) fn inspect_staged(
         &self,
         staging: &Path,
         info: &PackageInfo,
@@ -277,8 +279,26 @@ impl CoreHost {
             last_had_at: holding.as_ref().map(|h| h.at),
         };
         let name = registered.map(|p| p.name).unwrap_or_else(|| info.name.clone());
-        people::inspect(&staged, app, info.project_id, &name, &local, token, file_name)
-            .map_err(|e| refuse(&e))
+        let mut i = people::inspect(&staged, app, info.project_id, &name, &local, token, file_name)
+            .map_err(|e| refuse(&e))?;
+        // A copy passed on is read-only here: nothing is combined into it until it comes back.
+        if i.can_merge && holding.as_ref().is_some_and(|h| h.state == "passed") {
+            let other = holding
+                .as_ref()
+                .map(|h| h.other_name.clone())
+                .filter(|n| !n.is_empty());
+            let why = format!(
+                "You passed this project to {}, so your copy is read-only until it comes back; combine the copies once you hold it again, or open this file as a separate copy.",
+                other.as_deref().unwrap_or("a group member")
+            );
+            i.explanation = format!(
+                "Your copy and this file were both changed after they parted (they share the first {} events), so taking it as it is would lose work. {why}",
+                i.since_event
+            );
+            i.can_merge = false;
+            i.merge_refusal = Some(why);
+        }
+        Ok(i)
     }
 
     /// Forget a hand-off file waiting for a decision (its unpacked copy is removed).

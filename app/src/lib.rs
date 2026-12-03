@@ -786,6 +786,67 @@ fn handoff_decide(app: tauri::AppHandle, token: String, separate: bool) {
     });
 }
 
+fn blocking_failed() -> ErrorEnvelope {
+    ErrorEnvelope::new(
+        csm::ErrorCode::InternalInvariant,
+        "Folio could not finish that. Nothing was changed.",
+        "group",
+    )
+}
+
+/// Make a new key for this computer's person (ADR-0060): the old one is kept to sign the change.
+#[tauri::command]
+async fn person_new_key(app: tauri::AppHandle) -> Result<Value, ErrorEnvelope> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let (me, events) = app.state::<CoreHost>().new_key()?;
+        emit_all(&app, events);
+        serde_json::to_value(me).map_err(|_| blocking_failed())
+    })
+    .await
+    .map_err(|_| blocking_failed())?
+}
+
+/// Record that this computer's person continues a member whose key was lost (signed with this
+/// computer's key; shown as not confirmed until another member confirms it in person).
+#[tauri::command]
+async fn member_replace_key(app: tauri::AppHandle, person_id: String) -> Result<Value, ErrorEnvelope> {
+    let member: csm::Id<csm::kinds::Person> = person_id
+        .parse()
+        .map_err(|_| ErrorEnvelope::new(csm::ErrorCode::ValidationPayload, "Which member?", "group"))?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let (r, events) = app.state::<CoreHost>().replace_lost_key(member)?;
+        emit_all(&app, events);
+        Ok(r)
+    })
+    .await
+    .map_err(|_| blocking_failed())?
+}
+
+/// What combining the inspected hand-off file with this copy would do (nothing changes yet).
+#[tauri::command]
+async fn handoff_merge_plan(app: tauri::AppHandle, token: String) -> Result<csm::MergePlan, ErrorEnvelope> {
+    tauri::async_runtime::spawn_blocking(move || app.state::<CoreHost>().merge_plan(&token))
+        .await
+        .map_err(|_| blocking_failed())?
+}
+
+/// Combine the inspected hand-off file with this copy, with the student's decision for every
+/// passage and item changed in both.
+#[tauri::command]
+async fn handoff_merge(
+    app: tauri::AppHandle,
+    token: String,
+    decisions: Vec<csm::MergeDecision>,
+) -> Result<Value, ErrorEnvelope> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let (r, events) = app.state::<CoreHost>().merge_decide(&token, decisions)?;
+        emit_all(&app, events);
+        Ok(r)
+    })
+    .await
+    .map_err(|_| blocking_failed())?
+}
+
 /// Forget an inspected hand-off file (its unpacked copy is removed).
 #[tauri::command]
 fn handoff_cancel(app: tauri::AppHandle) {
@@ -1375,7 +1436,11 @@ pub fn run() {
             handoff_receive_dialog,
             handoff_receive_unlock,
             handoff_decide,
-            handoff_cancel
+            handoff_cancel,
+            person_new_key,
+            member_replace_key,
+            handoff_merge_plan,
+            handoff_merge
         ])
         .on_window_event(|window, event| {
             // Files dropped on the window go to the core from here; the window only learns that

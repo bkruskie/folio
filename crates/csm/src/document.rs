@@ -157,6 +157,26 @@ pub enum ChangeOrigin {
         #[ts(type = "number", optional)]
         draft_at: Option<TimestampMs>,
     },
+    /// Taken in when two copies of a group project were combined (ADR-0060; recorded by the core,
+    /// never the window): from the other copy (`theirs`), kept from this one (`ours`) or written
+    /// by the student while choosing (`edited`). `from_person` names who last changed it there.
+    Combined {
+        merge_id: String,
+        side: CombinedSide,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        from_person: Option<String>,
+    },
+}
+
+/// Which copy a combined passage came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum CombinedSide {
+    Ours,
+    Theirs,
+    Edited,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]

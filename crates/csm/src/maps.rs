@@ -207,6 +207,8 @@ pub enum WritingOrigin {
     /// A thesaurus synonym the student chose (Folio's dictionary, not AI).
     Thesaurus,
     Restored,
+    /// Taken in when two copies of a group project were combined (ADR-0060).
+    Combined,
     /// The window did not report where it came from (undo, drop…); never guessed.
     NotReported,
 }

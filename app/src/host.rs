@@ -33,6 +33,7 @@ mod compute;
 mod doctor;
 mod glass;
 mod handoff;
+mod merge;
 mod originality;
 mod reference;
 pub use assist::{ASSIST_STOP, MODELS_TEST};
@@ -91,6 +92,10 @@ const HOST_ONLY: &[&str] = &[
     domain::people::JOIN,
     domain::people::PASS,
     domain::people::RECEIVE,
+    domain::group::PERSON_REKEY,
+    domain::group::REKEY,
+    domain::group::REPLACE_KEY,
+    domain::merge::APPLY,
     project::IMPORT_UNPACKED,
     project::PACKAGE_WRITTEN,
     domain::compute::LAKE_SET,
@@ -274,6 +279,8 @@ impl CoreHost {
         domain::compute::grant(&mut policy);
         domain::reference::grant(&mut policy);
         domain::people::grant(&mut policy);
+        domain::group::grant(&mut policy);
+        domain::merge::grant(&mut policy);
         let mut core = Core::new(db, policy).with_data_root(&dirs.data);
         settings::register(&mut core);
         project::register(&mut core);
@@ -297,6 +304,8 @@ impl CoreHost {
         domain::compute::register(&mut core);
         domain::reference::register(&mut core);
         domain::people::register(&mut core);
+        domain::group::register(&mut core);
+        domain::merge::register(&mut core);
         // This computer's person, made on first use; every change the window asks for is theirs.
         let me = handoff::ensure_person(&mut core).map_err(|e| {
             storage::StorageError::Io(std::io::Error::other(format!(

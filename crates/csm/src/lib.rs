@@ -52,10 +52,10 @@ pub use citations::{
     ReferenceEntry, Relevance, StepStatus, TextRun,
 };
 pub use document::{
-    ChangeOrigin, CreateDocument, DocumentSettings, DocumentStatus, DocumentStyle, DocumentSummary,
-    DocumentVersionSummary, DocumentVersionView, DocumentView, DraftJournalWrite, DraftOffer,
-    InternalPasteSource, PageLayout, PageStartView, RenameDocument, RestoreDocument, SaveDocument,
-    SegmentChange, SegmentHistory, SegmentOriginReport, SegmentVersion, SetDocumentSettings,
+    ChangeOrigin, CombinedSide, CreateDocument, DocumentSettings, DocumentStatus, DocumentStyle,
+    DocumentSummary, DocumentVersionSummary, DocumentVersionView, DocumentView, DraftJournalWrite,
+    DraftOffer, InternalPasteSource, PageLayout, PageStartView, RenameDocument, RestoreDocument,
+    SaveDocument, SegmentChange, SegmentHistory, SegmentOriginReport, SegmentVersion, SetDocumentSettings,
 };
 pub use envelope::{
     Actor, CommandEnvelope, EventDelivery, EventEnvelope, Revision, Target, CONTRACT_VERSION,
@@ -83,9 +83,10 @@ pub use originality::{
 };
 pub use package::{BackupEntry, BackupSettings, NetworkStatus, PackageInfo, SetBackupSettings, SetNetwork};
 pub use people::{
-    AreaCount, Continuity, ContributionArea, Contributor, HandoffInspection, HandoffPassed, HandoffReceipt,
-    HandoffView, HoldingState, LocalPerson, MemberRole, MemberView, PassageChange, PassageStep,
-    PersonContribution, RenamePerson,
+    AreaCount, Continuity, ContributionArea, Contributor, DepartureView, HandoffInspection, HandoffPassed,
+    HandoffReceipt, HandoffView, HoldingState, KeyChangeKind, KeyChangeView, LocalPerson, MemberRole,
+    MemberView, MergeChoice, MergeDecision, MergeDocument, MergeItemConflict, MergeItemCount, MergeOutcome,
+    MergePassage, MergePlan, PassageChange, PassageStep, PersonContribution, RenamePerson,
 };
 pub use project::{
     ActivityEntry, CreateProject, DeleteProject, DeletedProjectBackup, ProjectActivity, ProjectStatus,

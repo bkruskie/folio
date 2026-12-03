@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-person-new-key"
+description = "Enables the person_new_key command without any pre-configured scope."
+commands.allow = ["person_new_key"]
+
+[[permission]]
+identifier = "deny-person-new-key"
+description = "Denies the person_new_key command without any pre-configured scope."
+commands.deny = ["person_new_key"]
