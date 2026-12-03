@@ -285,6 +285,152 @@ impl Lexicon {
         cands.into_iter().find(|c| c.len() >= 2 && is_verb(c))
     }
 
+    /// The plural of a singular noun, if the lexicon lists one ("study" → "studies",
+    /// "analysis" → "analyses", "child" → "children").
+    pub fn plural_of(&self, sg: &str) -> Option<String> {
+        const IRREGULAR_PLURALS: &[(&str, &str)] = &[
+            ("child", "children"),
+            ("person", "people"),
+            ("man", "men"),
+            ("woman", "women"),
+            ("foot", "feet"),
+            ("tooth", "teeth"),
+            ("mouse", "mice"),
+            ("criterion", "criteria"),
+            ("phenomenon", "phenomena"),
+            ("analysis", "analyses"),
+            ("hypothesis", "hypotheses"),
+            ("thesis", "theses"),
+            ("basis", "bases"),
+            ("crisis", "crises"),
+            ("axis", "axes"),
+            ("diagnosis", "diagnoses"),
+            ("appendix", "appendices"),
+            ("index", "indices"),
+            ("matrix", "matrices"),
+            ("vertex", "vertices"),
+            ("stimulus", "stimuli"),
+            ("nucleus", "nuclei"),
+            ("radius", "radii"),
+            ("curriculum", "curricula"),
+            ("medium", "media"),
+            ("datum", "data"),
+            ("life", "lives"),
+            ("wife", "wives"),
+            ("knife", "knives"),
+            ("half", "halves"),
+            ("leaf", "leaves"),
+            ("shelf", "shelves"),
+            ("self", "selves"),
+            ("thief", "thieves"),
+        ];
+        if let Some((_, p)) = IRREGULAR_PLURALS.iter().find(|(s, _)| *s == sg) {
+            return Some((*p).to_string());
+        }
+        let c: Vec<char> = sg.chars().collect();
+        let n = c.len();
+        let mut cands = Vec::new();
+        if n >= 2 && c[n - 1] == 'y' && !"aeiou".contains(c[n - 2]) {
+            cands.push(format!("{}ies", &sg[..sg.len() - 1]));
+        }
+        if sg.ends_with(['s', 'x', 'z', 'o']) || sg.ends_with("ch") || sg.ends_with("sh") {
+            cands.push(format!("{sg}es"));
+        }
+        cands.push(format!("{sg}s"));
+        cands
+            .into_iter()
+            .find(|p| self.exact(p).is_some_and(|e| e.has(tag::PLURAL)))
+    }
+
+    /// The singular of a plural noun, if the lexicon lists it as a noun.
+    pub fn singular_of(&self, pl: &str) -> Option<String> {
+        let mut cands: Vec<String> = Vec::new();
+        if let Some(st) = pl.strip_suffix("ies") {
+            cands.push(format!("{st}y"));
+        }
+        if let Some(st) = pl.strip_suffix("es") {
+            cands.push(st.to_string());
+        }
+        if let Some(st) = pl.strip_suffix('s') {
+            if !st.ends_with('s') || pl.ends_with("ses") {
+                cands.push(st.to_string());
+            }
+        }
+        cands.into_iter().find(|c| {
+            c.len() >= 2
+                && self.exact(c).is_some_and(|e| e.has(tag::NOUN))
+                && self.plural_of(c).as_deref() == Some(pl)
+        })
+    }
+
+    /// Whether a singular noun is countable, from the word list: a noun counts as countable when
+    /// its plural is listed and is used at least about a twelfth as often as the singular (the
+    /// frequency score is Zipf × 10, so 11 points is a factor of about 12). "Study"/"studies"
+    /// (47/44) is countable; "information" (no plural) and "research"/"researches" (49/25) are
+    /// not. Folio's list of uncountable nouns (`grammar::MASS`) wins over this. ADR-0050 §11.
+    pub fn countable(&self, sg: &str) -> bool {
+        let Some(e) = self.exact(sg) else { return false };
+        if !e.has(tag::NOUN) {
+            return false;
+        }
+        let Some(p) = self.plural_of(sg) else { return false };
+        let pf = self.exact(&p).map_or(0, |e| e.freq);
+        e.freq > 0 && pf > 0 && i32::from(pf) + 11 >= i32::from(e.freq)
+    }
+
+    /// The -ing form of a base verb, if the lexicon lists it ("organize" → "organizing").
+    pub fn ing_of(&self, base: &str) -> Option<String> {
+        let c: Vec<char> = base.chars().collect();
+        let n = c.len();
+        let mut cands = vec![format!("{base}ing")];
+        if let Some(stem) = base.strip_suffix('e') {
+            if !stem.ends_with(['e', 'y', 'o']) {
+                cands.insert(0, format!("{stem}ing"));
+            }
+        }
+        if let Some(stem) = base.strip_suffix("ie") {
+            cands.insert(0, format!("{stem}ying"));
+        }
+        if n >= 3
+            && !"aeiouwxy".contains(c[n - 1])
+            && "aeiou".contains(c[n - 2])
+            && !"aeiou".contains(c[n - 3])
+        {
+            cands.push(format!("{base}{}ing", c[n - 1]));
+        }
+        cands
+            .into_iter()
+            .find(|g| self.exact(g).is_some_and(|e| e.has(tag::ING)))
+    }
+
+    /// The past participle of a base verb ("increase" → "increased", "grow" → "grown").
+    pub fn participle_of(&self, base: &str) -> Option<String> {
+        if let Some((_, _, pp)) = IRREGULAR.iter().find(|(b, _, _)| *b == base) {
+            return pp.split('|').next().map(str::to_string);
+        }
+        let c: Vec<char> = base.chars().collect();
+        let n = c.len();
+        let mut cands = Vec::new();
+        if base.ends_with('e') {
+            cands.push(format!("{base}d"));
+        } else if n >= 2 && c[n - 1] == 'y' && !"aeiou".contains(c[n - 2]) {
+            cands.push(format!("{}ied", &base[..base.len() - 1]));
+        } else {
+            cands.push(format!("{base}ed"));
+            if n >= 3
+                && !"aeiouwxy".contains(c[n - 1])
+                && "aeiou".contains(c[n - 2])
+                && !"aeiou".contains(c[n - 3])
+            {
+                cands.push(format!("{base}{}ed", c[n - 1]));
+            }
+        }
+        cands.into_iter().find(|g| {
+            self.exact(g)
+                .is_some_and(|e| e.has(tag::PART) || e.has(tag::PAST))
+        })
+    }
+
     /// The third-person singular of a base verb.
     pub fn third_person(&self, base: &str) -> String {
         match base {

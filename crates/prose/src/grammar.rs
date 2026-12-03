@@ -10,6 +10,9 @@ use crate::rules::{match_case, Ctx};
 use crate::tagger::{self, Tag, Tagged};
 use crate::text::{Text, Tk};
 
+mod confusion;
+pub(crate) mod learner;
+
 /// A sentence as a list of solid tokens (words, numbers, punctuation) with tags.
 struct S<'a> {
     t: &'a Text,
@@ -107,6 +110,9 @@ pub fn run(cx: &mut Ctx<'_>) {
         double_negative(cx, &s);
         confusables(cx, &s);
         prepositions(cx, &s);
+        learner::run(cx, &s);
+        confusion::run(cx, &s);
+        confusion::missing_article(cx, &s);
         if cx.body_text() {
             comma_splice(cx, &s);
             fused(cx, &s);
@@ -257,7 +263,23 @@ fn noun_phrase(s: &S<'_>, i: usize, with_pp: bool) -> Option<Np> {
     }
     let mut j = i;
     let mut det: Option<Num> = None;
-    if matches!(s.tag(j), Tag::Det | Tag::Poss | Tag::Num) || s.is(j, &["the"]) {
+    // "all the points", "both these groups", "half the members": a predeterminer.
+    if s.is(j, &["all", "both", "half"])
+        && s.is(
+            j + 1,
+            &[
+                "the", "these", "those", "my", "our", "their", "his", "her", "its", "your",
+            ],
+        )
+    {
+        j += 1;
+    }
+    // "a few diseases": plural.
+    if s.is(j, &["a"]) && s.is(j + 1, &["few"]) {
+        j += 1;
+        det = Some(Num::Pl);
+        j += 1;
+    } else if matches!(s.tag(j), Tag::Det | Tag::Poss | Tag::Num) || s.is(j, &["the"]) {
         if s.is(j, SG_DETS) {
             det = Some(Num::Sg);
         } else if s.is(j, PL_DETS) {
@@ -265,7 +287,8 @@ fn noun_phrase(s: &S<'_>, i: usize, with_pp: bool) -> Option<Np> {
         } else if !s.is(
             j,
             &[
-                "the", "my", "your", "his", "her", "its", "our", "their", "no", "any", "some",
+                "the", "my", "your", "his", "her", "its", "our", "their", "no", "any", "some", "all", "most",
+                "such", "certain", "other",
             ],
         ) && s.tag(j) != Tag::Num
         {
@@ -424,7 +447,12 @@ fn verb_number(s: &S<'_>, v: usize) -> Option<(Num, String)> {
 fn clause_starts(s: &S<'_>) -> Vec<usize> {
     let mut v = vec![first_word(s)];
     for i in 0..s.len() {
-        if s.is(i, &["that"]) && !that_opens_clause(s, i) {
+        if s.is(i, &["that"]) {
+            // "shows that feedback help…": "that" before an uncountable noun opens a clause even
+            // where the tagger read it as a determiner.
+            if that_opens_clause(s, i) {
+                v.push(i + 1);
+            }
             continue;
         }
         if (s.tag(i) == Tag::Sub
@@ -432,7 +460,7 @@ fn clause_starts(s: &S<'_>) -> Vec<usize> {
                 i,
                 &[
                     "because", "although", "though", "while", "whereas", "since", "if", "when", "that",
-                    "once", "unless",
+                    "once", "unless", "after", "before", "until", "where", "whether", "how", "why",
                 ],
             ))
             || s.tag(i) == Tag::Punct(';')
@@ -526,6 +554,12 @@ fn subject_starts(s: &S<'_>) -> Vec<usize> {
         // section and the guidance supplement…").
         let after_break = matches!(prev, Tag::Punct(',' | ';'))
             || s.is(i - 1, &["but", "yet", "so"])
+            || (i >= 2 && s.is(i - 1, &["and", "or"]) && s.tag(i - 2) == Tag::Punct(','))
+            || (s.is(i - 1, &["which", "whom"]) && i >= 2 && s.tag(i - 2) == Tag::Prep)
+            || (s.is(i - 1, COMPLEMENT)
+                && s.tag(i) == Tag::Plural
+                && s.surface(i).chars().next().is_some_and(char::is_lowercase)
+                && finite_at(s, i + 1))
             || (prev == Tag::Adv && i - 1 == first_word(s))
             || (s.is(i - 1, COMPLEMENT)
                 && s.is(
@@ -547,6 +581,56 @@ fn subject_starts(s: &S<'_>) -> Vec<usize> {
     }
     v
 }
+
+/// Words after which "that" can open a subjunctive ("recommend that each student submit…").
+const MANDATIVE: &[&str] = &[
+    "recommend",
+    "recommends",
+    "recommended",
+    "suggest",
+    "suggests",
+    "suggested",
+    "require",
+    "requires",
+    "required",
+    "insist",
+    "insists",
+    "insisted",
+    "demand",
+    "demands",
+    "demanded",
+    "ask",
+    "asks",
+    "asked",
+    "propose",
+    "proposes",
+    "proposed",
+    "request",
+    "requests",
+    "requested",
+    "urge",
+    "urged",
+    "essential",
+    "important",
+    "necessary",
+    "vital",
+    "crucial",
+    "imperative",
+    "mandatory",
+    "advisable",
+    "advise",
+    "advised",
+    "order",
+    "ordered",
+    "stipulate",
+    "stipulates",
+    "requirement",
+    "recommendation",
+    "proposal",
+    "mandate",
+    "mandates",
+    "critical",
+];
 
 fn agreement(cx: &mut Ctx<'_>, s: &S<'_>) {
     for c in subject_starts(s) {
@@ -618,8 +702,14 @@ fn agreement(cx: &mut Ctx<'_>, s: &S<'_>) {
         {
             continue;
         }
-        // A plural verb after a singular subject in a subjunctive or after "that" is left alone.
-        if s.is(c.saturating_sub(1), &["that"]) && vn == Num::Pl && s.tag(v) == Tag::Verb {
+        // A plural verb after a singular subject in a subjunctive after "that" is left alone
+        // ("recommend that each student submit…"); after other verbs ("shows that feedback
+        // help…") it is an agreement slip.
+        if s.is(c.saturating_sub(1), &["that"])
+            && vn == Num::Pl
+            && s.tag(v) == Tag::Verb
+            && (c < 2 || s.is(c - 2, MANDATIVE) || !s.word(c - 2))
+        {
             continue;
         }
         // "were" after "if" can be a subjunctive ("If the null hypothesis were true").
@@ -2909,7 +2999,7 @@ fn prepositions(cx: &mut Ctx<'_>, s: &S<'_>) {
             }
             // "focus in on", "interest in" as money ("interest on a loan"), "compared to than"…
             if (s.is(i + 1, &["in"]) && s.is(i + 2, &["on"]))
-                || (w.starts_with("interest") && s.is(i + 1, &["on"]))
+                || (matches!(w, "interest" | "interests") && s.is(i + 1, &["on"]))
             {
                 continue;
             }
@@ -3144,6 +3234,22 @@ fn clause_wide(s: &S<'_>, i: usize) -> Option<usize> {
         return Some(v);
     }
     let j = s.skip_adv_only(i);
+    // "the English seized…", "the United States has…": a name after "the".
+    if s.is(j, &["the"]) && s.tag(j + 1) == Tag::Proper {
+        let mut e = j + 1;
+        while s.tag(e) == Tag::Proper {
+            e += 1;
+        }
+        let v = s.skip_adv(e);
+        return (matches!(s.tag(v), Tag::Be | Tag::Have | Tag::Modal | Tag::Do)
+            || (s.tag(v) == Tag::VerbS && s.bits(v) & L::PLURAL == 0)
+            || (s.tag(v) == Tag::Past
+                && matches!(
+                    s.tag(v + 1),
+                    Tag::Det | Tag::Poss | Tag::Num | Tag::Pron | Tag::Proper
+                )))
+        .then_some(v);
+    }
     let np = if s.is(
         j,
         &["all", "some", "many", "most", "none", "both", "several", "few"],
@@ -3160,8 +3266,22 @@ fn clause_wide(s: &S<'_>, i: usize) -> Option<usize> {
         None
     }?;
     let v = s.skip_adv(np.end);
+    let object_next = matches!(
+        s.tag(v + 1),
+        Tag::Det | Tag::Poss | Tag::Num | Tag::Pron | Tag::Subj
+    ) || s.is(v + 1, &["that"]);
     let plain = matches!(s.tag(v), Tag::Be | Tag::Have | Tag::Modal | Tag::Do)
         || (s.tag(v) == Tag::VerbS && s.bits(v) & L::PLURAL == 0)
+        // "the study means that…": a verb that is also a plural noun, after a singular subject
+        // and before an object
+        || (s.tag(v) == Tag::VerbS && np.num == Num::Sg && object_next)
+        // "readers call less often": a plural subject and a plain verb (not also a noun) with
+        // more after it
+        || (s.tag(v) == Tag::Verb
+            && np.num == Num::Pl
+            && s.bits(v) & L::VERB != 0
+            && s.bits(v) & (L::NOMINAL | L::ADJ) == 0
+            && !s.punct(v + 1))
         || (s.tag(v) == Tag::Past && matches!(s.tag(v + 1), Tag::Det | Tag::Poss | Tag::Num | Tag::Pron));
     plain.then_some(v)
 }
@@ -3267,13 +3387,36 @@ fn comma_splice(cx: &mut Ctx<'_>, s: &S<'_>) {
         // A conjunction that joins a second clause before this comma ("…, but, in fact, it…")
         // or a subordinate clause ("…, though agriculture ranged…, the Jeffersonians…").
         let joined = (v + 1..here).any(|j| {
-            (matches!(s.tag(j), Tag::Sub | Tag::Wh) && !s.is(j, &["as", "than"]))
+            // ("that" after a verb opens its object, which ends at the comma: "…assumes that the
+            // distribution is normal, the null…" is still two sentences.)
+            (matches!(s.tag(j), Tag::Sub | Tag::Wh)
+                && !s.is(j, &["as", "than"])
+                && !(s.is(j, &["that"])
+                    && j > 0
+                    && matches!(s.tag(j - 1), Tag::VerbS | Tag::Past | Tag::Verb)))
                 || (s.tag(j) == Tag::Conj
                     && (j + 1 == here
                         || s.tag(j + 1) == Tag::Punct(',')
                         || clause_wide(s, j + 1).is_some_and(|w| w < here)))
         });
+        // A comma inside brackets ("(e.g., the number…") or after a dash that opens a list;
+        // "but"/"yet" or a subordinator between the verb and the comma ("…, but by 1920, it
+        // was…", "The good part is, since…, we…").
+        let open_bracket = (start..here).filter(|&j| s.is(j, &["("])).count()
+            > (start..here).filter(|&j| s.is(j, &[")"])).count();
+        let dash = (start..here).any(|j| s.is(j, &["\u{2014}", "\u{2013}"]) && s.punct(j));
+        let sub_between = (v + 1..here).any(|j| {
+            s.is(
+                j,
+                &[
+                    "but", "yet", "since", "because", "although", "though", "unless", "whereas", "if",
+                ],
+            )
+        });
         if joined
+            || open_bracket
+            || dash
+            || sub_between
             || (p..here).any(|j| s.is(j, &["so", "such"]) || s.is(j, REPORTING))
             || s.is(here.saturating_sub(1), REPORTING)
         {
@@ -3363,13 +3506,32 @@ fn fused(cx: &mut Ctx<'_>, s: &S<'_>) {
     for p in start + 2..s.len() {
         let prev = s.tag(p - 1);
         let nominal_ing = prev == Tag::Ing && s.bits(p - 1) & L::NOMINAL != 0;
-        if !(matches!(prev, Tag::Noun | Tag::Plural | Tag::Proper | Tag::Num | Tag::Adv) || nominal_ing)
+        // A clause can also end on an adjective after "is" ("…is normal the null…") or on a
+        // participle ("…were not easily pursued opportunities…").
+        let predicative = prev == Tag::Adj && p >= 2 && matches!(s.tag(p - 2), Tag::Be | Tag::Adv);
+        let participle = matches!(prev, Tag::Past | Tag::Part)
+            && p >= 2
+            && matches!(s.tag(p - 2), Tag::Be | Tag::Adv | Tag::Have);
+        let lower_prev = s.surface(p - 1).chars().next().is_some_and(char::is_lowercase);
+        // The second sentence may open with a name ("…not proof Mather offered…") or a bare
+        // plural after an adverb or a participle ("…more quickly readers call…").
+        let name_next = s.tag(p) == Tag::Proper && lower_prev && s.word(p);
+        let plural_next = s.tag(p) == Tag::Plural
+            && matches!(prev, Tag::Adv | Tag::Past | Tag::Part)
+            && s.surface(p).chars().next().is_some_and(char::is_lowercase);
+        if !(matches!(prev, Tag::Noun | Tag::Plural | Tag::Proper | Tag::Num | Tag::Adv)
+            || nominal_ing
+            || predicative
+            || participle)
             || s.is(p - 1, &["that", "there"])
             || s.is(p, &["that", "this"])
         {
             continue;
         }
-        if !matches!(s.tag(p), Tag::Subj | Tag::Det)
+        if (start..p).any(|j| s.is(j, &["so", "such"])) {
+            continue;
+        }
+        if !(matches!(s.tag(p), Tag::Subj | Tag::Det) || name_next || plural_next)
             || s.is(
                 p,
                 &[
@@ -3403,7 +3565,22 @@ fn fused(cx: &mut Ctx<'_>, s: &S<'_>) {
         ) {
             continue;
         }
-        let Some(v) = clause_at(s, p) else { continue };
+        let Some(v) = clause_at(s, p).or_else(|| {
+            // A longer subject ("the values of a continuous random variable are…") or a bare
+            // plural or a name: only with a plainly finite verb.
+            clause_wide(s, p)
+                .filter(|&v| matches!(s.tag(v), Tag::Be | Tag::Have | Tag::Modal) || s.tag(v) == Tag::Past)
+        }) else {
+            continue;
+        };
+        if (name_next || plural_next)
+            && !matches!(
+                s.tag(v),
+                Tag::Be | Tag::Have | Tag::Modal | Tag::Past | Tag::VerbS | Tag::Verb
+            )
+        {
+            continue;
+        }
         // "the images they think appropriate": a reporting verb in a relative clause.
         if s.is(v, REPORTING) {
             continue;
@@ -3440,7 +3617,7 @@ fn fused(cx: &mut Ctx<'_>, s: &S<'_>) {
                 )
             })
             .count();
-        if words >= 28 && ands >= 3 && inner == 0 {
+        if words >= 40 && ands >= 4 && inner == 0 {
             let (a, b) = s.range(start, s.len() - 1);
             cx.push_maybe(
                 "run_on",

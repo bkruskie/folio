@@ -380,6 +380,13 @@ pub fn check(
         if raw.chars().any(|c| c.is_ascii_digit()) {
             continue;
         }
+        // Plurals of uncountable nouns ("informations") are explained by the grammar rule.
+        if crate::grammar::learner::UNCOUNTABLE_PLURALS
+            .iter()
+            .any(|(p, _)| raw.eq_ignore_ascii_case(p))
+        {
+            continue;
+        }
         let letters: Vec<char> = raw.chars().filter(|c| c.is_alphabetic()).collect();
         // Acronyms and forms like "iPhone" or "McDonald" are not checked.
         if letters.len() > 1 && letters.iter().all(|c| c.is_uppercase()) {

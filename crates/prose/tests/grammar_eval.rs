@@ -64,8 +64,21 @@ fn counted(i: &WritingIssue) -> bool {
     matches!(i.category, C::Spelling | C::Grammar | C::Punctuation)
 }
 
+/// The opt-in "English learner tips" rule (off by default for every paper).
+const LEARNER_TIPS: &str = "learner_tip";
+
+thread_local! {
+    /// Whether the run has the student's "English learner tips" turned on.
+    static TIPS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 fn run(who: Who, text: &str, id: usize) -> Vec<WritingIssue> {
+    let mut rules_on = std::collections::HashSet::new();
+    if TIPS.with(|t| t.get()) {
+        rules_on.insert(LEARNER_TIPS.to_string());
+    }
     let o = Options {
+        rules_on,
         style: DocumentStyle::Apa7,
         dialect: WritingDialect::Auto,
         engine: if who == Who::Own {
@@ -377,6 +390,67 @@ fn check_golden(name: &str, r: &SetResult, golden: &[(&str, u32)]) {
         p >= MIN_PRECISION,
         "{name}: precision {p:.3} below {MIN_PRECISION}"
     );
+}
+
+/// Golden recall for the English-learner set (`esl_*.tsv`, built by `eval/build_esl.py`), with
+/// "English learner tips" turned on. Small categories get a wider tolerance (one sentence).
+const GOLDEN_ESL_TUNE: &[(&str, u32)] = &[];
+const GOLDEN_ESL_TEST: &[(&str, u32)] = &[];
+
+fn check_esl(name: &str, by: &BTreeMap<String, Score>, golden: &[(&str, u32)]) {
+    for (cat, want) in golden {
+        let s = by.get(*cat).copied().unwrap_or_default();
+        let got = 100.0 * s.found as f64 / s.errors.max(1) as f64;
+        let tol = TOL_RECALL.max(100.0 / s.errors.max(1) as f64 + 0.5);
+        assert!(
+            got + tol >= *want as f64,
+            "{name}: {cat} recall {got:.1}% fell below the golden {want}%"
+        );
+    }
+    let a = total(by);
+    let p = (a.flags - a.wrong) as f64 / a.flags.max(1) as f64;
+    assert!(
+        p >= MIN_PRECISION,
+        "{name}: precision {p:.3} below {MIN_PRECISION}"
+    );
+}
+
+#[test]
+fn own_engine_on_english_learner_errors() {
+    TIPS.with(|t| t.set(true));
+    let tune = evaluate(
+        "English-learner set, tune (learner tips on)",
+        &errors(include_str!("data/eval/esl_tune.tsv")),
+        &clean(include_str!("data/eval/clean_tune.tsv")),
+    );
+    let test = evaluate(
+        "English-learner set, test (learner tips on)",
+        &errors(include_str!("data/eval/esl_test.tsv")),
+        &clean(include_str!("data/eval/clean_test.tsv")),
+    );
+    TIPS.with(|t| t.set(false));
+    if std::env::var("FOLIO_EVAL_SHOW").is_err() {
+        evaluate(
+            "English-learner set, test (learner tips off: the default)",
+            &errors(include_str!("data/eval/esl_test.tsv")),
+            &[],
+        );
+    }
+    check_esl("esl tune", &tune[0].1.by, GOLDEN_ESL_TUNE);
+    check_esl("esl test", &test[0].1.by, GOLDEN_ESL_TEST);
+    // With the tips on, clean text must still meet the same ceilings.
+    for (name, r) in [("esl tune clean", &tune[0].1), ("esl test clean", &test[0].1)] {
+        let sure_k = r.clean.sure as f64 * 1000.0 / r.clean.words.max(1) as f64;
+        let all_k = r.clean.flags as f64 * 1000.0 / r.clean.words.max(1) as f64;
+        assert!(
+            sure_k <= SURE_CEILING_PER_K,
+            "{name}: {sure_k:.2} sure false flags per 1,000 words"
+        );
+        assert!(
+            all_k <= CLEAN_CEILING_PER_K,
+            "{name}: {all_k:.2} false flags per 1,000 words"
+        );
+    }
 }
 
 #[test]

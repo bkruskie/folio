@@ -514,6 +514,10 @@ fn choose(word: &str, lw: &str, bits: u16, c: &Ctx) -> Tag {
         }
         return Tag::Ing;
     }
+    // "have found", "has set": after "have" a word that can be a participle is one.
+    if has(L::PART) && (prev == Tag::Have || (prev == Tag::Adv && prev2 == Tag::Have)) {
+        return Tag::Part;
+    }
     if has(L::PAST | L::PART) && !has(L::NOMINAL) {
         if after_aux(prev, prev2) {
             return Tag::Part;
