@@ -12,7 +12,7 @@
 .fo-menu-list kbd, .fo-count kbd { font: var(--fo-type-body-sm-size)/1 var(--fo-font-mono); color: var(--fo-muted); }
 .fo-menu-check { width: 1em; color: var(--fo-accent); }
 .fo-menu-sep { height: 1px; margin: 4px 2px; background: var(--fo-line); }
-.fo-formatbar .fo-size { width: 4.5em; font: inherit; padding: 3px 6px; border: 1px solid var(--fo-field-line); border-radius: var(--fo-radius-md); background: var(--fo-paper); color: var(--fo-ink); }
+.fo-formatbar .fo-size { width: 4.5em; }
 .fo-smallcaps { font-variant: small-caps; }
 .fo-swatches { position: relative; display: inline-flex; }
 .fo-swatch-pop { position: absolute; top: 100%; left: 0; z-index: 30; display: grid; grid-template-columns: repeat(6, 24px); gap: 4px; padding: 8px; background: var(--fo-panel); border: 1px solid var(--fo-line-strong); border-radius: var(--fo-radius-md); box-shadow: var(--fo-elev-popover); }

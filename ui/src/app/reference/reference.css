@@ -1,39 +1,62 @@
-/* The Reference panel, the Packs screen and the paper's synonyms panel. Colours by token only. */
-.fo-ref { display: flex; flex-direction: column; gap: 10px; color: var(--fo-ink); }
-.fo-ref-search { display: flex; gap: 6px; align-items: center; }
-.fo-ref-search input { flex: 1; min-width: 0; font: inherit; padding: 5px 8px; border: 1px solid var(--fo-field-line); border-radius: var(--fo-radius-md); background: var(--fo-paper); color: var(--fo-ink); }
-.fo-ref button { font: inherit; }
-.fo-ref-btn { display: inline-flex; align-items: center; gap: 5px; background: var(--fo-paper); color: var(--fo-ink); border: 1px solid var(--fo-field-line); border-radius: var(--fo-radius-md); padding: 3px 9px; cursor: pointer; }
-.fo-ref-btn:disabled { color: var(--fo-ink-soft); cursor: not-allowed; }
-.fo-ref-btn.fo-primary { background: var(--fo-accent); color: var(--fo-accent-ink); border-color: var(--fo-accent); }
-.fo-ref-btn:focus-visible, .fo-ref-chip:focus-visible { outline: 2px solid var(--fo-focus); outline-offset: 2px; }
-.fo-ref-section { border-top: 1px solid var(--fo-line-faint); padding-top: 8px; }
-.fo-ref-section h3 { display: flex; align-items: center; gap: 6px; margin: 0 0 6px; font-size: var(--fo-type-heading-size); }
-.fo-ref-section h4 { margin: 8px 0 4px; font-size: var(--fo-type-body-size); }
-.fo-ref-entry { margin: 0 0 10px; }
-.fo-ref-entry ol { margin: 4px 0; padding-left: 20px; }
-.fo-ref-entry li { margin: 0 0 6px; }
-.fo-ref-def { font-family: var(--fo-font-serif); }
-.fo-ref-ex { display: block; color: var(--fo-ink-soft); font-style: italic; }
-.fo-ref-row { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-top: 3px; }
-.fo-ref-rowlabel { font-size: var(--fo-type-label-size); font-weight: 600; color: var(--fo-ink-soft); margin-right: 2px; }
-.fo-ref-chip { background: var(--fo-sunken); color: var(--fo-ink); border: 1px solid var(--fo-line-faint); border-radius: var(--fo-radius-pill); padding: 0 8px; cursor: pointer; }
-.fo-ref-tag { display: inline-flex; align-items: center; gap: 3px; font-size: var(--fo-type-label-size); padding: 0 6px; border-radius: var(--fo-radius-pill); background: var(--fo-tag-bg); color: var(--fo-ink); }
-.fo-ref-tag[data-tone="warn"] { background: var(--fo-warn-bg); color: var(--fo-warn); }
-.fo-ref-tag[data-tone="info"] { background: var(--fo-info-bg); color: var(--fo-info); }
-.fo-ref-attr { font-size: var(--fo-type-body-sm-size); color: var(--fo-ink-soft); margin: 4px 0 0; }
-.fo-ref-caution { display: flex; gap: 6px; align-items: flex-start; padding: 6px 8px; margin: 4px 0; background: var(--fo-warn-bg); color: var(--fo-warn); border-radius: var(--fo-radius-md); }
-.fo-ref-notice { padding: 6px 8px; background: var(--fo-info-bg); color: var(--fo-info); border-radius: var(--fo-radius-md); margin: 0; }
-.fo-ref-problem { padding: 6px 8px; background: var(--fo-danger-bg); color: var(--fo-danger); border-radius: var(--fo-radius-md); margin: 0; }
+/* The Reference panel, the Packs screen and the paper's synonyms panel. Laid out like a printed
+   dictionary: section labels like the other panels, the headword large and serif, senses
+   numbered, related words as small chips. Buttons, tags and notices are the shared ones
+   (src/components/system.css). Colours by token only. */
+.fo-refpanel { display: flex; flex-direction: column; gap: var(--fo-space-4); color: var(--fo-ink); }
+.fo-ref-search { display: flex; flex-wrap: wrap; gap: var(--fo-space-2) var(--fo-space-3); align-items: center; }
+.fo-ref-search > .fo-label { flex-basis: 100%; padding: 0; }
+.fo-ref-search input { flex: 1; min-width: 0; min-height: 30px; }
+
+/* A section (one dictionary, pack, encyclopedia or the online list). */
+.fo-ref-section { display: flex; flex-direction: column; gap: var(--fo-space-3); border-top: 1px solid var(--fo-line); padding-top: var(--fo-space-4); }
+.fo-ref-section > h3, .fo-syn-title {
+  display: flex; align-items: center; gap: var(--fo-space-3); margin: 0;
+  font: var(--fo-type-label-weight) var(--fo-type-label-size)/var(--fo-type-label-line) var(--fo-font-ui);
+  letter-spacing: .07em; text-transform: uppercase; color: var(--fo-ink-soft);
+}
+.fo-ref-section > h3 > svg, .fo-syn-title > svg { flex: none; color: var(--fo-muted); }
+.fo-ref-section > .fo-secondary, .fo-ref-article > .fo-secondary { align-self: flex-start; }
+
+/* An entry: the headword, its class, then the senses. */
+.fo-ref-entry { margin: 0; }
+.fo-ref-entry h4, .fo-ref-list h4 {
+  display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--fo-space-2) var(--fo-space-3); margin: 0 0 var(--fo-space-2);
+  font: 600 17px/1.3 var(--fo-font-serif); color: var(--fo-ink);
+}
+.fo-ref-list h4 { font-size: var(--fo-type-heading-size); }
+.fo-ref-entry h4 > .fo-muted, .fo-ref-list h4 > .fo-muted { font: italic 400 var(--fo-type-body-sm-size)/1.3 var(--fo-font-serif); }
+.fo-ref-entry h4 > svg, .fo-ref-list h4 > svg { align-self: center; color: var(--fo-muted); }
+.fo-ref-entry > .fo-muted { margin: 0 0 var(--fo-space-2); }
+.fo-ref-entry ol { margin: var(--fo-space-2) 0; padding-left: 22px; }
+.fo-ref-entry li { margin: 0 0 var(--fo-space-4); }
+.fo-ref-entry li::marker { color: var(--fo-muted); font: 600 var(--fo-type-body-sm-size) var(--fo-font-ui); }
+.fo-ref-def { font: 14px/1.5 var(--fo-font-serif); color: var(--fo-ink); }
+.fo-ref-ex { display: block; margin-top: var(--fo-space-1); font: italic 13.5px/1.5 var(--fo-font-serif); color: var(--fo-ink-soft); }
+.fo-ref-row { margin-top: var(--fo-space-2); }
+.fo-ref-rowlabel { font-size: var(--fo-type-label-size); font-weight: 600; color: var(--fo-ink-soft); margin-right: var(--fo-space-1); }
+.fo-ref-chip {
+  min-height: 24px; padding: 0 var(--fo-space-3); background: var(--fo-paper); color: var(--fo-ink);
+  border: 1px solid var(--fo-line); border-radius: var(--fo-radius-pill); font-size: var(--fo-type-body-sm-size); cursor: pointer;
+}
+.fo-ref-chip:hover { background: var(--fo-sunken); border-color: var(--fo-field-line); }
+.fo-ref-attr { display: flex; gap: var(--fo-space-2); align-items: flex-start; font-size: var(--fo-type-body-sm-size); color: var(--fo-ink-soft); margin: 0; }
+.fo-ref-caution { display: flex; gap: var(--fo-space-2); align-items: flex-start; }
+.fo-ref-caution > svg, .fo-ref-attr > svg { flex: none; margin-top: 2px; }
 .fo-ref-list { list-style: none; margin: 0; padding: 0; }
-.fo-ref-list > li { padding: 6px 0; border-bottom: 1px solid var(--fo-line-faint); }
-.fo-ref-article p { font-family: var(--fo-font-serif); margin: 0 0 8px; }
+.fo-ref-list > li { display: flex; flex-direction: column; align-items: flex-start; gap: var(--fo-space-2); padding: var(--fo-space-3) 0; border-bottom: 1px solid var(--fo-line-faint); }
+.fo-ref-list > li:last-child { border-bottom: 0; }
+.fo-ref-list > li > p { margin: 0; }
+.fo-ref-article h4 { margin: var(--fo-space-3) 0 var(--fo-space-1); font: 600 var(--fo-type-heading-size)/1.3 var(--fo-font-serif); }
+.fo-ref-article p { font: 14px/1.6 var(--fo-font-serif); margin: 0 0 var(--fo-space-3); }
+.fo-ref-article > .fo-muted, .fo-ref-article > .fo-ref-attr { font-family: var(--fo-font-ui); }
 .fo-ref-mono { font-family: var(--fo-font-mono); font-size: var(--fo-type-body-sm-size); overflow-wrap: anywhere; }
-.fo-ref-licence { white-space: pre-wrap; font-size: var(--fo-type-body-sm-size); max-height: 200px; overflow: auto; background: var(--fo-sunken); padding: 6px; border-radius: var(--fo-radius-md); }
-.fo-syn { display: flex; flex-direction: column; gap: 8px; width: 300px; padding: 8px; overflow: auto; color: var(--fo-ink); background: var(--fo-panel); border-left: 1px solid var(--fo-line); }
-.fo-syn-group { border-bottom: 1px solid var(--fo-line-faint); padding-bottom: 6px; }
+.fo-ref-licence { white-space: pre-wrap; font-size: var(--fo-type-body-sm-size); max-height: 200px; overflow: auto; background: var(--fo-sunken); padding: var(--fo-space-3); border-radius: var(--fo-radius-md); }
+
+/* The paper's synonyms panel. */
+.fo-syn { display: flex; flex-direction: column; gap: var(--fo-space-3); width: 300px; padding: var(--fo-space-4); overflow: auto; color: var(--fo-ink); background: var(--fo-panel); border-left: 1px solid var(--fo-line); box-sizing: border-box; }
+.fo-syn-group { display: flex; flex-direction: column; gap: var(--fo-space-2); border-bottom: 1px solid var(--fo-line-faint); padding-bottom: var(--fo-space-3); }
+.fo-syn-group > p { margin: 0; }
 .fo-syn-group[data-fits="false"] { opacity: .85; }
-.fo-syn-options { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
-.fo-syn-option { display: flex; flex-direction: column; gap: 2px; }
+.fo-syn-options { display: flex; flex-direction: column; gap: var(--fo-space-2); }
+.fo-syn-option { display: flex; flex-direction: column; align-items: flex-start; gap: var(--fo-space-1); }
 .fo-syn-option small { color: var(--fo-ink-soft); }
-.fo-syn-title { margin: 0; display: flex; align-items: center; gap: 6px; font-size: var(--fo-type-heading-size); }

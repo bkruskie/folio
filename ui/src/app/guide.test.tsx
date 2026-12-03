@@ -89,7 +89,7 @@ describe("accessibility preferences", () => {
   test("malformed saved values fall back one by one; choices apply to the window and are remembered", () => {
     fresh();
     expect(parsePrefs({ uiScale: 9, paperScale: "big", contrast: "neon", font: "hyperlegible", underlineLinks: 1 }))
-      .toEqual({ uiScale: 1.6, paperScale: 1, contrast: "system", font: "hyperlegible", fontInPaper: false, underlineLinks: false, largeTargets: false });
+      .toEqual({ uiScale: 2, paperScale: 1, contrast: "system", font: "hyperlegible", fontInPaper: false, underlineLinks: false, largeTargets: false });
     setA11y({ contrast: "high", uiScale: 1.25, font: "hyperlegible", fontInPaper: true, underlineLinks: true, largeTargets: true });
     const html = document.documentElement;
     expect(html.dataset.contrast).toBe("high");
@@ -103,7 +103,8 @@ describe("accessibility preferences", () => {
     expect(html.dataset.contrast).toBeUndefined();
     expect(html.dataset.fontPaper).toBeUndefined();
     expect(stepScale(UI_SCALES, 1, 1)).toBe(1.1);
-    expect(stepScale(UI_SCALES, 1.6, 1)).toBe(1.6);
+    expect(stepScale(UI_SCALES, 1.6, 1)).toBe(1.8);
+    expect(stepScale(UI_SCALES, 2, 1)).toBe(2);
     fresh();
   });
 

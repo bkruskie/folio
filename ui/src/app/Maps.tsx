@@ -236,7 +236,8 @@ function GraphView({ tab, g, p }: { tab: Exclude<MapTab, "timeline">; g: MapGrap
         <div className="fo-map-cols">
           <div className="fo-map-scroll">
             <svg className="fo-map-svg" role="group" aria-label={`${name}: ${summary}. Use the arrow keys to move between items and Enter to open one.`}
-              width={layout.width} height={layout.height} viewBox={`0 0 ${layout.width} ${layout.height}`}>
+              width={layout.width} height={layout.height} viewBox={`0 0 ${layout.width} ${layout.height}`}
+              style={{ width: "100%", height: "auto", maxWidth: layout.width, minWidth: Math.min(layout.width, 640) }}>
               <defs>
                 {Object.entries(RELATION_COLOUR).map(([r, c]) => (
                   <marker key={r} id={`fo-arrow-${r}`} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">

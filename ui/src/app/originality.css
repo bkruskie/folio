@@ -2,11 +2,8 @@
    tooltip and screen-reader words), never by colour alone; text keeps 4.5:1 on its surface. */
 .fo-or { padding: 16px 22px 40px; display: flex; flex-direction: column; gap: 10px; max-width: 960px; }
 .fo-or-top { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
-.fo-or-top h2 { margin: 0; font: 600 20px/1.3 var(--fo-font-serif); color: var(--fo-ink); flex: 1 1 auto; }
-.fo-or-top select { border: 1px solid var(--fo-field-line); border-radius: var(--fo-radius-md); padding: 4px 8px; background: var(--fo-paper); color: var(--fo-ink); font: inherit; }
-.fo-or h3 { margin: 14px 0 6px; font: 600 15px/1.3 var(--fo-font-serif); color: var(--fo-ink); }
+.fo-or-top h2 { flex: 1 1 auto; }
 .fo-or-intro { margin: 0; max-width: 70ch; }
-.fo-or-problem { margin: 0; background: var(--fo-danger-bg); color: var(--fo-danger); padding: 6px 10px; border-radius: var(--fo-radius-md); }
 .fo-or-status { margin: 0; color: var(--fo-ink-soft); font-size: 13px; }
 .fo-or-counts { border-collapse: collapse; font-size: 13.5px; color: var(--fo-ink); }
 .fo-or-counts caption { text-align: left; caption-side: top; padding-bottom: 6px; color: var(--fo-ink-soft); font-size: 13px; }
@@ -20,9 +17,7 @@
 .fo-or-details { font-size: 13px; color: var(--fo-ink); }
 .fo-or-details summary { cursor: pointer; color: var(--fo-accent); font-weight: 600; }
 .fo-or-details ul, .fo-or-details ol { margin: 6px 0 0; padding-left: 20px; }
-.fo-or-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--fo-line); margin-top: 6px; flex-wrap: wrap; }
-.fo-or-tabs button { background: none; border: none; border-bottom: 2px solid transparent; padding: 6px 10px; color: var(--fo-ink-soft); font: inherit; cursor: pointer; }
-.fo-or-tabs button[aria-selected="true"] { color: var(--fo-accent); border-bottom-color: var(--fo-accent); font-weight: 600; }
+.fo-or-tabs { margin-top: 6px; }
 .fo-or-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .fo-or-match { background: var(--fo-panel); border: 1px solid var(--fo-line); border-left: 4px solid var(--fo-line-strong); border-radius: var(--fo-radius-lg); padding: 10px 14px; display: flex; flex-direction: column; gap: 6px; }
 .fo-or-match[data-tone="danger"] { border-left-color: var(--fo-danger); }
@@ -30,11 +25,6 @@
 .fo-or-match[data-tone="ok"] { border-left-color: var(--fo-ok); }
 .fo-or-match[data-tone="info"] { border-left-color: var(--fo-info); }
 .fo-or-match-head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; font-size: 12.5px; }
-.fo-or-badge { font-weight: 700; padding: 1px 8px; border-radius: var(--fo-radius-pill); font-size: 12.5px; }
-.fo-or-badge[data-tone="danger"] { background: var(--fo-danger-bg); color: var(--fo-danger); }
-.fo-or-badge[data-tone="warn"] { background: var(--fo-warn-bg); color: var(--fo-warn); }
-.fo-or-badge[data-tone="ok"] { background: var(--fo-ok-bg); color: var(--fo-ok); }
-.fo-or-badge[data-tone="info"] { background: var(--fo-info-bg); color: var(--fo-info); }
 .fo-or-sides { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; }
 .fo-or-sides figure { margin: 0; }
 .fo-or-sides figcaption { font-size: 12px; font-weight: 600; color: var(--fo-ink-soft); margin-bottom: 3px; }

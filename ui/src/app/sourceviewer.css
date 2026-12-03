@@ -2,9 +2,6 @@
    sources side by side. Colours only through Folio tokens. */
 .fo-reader-tools { width: 100%; max-width: 680px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; }
 .fo-aside-form { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.fo-aside-form select, .fo-compare-pick select, .fo-note-form select, .fo-note-form textarea {
-  border: 1px solid var(--fo-field-line); border-radius: var(--fo-radius-md); padding: 4px 6px; background: var(--fo-paper); color: var(--fo-ink); font: inherit;
-}
 .fo-compare-pick { display: flex; align-items: center; gap: 6px; }
 .fo-ocr-note { width: 100%; max-width: 680px; margin: 0; }
 .fo-ocr-mark { text-transform: none; letter-spacing: 0; color: var(--fo-warn); }
@@ -26,8 +23,9 @@
 .fo-hlbar { width: 100%; max-width: 680px; box-sizing: border-box; background: var(--fo-panel); border: 1px solid var(--fo-line); border-radius: var(--fo-radius-lg); padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; position: sticky; top: 8px; z-index: 1; box-shadow: var(--fo-elev-popover); }
 .fo-hlbar-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .fo-hlbar-words { font: 13.5px/1.4 var(--fo-font-serif); }
-.fo-chip { background: var(--fo-tag-bg); color: var(--fo-ink); border: 1px solid var(--fo-line); border-radius: var(--fo-radius-pill); padding: 2px 10px; font-size: 12px; }
-.fo-chip:disabled { opacity: .55; cursor: not-allowed; }
+.fo-chip { min-height: 26px; background: var(--fo-paper); color: var(--fo-ink); border: 1px solid var(--fo-field-line); border-radius: var(--fo-radius-pill); padding: 2px 10px; font-size: var(--fo-type-body-sm-size); }
+.fo-chip:hover:not(:disabled) { background: var(--fo-sunken); }
+.fo-chip:disabled { color: var(--fo-muted); background: var(--fo-sunken); cursor: not-allowed; }
 
 /* The list of highlights and notes. */
 .fo-marks { width: 100%; max-width: 680px; box-sizing: border-box; background: var(--fo-panel); border: 1px solid var(--fo-line); border-radius: var(--fo-radius-lg); padding: 6px 10px; }

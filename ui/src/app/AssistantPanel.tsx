@@ -238,7 +238,7 @@ function Reply({ msg, onOpenSource, onComment }: {
                   {s.quote_found === false ? <span className="fo-tag" data-tone="danger">Quote not in the cited passage</span> : null}
                   {!s.supported ? <span className="fo-tag" data-tone="warn">Not supported by your sources</span> : null}
                   {s.passages.map((n) => (
-                    <button key={n} className="fo-ref" aria-pressed={shown === n} aria-label={`Passage ${n}`} onClick={() => toggle(n)}>[{n}]</button>
+                    <button key={n} className="fo-passref" aria-pressed={shown === n} aria-label={`Passage ${n}`} onClick={() => toggle(n)}>[{n}]</button>
                   ))}
                 </div>
                 {s.problems.length ? <ul className="fo-gaps">{s.problems.map((p) => <li key={p}>{p}</li>)}</ul> : null}

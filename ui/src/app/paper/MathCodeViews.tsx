@@ -14,6 +14,7 @@ import { computeApi, originWords, resultWords, type OutputView, type RunView } f
 import { failureText } from "../../data/transport.ts";
 import { UNREPORTED_META } from "./extensions.ts";
 import { CODE_LANGUAGES, SYMBOLS, insertBlockAtCaret, mathStorage, renderTex } from "./mathcode.ts";
+import { Braces, Radical, SquareFunction } from "lucide-react";
 
 function useNumbering(editor: Editor) {
   const s = mathStorage(editor);
@@ -163,13 +164,13 @@ export function MathCodeTools({ editor }: { editor: Editor }) {
     setDraft(null);
   };
   const labels = [...numbering.byLabel.entries()];
-  const btn = (label: string, run: () => void, text: string) => (
-    <button type="button" aria-label={label} title={label} onMouseDown={(e) => e.preventDefault()} onClick={run}>{text}</button>
+  const btn = (label: string, run: () => void, text: React.ReactNode) => (
+    <button type="button" aria-label={label} data-tip={label} onMouseDown={(e) => e.preventDefault()} onClick={run}>{text}</button>
   );
   return <>
-    {btn("Insert an equation", () => setDraft({ d: { latex: "", display: true, label: "", numbered: true }, pos: null }), "Equation…")}
-    {btn("Refer to a numbered equation", () => setReferencing((r) => !r), "Eq. ref…")}
-    {btn("Insert a code block", () => editor.chain().focus().insertContent({ type: "codeBlock", attrs: { language: "python", lineNumbers: true } }).run(), "Code")}
+    {btn("Insert an equation", () => setDraft({ d: { latex: "", display: true, label: "", numbered: true }, pos: null }), <><Radical size={16} aria-hidden="true" /><span className="fo-tw">Equation…</span></>)}
+    {btn("Refer to a numbered equation", () => setReferencing((r) => !r), <><SquareFunction size={16} aria-hidden="true" /><span className="fo-tw">Eq. ref…</span></>)}
+    {btn("Insert a code block", () => editor.chain().focus().insertContent({ type: "codeBlock", attrs: { language: "python", lineNumbers: true } }).run(), <><Braces size={16} aria-hidden="true" /><span className="fo-tw">Code</span></>)}
     {referencing ? (
       <span className="fo-eqref-pick" role="group" aria-label="Equation to refer to">
         {labels.length ? labels.map(([l, n]) => (

@@ -13,6 +13,12 @@ import type { SectionSetup } from "../../contracts/SectionSetup";
 import { documentHighlight, documentText } from "../../tokens/tokens.ts";
 import { insertBlockAtCaret } from "./mathcode.ts";
 import {
+  AlignCenter, AlignJustify, AlignLeft, AlignRight, Baseline, Bold, CaseSensitive, FileCog, Highlighter, IndentDecrease, IndentIncrease,
+  Italic, Link, List, ListOrdered, Paintbrush, Pilcrow, RemoveFormatting, Strikethrough, Subscript, Superscript, Table2, Type, Underline,
+} from "lucide-react";
+/** Toolbar icons: 16 px, hidden from screen readers (each button has its name). */
+const ICON = { size: 16, "aria-hidden": true, focusable: false } as const;
+import {
   FONTS, FONT_SIZES, PRESETS, STYLE_IDS, STYLE_NAMES, pageSize, resolvePage, resolveStyles, styleFromParagraph, withStyle,
   type StyleId,
 } from "./layout.ts";
@@ -199,7 +205,8 @@ export function LayoutBar({ editor, settings, onSettings, view, onView, commands
   ];
 
   const btn = (label: string, on: boolean | undefined, run: () => void, text: React.ReactNode, disabled = false, key?: string) => (
-    <button type="button" aria-label={label} title={key ? `${label} (${keys(key)})` : label} aria-pressed={on} disabled={disabled}
+    <button type="button" aria-label={label} data-tip={key ? `${label} (${keys(key)})` : label} aria-pressed={on} disabled={disabled}
+      {...(key ? { "aria-keyshortcuts": keys(key).replace(/⌘/g, "Meta").replace(/Ctrl/g, "Control") } : {})}
       onMouseDown={(e) => e.preventDefault()} onClick={run}>{text}</button>
   );
   const lineValue = s.line === null ? "" : String(s.line);
@@ -222,23 +229,23 @@ export function LayoutBar({ editor, settings, onSettings, view, onView, commands
             else if (v >= 1 && v <= 400) textStyle({ fontSize: Math.round(v * 2) / 2 });
           }} />
         <datalist id="fo-font-sizes">{FONT_SIZES.map((z) => <option key={z} value={z} />)}</datalist>
-        {btn("Bold", s.bold, () => c().toggleBold().run(), <b>B</b>, false, "Mod+B")}
-        {btn("Italic", s.italic, () => c().toggleItalic().run(), <i>I</i>, false, "Mod+I")}
-        {btn("Underline", s.underline, () => c().toggleUnderline().run(), <u>U</u>, false, "Mod+U")}
-        {btn("Strikethrough", s.strike, () => c().toggleStrike().run(), <s>S</s>, false, "Mod+Shift+X")}
-        {btn("Superscript", s.sup, () => c().toggleMark("superscript").run(), <span>x<sup>2</sup></span>, false, "Mod+.")}
-        {btn("Subscript", s.sub, () => c().toggleMark("subscript").run(), <span>x<sub>2</sub></span>, false, "Mod+,")}
-        {btn("Small capitals", s.caps, () => c().toggleMark("smallCaps").run(), <span className="fo-smallcaps">Sc</span>)}
-        <Swatches label="Text colour" palette={documentText} value={s.color} onPick={(v) => textStyle({ color: v })} glyph="A" />
+        {btn("Bold", s.bold, () => c().toggleBold().run(), <Bold {...ICON} />, false, "Mod+B")}
+        {btn("Italic", s.italic, () => c().toggleItalic().run(), <Italic {...ICON} />, false, "Mod+I")}
+        {btn("Underline", s.underline, () => c().toggleUnderline().run(), <Underline {...ICON} />, false, "Mod+U")}
+        {btn("Strikethrough", s.strike, () => c().toggleStrike().run(), <Strikethrough {...ICON} />, false, "Mod+Shift+X")}
+        {btn("Superscript", s.sup, () => c().toggleMark("superscript").run(), <Superscript {...ICON} />, false, "Mod+.")}
+        {btn("Subscript", s.sub, () => c().toggleMark("subscript").run(), <Subscript {...ICON} />, false, "Mod+,")}
+        {btn("Small capitals", s.caps, () => c().toggleMark("smallCaps").run(), <CaseSensitive {...ICON} />)}
+        <Swatches label="Text colour" palette={documentText} value={s.color} onPick={(v) => textStyle({ color: v })} glyph={<Baseline {...ICON} />} />
         <Swatches label="Highlight" palette={documentHighlight} value={null}
-          onPick={(v) => (v ? c().setMark("highlight", { color: v }).run() : c().unsetMark("highlight").run())} glyph="▮" />
-        {btn("Clear formatting", undefined, () => clearFormatting(editor), "Tx", false, "Mod+\\")}
-        {btn(painter ? "Paste formatting on the selection" : "Copy formatting (format painter)", !!painter, applyPainter, "🖌")}
+          onPick={(v) => (v ? c().setMark("highlight", { color: v }).run() : c().unsetMark("highlight").run())} glyph={<Highlighter {...ICON} />} />
+        {btn("Clear formatting", undefined, () => clearFormatting(editor), <RemoveFormatting {...ICON} />, false, "Mod+\\")}
+        {btn(painter ? "Paste formatting on the selection" : "Copy formatting (format painter)", !!painter, applyPainter, <Paintbrush {...ICON} />)}
         <span className="fo-sep" />
-        {btn("Align left", s.align === "left", () => align("left"), "⯇", false, "Mod+Shift+L")}
-        {btn("Centre", s.align === "center", () => align("center"), "≡", false, "Mod+Shift+E")}
-        {btn("Align right", s.align === "right", () => align("right"), "⯈", false, "Mod+Shift+R")}
-        {btn("Justify", s.align === "justify", () => align("justify"), "☰", false, "Mod+Shift+J")}
+        {btn("Align left", s.align === "left", () => align("left"), <AlignLeft {...ICON} />, false, "Mod+Shift+L")}
+        {btn("Centre", s.align === "center", () => align("center"), <AlignCenter {...ICON} />, false, "Mod+Shift+E")}
+        {btn("Align right", s.align === "right", () => align("right"), <AlignRight {...ICON} />, false, "Mod+Shift+R")}
+        {btn("Justify", s.align === "justify", () => align("justify"), <AlignJustify {...ICON} />, false, "Mod+Shift+J")}
         <select aria-label="Line spacing" value={lineValue} onChange={(e) => {
           if (e.target.value === "custom") { setDialog("paragraph"); return; }
           setBlockAttrs(editor, { lineHeight: e.target.value ? Number(e.target.value) : null });
@@ -248,16 +255,16 @@ export function LayoutBar({ editor, settings, onSettings, view, onView, commands
           {s.line !== null && !["1", "1.15", "1.5", "2"].includes(lineValue) ? <option value={lineValue}>{lineValue}</option> : null}
           <option value="custom">Custom…</option>
         </select>
-        {btn("Decrease indent", undefined, () => indent(-36), "⇤")}
-        {btn("Increase indent", undefined, () => indent(36), "⇥")}
+        {btn("Decrease indent", undefined, () => indent(-36), <IndentDecrease {...ICON} />)}
+        {btn("Increase indent", undefined, () => indent(36), <IndentIncrease {...ICON} />)}
         <span className="fo-sep" />
         <ListStyle editor={editor} bullet={s.bullet} ordered={s.ordered} />
         <TablePicker onPick={(r, k) => c().insertTable({ rows: r, cols: k, withHeaderRow: true }).run()} />
-        {s.inTable ? btn("Table properties", undefined, () => setDialog("table"), "Table…") : null}
-        {btn("Insert link", s.link, () => setDialog("link"), "Link", false, "Mod+K")}
-        {btn("Paragraph settings", undefined, () => setDialog("paragraph"), "¶…")}
-        {btn("Page setup", undefined, () => setDialog("page"), "Page…")}
-        {btn("Styles", undefined, () => setDialog("styles"), "Styles…")}
+        {s.inTable ? btn("Table properties", undefined, () => setDialog("table"), <><Table2 {...ICON} /><span className="fo-tw fo-tw-2">Table…</span></>) : null}
+        {btn("Insert link", s.link, () => setDialog("link"), <><Link {...ICON} /><span className="fo-tw fo-tw-2">Link</span></>, false, "Mod+K")}
+        {btn("Paragraph settings", undefined, () => setDialog("paragraph"), <><Pilcrow {...ICON} /><span className="fo-tw fo-tw-2">Paragraph…</span></>)}
+        {btn("Page setup", undefined, () => setDialog("page"), <><FileCog {...ICON} /><span className="fo-tw fo-tw-2">Page…</span></>)}
+        {btn("Styles", undefined, () => setDialog("styles"), <><Type {...ICON} /><span className="fo-tw fo-tw-2">Styles…</span></>)}
       </div>
       {view.ruler ? <Ruler editor={editor} settings={settings} zoom={view.zoom} /> : null}
       {dialog === "paragraph" ? <ParagraphDialog editor={editor} onClose={() => setDialog(null)} /> : null}
@@ -337,12 +344,12 @@ export function MenuBar({ menus }: { menus: [string, Item[]][] }) {
 
 /** A palette of document colours from the tokens, plus a custom colour. */
 function Swatches({ label, palette, value, onPick, glyph }: {
-  label: string; palette: Record<string, string>; value: string | null; onPick: (v: string | null) => void; glyph: string;
+  label: string; palette: Record<string, string>; value: string | null; onPick: (v: string | null) => void; glyph: React.ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   return (
     <span className="fo-swatches">
-      <button type="button" aria-label={label} title={label} aria-expanded={open} onMouseDown={(e) => e.preventDefault()} onClick={() => setOpen(!open)}>
+      <button type="button" aria-label={label} data-tip={label} aria-expanded={open} onMouseDown={(e) => e.preventDefault()} onClick={() => setOpen(!open)}>
         <span aria-hidden="true">{glyph}</span>
       </button>
       {open ? (
@@ -378,14 +385,14 @@ function ListStyle({ editor, bullet, ordered }: { editor: Editor; bullet: boolea
   };
   return (
     <>
-      <button type="button" aria-label="Bulleted list" title={`Bulleted list (${keys("Mod+Shift+8")})`} aria-pressed={bullet}
-        onMouseDown={(e) => e.preventDefault()} onClick={() => c().toggleBulletList().run()}>•</button>
+      <button type="button" aria-label="Bulleted list" data-tip={`Bulleted list (${keys("Mod+Shift+8")})`} aria-pressed={bullet}
+        onMouseDown={(e) => e.preventDefault()} onClick={() => c().toggleBulletList().run()}><List {...ICON} /></button>
       <select aria-label="Bullet style" value="" onChange={(e) => pickBullet(e.target.value)}>
         <option value="" disabled>Bullets</option>
         {BULLETS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
       </select>
-      <button type="button" aria-label="Numbered list" title={`Numbered list (${keys("Mod+Shift+7")})`} aria-pressed={ordered}
-        onMouseDown={(e) => e.preventDefault()} onClick={() => c().toggleOrderedList().run()}>1.</button>
+      <button type="button" aria-label="Numbered list" data-tip={`Numbered list (${keys("Mod+Shift+7")})`} aria-pressed={ordered}
+        onMouseDown={(e) => e.preventDefault()} onClick={() => c().toggleOrderedList().run()}><ListOrdered {...ICON} /></button>
       <select aria-label="Numbering style" value="" onChange={(e) => pickNumber(e.target.value)}>
         <option value="" disabled>Numbering</option>
         {NUMBERS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
@@ -402,7 +409,7 @@ function TablePicker({ onPick }: { onPick: (rows: number, cols: number) => void 
   const [at, setAt] = useState<[number, number]>([2, 2]);
   return (
     <span className="fo-swatches">
-      <button type="button" aria-label="Insert table" aria-expanded={open} onMouseDown={(e) => e.preventDefault()} onClick={() => setOpen(!open)}>Table</button>
+      <button type="button" aria-label="Insert table" aria-expanded={open} onMouseDown={(e) => e.preventDefault()} onClick={() => setOpen(!open)}><Table2 {...ICON} /><span className="fo-tw fo-tw-2">Table</span></button>
       {open ? (
         <div className="fo-swatch-pop fo-tablegrid" role="grid" aria-label={`Table size: ${at[0]} rows by ${at[1]} columns`}
           onKeyDown={(e) => {

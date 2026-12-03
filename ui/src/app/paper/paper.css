@@ -2,30 +2,44 @@
    is a light island (tokens.json "island"): it stays a light page in dark mode, so every token
    inside it takes its light value. Contrast for both themes is checked by `npm run check`. */
 .fo-paper-wrap { display: flex; flex-direction: column; height: 100%; min-height: 0; }
-.fo-center-tabs { display: flex; gap: 2px; padding: 6px 12px 0; background: var(--fo-sunken); border-bottom: 1px solid var(--fo-line); }
-.fo-center-tabs button, .fo-tab { background: none; border: 0; border-bottom: 2px solid transparent; padding: 6px 12px; color: var(--fo-ink); }
-.fo-center-tabs button[aria-selected="true"], .fo-tab[aria-selected="true"] { border-bottom-color: var(--fo-accent); font-weight: 600; }
-.fo-tabs { display: flex; align-items: center; gap: 4px; padding: 4px 12px; background: var(--fo-chrome); border-bottom: 1px solid var(--fo-line); flex-wrap: wrap; }
-.fo-tabs-list { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
-.fo-tab-new { color: var(--fo-accent); }
-.fo-tab-rename { font: inherit; padding: 4px 8px; border: 1px solid var(--fo-accent); border-radius: var(--fo-radius-md); }
-.fo-tabs .fo-link { margin-left: 10px; }
-.fo-paper-main { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-.fo-toolbar { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; padding: 6px 12px; background: var(--fo-panel); border-bottom: 1px solid var(--fo-line); }
-.fo-toolbar button, .fo-findbar button, .fo-citelist button { background: var(--fo-paper); border: 1px solid var(--fo-field-line); border-radius: var(--fo-radius-md); padding: 3px 9px; color: var(--fo-ink); min-width: 28px; }
+/* The workspace tabs (Paper, Source) and the paper tabs (one per paper in the project); tab looks
+   are in system.css. */
+.fo-center-tabs { display: flex; gap: 2px; padding: 4px 12px 0; background: var(--fo-chrome); border-bottom: 1px solid var(--fo-line); }
+.fo-doctabs { display: flex; align-items: flex-end; gap: 4px 12px; padding: 0 12px; background: var(--fo-chrome); border-bottom: 1px solid var(--fo-line); flex-wrap: wrap; }
+.fo-doctabs > .fo-link { align-self: center; font-size: var(--fo-type-body-sm-size); }
+.fo-tabs-list { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; }
+.fo-tab-rename { border-color: var(--fo-accent); }
+.fo-paper-main { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; }
+/* Toolbars: quiet tools (no border until pointed at), 28 px, icon before word; a pressed tool is
+   tinted. Groups are split by a hairline. */
+.fo-toolbar { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; padding: 4px 10px; background: var(--fo-panel); border-bottom: 1px solid var(--fo-line); }
+.fo-toolbar button { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: var(--fo-space-2); box-sizing: border-box; min-width: 28px; min-height: 28px; padding: 2px 6px; background: none; border: 1px solid transparent; border-radius: var(--fo-radius-md); color: var(--fo-ink); font: 500 var(--fo-type-body-size)/1.2 var(--fo-font-ui); white-space: nowrap; }
+.fo-toolbar button > svg { flex: none; }
+.fo-toolbar button:hover:not(:disabled) { background: var(--fo-sunken); }
 .fo-toolbar button[aria-pressed="true"] { background: var(--fo-info-bg); border-color: var(--fo-accent); color: var(--fo-info); }
-.fo-toolbar button:disabled, .fo-findbar button:disabled { opacity: .5; cursor: not-allowed; }
-.fo-toolbar select { font: inherit; padding: 3px 6px; border: 1px solid var(--fo-field-line); border-radius: var(--fo-radius-md); background: var(--fo-paper); color: var(--fo-ink); }
-.fo-sep { width: 1px; height: 20px; background: var(--fo-line); margin: 0 4px; }
+.fo-toolbar button:disabled { color: var(--fo-muted); cursor: not-allowed; }
+.fo-toolbar select { min-height: 28px; padding-block: 2px; }
+.fo-formatbar select[aria-label="Paragraph style"] { width: 9em; }
+.fo-formatbar select[aria-label="Typeface"] { max-width: 16em; }
+.fo-formatbar select[aria-label="Line spacing"] { max-width: 11em; }
+.fo-formatbar select[aria-label="Bullet style"] { width: 6.6em; }
+.fo-formatbar select[aria-label="Numbering style"] { width: 8.2em; }
+/* When the paper's column is narrow, the less used tools show their icon only (the name stays
+   as the button's name and in its tooltip); below that, every tool does. */
+.fo-toolbar { container-type: inline-size; position: relative; z-index: 3; }
+.fo-toolbar.fo-formatbar { z-index: 4; }
+@container (max-width: 1180px) { .fo-toolbar .fo-tw-2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; } }
+@container (max-width: 620px) { .fo-toolbar .fo-tw { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; } }
+.fo-sep { flex: none; width: 1px; height: 20px; background: var(--fo-line); margin: 0 6px; }
 .fo-findbar { display: flex; align-items: center; gap: 6px; padding: 6px 12px; background: var(--fo-paper); border-bottom: 1px solid var(--fo-line); }
-.fo-findbar input { flex: 0 1 320px; font: inherit; padding: 4px 8px; border: 1px solid var(--fo-field-line); border-radius: var(--fo-radius-md); }
+.fo-findbar input { flex: 0 1 320px; }
 .fo-citepick { padding: 10px 14px; background: var(--fo-paper); border-bottom: 1px solid var(--fo-line); max-height: 260px; overflow: auto; }
 .fo-citepick-head { display: flex; gap: 10px; align-items: baseline; }
 .fo-citelist { list-style: none; margin: 0; padding: 0; }
 .fo-citelist li { display: flex; gap: 8px; align-items: center; padding: 4px 0; border-bottom: 1px solid var(--fo-line-faint); }
 .fo-citelist li > span { flex: 1; }
-.fo-paper-row { display: flex; flex: 1; min-height: 0; }
-.fo-paper-scroll { flex: 1; overflow: auto; padding: 28px 20px 60px; }
+.fo-paper-row { display: flex; flex: 1; min-height: 0; min-width: 0; }
+.fo-paper-scroll { flex: 1; min-width: 0; overflow: auto; padding: 28px 20px 60px; }
 .fo-sheet { background: var(--fo-sheet); max-width: 8.5in; min-height: 11in; margin: 0 auto; box-sizing: border-box; padding: clamp(28px, 9%, 1in); box-shadow: var(--fo-elev-sheet); color: var(--fo-ink); }
 .fo-prose { font: 12pt/2 var(--fo-font-document); outline: none; min-height: 9in; counter-reset: fo-fn; }
 .fo-prose p { margin: 0; text-indent: .5in; }
@@ -52,8 +66,8 @@
 .fo-hist li { background: var(--fo-paper); border: 1px solid var(--fo-line); border-radius: var(--fo-radius-lg); padding: 8px 10px; }
 .fo-hist-head { display: flex; justify-content: space-between; gap: 8px; }
 .fo-hist-text { font: 13px/1.5 var(--fo-font-serif); margin: 4px 0 6px; white-space: pre-wrap; }
-.fo-paper-status { display: flex; gap: 10px; align-items: center; padding: 4px 14px; font-size: 12px; background: var(--fo-chrome); border-top: 1px solid var(--fo-line); color: var(--fo-ink); }
+
+.fo-paper-status { display: flex; gap: 10px; align-items: center; padding: 4px 14px; font-size: var(--fo-type-body-sm-size); background: var(--fo-chrome); border-top: 1px solid var(--fo-line); color: var(--fo-ink); }
 .fo-paper-status [data-save="failed"] { color: var(--fo-danger); font-weight: 600; }
 .fo-center:has(.fo-paper-wrap) { display: flex; flex-direction: column; overflow: hidden; }
 .fo-center .fo-paper-wrap { flex: 1; height: auto; }
-.fo-tabs-list { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }

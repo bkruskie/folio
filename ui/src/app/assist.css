@@ -7,7 +7,6 @@
 .fo-learning .fo-label { padding: 0; }
 .fo-finding { border-left: 3px solid var(--fo-line); padding-left: 8px; }
 .fo-review-input { display: flex; flex-direction: column; gap: 4px; }
-.fo-review-input textarea { font: inherit; color: var(--fo-ink); background: var(--fo-paper); border: 1px solid var(--fo-line); border-radius: var(--fo-radius-md); padding: 6px 8px; }
 .fo-role-test { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--fo-ink-soft); }
 .fo-role-test dl { display: grid; grid-template-columns: max-content 1fr; gap: 2px 10px; margin: 0; }
 .fo-role-test dt { color: var(--fo-muted); }

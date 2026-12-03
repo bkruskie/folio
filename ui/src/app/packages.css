@@ -3,9 +3,7 @@
 .fo-pkg { margin-top: 18px; border-top: 1px solid var(--fo-line); padding-top: 8px; display: flex; flex-direction: column; gap: 6px; }
 .fo-pkg-row { padding: 6px 0; border-bottom: 1px solid var(--fo-line); display: flex; flex-direction: column; gap: 4px; }
 .fo-pkg-name { font-weight: 600; }
-.fo-pkg-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .fo-pkg-form { display: flex; flex-direction: column; gap: 4px; padding: 8px; border: 1px solid var(--fo-line); border-radius: var(--fo-radius-md); background: var(--fo-paper); }
-.fo-pkg-form input[type="password"], .fo-pkg-form input[inputmode] { font: inherit; padding: 4px 6px; border: 1px solid var(--fo-line); border-radius: var(--fo-radius-sm); color: var(--fo-ink); background: var(--fo-paper); }
 .fo-check { display: flex; gap: 6px; align-items: center; }
 .fo-warn { color: var(--fo-danger); font-size: 12px; margin: 0; }
 .fo-backups { display: flex; flex-direction: column; gap: 6px; padding-left: 4px; }

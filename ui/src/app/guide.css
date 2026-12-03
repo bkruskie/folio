@@ -32,8 +32,6 @@
 /* -------------------------------------------------------------------- Top bar */
 .fo-top-actions { display: inline-flex; align-items: center; gap: var(--fo-space-2); }
 .fo-top-project { max-width: 28ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.fo-primary { display: inline-flex; align-items: center; gap: var(--fo-space-2); }
-.fo-secondary { display: inline-flex; align-items: center; gap: var(--fo-space-2); font: inherit; }
 .fo-kbd { font: 500 var(--fo-type-body-sm-size)/1 var(--fo-font-mono); padding: 2px 5px; border: 1px solid var(--fo-field-line); border-bottom-width: 2px; border-radius: var(--fo-radius-sm); background: var(--fo-paper); color: var(--fo-ink-soft); white-space: nowrap; }
 
 /* ------------------------------------------------------------- Project panel */
@@ -129,7 +127,6 @@ p.fo-next-now { background: none; }
 .fo-a11y-body > p { margin: 0; }
 .fo-a11y-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .fo-a11y-row label { font-weight: 600; }
-.fo-a11y-row select { font: inherit; padding: 4px 6px; border: 1px solid var(--fo-field-line); border-radius: var(--fo-radius-md); background: var(--fo-paper); color: var(--fo-ink); }
 .fo-a11y-set { margin: 0; border: 1px solid var(--fo-line); border-radius: var(--fo-radius-md); padding: 6px 10px 8px; display: flex; flex-direction: column; gap: 4px; }
 .fo-a11y-set legend { font-weight: 600; padding: 0 4px; }
 .fo-a11y-radio, .fo-a11y-check { display: flex; gap: 8px; align-items: flex-start; }

@@ -2,6 +2,8 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "./tokens/tokens.css";
 import { App } from "./app/App.tsx";
+// The shared visual language last, so it is the one definition of buttons, fields, tabs and tags.
+import "./components/system.css";
 import { detectCore } from "./data/core.ts";
 import { settingsFrom, type SettingsSource } from "./data/settings.ts";
 import { projectsFrom, type ProjectsSource } from "./data/projects.ts";

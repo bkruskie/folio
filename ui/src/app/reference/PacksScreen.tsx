@@ -45,8 +45,8 @@ export function PacksScreen({ api, projectId, documentId, onClose }: {
 
   return (
     <Dialog title="Reference packs" isOpen onClose={onClose}
-      actions={<button type="button" className="fo-ref-btn" onClick={onClose}>Done</button>}>
-      <div className="fo-ref">
+      actions={<button type="button" className="fo-secondary" onClick={onClose}>Done</button>}>
+      <div className="fo-refpanel">
         <p className="fo-muted">Packs are optional data you choose to add. Once installed they work offline. Each keeps its own licence; Folio shows it with every entry.</p>
         <div aria-live="polite">
           {progress ? <p className={progress.state === "refused" ? "fo-ref-problem" : "fo-ref-notice"} role="status">
@@ -56,7 +56,7 @@ export function PacksScreen({ api, projectId, documentId, onClose }: {
           {notice ? <p className="fo-ref-notice" role="status">{notice}</p> : null}
         </div>
         {problem ? <p className="fo-ref-problem" role="alert">{problem}</p> : null}
-        {api.installDialog ? <div><button type="button" className="fo-ref-btn fo-primary" onClick={() => { setProgress(null); void api.installDialog!().catch((e) => setProblem(failureText(e))); }}>
+        {api.installDialog ? <div><button type="button" className="fo-primary" onClick={() => { setProgress(null); void api.installDialog!().catch((e) => setProblem(failureText(e))); }}>
           <Upload size={14} aria-hidden="true" /> Install from a file…</button></div> : null}
 
         <section className="fo-ref-section" aria-labelledby="fo-packs-installed">
@@ -90,10 +90,10 @@ export function PacksScreen({ api, projectId, documentId, onClose }: {
                 {removing?.id === p.id ? (
                   <div className="fo-ref-row" role="group" aria-label={`Remove ${p.name}?`}>
                     <span>{p.kind === "dictionary" ? "Remove it? Folio deletes its copy; your downloaded file stays." : "Remove it? Folio forgets it; the file stays where it is."}</span>
-                    <button type="button" className="fo-ref-btn" onClick={() => void remove(p)}>Remove</button>
-                    <button type="button" className="fo-ref-btn" onClick={() => setRemoving(null)}>Keep</button>
+                    <button type="button" className="fo-secondary" onClick={() => void remove(p)}>Remove</button>
+                    <button type="button" className="fo-secondary" onClick={() => setRemoving(null)}>Keep</button>
                   </div>
-                ) : <button type="button" className="fo-ref-btn" onClick={() => setRemoving(p)} aria-label={`Remove ${p.name}`}><Trash2 size={14} aria-hidden="true" /> Remove…</button>}
+                ) : <button type="button" className="fo-secondary" onClick={() => setRemoving(p)} aria-label={`Remove ${p.name}`}><Trash2 size={14} aria-hidden="true" /> Remove…</button>}
               </li>
             ))}
           </ul>
@@ -109,7 +109,7 @@ export function PacksScreen({ api, projectId, documentId, onClose }: {
                 <p className="fo-muted">{s.description}</p>
                 <p className="fo-ref-attr">Licence: {s.licence}</p>
                 <ol>{s.steps.map((x) => <li key={x}>{x}</li>)}</ol>
-                <button type="button" className="fo-ref-btn" disabled={o.strict_isolation} onClick={() => void openPage(s.id)}>
+                <button type="button" className="fo-secondary" disabled={o.strict_isolation} onClick={() => void openPage(s.id)}>
                   <ExternalLink size={14} aria-hidden="true" /> Open download page</button>
               </li>
             ))}

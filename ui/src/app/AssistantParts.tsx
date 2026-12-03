@@ -107,7 +107,7 @@ export function Findings({ findings, paper, onShowPassage, shown, onComment }: {
               {f.quote_found === true ? <span className="fo-tag" data-tone="ok">Quote found word for word</span> : null}
               {f.quote_found === false ? <span className="fo-tag" data-tone="danger">Quote not found</span> : null}
               {f.passages.map((n) => (
-                <button key={n} className="fo-ref" aria-pressed={shown === n} aria-label={`Passage ${n}`} onClick={() => onShowPassage(n)}>[{n}]</button>
+                <button key={n} className="fo-passref" aria-pressed={shown === n} aria-label={`Passage ${n}`} onClick={() => onShowPassage(n)}>[{n}]</button>
               ))}
               {onComment && f.segment_id ? (
                 <button className="fo-link" disabled={busy} onClick={() => void propose([i])}>Suggest as a comment</button>

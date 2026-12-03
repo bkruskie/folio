@@ -1,11 +1,6 @@
 /* Project Insights and the recording control. Text colours keep 4.5:1 on their surfaces;
    bars carry their figures in text too, never colour alone. */
 .fo-insights { padding: 16px 22px 40px; display: flex; flex-direction: column; gap: 10px; }
-.fo-ins-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
-.fo-ins-head h2 { margin: 0; font: 600 18px/1.3 var(--fo-font-serif); }
-.fo-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--fo-line); flex-wrap: wrap; }
-.fo-tab { background: none; border: 0; border-bottom: 2px solid transparent; padding: 7px 10px; color: var(--fo-muted); }
-.fo-tab[aria-selected="true"] { color: var(--fo-ink); border-bottom-color: var(--fo-accent); font-weight: 600; }
 .fo-ins-body { position: relative; background: var(--fo-panel); border: 1px solid var(--fo-line); border-radius: var(--fo-radius-lg); padding: 14px 16px; }
 .fo-ins-cols { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 22px; }
 @media (max-width: 900px) { .fo-ins-cols { grid-template-columns: 1fr; } }
@@ -30,4 +25,3 @@
 .fo-trace { position: absolute; top: 10px; right: 10px; width: min(420px, 90%); max-height: 80%; overflow: auto; background: var(--fo-paper); border: 1px solid var(--fo-line); border-radius: var(--fo-radius-lg); padding: 12px 14px; box-shadow: var(--fo-elev-popover); }
 .fo-paused { display: inline-flex; gap: 8px; align-items: center; background: var(--fo-danger); color: var(--fo-danger-bg); padding: 1px 10px; border-radius: var(--fo-radius-pill); font-weight: 600; }
 .fo-link--light { color: var(--fo-danger-bg); }
-.fo-claim-form input { border: 1px solid var(--fo-field-line); border-radius: var(--fo-radius-md); padding: 7px 9px; background: var(--fo-paper); font: inherit; color: inherit; }

@@ -21,7 +21,7 @@ export type ContrastChoice = "system" | "standard" | "high";
 export type FontChoice = "standard" | "hyperlegible";
 
 export interface A11yPrefs {
-  /** Interface text size, 0.9–1.6 (1 = as designed). */
+  /** Interface text size, 0.9–2 (1 = as designed; 2 = WCAG 1.4.4's 200%). */
   uiScale: number;
   /** Paper and source page text size on screen, 0.8–2 (on top of the paper's own zoom). */
   paperScale: number;
@@ -34,7 +34,7 @@ export interface A11yPrefs {
 }
 
 export const A11Y_KEY = "folio.accessibility.v1";
-export const UI_SCALES = [0.9, 1, 1.1, 1.25, 1.4, 1.6] as const;
+export const UI_SCALES = [0.9, 1, 1.1, 1.25, 1.4, 1.6, 1.8, 2] as const;
 export const PAPER_SCALES = [0.8, 1, 1.15, 1.3, 1.5, 1.75, 2] as const;
 
 export const A11Y_DEFAULTS: A11yPrefs = {
@@ -51,7 +51,7 @@ export function parsePrefs(raw: unknown): A11yPrefs {
   const d = A11Y_DEFAULTS;
   const o = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
   return {
-    uiScale: clamp(o.uiScale, 0.9, 1.6, d.uiScale),
+    uiScale: clamp(o.uiScale, 0.9, 2, d.uiScale),
     paperScale: clamp(o.paperScale, 0.8, 2, d.paperScale),
     contrast: oneOf(o.contrast, ["system", "standard", "high"] as const, d.contrast),
     font: oneOf(o.font, ["standard", "hyperlegible"] as const, d.font),

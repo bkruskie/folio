@@ -49,7 +49,7 @@ import type { CitationStyle } from "../contracts/CitationStyle";
 import {
   Accessibility, ArrowLeft, Bot, BookA, BookOpenCheck, BookOpenText, ChartColumn, ClipboardList, Command as CommandIcon, Contrast, FileText,
   FileUp, FolderOpen, FolderPlus, HardDrive, Highlighter, Image as ImageIcon, Keyboard, ListChecks, Maximize2, Network, NotebookPen,
-  OctagonAlert, PanelLeft, PanelRight, PenLine, Quote, ScanSearch, ShieldAlert, ShieldCheck, Sparkles, SunMoon, TextQuote, CircleCheck,
+  OctagonAlert, PanelLeft, PanelRight, PenLine, Quote, ScanSearch, ShieldAlert, ShieldCheck, Sparkles, SunMoon, TextQuote, CircleCheck, Info,
   type LucideIcon,
 } from "lucide-react";
 import { Announcer, Badge, EmptyState, IconButton, PanelHeader, announce, useRovingFocus } from "../components/guide.tsx";
@@ -361,14 +361,14 @@ export function App({ projects, sources, research, provenance, capture, packages
               {sourceFacts ? <SourceFilter q={sq} onChange={setSq} shown={shownAssets.length} total={assets.length} citedKnown={!!sourceFacts.cited} /> : null}
               <ul className="fo-list" ref={sourceList} onKeyDown={sourceKeys} aria-label="Sources">
                 {shownAssets.map((a) => (
-                  <li key={a.id}>
+                  <li key={a.id} className="fo-source-item">
                     <button className="fo-nav" aria-current={reading?.asset.id === a.id ? "true" : undefined} onClick={() => void read(a)} title={a.name}>
                       <span id={`fo-asset-${a.id}`} className="fo-nav-name">{a.name}</span>
                       <span className="fo-muted">{stateWord(a)}</span>
                     </button>
                     {a.extraction === "failed" && a.extraction_error ? <span className="fo-asset-why">{a.extraction_error}</span> : null}
-                    {research ? <button className="fo-link fo-nav-details" aria-describedby={`fo-asset-${a.id}`} aria-pressed={sourceDetails === a.id}
-                      onClick={() => { setSourceDetails(sourceDetails === a.id ? null : a.id); documents?.assignment().then((v) => setProjectStyle(citationStyleOf(v.details.citation_style)), () => {}); if (reading?.asset.id !== a.id || centerTab !== "source") void read(a); }}>Source details</button> : null}
+                    {research ? <button className="fo-quiet fo-nav-details" aria-label="Source details" aria-describedby={`fo-asset-${a.id}`} aria-pressed={sourceDetails === a.id}
+                      onClick={() => { setSourceDetails(sourceDetails === a.id ? null : a.id); documents?.assignment().then((v) => setProjectStyle(citationStyleOf(v.details.citation_style)), () => {}); if (reading?.asset.id !== a.id || centerTab !== "source") void read(a); }}><Info size={14} aria-hidden="true" />Details</button> : null}
                   </li>
                 ))}
               </ul>

@@ -39,6 +39,13 @@ import { OldFiguresBanner } from "./OldFigures.tsx";
 import type { DocumentSettings } from "../../contracts/DocumentSettings";
 import { LayoutBar, type View } from "./LayoutBar.tsx";
 import { MoreMenu } from "../MoreMenu.tsx";
+import {
+  Asterisk, BookA, Columns3, FileText, GitCompare, History, ImagePlus, Layers, MessageSquarePlus, MessagesSquare, Quote, Redo2, Rows3,
+  PenLine, Plus, Search, SpellCheck, Trash2, Undo2,
+} from "lucide-react";
+import { EmptyState } from "../../components/guide.tsx";
+/** Toolbar icons: 16 px, hidden from screen readers (each button has its name). */
+const TI = { size: 16, "aria-hidden": true, focusable: false } as const;
 import { Button, Dialog } from "../../components/index.tsx";
 import { layoutExtensions, refreshLayout, type LayoutStorage } from "./layoutExtensions.ts";
 import { pageSize, resolvePage, stylesCss } from "./layout.ts";
@@ -189,7 +196,7 @@ export function Paper({ api, projectId, evidence, claims, onProblem, references,
   if (!loaded) return <div className="fo-empty"><p>Opening your papers…</p></div>;
   return (
     <div className="fo-paper-wrap">
-      <div className="fo-tabs">
+      <div className="fo-doctabs">
         {/* Only the paper tabs are in the tab list (a tab list may hold nothing but tabs). */}
         <div className="fo-tabs-list" role="tablist" aria-label="Papers in this project" onKeyDown={paperTabKeys}>
         {docs.map((d) => renaming === d.id ? (
@@ -203,7 +210,7 @@ export function Paper({ api, projectId, evidence, claims, onProblem, references,
           </button>
         ))}
         </div>
-        {readOnly ? null : <button className="fo-tab fo-tab-new" onClick={() => void create()}>+ New paper</button>}
+        {readOnly ? null : <button className="fo-tab fo-tab-new" onClick={() => void create()}><Plus {...TI} />New paper</button>}
         <span className="fo-grow" />
         {api.unarchive && archived.length ? <MoreMenu label={`Archived papers (${archived.length})`}
           items={archived.map((d) => ({ label: `Bring back “${d.name}”`, onSelect: () => void bringBack(d) }))} /> : null}
@@ -228,7 +235,11 @@ export function Paper({ api, projectId, evidence, claims, onProblem, references,
         </div>
       ) : null}
       {!docs.length ? (
-        <div className="fo-empty"><p>No paper yet. <button className="fo-primary" onClick={() => void create()}>Start a paper</button></p></div>
+        <div className="fo-empty">
+          <EmptyState icon={PenLine} title="No paper yet" action={{ label: "Start a paper", onClick: () => void create(), icon: Plus }}>
+            <p>Write the paper here, citing from your evidence. Folio saves as you type and keeps every version.</p>
+          </EmptyState>
+        </div>
       ) : !view ? <div className="fo-empty"><p>Opening…</p></div> : (
         <PaperEditor key={`${view.summary.id}:${view.summary.revision}`}
           api={api} projectId={projectId} view={view} evidence={evidence} claims={claims} writing={writing} focus={fresh === view.summary.id}
@@ -538,35 +549,35 @@ function Toolbar({ editor, onFind, onCite, onNote, onComment, onFigure, onTitleP
     }),
   });
   const btn = (label: string, on: boolean | undefined, run: () => void, text: React.ReactNode, disabled = false) => (
-    <button type="button" aria-label={label} title={label} aria-pressed={on} disabled={disabled}
+    <button type="button" aria-label={label} data-tip={label} aria-pressed={on} disabled={disabled}
       onMouseDown={(e) => e.preventDefault()} onClick={run}>{text}</button>
   );
   return (
     <div className="fo-toolbar" role="toolbar" aria-label="Paper tools">
       {s.inTable ? <>
-        {btn("Add row", undefined, () => editor.chain().focus().addRowAfter().run(), "+ Row")}
-        {btn("Add column", undefined, () => editor.chain().focus().addColumnAfter().run(), "+ Col")}
-        {btn("Delete table", undefined, () => editor.chain().focus().deleteTable().run(), "Delete table")}
+        {btn("Add row", undefined, () => editor.chain().focus().addRowAfter().run(), <><Rows3 {...TI} /><span className="fo-tw">Row</span></>)}
+        {btn("Add column", undefined, () => editor.chain().focus().addColumnAfter().run(), <><Columns3 {...TI} /><span className="fo-tw">Column</span></>)}
+        {btn("Delete table", undefined, () => editor.chain().focus().deleteTable().run(), <><Trash2 {...TI} /><span className="fo-tw">Delete table</span></>)}
       </> : null}
       <span className="fo-sep" />
-      {btn("Cite a claim or evidence", undefined, onCite, "Cite…")}
-      {btn("Add a footnote", undefined, onNote, "Footnote…")}
-      {btn("Place a figure", undefined, onFigure, "Figure…")}
-      {btn("Comment on the selected words", undefined, onComment, "Comment")}
+      {btn("Cite a claim or evidence", undefined, onCite, <><Quote {...TI} /><span className="fo-tw">Cite…</span></>)}
+      {btn("Add a footnote", undefined, onNote, <><Asterisk {...TI} /><span className="fo-tw">Footnote…</span></>)}
+      {btn("Place a figure", undefined, onFigure, <><ImagePlus {...TI} /><span className="fo-tw">Figure…</span></>)}
+      {btn("Comment on the selected words", undefined, onComment, <><MessageSquarePlus {...TI} /><span className="fo-tw">Comment</span></>)}
       <span className="fo-sep" />
       <MathCodeTools editor={editor} />
       <span className="fo-sep" />
-      {btn("Undo", undefined, () => editor.chain().focus().undo().run(), "Undo", !s.undo)}
-      {btn("Redo", undefined, () => editor.chain().focus().redo().run(), "Redo", !s.redo)}
-      {btn("Find", undefined, onFind, "Find")}
+      {btn("Undo", undefined, () => editor.chain().focus().undo().run(), <><Undo2 {...TI} /><span className="fo-tw fo-tw-2">Undo</span></>, !s.undo)}
+      {btn("Redo", undefined, () => editor.chain().focus().redo().run(), <><Redo2 {...TI} /><span className="fo-tw fo-tw-2">Redo</span></>, !s.redo)}
+      {btn("Find", undefined, onFind, <><Search {...TI} /><span className="fo-tw fo-tw-2">Find</span></>)}
       <span className="fo-grow" />
-      {referenceApi() ? btn("Synonyms for the selected word (Shift+F7)", panel === "synonyms", () => setPanel(panel === "synonyms" ? null : "synonyms"), "Synonyms") : null}
-      {writing ? btn("Writing check: spelling, grammar, style and evidence", panel === "writing", () => setPanel(panel === "writing" ? null : "writing"), "Writing") : null}
-      {btn("Passage history", panel === "history", () => setPanel(panel === "history" ? null : "history"), "History")}
-      {btn("Versions", panel === "versions", () => setPanel(panel === "versions" ? null : "versions"), "Versions")}
-      {btn("Comments", panel === "comments", () => setPanel(panel === "comments" ? null : "comments"), "Comments")}
-      {btn("Compare versions", panel === "compare", () => setPanel(panel === "compare" ? null : "compare"), "Compare")}
-      {btn("Title page and style", undefined, onTitlePage, "Title page…")}
+      {referenceApi() ? btn("Synonyms for the selected word (Shift+F7)", panel === "synonyms", () => setPanel(panel === "synonyms" ? null : "synonyms"), <><BookA {...TI} /><span className="fo-tw fo-tw-2">Synonyms</span></>) : null}
+      {writing ? btn("Writing check: spelling, grammar, style and evidence", panel === "writing", () => setPanel(panel === "writing" ? null : "writing"), <><SpellCheck {...TI} /><span className="fo-tw fo-tw-2">Writing</span></>) : null}
+      {btn("Passage history", panel === "history", () => setPanel(panel === "history" ? null : "history"), <><History {...TI} /><span className="fo-tw fo-tw-2">History</span></>)}
+      {btn("Versions", panel === "versions", () => setPanel(panel === "versions" ? null : "versions"), <><Layers {...TI} /><span className="fo-tw fo-tw-2">Versions</span></>)}
+      {btn("Comments", panel === "comments", () => setPanel(panel === "comments" ? null : "comments"), <><MessagesSquare {...TI} /><span className="fo-tw fo-tw-2">Comments</span></>)}
+      {btn("Compare versions", panel === "compare", () => setPanel(panel === "compare" ? null : "compare"), <><GitCompare {...TI} /><span className="fo-tw fo-tw-2">Compare</span></>)}
+      {btn("Title page and style", undefined, onTitlePage, <><FileText {...TI} /><span className="fo-tw fo-tw-2">Title page…</span></>)}
     </div>
   );
 }

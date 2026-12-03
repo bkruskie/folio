@@ -100,14 +100,14 @@ export function ReferencePanel({ api, projectId, documentId, initial }: Referenc
   const canKeep = !!api.keep && !!projectId;
 
   return (
-    <div className="fo-ref" aria-label="Reference">
+    <div className="fo-refpanel" aria-label="Reference">
       <form className="fo-ref-search" role="search" onSubmit={(e) => { e.preventDefault(); void lookUp(term); }}>
         <label htmlFor="fo-ref-q" className="fo-label">Look up</label>
         <input id="fo-ref-q" value={term} maxLength={100} placeholder="A word, phrase or topic" onChange={(e) => setTerm(e.target.value)} />
-        <button type="submit" className="fo-ref-btn fo-primary" disabled={!term.trim() || busy} aria-label="Look up"><Search size={14} aria-hidden="true" /></button>
+        <button type="submit" className="fo-primary" disabled={!term.trim() || busy} aria-label="Look up"><Search size={14} aria-hidden="true" />Look up</button>
       </form>
       <div className="fo-ref-row">
-        <button type="button" className="fo-ref-btn" onClick={() => setPacksOpen(true)}><Package size={14} aria-hidden="true" /> Packs{overview ? ` (${overview.installed.length})` : ""}</button>
+        <button type="button" className="fo-secondary" onClick={() => setPacksOpen(true)}><Package size={14} aria-hidden="true" /> Packs{overview ? ` (${overview.installed.length})` : ""}</button>
       </div>
       <div aria-live="polite">
         {busy ? <p className="fo-muted">Looking up…</p> : null}
@@ -191,7 +191,7 @@ function Dictionary({ d, onLook, onKeep }: { d: DictionaryLookup; onLook: (w: st
         </article>
       ))}
       <Attribution work={d.work} />
-      {onKeep ? <button type="button" className="fo-ref-btn" onClick={onKeep}><Quote size={14} aria-hidden="true" /> Keep as a source</button> : null}
+      {onKeep ? <button type="button" className="fo-secondary" onClick={onKeep}><Quote size={14} aria-hidden="true" /> Keep as a source</button> : null}
     </section>
   );
 }
@@ -215,7 +215,7 @@ function PackResult({ r, onKeep }: { r: PackLookup; onKeep?: (() => void) | unde
         </article>
       ))}
       <Attribution licence={r.pack.licence} attribution={`${r.pack.attribution}${r.pack.data_date ? ` · data of ${r.pack.data_date}` : ""}`} />
-      {onKeep ? <button type="button" className="fo-ref-btn" onClick={onKeep}><Quote size={14} aria-hidden="true" /> Keep as a source</button> : null}
+      {onKeep ? <button type="button" className="fo-secondary" onClick={onKeep}><Quote size={14} aria-hidden="true" /> Keep as a source</button> : null}
     </section>
   );
 }
@@ -223,7 +223,7 @@ function PackResult({ r, onKeep }: { r: PackLookup; onKeep?: (() => void) | unde
 function Article({ view, onBack, onKeep }: { view: ArticleView; onBack: () => void; onKeep?: (() => void) | undefined }) {
   return (
     <article className="fo-ref-section fo-ref-article" aria-labelledby="fo-ref-article-title">
-      <button type="button" className="fo-ref-btn" onClick={onBack}><ArrowLeft size={14} aria-hidden="true" /> Back to results</button>
+      <button type="button" className="fo-secondary" onClick={onBack}><ArrowLeft size={14} aria-hidden="true" /> Back to results</button>
       <h3 id="fo-ref-article-title"><Library size={15} aria-hidden="true" /> {view.title}</h3>
       {view.redirected_from ? <p className="fo-muted">Reached from “{view.redirected_from}”.</p> : null}
       <p className="fo-muted">{view.pack.name} · snapshot {view.snapshot_date ?? "date not stated"} · revision {view.revision ?? "not recorded in the file"}</p>
@@ -236,7 +236,7 @@ function Article({ view, onBack, onKeep }: { view: ArticleView; onBack: () => vo
       {view.truncated ? <p className="fo-muted">The article is longer; Folio shows its first part.</p> : null}
       {view.url ? <p className="fo-ref-attr">Original address: <span className="fo-ref-mono">{view.url}</span></p> : null}
       <Attribution licence={view.pack.licence} attribution={view.pack.attribution} />
-      {onKeep ? <button type="button" className="fo-ref-btn" onClick={onKeep}><Quote size={14} aria-hidden="true" /> Keep as a source</button> : null}
+      {onKeep ? <button type="button" className="fo-secondary" onClick={onKeep}><Quote size={14} aria-hidden="true" /> Keep as a source</button> : null}
     </article>
   );
 }
@@ -250,7 +250,7 @@ function Online({ overview, term, onOpen }: { overview: PacksOverview; term: str
       <ul className="fo-ref-list">
         {overview.online.map((s) => (
           <li key={s.id}>
-            <button type="button" className="fo-ref-btn" disabled={strict || !term.trim()} aria-describedby={`fo-ref-caution-${s.id}${strict ? " fo-ref-strict" : ""}`}
+            <button type="button" className="fo-secondary" disabled={strict || !term.trim()} aria-describedby={`fo-ref-caution-${s.id}${strict ? " fo-ref-strict" : ""}`}
               onClick={() => onOpen(s.id, s.name)}><ExternalLink size={14} aria-hidden="true" /> Open “{term}” in {s.name}</button>
             <p className={s.kind === "slang" ? "fo-ref-caution" : "fo-ref-attr"} id={`fo-ref-caution-${s.id}`}>
               {s.kind === "slang" ? <AlertTriangle size={14} aria-hidden="true" /> : null}<span>{s.caution} {s.how}</span>

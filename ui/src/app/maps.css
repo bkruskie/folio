@@ -4,7 +4,7 @@
 .fo-maps .fo-ins-body { padding: 12px 14px; }
 .fo-map-wrap { display: flex; flex-direction: column; gap: 10px; }
 .fo-map-notes { margin: 0; padding-left: 18px; color: var(--fo-muted); font-size: 12.5px; }
-.fo-map-problem { background: var(--fo-danger-bg); color: var(--fo-danger); border-radius: 8px; padding: 6px 10px; margin: 0 0 8px; }
+.fo-map-problem { margin: 0 0 8px; }
 /* The keys are drawn in the map's own colours, so they sit on the map's light card in both themes. */
 .fo-map-legend { list-style: none; margin: 0; padding: 6px 10px; display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12px; color: var(--fo-ink); background: var(--fo-paper); border: 1px solid var(--fo-line); border-radius: 8px; }
 .fo-map-legend li { display: inline-flex; align-items: center; gap: 6px; }

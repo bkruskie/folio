@@ -105,7 +105,7 @@ export function SynonymsPanel({ editor, api }: { editor: Editor; api: ReferenceA
     <aside className="fo-syn" aria-label="Synonyms">
       <div className="fo-ref-row">
         <h3 className="fo-syn-title"><BookOpen size={15} aria-hidden="true" /> Synonyms</h3>
-        <button type="button" className="fo-ref-btn" onClick={() => void read()} title="Read the selected word again"><RefreshCw size={14} aria-hidden="true" /> Selected word</button>
+        <button type="button" className="fo-secondary" onClick={() => void read()} title="Read the selected word again"><RefreshCw size={14} aria-hidden="true" /> Selected word</button>
       </div>
       <div aria-live="polite">
         {notice ? <p className="fo-ref-notice" role="status">{notice}</p> : null}
@@ -129,7 +129,7 @@ export function SynonymsPanel({ editor, api }: { editor: Editor; api: ReferenceA
                 const off = r.quoted || !g.fits;
                 return (
                   <div key={o.word} className="fo-syn-option">
-                    <button type="button" className="fo-ref-btn" disabled={off} aria-describedby={o.cautions.length ? id : undefined}
+                    <button type="button" className="fo-secondary" disabled={off} aria-describedby={o.cautions.length ? id : undefined}
                       title={off ? (r.quoted ? "Quoted words are never replaced" : "Another part of speech than in your sentence") : `Replace with ${o.replacement}`}
                       onClick={() => apply(o.replacement, g.sense_id)}>
                       <Replace size={13} aria-hidden="true" /> {o.replacement}

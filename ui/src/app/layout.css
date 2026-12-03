@@ -22,14 +22,11 @@
 :root[data-left="collapsed"] .fo-left, :root[data-right="collapsed"] .fo-right { display: none; }
 
 /* Distraction-free writing: only the page (and its toolbar) stays; problems still show. */
-.fo-writing-toggle { display: inline-flex; align-items: center; gap: var(--fo-space-2); background: var(--fo-paper); color: var(--fo-ink); border: 1px solid var(--fo-field-line); border-radius: var(--fo-radius-md); padding: 4px 10px; }
-.fo-writing-toggle[aria-pressed="true"] { background: var(--fo-info-bg); color: var(--fo-info); border-color: var(--fo-accent); }
 :root[data-writing="on"] :is(.fo-left, .fo-right, .fo-handle, .fo-status, .fo-center-tabs, .fo-side) { display: none; }
 :root[data-writing="on"] .fo-top > :is(.fo-muted, .fo-primary, .fo-appearance) { display: none; }
 
 /* Theme choice in the top bar. */
 .fo-appearance { display: inline-flex; align-items: center; gap: var(--fo-space-2); }
-.fo-appearance select { font: inherit; padding: 3px 6px; border: 1px solid var(--fo-field-line); border-radius: var(--fo-radius-md); background: var(--fo-paper); color: var(--fo-ink); }
 .fo-appearance-problem { color: var(--fo-danger); font-size: var(--fo-type-body-sm-size); }
 
 @media (prefers-reduced-motion: reduce) {
