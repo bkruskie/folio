@@ -131,7 +131,7 @@ const ENC: PackView = { ...PACK, id: "zim-wikipedia-en", kind: "encyclopedia", n
 
 function article(title: string, path: string, paragraphs: string[], links: { paragraph: number; start: number; end: number; path: string }[] = []) {
   return { pack: ENC, title, path, redirected_from: null, snapshot_date: "2026-11-01", revision: null, url: null, truncated: false,
-    sections: [{ heading: null, level: 0, paragraphs, links }] };
+    sections: [{ heading: null, level: 0, paragraphs, links, images: [] }] };
 }
 
 describe("Encyclopedia in the Reference panel", () => {

@@ -216,7 +216,7 @@ fn copy_dir(from: &Path, to: &Path) {
 }
 
 /// Tables that are rebuilt (search index) or drained (outbox), and so legitimately differ.
-const PROJECTION_SKIP: &[&str] = &["search_*", "outbox", "fts*", "asset_fts*"];
+const PROJECTION_SKIP: &[&str] = &["search_*", "outbox", "fts*", "asset_fts*", "find_*"];
 
 #[test]
 fn a_backup_restores_everything_exactly_both_ways() {
