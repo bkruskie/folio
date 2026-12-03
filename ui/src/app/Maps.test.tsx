@@ -281,7 +281,10 @@ describe("in the workspace", () => {
     const projects = projectsFrom(t) as { kind: "core" } & ProjectsApi;
     const user = userEvent.setup();
     render(<App projects={projects} sources={sourcesFrom(t)} research={researchFrom(t)} maps={mapsFrom(t)} />);
+    // Research › Maps ▾ (ADR-0062).
+    await user.click(await screen.findByRole("tab", { name: "Research" }));
     await user.click(await screen.findByRole("button", { name: "Maps" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Source map" }));
     await screen.findByRole("heading", { name: "Research maps" });
     await user.click(await screen.findByRole("button", { name: /^Source: Thresholds and blame/ }));
     await waitFor(() => expect(screen.queryByRole("heading", { name: "Research maps" })).toBeNull());

@@ -135,7 +135,6 @@
 .fo-paper-panel { flex: 0 0 300px; background: var(--fo-panel); border-left: 1px solid var(--fo-line); padding: 10px 10px 0; overflow: hidden; }
 .fo-paper-panel > .fo-side { flex: 1; border-left: 0; padding: 0 2px 12px; background: none; }
 .fo-paper-panel:has(.fo-side-wide) { flex-basis: 460px; }
-:root[data-left="collapsed"] .fo-left.fo-library { display: block; }
 
 /* Outline at the canvas' left edge. */
 .fo-outline { position: absolute; left: 10px; top: 92px; z-index: 6; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; max-height: calc(100% - 120px); }

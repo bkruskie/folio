@@ -78,6 +78,12 @@ function fakeCore() {
   return { t, sent };
 }
 
+/** Research › Sources opens the sources panel (ADR-0062: panels open when an action needs them). */
+async function showSources(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByRole("tab", { name: "Research" }));
+  await user.click(screen.getByRole("button", { name: /^Sources: manage/ }));
+}
+
 function selectIn(el: Element, from: number, to: number) {
   const node = el.firstChild!;
   const r = document.createRange();
@@ -102,6 +108,7 @@ describe("Folio workspace", () => {
     const { container } = render(<App projects={projects} sources={sourcesFrom(t)} research={researchFrom(t)} />);
 
     await user.click(await screen.findByRole("button", { name: "Autonomous Cyber Defense" }));
+    await showSources(user);
     await user.click(await screen.findByRole("button", { name: /lindqvist\.pdf/ }));
     expect(await screen.findByRole("region", { name: "Page 2" })).toBeInTheDocument();
     expect(screen.getByTestId("record")).toHaveTextContent("Record intact · 3 events");
@@ -144,6 +151,7 @@ describe("Folio workspace", () => {
     const user = userEvent.setup();
     render(<App projects={projects} sources={sourcesFrom(t)} research={researchFrom(t)} />);
     await user.click(await screen.findByRole("button", { name: "Autonomous Cyber Defense" }));
+    await showSources(user);
     await user.click(await screen.findByRole("button", { name: /lindqvist\.pdf/ }));
     const p1 = await screen.findByText(LINE1);
     const p2 = screen.getByText(LINE2);
@@ -153,7 +161,7 @@ describe("Folio workspace", () => {
     window.getSelection()!.removeAllRanges();
     window.getSelection()!.addRange(r);
     p2.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
-    await waitFor(() => expect(screen.queryByRole("toolbar")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("toolbar", { name: "Save the selected passage" })).toBeNull());
   });
 
   test("the record count in the status bar follows the paper, the assistant and Glass Screen", async () => {
@@ -187,6 +195,7 @@ describe("Folio workspace", () => {
     const user = userEvent.setup();
     render(<App projects={projects} sources={sourcesFrom(t)} research={researchFrom(t)} />);
     await user.click(await screen.findByRole("button", { name: "Autonomous Cyber Defense" }));
+    await showSources(user);
     const details = await screen.findByRole("button", { name: "Source details", description: "lindqvist.pdf" });
     await user.click(details);
     const panel = await screen.findByRole("region", { name: "Source details" });

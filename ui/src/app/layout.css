@@ -19,7 +19,7 @@
 .fo-handle[data-collapsed] { flex-basis: 30px; border-right: 1px solid var(--fo-line); }
 .fo-handle[data-side="right"][data-collapsed] { border-right: 0; border-left: 1px solid var(--fo-line); }
 
-:root[data-left="collapsed"] .fo-left, :root[data-right="collapsed"] .fo-right { display: none; }
+:root[data-left="collapsed"] .fo-left:not(.fo-library), :root[data-right="collapsed"] .fo-right { display: none; }
 
 /* Distraction-free writing: only the page (and its toolbar) stays; problems still show. */
 :root[data-writing="on"] :is(.fo-left, .fo-right, .fo-handle, .fo-status, .fo-center-tabs, .fo-side) { display: none; }
