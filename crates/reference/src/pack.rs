@@ -13,7 +13,9 @@
 //! `"{id}\t{word}\t{key}\t{body}\n"`. The pack's **fingerprint** is the SHA-256 of its manifest
 //! (sorted `key=value` lines): a publisher states it beside the download, and Folio shows it, so
 //! the student can compare. Installing checks the file's structure, SQLite integrity, every
-//! manifest field and the content hash; any change to any entry is refused. (Without a signing
+//! manifest field and the content hash, **in the limited extractor child** (`extractor::pack`);
+//! the main process writes its own copy from the verified rows and never opens the student's
+//! file ([`write_verified`], ADR-0055). Any change to any entry is refused. (Without a signing
 //! key this proves the file is unchanged since its manifest was written, not who wrote it; the
 //! fingerprint is what ties it to the publisher's page.)
 
@@ -25,40 +27,9 @@ use csm::{PackEntry, PackSense};
 use rusqlite::{params, Connection, OpenFlags};
 use sha2::{Digest, Sha256};
 
-pub const FORMAT: &str = "folio.reference-pack/1";
+pub use extractor::pack::{fingerprint, VerifiedPack, FORMAT, MAX_BODY};
 /// File name extension of a Folio dictionary pack.
 pub const EXTENSION: &str = "folio-dict";
-/// Largest entry body read (bytes).
-pub const MAX_BODY: usize = 256 * 1024;
-const REQUIRED: &[&str] = &[
-    "format",
-    "id",
-    "kind",
-    "name",
-    "version",
-    "licence",
-    "attribution",
-    "entries",
-    "content_sha256",
-];
-const ALLOWED: &[&str] = &[
-    "format",
-    "id",
-    "kind",
-    "name",
-    "version",
-    "licence",
-    "licence_url",
-    "attribution",
-    "language",
-    "publisher",
-    "source_url",
-    "entry_url",
-    "data_date",
-    "created",
-    "entries",
-    "content_sha256",
-];
 
 /// A verified manifest.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -84,38 +55,6 @@ pub fn key_of(word: &str) -> String {
     crate::lookup::normalise(word).to_lowercase()
 }
 
-/// The fingerprint of a manifest: SHA-256 of its sorted `key=value` lines.
-pub fn fingerprint(values: &BTreeMap<String, String>) -> String {
-    let mut h = Sha256::new();
-    for (k, v) in values {
-        h.update(k.as_bytes());
-        h.update(b"=");
-        h.update(v.as_bytes());
-        h.update(b"\n");
-    }
-    hex::encode(h.finalize())
-}
-
-fn valid_id(id: &str) -> bool {
-    !id.is_empty()
-        && id.len() <= 64
-        && id
-            .chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '.')
-        && id.chars().next().is_some_and(|c| c.is_ascii_lowercase())
-}
-
-fn valid_date(d: &str) -> bool {
-    let p: Vec<&str> = d.split('-').collect();
-    let num = |s: &str, n: usize| s.len() == n && s.bytes().all(|b| b.is_ascii_digit());
-    match p.as_slice() {
-        [y] => num(y, 4),
-        [y, m] => num(y, 4) && num(m, 2),
-        [y, m, day] => num(y, 4) && num(m, 2) && num(day, 2),
-        _ => false,
-    }
-}
-
 fn open_ro(path: &Path) -> Result<Connection, String> {
     let conn = Connection::open_with_flags(
         path,
@@ -135,123 +74,60 @@ fn bad(_: rusqlite::Error) -> String {
 }
 
 /// Check a pack completely: structure, integrity, manifest and content hash. Returns the
-/// manifest, or why the pack is refused (in words). Reads the whole file.
+/// manifest, or why the pack is refused (in words). **In this process**: for tools and tests
+/// only. Folio itself verifies packs in the limited extractor child and keeps the copy it
+/// writes from the child's answer ([`write_verified`], ADR-0055).
 pub fn verify(path: &Path) -> Result<Manifest, String> {
-    let conn = open_ro(path)?;
-    let objects: Vec<(String, String)> = {
-        let mut st = conn
-            .prepare("SELECT type, name FROM sqlite_master")
-            .map_err(bad)?;
-        let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).map_err(bad)?;
-        rows.collect::<rusqlite::Result<_>>().map_err(bad)?
-    };
-    for (ty, name) in &objects {
-        let ok = match ty.as_str() {
-            "table" => name == "pack_manifest" || name == "entries",
-            "index" => name == "entries_key" || name.starts_with("sqlite_autoindex_"),
-            _ => false,
-        };
-        if !ok {
-            return Err(format!(
-                "This pack holds something a Folio pack may not ({ty} {name:?}); it was not installed."
-            ));
-        }
-    }
-    if objects.iter().filter(|(t, _)| t == "table").count() != 2 {
-        return Err("This file is not a Folio dictionary pack.".into());
-    }
-    let check: String = conn
-        .query_row("PRAGMA quick_check", [], |r| r.get(0))
-        .map_err(bad)?;
-    if check != "ok" {
-        return Err("This pack is damaged (its database does not check out); it was not installed.".into());
-    }
-    let mut values = BTreeMap::new();
-    {
-        let mut st = conn
-            .prepare("SELECT key, value FROM pack_manifest")
-            .map_err(bad)?;
-        let rows = st
-            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
-            .map_err(bad)?;
-        for r in rows {
-            let (k, v) = r.map_err(bad)?;
-            if !ALLOWED.contains(&k.as_str()) {
-                return Err(format!("The pack's manifest has an unknown field ({k:?})."));
-            }
-            if v.chars().count() > 2_000 || v.chars().any(char::is_control) {
-                return Err(format!("The pack's manifest field {k:?} is not readable text."));
-            }
-            values.insert(k, v);
-        }
-    }
-    for k in REQUIRED {
-        if values.get(*k).is_none_or(|v| v.trim().is_empty()) {
-            return Err(format!("The pack's manifest has no {k}; it was not installed."));
-        }
-    }
-    let get = |k: &str| values.get(k).map(String::as_str).unwrap_or("");
-    if get("format") != FORMAT {
-        return Err(format!(
-            "This pack is in a format this version of Folio does not read ({}).",
-            get("format")
-        ));
-    }
-    if get("kind") != "dictionary" {
-        return Err("Folio reads dictionary packs only (encyclopedias are ZIM files).".into());
-    }
-    if !valid_id(get("id")) {
-        return Err("The pack's id is not valid.".into());
-    }
-    for k in ["data_date", "created"] {
-        if values.get(k).is_some_and(|d| !valid_date(d)) {
-            return Err(format!("The pack's {k} is not a date (YYYY-MM-DD)."));
-        }
-    }
-    for k in ["licence_url", "source_url", "entry_url"] {
-        if values
-            .get(k)
-            .is_some_and(|u| !u.starts_with("https://") && !u.starts_with("http://"))
-        {
-            return Err(format!("The pack's {k} is not a web address."));
-        }
-    }
-    let declared: u64 = get("entries")
-        .parse()
-        .map_err(|_| "The pack's entry count is not a number.".to_string())?;
-    let mut h = Sha256::new();
-    let mut n = 0u64;
-    {
-        let mut st = conn
-            .prepare("SELECT id, word, key, body FROM entries ORDER BY id")
-            .map_err(bad)?;
-        let mut rows = st.query([]).map_err(bad)?;
-        while let Some(r) = rows.next().map_err(bad)? {
-            let id: i64 = r.get(0).map_err(bad)?;
-            let word: String = r.get(1).map_err(bad)?;
-            let key: String = r.get(2).map_err(bad)?;
-            let body: String = r.get(3).map_err(bad)?;
-            if body.len() > MAX_BODY || word.len() > 1_000 {
-                return Err("An entry in this pack is larger than Folio reads.".into());
-            }
-            h.update(format!("{id}\t{word}\t{key}\t{body}\n").as_bytes());
-            n += 1;
-        }
-    }
-    if n != declared {
-        return Err(format!(
-            "The pack says it has {declared} entries but holds {n}: it was changed or is incomplete. It was not installed."
-        ));
-    }
-    if hex::encode(h.finalize()) != get("content_sha256") {
-        return Err(
-            "The pack's entries do not match its manifest: it was changed after it was made. It was not installed."
-                .into(),
-        );
-    }
-    let fp = fingerprint(&values);
+    let f = std::fs::File::open(path).map_err(|_| "Folio could not open that file.".to_string())?;
+    let v = extractor::pack::verify_file(f)?;
     Ok(Manifest {
-        values,
+        values: v.manifest,
+        fingerprint: v.fingerprint,
+    })
+}
+
+/// Write Folio's own copy of a pack from what the child verified: the rows and manifest are
+/// checked again here (count, sizes, content hash, fields) and written exactly as they were, so
+/// the copy has the publisher's fingerprint. The main process reads only this copy.
+pub fn write_verified(path: &Path, v: &VerifiedPack) -> Result<Manifest, String> {
+    extractor::pack::check_manifest(&v.manifest)?;
+    extractor::pack::check_rows(&v.manifest, &v.entries)?;
+    let fp = fingerprint(&v.manifest);
+    if fp != v.fingerprint {
+        return Err("The pack's fingerprint did not check out. It was not installed.".into());
+    }
+    let fail = |_: rusqlite::Error| "Folio could not write its copy of the pack.".to_string();
+    let _ = std::fs::remove_file(path);
+    let mut conn = Connection::open(path).map_err(fail)?;
+    conn.execute_batch(
+        "PRAGMA journal_mode = OFF;
+         CREATE TABLE pack_manifest (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+         CREATE TABLE entries (id INTEGER PRIMARY KEY, word TEXT NOT NULL, key TEXT NOT NULL, body TEXT NOT NULL);",
+    )
+    .map_err(fail)?;
+    {
+        let tx = conn.transaction().map_err(fail)?;
+        {
+            let mut m = tx
+                .prepare("INSERT INTO pack_manifest (key, value) VALUES (?1, ?2)")
+                .map_err(fail)?;
+            for (k, val) in &v.manifest {
+                m.execute(params![k, val]).map_err(fail)?;
+            }
+            let mut e = tx
+                .prepare("INSERT INTO entries (id, word, key, body) VALUES (?1, ?2, ?3, ?4)")
+                .map_err(fail)?;
+            for r in &v.entries {
+                e.execute(params![r.id, r.word, r.key, r.body]).map_err(fail)?;
+            }
+        }
+        tx.commit().map_err(fail)?;
+    }
+    conn.execute_batch("CREATE INDEX entries_key ON entries (key);")
+        .map_err(fail)?;
+    drop(conn);
+    Ok(Manifest {
+        values: v.manifest.clone(),
         fingerprint: fp,
     })
 }

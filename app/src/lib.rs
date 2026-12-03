@@ -181,6 +181,25 @@ fn choose_lake_project(app: tauri::AppHandle, clear: bool) {
         });
 }
 
+/// Where each page begins as the PDF export lays out the editor's paper (ADR-0055), off the
+/// window's thread. `body` is the paper as it is now in the editor (saved or not).
+#[tauri::command]
+async fn document_pages(
+    app: tauri::AppHandle,
+    document_id: String,
+    body: Option<Value>,
+) -> Result<csm::PageLayout, ErrorEnvelope> {
+    tauri::async_runtime::spawn_blocking(move || app.state::<CoreHost>().document_pages(&document_id, body))
+        .await
+        .map_err(|_| {
+            ErrorEnvelope::new(
+                csm::ErrorCode::InternalInvariant,
+                "The pages could not be laid out.",
+                "pages",
+            )
+        })?
+}
+
 /// Check the paper's writing (Folio's deterministic checker, ADR-0046) off the window's thread.
 #[tauri::command]
 async fn writing_check(
@@ -393,7 +412,7 @@ pub const BACKUP_DONE: &str = "backup://done";
 /// A package picked in the open dialog that needs a password before it can be brought in. Only
 /// a random token goes to the window; the path stays here.
 #[derive(Default)]
-struct PendingPackage(std::sync::Mutex<Option<(String, std::path::PathBuf)>>);
+struct PendingPackage(std::sync::Mutex<Option<(String, std::path::PathBuf, bool)>>);
 
 fn file_label(path: &std::path::Path) -> String {
     path.file_name()
@@ -471,11 +490,18 @@ fn export_package_dialog(app: tauri::AppHandle, project_id: String, password: Op
         });
 }
 
-fn bring_in(handle: &tauri::AppHandle, path: std::path::PathBuf, password: Option<&str>) {
+/// Bring a `.folio` file in as a new project, or (`review`) open it for review only without
+/// bringing it in (ADR-0055).
+fn bring_in(handle: &tauri::AppHandle, path: std::path::PathBuf, password: Option<&str>, review: bool) {
     let Some(host) = handle.try_state::<CoreHost>() else {
         return;
     };
-    let said = match host.import_package(&path, password) {
+    let done = if review {
+        host.review_package(&path, password)
+    } else {
+        host.import_package(&path, password)
+    };
+    let said = match done {
         Ok((result, events)) => {
             emit_all(handle, events);
             if let Some(p) = handle.try_state::<PendingPackage>() {
@@ -483,7 +509,7 @@ fn bring_in(handle: &tauri::AppHandle, path: std::path::PathBuf, password: Optio
                     g.take();
                 }
             }
-            json!({ "ok": true, "file_name": file_label(&path), "project": result["project"] })
+            json!({ "ok": true, "file_name": file_label(&path), "project": result["project"], "review": review })
         }
         Err(e) => {
             let mut v = package_failure(&e);
@@ -492,12 +518,13 @@ fn bring_in(handle: &tauri::AppHandle, path: std::path::PathBuf, password: Optio
                 let token = csm::Id::<csm::kinds::Project>::new().to_string();
                 if let Some(p) = handle.try_state::<PendingPackage>() {
                     if let Ok(mut g) = p.0.lock() {
-                        *g = Some((token.clone(), path.clone()));
+                        *g = Some((token.clone(), path.clone(), review));
                     }
                 }
                 v["token"] = json!(token);
                 v["file_name"] = json!(file_label(&path));
             }
+            v["review"] = json!(review);
             v
         }
     };
@@ -518,7 +545,26 @@ fn import_package_dialog(app: tauri::AppHandle) {
             let Some(path) = picked.and_then(|p| p.into_path().ok()) else {
                 return;
             };
-            std::thread::spawn(move || bring_in(&handle, path, None));
+            std::thread::spawn(move || bring_in(&handle, path, None, false));
+        });
+}
+
+/// Open a `.folio` file chosen in the system's open dialog **for review only**: verified,
+/// read-only, nothing added to the library (ADR-0055). Sealed files ask for the password as
+/// when bringing one in.
+#[tauri::command]
+fn review_package_dialog(app: tauri::AppHandle) {
+    use tauri_plugin_dialog::DialogExt;
+    let handle = app.clone();
+    app.dialog()
+        .file()
+        .set_title("Review a Folio project file (read-only)")
+        .add_filter("Folio project", &[domain::archive::EXTENSION])
+        .pick_file(move |picked| {
+            let Some(path) = picked.and_then(|p| p.into_path().ok()) else {
+                return;
+            };
+            std::thread::spawn(move || bring_in(&handle, path, None, true));
         });
 }
 
@@ -526,12 +572,14 @@ fn import_package_dialog(app: tauri::AppHandle) {
 #[tauri::command]
 fn import_package_unlock(app: tauri::AppHandle, token: String, password: String) {
     let password = zeroize::Zeroizing::new(password);
-    let path = app.try_state::<PendingPackage>().and_then(|p| {
-        p.0.lock()
-            .ok()
-            .and_then(|g| g.as_ref().filter(|(t, _)| *t == token).map(|(_, p)| p.clone()))
+    let pending = app.try_state::<PendingPackage>().and_then(|p| {
+        p.0.lock().ok().and_then(|g| {
+            g.as_ref()
+                .filter(|(t, _, _)| *t == token)
+                .map(|(_, p, r)| (p.clone(), *r))
+        })
     });
-    let Some(path) = path else {
+    let Some((path, review)) = pending else {
         let _ = app.emit(
             PACKAGE_IMPORTED,
             json!({ "ok": false, "summary": "Pick the file again. Nothing was changed." }),
@@ -539,7 +587,7 @@ fn import_package_unlock(app: tauri::AppHandle, token: String, password: String)
         return;
     };
     let handle = app.clone();
-    std::thread::spawn(move || bring_in(&handle, path, Some(password.as_str())));
+    std::thread::spawn(move || bring_in(&handle, path, Some(password.as_str()), review));
 }
 
 /// Forget a sealed file that was waiting for its password.
@@ -1101,6 +1149,8 @@ pub fn run() {
             export_document_dialog,
             export_package_dialog,
             import_package_dialog,
+            review_package_dialog,
+            document_pages,
             import_package_unlock,
             import_package_cancel,
             back_up_now,

@@ -52,7 +52,18 @@ fn emit_all(ds: Vec<csm::EventDelivery>) {
 
 fn main() {
     if std::env::args().nth(1).as_deref() == Some(extract::EXTRACT_ARG) {
-        let code = extractor::serve(std::io::stdin().lock(), std::io::stdout().lock());
+        let code = if std::env::args().nth(2).as_deref() == Some(extractor::FILE_ARG) {
+            match extractor::stdin_file() {
+                Ok(f) => extractor::serve_file(
+                    &std::env::args().nth(3).unwrap_or_default(),
+                    f,
+                    std::io::stdout().lock(),
+                ),
+                Err(_) => 2,
+            }
+        } else {
+            extractor::serve(std::io::stdin().lock(), std::io::stdout().lock())
+        };
         std::process::exit(code);
     }
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -284,6 +295,13 @@ fn invoke(cmd: &str, args: &Value, root: &Path) -> Result<Value, Value> {
             Ok(result)
         }
         // As the app's `writing_check`.
+        "document_pages" => host
+            .document_pages(
+                args["documentId"].as_str().unwrap_or(""),
+                args.get("body").cloned(),
+            )
+            .map(|r| serde_json::to_value(r).unwrap_or(Value::Null))
+            .map_err(env),
         "writing_check" => {
             let req: csm::WritingCheckRequest =
                 serde_json::from_value(args["request"].clone()).map_err(|e| json!(e.to_string()))?;
@@ -344,7 +362,8 @@ fn invoke(cmd: &str, args: &Value, root: &Path) -> Result<Value, Value> {
             emit(folio_app::PACKAGE_EXPORTED, said);
             Ok(Value::Null)
         }
-        "import_package_dialog" | "import_package_unlock" => {
+        "import_package_dialog" | "import_package_unlock" | "review_package_dialog" => {
+            let review = cmd == "review_package_dialog";
             let newest = std::fs::read_dir(root.join("fixtures"))
                 .map_err(|e| json!(e.to_string()))?
                 .flatten()
@@ -359,10 +378,15 @@ fn invoke(cmd: &str, args: &Value, root: &Path) -> Result<Value, Value> {
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            let said = match host.import_package(&path, password) {
+            let done = if review {
+                host.review_package(&path, password)
+            } else {
+                host.import_package(&path, password)
+            };
+            let said = match done {
                 Ok((result, evs)) => {
                     emit_all(evs);
-                    json!({ "ok": true, "file_name": file_name, "project": result["project"] })
+                    json!({ "ok": true, "file_name": file_name, "project": result["project"], "review": review })
                 }
                 Err(e) => {
                     let pw = e

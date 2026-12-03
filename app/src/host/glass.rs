@@ -377,6 +377,87 @@ impl CoreHost {
                 let png = self.figure_png(&self.figure(id)?, 2000)?;
                 encode(json!({ "data_url": format!("data:image/png;base64,{}", super::base64(&png)) }))
             })(),
+            // The exact line(s) of an OCR quotation, cut out of its picture or page in the
+            // child from Tesseract's word boxes (ADR-0055). No boxes kept (read before Folio
+            // kept them): said, with no crop.
+            "evidence.ocr_crop" => (|| {
+                let id: Id<kinds::Evidence> = args["evidence_id"]
+                    .as_str()
+                    .and_then(|s| s.parse().ok())
+                    .ok_or_else(|| refuse("Which quotation?"))?;
+                let (asset, locator, words) = {
+                    let core = self.core.lock().map_err(|_| stopped())?;
+                    let db = core.project_db().ok_or_else(no_project)?;
+                    let e = domain::research::evidence_item(db.conn(), id)
+                        .map_err(|_| internal("Could not read the quotation."))?
+                        .ok_or_else(|| refuse("That quotation does not exist."))?;
+                    let (Some(asset), Some(l)) = (e.asset_id, e.locator) else {
+                        return Err(refuse("That evidence has no place in a file."));
+                    };
+                    let words = domain::ocrwords::words(db.conn(), asset, l.page)
+                        .map_err(|_| internal("Could not read the word positions."))?;
+                    (asset, l, words)
+                };
+                let Some(region) =
+                    domain::ocrwords::bbox_of_range(&words, locator.char_start, locator.char_end)
+                else {
+                    return encode(json!({
+                        "data_url": null,
+                        "reason": if words.is_empty() {
+                            "Folio did not keep where OCR found each word in this file (it was read before Folio kept them). Use Look again on the source to read it again."
+                        } else {
+                            "OCR's word positions do not cover these words."
+                        },
+                    }));
+                };
+                let (bytes, media) = self.original(asset)?;
+                let lib = if media == "application/pdf" {
+                    Some(pdfium().map_err(|e| refuse(&e))?)
+                } else {
+                    None
+                };
+                let png = child()
+                    .and_then(|c| c.region_png(&media, &bytes, lib.as_deref(), locator.page, region, 1600))
+                    .map_err(|e| refuse(&e))?;
+                encode(json!({
+                    "data_url": format!("data:image/png;base64,{}", super::base64(&png)),
+                    "region": region,
+                    "page": locator.page,
+                }))
+            })(),
+            // The words of the source's OCR text inside a region of its picture or page (Glass
+            // Screen): which characters of the text the region covers.
+            "ocr.region_words" => (|| {
+                let id = asset()?;
+                let region: [f32; 4] =
+                    serde_json::from_value(args["region"].clone()).map_err(|_| refuse("Which region?"))?;
+                if region.iter().any(|v| !v.is_finite() || *v < 0.0 || *v > 1.0) {
+                    return Err(refuse("That region is not on the picture."));
+                }
+                let page = args["page"].as_u64().map(|p| p as u32);
+                let core = self.core.lock().map_err(|_| stopped())?;
+                let db = core.project_db().ok_or_else(no_project)?;
+                let words = domain::ocrwords::words(db.conn(), id, page)
+                    .map_err(|_| internal("Could not read the word positions."))?;
+                let (inside, span) = domain::ocrwords::in_region(&words, region);
+                let text = match span {
+                    Some((a, b)) => domain::assets::text(db.conn(), id).ok().flatten().map(|t| {
+                        t.text
+                            .chars()
+                            .skip(a as usize)
+                            .take((b - a) as usize)
+                            .collect::<String>()
+                    }),
+                    None => None,
+                };
+                encode(json!({
+                    "kept": !words.is_empty(),
+                    "words": inside.len(),
+                    "char_start": span.map(|s| s.0),
+                    "char_end": span.map(|s| s.1),
+                    "text": text,
+                }))
+            })(),
             "figures.list" => (|| {
                 let a = match args["asset_id"].as_str() {
                     Some(s) => Some(s.parse().map_err(|_| refuse("Which source?"))?),

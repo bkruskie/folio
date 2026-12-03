@@ -84,3 +84,6 @@
 /* A titled table's label and title, above it (APA: bold label, italic title on its own line). */
 .fo-prose .fo-table-title { margin: 12px 0 4px; text-indent: 0; line-height: 1.6; }
 .fo-prose .fo-table-title strong, .fo-prose .fo-table-title em { display: block; }
+/* Live pagination (ADR-0054): where the PDF export begins each page, and sections in columns. */
+.fo-sheet-doc.fo-print-layout .fo-prose .fo-colspan { column-span: all; }
+.fo-pageline { display: block; margin: 10pt calc(-1 * var(--fo-page-ml, 72pt)) 10pt calc(-1 * var(--fo-page-ml, 72pt)); border-top: 1px dashed var(--fo-line); padding-top: 2pt; text-align: right; padding-right: 8pt; font: var(--fo-type-label-size) var(--fo-font-sans, sans-serif); color: var(--fo-ink-soft); text-indent: 0; user-select: none; column-span: all; }

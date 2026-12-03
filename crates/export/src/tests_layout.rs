@@ -923,3 +923,56 @@ fn write_layout_sample() {
         .expect("write");
     }
 }
+
+/// Live pagination (ADR-0055): where each page begins, as the PDF itself is laid out, with the
+/// passage and how far into it. Checked against the PDF read back with PDFium.
+#[test]
+fn page_starts_follow_the_pdfs_own_pages() {
+    let word = |i: usize, k: usize| format!("w{i:02}x{k:02}");
+    let mut blocks = Vec::new();
+    for i in 0..30 {
+        let words: Vec<String> = (0..90).map(|k| word(i, k)).collect();
+        blocks.push(pa(
+            json!({ "segmentId": format!("seg_p{i:02}") }),
+            vec![t(&words.join(" "))],
+        ));
+    }
+    blocks.insert(20, json!({ "type": "pageBreak" }));
+    let body = doc(blocks);
+    let s = settings("apa7", Value::Null);
+    let starts = page_starts(&body, &s, &[], &Assets::new()).expect("pages");
+    let pages = read_pdf(&pdf(&body, &s));
+    assert_eq!(starts.len(), pages.len(), "one start per printed page");
+    // APA's title page is the first page: it begins with no passage of the paper's own.
+    assert_eq!(starts[0].segment, None);
+    assert_eq!(starts[1].segment.as_deref(), Some("seg_p00"));
+    assert_eq!(starts[1].at, 0.0);
+    let mut mid = 0;
+    for (k, st) in starts.iter().enumerate().skip(2) {
+        let printed = k + 1;
+        let seg = st.segment.as_deref().expect("a passage");
+        let i: usize = seg[5..].parse().expect("n");
+        // The word the start points at (within one word) opens that printed page.
+        let n = ((st.at * 90.0).round() as usize).min(89);
+        let ok = [n.saturating_sub(1), n, (n + 1).min(89)].iter().any(|&m| {
+            find(&pages, &word(i, m)).0 == printed
+                && (m == 0 || find(&pages, &word(i, m - 1)).0 == printed - 1)
+        });
+        assert!(
+            ok,
+            "page {printed} begins at {seg} {:.3}, not where the PDF's page {printed} begins",
+            st.at
+        );
+        if st.at > 0.0 {
+            mid += 1;
+        }
+        assert!(!st.after);
+        assert_eq!(st.columns, 1);
+        assert_eq!(st.number, printed.to_string());
+    }
+    assert!(mid > 0, "some page begins inside a passage");
+    // The page break: the passage after it opens a page at its start.
+    assert!(starts
+        .iter()
+        .any(|s| s.segment.as_deref() == Some("seg_p20") && s.at == 0.0));
+}

@@ -27,6 +27,19 @@ fn input_goes_in_and_output_comes_back() {
 }
 
 #[test]
+fn a_file_handle_can_be_the_input_without_copying_it() {
+    let dir = std::env::temp_dir().join(format!("folio-limits-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("dir");
+    let path = dir.join("input.bin");
+    std::fs::write(&path, b"read where it is").expect("write");
+    let f = std::fs::File::open(&path).expect("open");
+    let out =
+        runtime::run_limited_file(&helper(), &["echo".to_string()], f, &Limits::default()).expect("echo");
+    assert_eq!(out, b"read where it is");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_child_that_runs_too_long_is_stopped() {
     let limits = Limits {
         wall_time: Duration::from_millis(300),
@@ -69,9 +82,9 @@ fn a_missing_program_is_reported_not_panicked() {
     assert!(matches!(r, Err(RunError::Spawn(_))));
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 #[test]
-fn windows_job_object_kills_a_child_over_its_memory_limit() {
+fn a_child_over_its_memory_limit_is_stopped() {
     let limits = Limits {
         memory_bytes: 64 * 1024 * 1024,
         ..Limits::default()

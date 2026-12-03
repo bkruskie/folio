@@ -1,6 +1,7 @@
 // Rosa shares her finished project with her instructor: she exports the instructor report (one
-// PDF) and the project file. Her instructor, Dr. Hale, opens the project file on his own computer
-// and checks that the record is intact and is the same record the report names.
+// PDF) and the project file. Her instructor, Dr. Hale, opens the project file for review on his own
+// computer, without adding it to his projects, and checks that the record is intact and is the
+// same record the report names.
 import { command, doc, para, heading } from "./lib.mjs";
 import { readFileSync, copyFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -29,12 +30,13 @@ export default async function run(s) {
   const h = await s.computer("instructor");
   copyFileSync(join(a.data, "exports", pkg), join(h.data, "fixtures", pkg));
   const page = await s.page(h);
-  await h.call("import_package_dialog", {});
-  const projects = await h.query("projects.list", {});
-  if (!s.expect(projects.length === 1, "the instructor opened the student's project file as a project of his own")) return;
-  // R4: he opens it for review, read-only.
-  await h.execute(command("session.review_project", null, {}, { record_id: projects[0].id, expected_revision: null }));
-  s.expect((await h.query("session.review", {})).review === true, "the project is open for review (read-only)");
+  // R4 (ADR-0054): he opens the file for review, read-only, without adding it to his projects.
+  await h.call("review_package_dialog", {});
+  const state = await h.query("session.review", {});
+  s.expect(state.review === true && !!state.package, "the file is open for review (read-only), straight from the file");
+  s.expect((await h.query("projects.list", {})).length === 0, "nothing was added to his own projects");
+  const projects = [state.package];
+  if (!s.expect(!!projects[0], "the reviewed project is named")) return;
   const v = await h.query("record.verify", {});
   s.expect(v.broken_at == null, "the record is intact on the instructor's computer");
   s.expect(v.fingerprint === fp, `the instructor's copy has the same record fingerprint as the student's (${fp.slice(0, 12)}…)`);
@@ -58,4 +60,10 @@ export default async function run(s) {
   await s.shot(page, "review-mode");
   const after = await h.query("record.verify", {});
   s.expect(after.fingerprint === fp && after.events === v.events, "after reviewing, the record is exactly as the student sent it");
+  // Closing the review leaves nothing behind on his computer.
+  await h.execute(command("session.close_project", null, {}));
+  s.expect((await h.query("session.review", {})).review === false, "closing ends the review");
+  s.expect((await h.query("projects.list", {})).length === 0, "and his projects are as they were");
+  const left = readdirSync(join(h.data, "projects")).filter((n) => !n.startsWith("."));
+  s.expect(left.length === 0, `Folio's copy of the file is gone (${left.join(", ") || "none left"})`);
 }

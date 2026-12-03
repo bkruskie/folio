@@ -115,6 +115,49 @@ impl CoreHost {
         self.adopt(path, password, "package")
     }
 
+    /// Open a `.folio` file (chosen in the system's open dialog) **for review only**, without
+    /// bringing it into the library (ADR-0055, use case R4): verified like any package (record
+    /// chain, file hashes, seal), unpacked into a marked folder, opened read-only, never
+    /// registered, nothing recorded; the copy is removed when the review ends (closing, opening
+    /// another project, quitting, or the next start after a crash).
+    pub fn review_package(
+        &self,
+        path: &Path,
+        password: Option<&str>,
+    ) -> Result<(Value, Vec<EventDelivery>), ErrorEnvelope> {
+        let staging = project::new_staging(&self.dirs.data);
+        let info = match archive::unpack(path, password, &staging) {
+            Ok(i) => i,
+            Err(e) => {
+                let _ = project::remove_tree(&staging);
+                return Err(package_error(e));
+            }
+        };
+        let mut core = self.core.lock().map_err(|_| stopped())?;
+        self.end_package_review(&mut core);
+        let summary = match project::open_package_for_review(&mut core, &staging, &info) {
+            Ok(s) => s,
+            Err(e) => {
+                let _ = project::remove_tree(&staging);
+                return Err(e);
+            }
+        };
+        self.review.store(true, std::sync::atomic::Ordering::SeqCst);
+        if let Ok(mut g) = self.review_package.lock() {
+            *g = Some(summary.clone());
+        }
+        if let (Ok(search), Ok(mut p)) = (self.project_conn(summary.id), self.projection.lock()) {
+            *p = Some(super::Projections {
+                search: super::SearchProjection::new(search, summary.id),
+            });
+        }
+        let events = self.drain_locked(&mut core);
+        Ok((
+            json!({ "project": summary, "review": true, "package": info }),
+            events,
+        ))
+    }
+
     fn adopt(
         &self,
         path: &Path,

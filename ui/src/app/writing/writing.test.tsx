@@ -209,3 +209,34 @@ describe("the writing summary", () => {
     expect(r.violations.map((v) => v.id)).toEqual([]);
   });
 });
+
+describe("bringing an issue into view", () => {
+  test("clicking an issue scrolls to its own underline, also at the very start of a passage or of a quotation, never to the whole paper", async () => {
+    const e = makeEditor(body());
+    // Issues at the first character of a heading and of a paragraph inside a quotation: the
+    // positions where the editor's own DOM lookup gives the passage's parent (the old bug).
+    const atStart = issue({ key: "k-start", segment_id: S1, start: 0, end: 6, flagged: "Method", rule: "spelling", message: "Starts here." });
+    const inQuote = issue({ key: "k-quote", segment_id: S4, start: 0, end: 3, flagged: "Its", message: "its/it's" });
+    const info = issue({ key: "k-info", segment_id: S2, start: 0, end: 3, flagged: "The", severity: "info", message: "A long paragraph." });
+    const api = fakeApi([atStart, inQuote, info]);
+    render(<Harness editor={e} api={api} />);
+    await screen.findByText("Starts here.");
+    const scrolled: Element[] = [];
+    if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = () => {};
+    const spy = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function (this: Element) { scrolled.push(this); });
+    try {
+      fireEvent.click(screen.getByText("Starts here.").closest("button")!);
+      expect(scrolled.at(-1)?.getAttribute("data-wc")).toBe("k-start");
+      expect(scrolled.at(-1)?.textContent).toBe("Method");
+      fireEvent.click(screen.getByText("its/it's").closest("button")!);
+      expect(scrolled.at(-1)?.getAttribute("data-wc")).toBe("k-quote");
+      // Information has no underline: its passage is brought into view, not the editor.
+      fireEvent.click(screen.getByText("A long paragraph.").closest("button")!);
+      const last = scrolled.at(-1)!;
+      expect(last).not.toBe(e.view.dom);
+      expect(last.tagName).toBe("P");
+      expect(last.textContent).toContain("The resluts rose");
+      expect(scrolled.every((el) => el !== e.view.dom && !el.contains(e.view.dom))).toBe(true);
+    } finally { spy.mockRestore(); }
+  });
+});

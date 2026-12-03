@@ -96,6 +96,7 @@ separately distributed packs whose licence and attribution Folio shows.
   (Wiktionary's API, pack downloads with progress) would need an owner decision to add one (and
   to update `app/tests/network.rs`).
 - ZIM articles and packs are parsed in the main process (bounded, pure Rust), not in the
-  extractor child; moving them there is a follow-up.
-- Not yet: pack signing keys, ZIM full-text search, links inside articles, pictures in articles,
+  extractor child; moving them there is a follow-up. **Done in ADR-0055** (child only; full-text
+  index and links inside articles too).
+- Not yet: pack signing keys, pictures in articles,
   other languages' WordNets, Open English WordNet (CC BY 4.0) as a fresher built-in.

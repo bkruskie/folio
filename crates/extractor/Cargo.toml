@@ -17,9 +17,18 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 base64 = "0.22"
 # Inflating parts of Word/EPUB containers and compressed XMP, under limits.
 miniz_oxide = "0.8"
+# Encyclopedia (Kiwix ZIM) clusters: pure-Rust xz and zstd (MIT), and the file's MD5 checksum
+# (RustCrypto, MIT/Apache-2.0). Read only here, in the limited child (ADR-0054).
+lzma-rs = "0.3"
+ruzstd = "0.9"
+md-5 = "0.10"
+# Dictionary packs (SQLite) are verified here, from memory, never through a path (ADR-0054).
+rusqlite = { workspace = true, features = ["serialize"] }
+sha2.workspace = true
 
 [dev-dependencies]
 runtime = { path = "../runtime" }
+tempfile.workspace = true
 
 [[bin]]
 name = "folio-extractor"

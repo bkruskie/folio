@@ -38,6 +38,7 @@ mod instructor;
 mod mathcode;
 mod model;
 mod pdf;
+pub use pdf::PageStart;
 mod report;
 mod text;
 mod zip;
@@ -242,6 +243,26 @@ pub fn render(
 /// The layout model, for callers that want to inspect it (and for tests).
 pub fn layout(body: &Value, settings: &Settings, sources: &[Source]) -> Result<Doc, ExportError> {
     model::build(body, settings, sources)
+}
+
+/// Where each page begins, as the PDF export lays the paper out (contents and page
+/// cross-references filled in first, as an export does). For the editor's print layout.
+pub fn page_starts(
+    body: &Value,
+    settings: &Settings,
+    sources: &[Source],
+    assets: &Assets,
+) -> Result<Vec<pdf::PageStart>, ExportError> {
+    let mut doc = model::build(body, settings, sources)?;
+    if doc.needs_pages() {
+        for _ in 0..3 {
+            let pages = pdf::page_map(&doc, assets);
+            if !doc.fill_pages(&pages) {
+                break;
+            }
+        }
+    }
+    Ok(pdf::page_starts(&doc, assets))
 }
 
 /// The page (as printed) of every heading, figure, table and bookmarked passage, as the PDF

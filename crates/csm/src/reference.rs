@@ -341,6 +341,43 @@ pub struct ArticleSection {
     pub heading: Option<String>,
     pub level: u8,
     pub paragraphs: Vec<String>,
+    /// Links to other articles in the same file (only ones the file has), by place in the
+    /// paragraphs. Links out of the file are not kept.
+    #[serde(default)]
+    pub links: Vec<ArticleLink>,
+}
+
+/// A link inside an article to another article of the same encyclopedia file: characters
+/// `start..end` of paragraph `paragraph` (counted in characters), and the article it opens.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ArticleLink {
+    pub paragraph: u32,
+    pub start: u32,
+    pub end: u32,
+    pub path: String,
+}
+
+/// `reference.article.fulltext`: articles whose words match, from Folio's own index of the
+/// file (built in the limited child when the file was installed).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ArticleTextSearch {
+    pub pack: PackView,
+    pub query: String,
+    pub hits: Vec<ArticleTextHit>,
+    pub more: bool,
+    /// What the index covers, in words ("All 1,204 articles", or how much of a very large file).
+    pub coverage: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ArticleTextHit {
+    pub title: String,
+    pub path: String,
+    /// Words around the match; the matched words are between U+0002 and U+0003.
+    pub snippet: String,
 }
 
 /// `reference.article`: an encyclopedia article read from a ZIM file.

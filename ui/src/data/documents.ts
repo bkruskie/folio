@@ -21,6 +21,8 @@ import type { DraftJournalWrite } from "../contracts/DraftJournalWrite";
 import type { DraftOffer } from "../contracts/DraftOffer";
 
 export interface DocumentsApi {
+  /** Where each page begins as the PDF export lays out `body` (desktop; ADR-0055). */
+  pages?: (documentId: string, body: unknown) => Promise<import("../contracts/PageLayout").PageLayout>;
   list(): Promise<DocumentSummary[]>;
   get(id: string): Promise<DocumentView>;
   versions(id: string): Promise<DocumentVersionSummary[]>;
@@ -92,6 +94,7 @@ export function documentsFrom(t: CoreTransport): DocumentsApi {
   const run = (type: string, p: string, payload: unknown, target: { record_id: string; expected_revision: number | null } | null = null) =>
     t.execute(makeCommand(type, p, payload, target)) as Promise<DocumentView>;
   return {
+    ...(t.documentPages ? { pages: (id: string, body: unknown) => t.documentPages!(id, body) } : {}),
     list: () => t.query("documents.list"),
     get: (document_id) => t.query("document.get", { document_id }),
     versions: (document_id) => t.query("document.versions", { document_id }),

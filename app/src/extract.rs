@@ -153,9 +153,7 @@ impl Child {
                 .decode(png)
                 .map_err(|_| "The extractor returned an unreadable picture.".to_string()),
             extractor::Response::Refused { reason, .. } => Err(reason),
-            extractor::Response::Extracted { .. }
-            | extractor::Response::Detected { .. }
-            | extractor::Response::Picture { .. } => Err("The extractor answered the wrong question.".into()),
+            _ => Err("The extractor answered the wrong question.".into()),
         }
     }
 
@@ -187,6 +185,87 @@ impl Child {
                 export::Picture::new(width, height, rgba)
                     .ok_or_else(|| "The extractor returned a picture of the wrong size.".to_string())
             }
+            extractor::Response::Refused { reason, .. } => Err(reason),
+            _ => Err("The extractor answered the wrong question.".into()),
+        }
+    }
+}
+
+impl Child {
+    /// Run a file-handle request: the opened `file` is the child's stdin (read where it is, not
+    /// copied); the request goes as an argument (ADR-0055).
+    fn ask_file(
+        &self,
+        file: std::fs::File,
+        request: &str,
+        limits: &Limits,
+    ) -> Result<extractor::Response, String> {
+        let mut args = self.args.clone();
+        args.push(extractor::FILE_ARG.to_string());
+        args.push(request.to_string());
+        let out = runtime::run_limited_file(&self.exe, &args, file, limits).map_err(|e| match e {
+            RunError::TimedOut(_) => "Reading the file took too long and was stopped.".to_string(),
+            RunError::OutputTooLarge(_) => "The file holds more than Folio reads, and reading it was stopped.".to_string(),
+            RunError::Failed { .. } => {
+                "The file reader stopped unexpectedly (it may have reached its memory limit). Nothing was installed."
+                    .to_string()
+            }
+            RunError::Spawn(_) | RunError::Limits(_) => "The file reader could not be started.".to_string(),
+        })?;
+        extractor::parse_response(&out)
+    }
+
+    /// Read a ZIM file for Folio's own index, in the child (with its checksum when `check`).
+    /// The time allowed grows with the file's size.
+    pub fn zim_index(&self, file: std::fs::File, check: bool) -> Result<extractor::zim::ZimIndex, String> {
+        let len = file.metadata().map(|m| m.len()).unwrap_or(0);
+        let limits = Limits {
+            memory_bytes: 2048 * 1024 * 1024,
+            cpu_time: Duration::from_secs(120 + len / (10 * 1024 * 1024)),
+            wall_time: Duration::from_secs(120 + len / (10 * 1024 * 1024)),
+            max_output_bytes: 512 * 1024 * 1024,
+        };
+        match self.ask_file(file, &extractor::file_request("zim_index", None, check), &limits)? {
+            extractor::Response::ZimIndexed { index, .. } => Ok(index),
+            extractor::Response::Refused { reason, .. } => Err(reason),
+            _ => Err("The extractor answered the wrong question.".into()),
+        }
+    }
+
+    /// One article of a ZIM file as text, read in the child.
+    pub fn zim_article(&self, file: std::fs::File, path: &str) -> Result<extractor::zim::ZimArticle, String> {
+        let limits = Limits {
+            memory_bytes: 1024 * 1024 * 1024,
+            cpu_time: Duration::from_secs(30),
+            wall_time: Duration::from_secs(45),
+            max_output_bytes: 16 * 1024 * 1024,
+        };
+        match self.ask_file(
+            file,
+            &extractor::file_request("zim_article", Some(path), false),
+            &limits,
+        )? {
+            extractor::Response::ZimArticle { article, .. } => Ok(article),
+            extractor::Response::Refused { reason, .. } => Err(reason),
+            _ => Err("The extractor answered the wrong question.".into()),
+        }
+    }
+
+    /// Verify a dictionary pack in the child; returns its manifest and every entry.
+    pub fn pack_verify(&self, file: std::fs::File) -> Result<extractor::pack::VerifiedPack, String> {
+        let len = file.metadata().map(|m| m.len()).unwrap_or(0);
+        let limits = Limits {
+            memory_bytes: (len as usize).saturating_mul(4).max(256 * 1024 * 1024),
+            cpu_time: Duration::from_secs(60 + len / (5 * 1024 * 1024)),
+            wall_time: Duration::from_secs(60 + len / (5 * 1024 * 1024)),
+            max_output_bytes: (len as usize).saturating_mul(3).max(16 * 1024 * 1024),
+        };
+        match self.ask_file(
+            file,
+            &extractor::file_request("pack_verify", None, false),
+            &limits,
+        )? {
+            extractor::Response::Pack { pack, .. } => Ok(pack),
             extractor::Response::Refused { reason, .. } => Err(reason),
             _ => Err("The extractor answered the wrong question.".into()),
         }
@@ -274,11 +353,12 @@ pub fn extractor_with(
                 // page; pages with a text layer keep their own text.
                 if let (false, Some(lib)) = (page_texts.is_empty(), pdf_lib.as_deref()) {
                     if let Ok(tess) = ocr() {
-                        let (text, segments, ocr_pages) =
+                        let (text, segments, ocr_pages, words) =
                             read_scanned_pages(&child, &bytes, lib, &tess, page_texts)?;
                         x.text = text;
                         x.segments = segments;
                         x.ocr_pages = ocr_pages;
+                        x.ocr_words = words;
                     }
                 }
                 if let Some(info) = image {
@@ -296,9 +376,13 @@ pub fn extractor_with(
                     if let Ok(tess) = ocr() {
                         let png =
                             child.region_png(media_type, &bytes, None, None, [0.0, 0.0, 1.0, 1.0], 4000)?;
-                        let read = crate::ocr::read_png(&tess, &png)?;
-                        if !read.trim().is_empty() {
-                            let (text, segs) = extractor::join_pages(&[read])?;
+                        let read = crate::ocr::read_png_words(&tess, &png)?;
+                        if !read.text.trim().is_empty() {
+                            let (text, segs) = extractor::join_pages(&[read.text])?;
+                            x.ocr_words = vec![domain::ocrwords::PageWords {
+                                page: None,
+                                words: read.words,
+                            }];
                             x.text = text;
                             // A picture has no pages.
                             x.segments = segs
@@ -335,9 +419,12 @@ pub fn extractor_with(
                     ));
                 }
                 let mut texts = Vec::with_capacity(n as usize);
+                let mut boxes = Vec::with_capacity(n as usize);
                 for page in 1..=n {
                     let png = child.page_png(&bytes, &lib, page, 2400)?;
-                    texts.push(crate::ocr::read_png(&tess, &png)?);
+                    let read = crate::ocr::read_png_words(&tess, &png)?;
+                    texts.push(read.text);
+                    boxes.push(read.words);
                 }
                 if texts.iter().all(|t| t.trim().is_empty()) {
                     return Err(
@@ -349,12 +436,14 @@ pub fn extractor_with(
                     .collect();
                 let (text, segs) = extractor::join_pages(&texts)?;
                 extractor::verify(&text, &segs)?;
+                let ocr_words = page_words(&texts, boxes.into_iter().map(Some).collect());
                 let mut x = Extracted {
                     text,
                     segments: segs.into_iter().map(|s| (s.text, s.locator)).collect(),
                     text_origin: csm::TextOrigin::Ocr,
                     pages: Some(n),
                     ocr_pages,
+                    ocr_words,
                     ..Default::default()
                 };
                 // The file's own details (properties, XMP) are read in the child as for any PDF.
@@ -368,9 +457,7 @@ pub fn extractor_with(
                 x.details = Some(found);
                 Ok(x)
             }
-            extractor::Response::Rendered { .. }
-            | extractor::Response::Detected { .. }
-            | extractor::Response::Picture { .. } => Err("The extractor answered the wrong question.".into()),
+            _ => Err("The extractor answered the wrong question.".into()),
         }
     })
 }
@@ -458,8 +545,39 @@ pub fn detector_with(
     )
 }
 
-/// Text, segments and the pages read by OCR.
-type PageRead = (String, Vec<(String, csm::TextLocator)>, Vec<u32>);
+/// Text, segments, the pages read by OCR and their word boxes.
+type PageRead = (
+    String,
+    Vec<(String, csm::TextLocator)>,
+    Vec<u32>,
+    Vec<domain::ocrwords::PageWords>,
+);
+
+/// Word boxes of pages joined by [`extractor::join_pages`], moved to their characters in the
+/// joined text (pages are separated by a blank line). Pages without OCR words are left out.
+fn page_words(
+    texts: &[String],
+    boxes: Vec<Option<Vec<domain::ocrwords::OcrWord>>>,
+) -> Vec<domain::ocrwords::PageWords> {
+    let mut at = 0u32;
+    let mut out = Vec::new();
+    for (i, (t, b)) in texts.iter().zip(boxes).enumerate() {
+        if i > 0 {
+            at += 2;
+        }
+        if let Some(words) = b.filter(|w| !w.is_empty()) {
+            out.push(
+                domain::ocrwords::PageWords {
+                    page: Some(i as u32 + 1),
+                    words,
+                }
+                .shifted(at),
+            );
+        }
+        at += t.chars().count() as u32;
+    }
+    out
+}
 
 /// Read a PDF whose pages are partly scanned: each page without a text layer is drawn in the
 /// child and read by Tesseract (up to [`MAX_OCR_PAGES`] of them); every other page keeps its text
@@ -472,6 +590,7 @@ fn read_scanned_pages(
     mut page_texts: Vec<String>,
 ) -> Result<PageRead, String> {
     let mut ocr_pages = Vec::new();
+    let mut boxes = vec![None; page_texts.len()];
     let mut tried = 0u32;
     for (i, t) in page_texts.iter_mut().enumerate() {
         if !t.trim().is_empty() || tried >= MAX_OCR_PAGES {
@@ -480,17 +599,50 @@ fn read_scanned_pages(
         tried += 1;
         let page = i as u32 + 1;
         let png = child.page_png(bytes, lib, page, 2400)?;
-        let read = crate::ocr::read_png(tess, &png)?;
-        if !read.trim().is_empty() {
-            *t = read;
+        let read = crate::ocr::read_png_words(tess, &png)?;
+        if !read.text.trim().is_empty() {
+            *t = read.text;
+            boxes[i] = Some(read.words);
             ocr_pages.push(page);
         }
     }
     let (text, segs) = extractor::join_pages(&page_texts)?;
     extractor::verify(&text, &segs)?;
+    let words = page_words(&page_texts, boxes);
     Ok((
         text,
         segs.into_iter().map(|s| (s.text, s.locator)).collect(),
         ocr_pages,
+        words,
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use domain::ocrwords::OcrWord;
+
+    #[test]
+    fn word_boxes_follow_their_page_into_the_joined_text() {
+        let texts = vec!["Typed page".to_string(), "Scanned words".to_string()];
+        let w = |start, end| OcrWord {
+            start,
+            end,
+            x: 0.1,
+            y: 0.1,
+            w: 0.1,
+            h: 0.1,
+        };
+        let words = page_words(&texts, vec![None, Some(vec![w(0, 7), w(8, 13)])]);
+        let (joined, _) = extractor::join_pages(&texts).expect("join");
+        assert_eq!(words.len(), 1);
+        assert_eq!(words[0].page, Some(2));
+        let first = words[0].words[1];
+        let shown: String = joined
+            .chars()
+            .skip(first.start as usize)
+            .take((first.end - first.start) as usize)
+            .collect();
+        assert_eq!(shown, "words");
+    }
 }

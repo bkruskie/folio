@@ -367,6 +367,8 @@ pub fn detect(media_type: &str, bytes: &[u8], pdf_info: &[(&str, String)]) -> Fi
         }
         m if crate::office::is_ooxml(m) => crate::zip::Zip::open(bytes).and_then(|z| ooxml(&mut out, &z, m)),
         "application/epub+zip" => crate::zip::Zip::open(bytes).and_then(|z| epub(&mut out, &z)),
+        crate::office::ODT => crate::zip::Zip::open(bytes).and_then(|z| odf_meta(&mut out, &z)),
+        "application/rtf" => crate::rtf::parse(bytes).map(|r| rtf_info(&mut out, &r)),
         _ => Ok(()),
     };
     if let Err(why) = r {
@@ -624,6 +626,74 @@ fn ooxml(out: &mut FileDetails, z: &crate::zip::Zip<'_>, media_type: &str) -> Re
         }
     }
     Ok(())
+}
+
+// ---------------------------------------------------------------------------------------------
+// OpenDocument and Rich Text
+
+/// An OpenDocument file's `meta.xml`: title, the person who first created it (the author; the
+/// file's `dc:creator` is whoever saved it last), subject, description, keywords, creation date
+/// and language. Word processors fill these from the program's settings, so they are suggestions
+/// of low or medium reliability.
+fn odf_meta(out: &mut FileDetails, z: &crate::zip::Zip<'_>) -> Result<(), String> {
+    use Confidence::*;
+    let Some(meta) = z.text("meta.xml")? else {
+        return Ok(());
+    };
+    let root = crate::xml::parse(&meta)?;
+    let Some(m) = root.first("office:meta") else {
+        return Ok(());
+    };
+    let mut keywords = Vec::new();
+    for c in &m.children {
+        let at = format!("the OpenDocument file's properties (meta.xml, {})", c.name);
+        let v = c.all_text();
+        match c.name.as_str() {
+            "dc:title" => out.add("title", &v, at, Medium),
+            "meta:initial-creator" => out.add("authors", &v, at, Medium),
+            // dc:creator is whoever saved the file last: not taken as the author.
+            "dc:subject" => out.add("subject", &v, at, Low),
+            "dc:description" => out.add("description", &v, at, Low),
+            "meta:keyword" => keywords.push(squash(&v)),
+            "meta:creation-date" => out.add_date("created", &v, at, Low),
+            "dc:language" => out.add("language", &v, at, Low),
+            _ => {}
+        }
+    }
+    keywords.retain(|k| !k.is_empty());
+    if !keywords.is_empty() {
+        out.add(
+            "keywords",
+            &keywords.join("; "),
+            "the OpenDocument file's properties (meta.xml, meta:keyword)".to_string(),
+            Low,
+        );
+    }
+    Ok(())
+}
+
+/// A Rich Text file's information group (`\info`).
+fn rtf_info(out: &mut FileDetails, r: &crate::rtf::Rtf) {
+    use Confidence::*;
+    for (k, v) in &r.info {
+        let at = format!("the Rich Text file's information group (\\{k})");
+        match k.as_str() {
+            "title" => out.add("title", v, at, Medium),
+            "author" => out.add("authors", v, at, Medium),
+            "subject" => out.add("subject", v, at, Low),
+            "keywords" => out.add("keywords", v, at, Low),
+            "description" => out.add("description", v, at, Low),
+            "created" => out.add_date("created", v, at, Low),
+            "company" => out.add(
+                "company",
+                v,
+                format!("{at}: the organisation the program was set up for, often not the publisher"),
+                Low,
+            ),
+            _ => {}
+        }
+    }
+    out.notes.extend(r.notes.iter().cloned());
 }
 
 // ---------------------------------------------------------------------------------------------

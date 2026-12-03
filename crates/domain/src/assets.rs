@@ -103,6 +103,9 @@ pub struct Extracted {
     /// PDF pages whose words came from OCR (no text layer on that page).
     #[serde(default)]
     pub ocr_pages: Vec<u32>,
+    /// Where each OCR word sits on its picture or page (Tesseract's boxes), by page.
+    #[serde(default)]
+    pub ocr_words: Vec<crate::ocrwords::PageWords>,
     /// A PDF's document properties (title, author) as the file states them.
     #[serde(default)]
     pub doc_meta: Option<crate::sourcedetails::DocMeta>,
@@ -641,6 +644,7 @@ fn store_text(
         )?;
         crate::vision::store_visual(conn, id, x.text_origin, x.image.as_ref(), &x.figures, x.pages)?;
         crate::annotations::store_ocr_pages(conn, id, &x.ocr_pages)?;
+        crate::ocrwords::store(conn, id, &x.ocr_words)?;
         crate::sourcedetails::store_doc_meta(conn, id, x.doc_meta.as_ref())?;
         match (&x.details, &x.doc_meta) {
             (Some(d), _) => crate::sourcedetails::store_details(conn, id, d)?,
@@ -761,6 +765,16 @@ pub const IMPORTABLE: &[ImportType] = &[
         label: "Word",
         extensions: &["docx"],
         media_type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    },
+    ImportType {
+        label: "OpenDocument text",
+        extensions: &["odt"],
+        media_type: "application/vnd.oasis.opendocument.text",
+    },
+    ImportType {
+        label: "Rich Text",
+        extensions: &["rtf"],
+        media_type: "application/rtf",
     },
     ImportType {
         label: "PowerPoint",
@@ -905,10 +919,18 @@ impl Check {
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
             | "application/vnd.openxmlformats-officedocument.presentationml.presentation"
             | "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-            | "application/epub+zip" => Check::Magic {
+            | "application/epub+zip"
+            | "application/vnd.oasis.opendocument.text" => Check::Magic {
                 len: 4,
                 ok: |h| h == b"PK\x03\x04",
-                msg: "This file's name says it is a Word, PowerPoint, Excel or EPUB file, but it is not one.",
+                msg: "This file's name says it is a Word, PowerPoint, Excel, OpenDocument or EPUB file, but it is not one.",
+            },
+            // Rich Text is 7-bit text that starts with "{\rtf"; its own decoding happens in the
+            // child.
+            "application/rtf" => Check::Magic {
+                len: 5,
+                ok: |h| h == b"{\\rtf",
+                msg: "This file is named .rtf but is not a Rich Text file.",
             },
             _ => Check::Utf8,
         }

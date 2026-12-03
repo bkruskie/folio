@@ -1,6 +1,7 @@
 // The paper: a page-like rich-text editor over the core's document contract, with tabs for the
 // project's papers, autosave that says truthfully whether the core has the latest words, and
 // each passage's history (when, what it said, where the words came from).
+import { LivePages, sectionColumns, useLivePages } from "./pagination.ts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EditorContent, useEditor, useEditorState, type Editor, type JSONContent } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
@@ -108,6 +109,7 @@ export function paperExtensions() {
     FigureImage, Caption, CommentMarks, WritingMarks,
     ...layoutExtensions(),
     ...mathCodeExtensions(),
+    LivePages,
   ];
 }
 
@@ -344,6 +346,9 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
     if (!api.discardDraft) return;
     try { await api.discardDraft(projectId, summary.current); setOffer(null); if (journalRef.current) journalRef.current.enabled = true; } catch (e) { onProblem(e); }
   };
+  const pageCols = resolvePage(settings).columns ?? 1;
+  const maxCols = editor ? Math.max(pageCols, ...sectionColumns(editor.state.doc, pageCols)) : pageCols;
+  const livePages = useLivePages(editor, api.pages, view.summary.id, look.print, pageCols);
   const check = useWritingCheck(editor, writing, projectId, view.summary.id, useCallback(() => setPanel("writing"), []));
   useEffect(() => { setCurrentPaper(view.summary.id); return () => setCurrentPaper(null); }, [view.summary.id]);
   // Shift+F7 opens the thesaurus for the selected word (as in other word processors).
@@ -470,7 +475,7 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
     el.style.setProperty("--fo-page-ml", `${page.margin_left ?? 72}pt`);
     el.style.setProperty("--fo-page-mr", `${page.margin_right ?? 72}pt`);
     el.style.setProperty("--fo-page-mt", `${page.margin_top ?? 72}pt`);
-    el.style.setProperty("--fo-page-cols", String(page.columns ?? 1));
+    el.style.setProperty("--fo-page-cols", String(maxCols));
     el.style.setProperty("--fo-zoom", String(look.zoom));
   };
   return (
@@ -511,6 +516,8 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
       </div>
       <div className="fo-paper-status">
         <span>{words === 1 ? "1 word" : `${words} words`} at the last save</span>
+        {livePages ? <span className="fo-muted" title="Page boundaries are where the PDF export puts them; the window's fonts differ a little, so a boundary inside a paragraph is at the nearest word.">
+          · {livePages.count === 1 ? "1 page" : `${livePages.count} pages`} as the PDF export lays it out{livePages.fresh ? "" : " (updating…)"}</span> : null}
         <span className="fo-grow" />
         <span role="status" aria-live="polite" data-save={state.kind}>{saveLabel(state)}</span>
         {state.kind === "failed" && state.conflict ? <button className="fo-link" onClick={() => void reload()}>Open the saved version</button> : null}
@@ -767,7 +774,6 @@ export function originWords(o: ChangeOrigin): string {
     case "ai_inserted": return "Inserted from an assistant suggestion you accepted";
     case "writing_check": return "A writing-check suggestion you applied (Folio's checker, not AI)";
     case "thesaurus": return `A synonym you chose in the thesaurus: “${o.word}” → “${o.replacement}” (not AI)`;
-    case "restored": return `Restored from version ${o.from_revision}`;
     case "restored": return o.draft_at != null
       ? `Recovered: typed before Folio closed (kept at ${new Date(o.draft_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}), on top of version ${o.from_revision}`
       : `Restored from version ${o.from_revision}`;

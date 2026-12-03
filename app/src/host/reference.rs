@@ -3,10 +3,13 @@
 //! recorded), opening online look-ups in the student's own browser (recorded; refused under
 //! strict isolation by the core), and keeping an entry as a citable source.
 //!
-//! Folio has no HTTP client: nothing here connects anywhere. A dictionary pack is copied into
-//! Folio's data folder and verified there (so the checked copy is the one read); a ZIM file is
-//! read where it is, after its own MD5 checksum is checked, and Folio notices if it changes size
-//! or moves.
+//! Folio has no HTTP client: nothing here connects anywhere. Packs and encyclopedias are files
+//! someone else made, so this process never parses them (ADR-0055): a dictionary pack is handed
+//! to the limited extractor child, which verifies it and sends back its entries, and Folio writes
+//! its own copy from them; a ZIM file is read where it is, by the child only: on install it
+//! checks the file's own MD5 checksum and reads every title and each article's opening words,
+//! from which Folio writes its own search index; an article is read by the child when opened.
+//! Folio notices if the file changes size or moves, and the child's answer names the file's UUID.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -16,12 +19,13 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 
 use csm::{
-    ArticleSearch, ArticleView, CiteEntry, CommandEnvelope, ErrorCode, ErrorEnvelope, EventDelivery,
-    PackKind, PackLookup, PackView, PacksOverview, ThesaurusRequest,
+    ArticleSearch, ArticleTextSearch, ArticleView, CiteEntry, CommandEnvelope, ErrorCode, ErrorEnvelope,
+    EventDelivery, PackKind, PackLookup, PackView, PacksOverview, ThesaurusRequest,
 };
 use domain::{assets, reference as records, research, settings};
 use reference::pack::{self, DictPack};
-use reference::zim::{self, Zim};
+use reference::zim;
+use reference::zimindex::ZimIndexDb;
 
 use super::{internal, no_project, stopped, CoreHost};
 
@@ -37,10 +41,14 @@ fn not_found(why: &str) -> ErrorEnvelope {
     ErrorEnvelope::new(ErrorCode::NotFoundRecord, why, "reference")
 }
 
-/// Open ZIM files, by pack id.
-fn zims() -> &'static Mutex<HashMap<String, Arc<Zim>>> {
-    static Z: OnceLock<Mutex<HashMap<String, Arc<Zim>>>> = OnceLock::new();
+/// Folio's own indexes of installed ZIM files, by pack id.
+fn zims() -> &'static Mutex<HashMap<String, Arc<ZimIndexDb>>> {
+    static Z: OnceLock<Mutex<HashMap<String, Arc<ZimIndexDb>>>> = OnceLock::new();
     Z.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn child() -> Result<crate::extract::Child, ErrorEnvelope> {
+    super::glass::child().map_err(|e| internal(&e))
 }
 
 fn today() -> String {
@@ -69,6 +77,14 @@ fn open_in_browser(url: &str) -> Result<(), ErrorEnvelope> {
 impl CoreHost {
     fn packs_dir(&self) -> PathBuf {
         self.dirs.data.join("reference").join("packs")
+    }
+
+    fn index_path(&self, id: &str) -> PathBuf {
+        self.dirs
+            .data
+            .join("reference")
+            .join("index")
+            .join(format!("{id}.sqlite"))
     }
 
     /// Open every installed pack (Folio starts; a pack is installed or removed).
@@ -117,7 +133,9 @@ impl CoreHost {
         }
     }
 
-    fn zim_for(&self, id: &str) -> Result<(PackView, Arc<Zim>), ErrorEnvelope> {
+    /// An installed encyclopedia: its record, its file and Folio's index of it. An index that
+    /// is missing (installed before Folio kept one) is built now, in the child.
+    fn zim_for(&self, id: &str) -> Result<(PackView, String, Arc<ZimIndexDb>), ErrorEnvelope> {
         let (v, file) = self.pack_row(id)?;
         if v.kind != PackKind::Encyclopedia {
             return Err(bad("That pack is not an encyclopedia."));
@@ -127,16 +145,57 @@ impl CoreHost {
         }
         let mut z = zims().lock().map_err(|_| stopped())?;
         if let Some(open) = z.get(id) {
-            return Ok((v, open.clone()));
+            return Ok((v, file, open.clone()));
         }
-        let open = Arc::new(Zim::open(Path::new(&file)).map_err(bad)?);
-        if hex::encode(open.header.uuid) != v.fingerprint.split(':').next().unwrap_or("") {
+        let at = self.index_path(id);
+        if !at.is_file() {
+            let f = std::fs::File::open(&file).map_err(|_| bad("Folio could not open that file."))?;
+            let ix = child()?.zim_index(f, false).map_err(bad)?;
+            self.write_index(&at, &ix)?;
+        }
+        let open = Arc::new(ZimIndexDb::open(&at).map_err(bad)?);
+        if open.uuid() != v.fingerprint.split(':').next().unwrap_or("") {
             return Err(bad(
                 "That file is not the one installed under this name. Install it again.",
             ));
         }
         z.insert(id.to_string(), open.clone());
-        Ok((v, open))
+        Ok((v, file, open))
+    }
+
+    fn write_index(&self, at: &Path, ix: &zim::ZimIndex) -> Result<(), ErrorEnvelope> {
+        if let Some(dir) = at.parent() {
+            std::fs::create_dir_all(dir).map_err(|_| internal("Could not prepare Folio's index folder."))?;
+        }
+        ZimIndexDb::write(at, ix).map_err(|e| internal(&e))
+    }
+
+    /// One article, read from the file by the child.
+    fn article(&self, id: &str, path: &str) -> Result<(ArticleView, Arc<ZimIndexDb>), ErrorEnvelope> {
+        let (v, file, ix) = self.zim_for(id)?;
+        if path.is_empty() || path.len() > 1_000 {
+            return Err(bad("Which article?"));
+        }
+        let f = std::fs::File::open(&file).map_err(|_| bad("Folio could not open that file."))?;
+        let a = child()?.zim_article(f, path).map_err(bad)?;
+        if a.uuid != ix.uuid() {
+            return Err(bad(
+                "That file is not the one installed under this name. Install it again.",
+            ));
+        }
+        let meta = ix.metadata();
+        let view = ArticleView {
+            pack: v,
+            url: zim::article_url(&meta, &a.path),
+            title: a.title,
+            path: a.path,
+            redirected_from: a.redirected_from,
+            sections: a.sections,
+            snapshot_date: meta.get("Date").cloned(),
+            revision: (a.revision > 0).then(|| a.revision.to_string()),
+            truncated: a.truncated,
+        };
+        Ok((view, ix))
     }
 
     pub(super) fn reference_query(&self, name: &str, args: &Value) -> Option<Result<Value, ErrorEnvelope>> {
@@ -173,7 +232,7 @@ impl CoreHost {
                 }))
             })(),
             "reference.article.search" => (|| {
-                let (v, z) = self.zim_for(args["pack_id"].as_str().unwrap_or(""))?;
+                let (v, _, z) = self.zim_for(args["pack_id"].as_str().unwrap_or(""))?;
                 let q = reference::online::clean_term(args["query"].as_str().unwrap_or("")).map_err(bad)?;
                 let (hits, more) = z.search_titles(&q, 20);
                 enc(serde_json::to_value(ArticleSearch {
@@ -183,13 +242,27 @@ impl CoreHost {
                     more,
                 }))
             })(),
-            "reference.article" => (|| {
-                let (v, z) = self.zim_for(args["pack_id"].as_str().unwrap_or(""))?;
-                let path = args["path"].as_str().unwrap_or("");
-                if path.is_empty() || path.len() > 1_000 {
-                    return Err(bad("Which article?"));
+            "reference.article.fulltext" => (|| {
+                let (v, _, z) = self.zim_for(args["pack_id"].as_str().unwrap_or(""))?;
+                let q = args["query"].as_str().unwrap_or("").trim();
+                if q.is_empty() || q.chars().count() > 200 {
+                    return Err(bad("Type the words to look for."));
                 }
-                enc(serde_json::to_value(read_article(&v, &z, path)?))
+                let (hits, more) = z.search_text(q, 20);
+                enc(serde_json::to_value(ArticleTextSearch {
+                    pack: v,
+                    query: q.to_string(),
+                    hits,
+                    more,
+                    coverage: z.coverage(),
+                }))
+            })(),
+            "reference.article" => (|| {
+                let (a, _) = self.article(
+                    args["pack_id"].as_str().unwrap_or(""),
+                    args["path"].as_str().unwrap_or(""),
+                )?;
+                enc(serde_json::to_value(a))
             })(),
             _ => return None,
         })
@@ -242,11 +315,17 @@ impl CoreHost {
                 // Reload first so the removed pack's open handle is closed: Windows will not
                 // delete a file that is still open.
                 self.reference_load();
-                // Only Folio's own copies are deleted; a ZIM file read in place is left alone.
+                // Only Folio's own copies are deleted; a ZIM file read in place is left alone, and
+                // Folio's index of it goes.
                 if let Some(f) = r["file"].as_str() {
                     let p = PathBuf::from(f);
                     if p.starts_with(self.packs_dir()) {
                         let _ = std::fs::remove_file(&p);
+                    }
+                }
+                if let Some(id) = cmd.target.as_ref().map(|t| t.record_id.clone()) {
+                    if valid_pack_id(&id) {
+                        let _ = std::fs::remove_file(self.index_path(&id));
                     }
                 }
                 Ok((r, events))
@@ -271,9 +350,18 @@ impl CoreHost {
             .map_err(|_| bad("Folio could not read that file."))?
             .len();
         let (view, file) = if ext == "zim" {
-            let sum = zim::verify_checksum(path).map_err(bad)?;
-            let z = Zim::open(path).map_err(bad)?;
-            let meta = z.all_metadata();
+            // Read by the child only: the file's own checksum, its metadata, every title and
+            // each article's opening words. Folio writes its own index from the answer.
+            let f = std::fs::File::open(path).map_err(|_| bad("Folio could not read that file."))?;
+            let ix = child()?.zim_index(f, true).map_err(bad)?;
+            let sum = ix
+                .checksum
+                .clone()
+                .ok_or_else(|| bad("This ZIM file has no checksum to check it against."))?;
+            if ix.uuid.len() != 32 || !ix.uuid.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return Err(bad("This ZIM file's identity could not be read."));
+            }
+            let meta: HashMap<String, String> = ix.metadata.clone().into_iter().collect();
             let (licence, licence_url) = zim::licence(&meta);
             let title = meta
                 .get("Title")
@@ -288,6 +376,11 @@ impl CoreHost {
                 (None, Some(p)) => format!("{title}: packaged by {p}"),
                 (None, None) => format!("{title} (no author named in the file)"),
             };
+            // The index of the same id now open is closed before its file is replaced.
+            if let Ok(mut z) = zims().lock() {
+                z.remove(&id);
+            }
+            self.write_index(&self.index_path(&id), &ix)?;
             (
                 PackView {
                     id,
@@ -301,9 +394,9 @@ impl CoreHost {
                     publisher: creator,
                     source_url: meta.get("Source").cloned(),
                     data_date: meta.get("Date").cloned(),
-                    entries: z.header.entry_count as u64,
+                    entries: ix.articles,
                     // The file's identity (its UUID) and its own checksum.
-                    fingerprint: format!("{}:{sum}", hex::encode(z.header.uuid)),
+                    fingerprint: format!("{}:{sum}", ix.uuid),
                     file_name: name.clone(),
                     size_bytes: size,
                     installed_at: csm::now_ms(),
@@ -313,17 +406,21 @@ impl CoreHost {
                 path.to_string_lossy().into_owned(),
             )
         } else {
+            // Verified in the child; Folio writes its own copy from the verified entries and
+            // never opens the student's file here.
+            let f = std::fs::File::open(path).map_err(|_| bad("Folio could not read that file."))?;
+            let verified = child()?.pack_verify(f).map_err(bad)?;
             let dir = self.packs_dir();
             std::fs::create_dir_all(&dir).map_err(|_| internal("Could not prepare Folio's packs folder."))?;
             let part = dir.join(format!("incoming-{}.part", csm::now_ms()));
-            std::fs::copy(path, &part).map_err(|_| internal("Could not copy the pack."))?;
-            let m = match pack::verify(&part) {
+            let m = match pack::write_verified(&part, &verified) {
                 Ok(m) => m,
                 Err(why) => {
                     let _ = std::fs::remove_file(&part);
                     return Err(bad(why));
                 }
             };
+            drop(verified);
             let dest = dir.join(format!("{}.{}", m.id(), pack::EXTENSION));
             // The pack of that id now open in this process is closed before its file is replaced.
             if let Ok(mut reg) = pack::registry().write() {
@@ -396,12 +493,14 @@ impl CoreHost {
                     .ok_or_else(|| not_found("That pack has no entry for that word."))?
             }
             CiteEntry::Article { pack_id, path } => {
-                let (v, z) = self.zim_for(pack_id)?;
-                let a = read_article(&v, &z, path)?;
-                let meta = z.all_metadata();
-                let work = meta.get("Creator").cloned().unwrap_or_else(|| v.name.clone());
+                let (a, ix) = self.article(pack_id, path)?;
+                let meta = ix.metadata();
+                let work = meta
+                    .get("Creator")
+                    .cloned()
+                    .unwrap_or_else(|| a.pack.name.clone());
                 reference::entries::article(
-                    &v,
+                    &a.pack,
                     &work,
                     None,
                     &a.title,
@@ -516,20 +615,14 @@ fn zim_id(name: &str) -> String {
     id.trim_end_matches('-').to_string()
 }
 
-fn read_article(v: &PackView, z: &Zim, path: &str) -> Result<ArticleView, ErrorEnvelope> {
-    let a = z.read_article(path).map_err(bad)?;
-    let meta = z.all_metadata();
-    Ok(ArticleView {
-        pack: v.clone(),
-        url: zim::article_url(&meta, &a.path),
-        title: a.title,
-        path: a.path,
-        redirected_from: a.redirected_from,
-        sections: a.sections,
-        snapshot_date: meta.get("Date").cloned(),
-        revision: (a.revision > 0).then(|| a.revision.to_string()),
-        truncated: a.truncated,
-    })
+/// A pack id Folio made (letters, digits, dashes and dots), safe as a file name.
+fn valid_pack_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 64
+        && id
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '.')
+        && !id.starts_with('.')
 }
 
 #[cfg(test)]
@@ -563,97 +656,6 @@ mod tests {
             ))
             .expect_err("host only");
         assert_eq!(e.code, ErrorCode::AuthDenied);
-    }
-
-    #[test]
-    fn a_pack_is_copied_verified_listed_read_and_removed() {
-        let (dir, h) = host();
-        let src = dir.path().join("my-slang.folio-dict");
-        let mut w = pack::PackWriter::create(
-            &src,
-            &[
-                ("id", "my-slang"),
-                ("name", "My slang"),
-                ("version", "1"),
-                ("licence", "CC BY-SA 4.0"),
-                ("attribution", "Contributors"),
-            ],
-        )
-        .expect("pack");
-        w.add(&csm::PackEntry {
-            word: "rizz".into(),
-            pos: Some("noun".into()),
-            etymology: None,
-            senses: vec![pack::sense("Charm (test).", &["slang"], &[])],
-            forms: vec![],
-            pronunciations: vec![],
-        })
-        .expect("add");
-        w.finish().expect("finish");
-        h.install_pack(&src).expect("installed");
-        let o = h.query("reference.packs", &json!({})).expect("packs");
-        assert_eq!(o["installed"][0]["id"], "my-slang");
-        assert_eq!(o["installed"][0]["problem"], Value::Null);
-        assert_eq!(o["strict_isolation"], true);
-        let l = h
-            .query(
-                "reference.pack.lookup",
-                &json!({ "pack_id": "my-slang", "word": "Rizz" }),
-            )
-            .expect("lookup");
-        assert_eq!(l["entries"][0]["senses"][0]["labels"][0], "slang");
-        // The copy lives in Folio's folder; the student's original is left alone.
-        assert!(src.exists());
-        assert!(dir.path().join("reference/packs/my-slang.folio-dict").exists());
-        let mut rm = cmd(records::PACK_REMOVE, json!({}), None);
-        rm["target"] = json!({ "record_id": "my-slang", "expected_revision": null });
-        h.execute(rm).expect("removed");
-        assert!(!dir.path().join("reference/packs/my-slang.folio-dict").exists());
-        assert!(src.exists());
-        assert!(h
-            .query(
-                "reference.pack.lookup",
-                &json!({ "pack_id": "my-slang", "word": "rizz" })
-            )
-            .is_err());
-    }
-
-    #[test]
-    fn a_tampered_pack_is_refused_and_nothing_is_left_behind() {
-        let (dir, h) = host();
-        let src = dir.path().join("bad.folio-dict");
-        let mut w = pack::PackWriter::create(
-            &src,
-            &[
-                ("id", "bad"),
-                ("name", "Bad"),
-                ("version", "1"),
-                ("licence", "L"),
-                ("attribution", "A"),
-            ],
-        )
-        .expect("pack");
-        w.add(&csm::PackEntry {
-            word: "x".into(),
-            pos: None,
-            etymology: None,
-            senses: vec![pack::sense("y", &[], &[])],
-            forms: vec![],
-            pronunciations: vec![],
-        })
-        .expect("add");
-        w.finish().expect("finish");
-        let c = rusqlite::Connection::open(&src).expect("open");
-        c.execute("UPDATE entries SET word = 'z'", []).expect("tamper");
-        drop(c);
-        let e = h.install_pack(&src).expect_err("refused");
-        assert!(e.summary.contains("changed after it was made"), "{}", e.summary);
-        let left: Vec<_> = std::fs::read_dir(dir.path().join("reference/packs"))
-            .expect("dir")
-            .collect();
-        assert!(left.is_empty(), "no copy kept");
-        let o = h.query("reference.packs", &json!({})).expect("packs");
-        assert_eq!(o["installed"].as_array().map(Vec::len), Some(0));
     }
 
     #[test]

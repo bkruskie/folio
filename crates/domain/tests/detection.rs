@@ -801,14 +801,23 @@ fn word_epub_and_reference_files_are_imported_by_their_content() {
     std::fs::create_dir_all(&inbox).expect("mkdir");
     let fake = inbox.join("not-really.docx");
     std::fs::write(&fake, "just text").expect("write");
-    let c = CommandEnvelope::new(assets::IMPORT, None, json!({ "paths": [fake.to_string_lossy()] }));
+    // An .odt that is not a ZIP and an .rtf that is not Rich Text are refused by content too.
+    let fake_odt = inbox.join("not-really.odt");
+    std::fs::write(&fake_odt, "just text").expect("write");
+    let fake_rtf = inbox.join("not-really.rtf");
+    std::fs::write(&fake_rtf, "just text").expect("write");
+    let c = CommandEnvelope::new(
+        assets::IMPORT,
+        None,
+        json!({ "paths": [fake.to_string_lossy(), fake_odt.to_string_lossy(), fake_rtf.to_string_lossy()] }),
+    );
     fx.core.execute(&user(), &c).expect("queued");
     fx.settle();
     assert!(
         assets::list(fx.conn())
             .expect("list")
             .iter()
-            .all(|a| a.name != "not-really.docx"),
+            .all(|a| !a.name.starts_with("not-really")),
         "refused by content"
     );
     for (name, media) in [
@@ -820,6 +829,8 @@ fn word_epub_and_reference_files_are_imported_by_their_content() {
         ("pendulum.TSV", "text/plain"),
         ("thesis.tex", "text/plain"),
         ("x.epub", "application/epub+zip"),
+        ("essay.odt", "application/vnd.oasis.opendocument.text"),
+        ("letter.RTF", "application/rtf"),
         (
             "x.pptx",
             "application/vnd.openxmlformats-officedocument.presentationml.presentation",

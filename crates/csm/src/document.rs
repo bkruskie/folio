@@ -406,3 +406,29 @@ pub struct DraftOffer {
     /// The first changed passage as the journal has it (shortened), to show what comes back.
     pub preview: String,
 }
+
+/// `document_pages`: where each page begins when the PDF export lays out the paper as it is
+/// now in the editor (ADR-0055, live pagination in print layout).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct PageLayout {
+    pub pages: Vec<PageStartView>,
+    /// How long the layout took (ms), so the editor can wait longer on long papers.
+    pub elapsed_ms: u32,
+}
+
+/// One printed page's beginning.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct PageStartView {
+    /// Its number as printed ("3", "iv").
+    pub number: String,
+    /// The passage it begins in, when it begins in one of the paper's passages (a title page
+    /// does not).
+    pub segment_id: Option<String>,
+    /// How far into that passage's printed text it begins (0 = its start).
+    pub at: f32,
+    /// It begins after that passage (with a picture, an equation or a list of contents).
+    pub after: bool,
+    pub columns: u8,
+}

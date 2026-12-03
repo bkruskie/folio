@@ -52,8 +52,8 @@ pub use citations::{
 pub use document::{
     ChangeOrigin, CreateDocument, DocumentSettings, DocumentStatus, DocumentStyle, DocumentSummary,
     DocumentVersionSummary, DocumentVersionView, DocumentView, DraftJournalWrite, DraftOffer,
-    InternalPasteSource, RenameDocument, RestoreDocument, SaveDocument, SegmentChange, SegmentHistory,
-    SegmentOriginReport, SegmentVersion, SetDocumentSettings,
+    InternalPasteSource, PageLayout, PageStartView, RenameDocument, RestoreDocument, SaveDocument,
+    SegmentChange, SegmentHistory, SegmentOriginReport, SegmentVersion, SetDocumentSettings,
 };
 pub use envelope::{
     Actor, CommandEnvelope, EventDelivery, EventEnvelope, Revision, Target, CONTRACT_VERSION,
@@ -87,11 +87,11 @@ pub use provenance::{
     TraceNode, WorkSessionView, WorkSummary,
 };
 pub use reference::{
-    ArticleHit, ArticleSearch, ArticleSection, ArticleView, CiteEntry, DictionaryLookup, Inflection,
-    LabelKind, OnlineService, OpenOnline, PackEntry, PackKind, PackLookup, PackSense, PackSource, PackView,
-    PacksOverview, ReferenceKind, ReferenceWork, RegisterLabel, RemovePack, SetPackSpelling,
-    SpellingVariants, ThesaurusGroup, ThesaurusOption, ThesaurusRequest, ThesaurusResult, WordClass,
-    WordEntry, WordSense,
+    ArticleHit, ArticleLink, ArticleSearch, ArticleSection, ArticleTextHit, ArticleTextSearch, ArticleView,
+    CiteEntry, DictionaryLookup, Inflection, LabelKind, OnlineService, OpenOnline, PackEntry, PackKind,
+    PackLookup, PackSense, PackSource, PackView, PacksOverview, ReferenceKind, ReferenceWork, RegisterLabel,
+    RemovePack, SetPackSpelling, SpellingVariants, ThesaurusGroup, ThesaurusOption, ThesaurusRequest,
+    ThesaurusResult, WordClass, WordEntry, WordSense,
 };
 pub use research::{
     AddObservation, Author, Basis, CaptureEvidence, ClaimKind, ClaimLinkView, ClaimRelation, ClaimStanding,

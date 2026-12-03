@@ -138,6 +138,8 @@ export function App({ projects, sources, research, provenance, capture, packages
   const guide = useGuide();
   const [sq, setSq] = useState<SourceQuery>(NO_QUERY);
   const [review, setReview] = useState(false);
+  // A `.folio` file open for review without being added to the library (ADR-0055).
+  const [reviewPkg, setReviewPkg] = useState<ProjectSummary | null>(null);
   const [comparing, setComparing] = useState<EvidenceView | null>(null);
   const sourceList = useRef<HTMLUListElement>(null);
   const projectList = useRef<HTMLUListElement>(null);
@@ -145,7 +147,7 @@ export function App({ projects, sources, research, provenance, capture, packages
   const projectKeys = useRovingFocus(projectList, ".fo-nav");
 
   const fail = useCallback((e: unknown) => { const t = failureText(e); setProblem(t); announce(t, "assertive"); }, []);
-  const open = list.find((p) => p.id === openId) ?? null;
+  const open = list.find((p) => p.id === openId) ?? (reviewPkg && reviewPkg.id === openId ? reviewPkg : null);
   useHeartbeat(provenance, openId);
 
   const loadProjects = useCallback(async () => {
@@ -153,7 +155,7 @@ export function App({ projects, sources, research, provenance, capture, packages
     try {
       setList(await projects.list());
       setOpenId(await projects.current());
-      if (projects.reviewState) setReview((await projects.reviewState()).review);
+      if (projects.reviewState) { const r = await projects.reviewState(); setReview(r.review); setReviewPkg(r.package ?? null); }
     } catch (e) { fail(e); }
   }, [projects, fail]);
 
@@ -254,6 +256,8 @@ export function App({ projects, sources, research, provenance, capture, packages
     { id: "next-region", group: "Help", label: "Move to the next part of the window", shortcut: "F6", global: true, keywords: "focus landmark region", run: () => cycleRegion(false) },
     { id: "prev-region", group: "Help", label: "Move to the previous part of the window", shortcut: "Shift+F6", global: true, keywords: "focus landmark region", run: () => cycleRegion(true) },
     { id: "new-project", group: "Project", label: "New project…", icon: FolderPlus, keywords: "create start", run: () => { if (open) void close().then(focusNewProject); else focusNewProject(); } },
+    { id: "review-file", group: "Project", label: "Review a .folio file (read-only)…", icon: FolderOpen, keywords: "instructor open package check record",
+      unavailable: packages?.reviewPackage ? undefined : "Reviewing a project file needs the desktop app.", run: () => void packages?.reviewPackage?.().catch(fail) },
     { id: "all-projects", group: "Project", label: "All projects", icon: FolderOpen, keywords: "close switch", unavailable: needProject, run: () => void close() },
     { id: "import", group: "Project", label: "Import files…", shortcut: "Mod+O", global: true, icon: FileUp, keywords: "add sources pdf word open",
       unavailable: needProject ?? (importFiles ? undefined : "Importing files needs the desktop app."), run: () => importFiles?.() },
@@ -326,6 +330,7 @@ export function App({ projects, sources, research, provenance, capture, packages
       {notice ? <div className="fo-banner fo-banner--ok" role="status"><CircleCheck size={16} aria-hidden="true" /><span>{notice}</span> <button className="fo-link" onClick={() => setNotice(null)}>Dismiss</button></div> : null}
       {comparing && vision && research?.confirmOcr && openId ? <OcrCompare e={comparing} onClose={() => setComparing(null)}
         picture={() => { const a = assets.find((x) => x.id === comparing.asset_id); return a?.media_type.startsWith("image/") ? vision.image(a.id) : vision.pageImage(comparing.asset_id ?? "", comparing.locator?.page ?? 1); }}
+        {...(vision.ocrCrop ? { crop: () => vision.ocrCrop!(comparing.id) } : {})}
         onAnswer={async (m) => { await research.confirmOcr!(openId, comparing, m); await loadProject(); }} /> : null}
       {review && open ? <ReviewBanner research={research} onOpenNormally={() => void openProject(open.id)} onClose={() => void close()} /> : null}
       <div className="fo-body">

@@ -12,6 +12,8 @@ export interface PackagesApi {
   canUseFiles: boolean;
   exportProject(projectId: string, password: string | null): Promise<void>;
   openPackage(): Promise<void>;
+  /** Open a `.folio` file read-only, without adding it to the library (ADR-0055). */
+  reviewPackage?: () => Promise<void>;
   unlock(token: string, password: string): Promise<void>;
   cancelUnlock(): Promise<void>;
   duplicate(p: ProjectSummary): Promise<{ project: ProjectSummary }>;
@@ -38,6 +40,7 @@ export function packagesFrom(t: CoreTransport): PackagesApi {
     canUseFiles: !!(t.exportPackageDialog && t.importPackageDialog),
     exportProject: (id, pw) => t.exportPackageDialog ? t.exportPackageDialog(id, pw) : desktopOnly(),
     openPackage: () => t.importPackageDialog ? t.importPackageDialog() : desktopOnly(),
+    ...(t.reviewPackageDialog ? { reviewPackage: () => t.reviewPackageDialog!() } : {}),
     unlock: (token, pw) => t.importPackageUnlock ? t.importPackageUnlock(token, pw) : desktopOnly(),
     cancelUnlock: () => t.importPackageCancel ? t.importPackageCancel() : Promise.resolve(),
     duplicate: (p) => run("project.duplicate", {}, { record_id: p.id, expected_revision: p.revision }),

@@ -21,7 +21,7 @@ export interface ProjectsApi {
   /** Open read-only, to review it (an instructor): the core refuses every change and records nothing. */
   review?(id: string): Promise<ProjectSummary>;
   /** Whether the open project is open for review. */
-  reviewState?(): Promise<{ review: boolean; project_id: string | null }>;
+  reviewState?(): Promise<{ review: boolean; project_id: string | null; package?: ProjectSummary | null }>;
   close(): Promise<void>;
   /** `confirmName` must equal the project's name exactly; the core checks it again. */
   remove(p: ProjectSummary, confirmName: string): Promise<{ backup_id: string }>;

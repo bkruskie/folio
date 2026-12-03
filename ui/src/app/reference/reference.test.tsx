@@ -126,6 +126,45 @@ describe("Reference panel", () => {
   });
 });
 
+const ENC: PackView = { ...PACK, id: "zim-wikipedia-en", kind: "encyclopedia", name: "Wikipedia (test)", licence: "CC BY-SA 4.0",
+  attribution: "Wikipedia: content by Wikipedia", fingerprint: "0707:abc", file_name: "wikipedia_en.zim" };
+
+function article(title: string, path: string, paragraphs: string[], links: { paragraph: number; start: number; end: number; path: string }[] = []) {
+  return { pack: ENC, title, path, redirected_from: null, snapshot_date: "2026-11-01", revision: null, url: null, truncated: false,
+    sections: [{ heading: null, level: 0, paragraphs, links }] };
+}
+
+describe("Encyclopedia in the Reference panel", () => {
+  test("titles and articles that use the words are listed apart, and links inside an article open other articles", async () => {
+    const api = fakeApi();
+    api.packs = vi.fn(async () => ({ ...overview(true), installed: [ENC] }));
+    api.searchArticles = vi.fn(async () => ({ pack: ENC, query: "flint", hits: [], more: false }));
+    api.searchArticleText = vi.fn(async () => ({ pack: ENC, query: "flint", more: false, coverage: "Titles: all 2 articles. Words: the opening of every article.",
+      hits: [{ title: "Albany, Georgia", path: "Albany,_Georgia", snippet: "Albany is a city on the \u0002Flint\u0003 River." }] }));
+    const ray = article("Ray Charles", "Ray_Charles", ["An American singer born in Albany."], [{ paragraph: 0, start: 27, end: 33, path: "Albany,_Georgia" }]);
+    const albany = article("Albany, Georgia", "Albany,_Georgia", ["Albany is a city on the Flint River."]);
+    api.article = vi.fn(async (_p: string, path: string) => (path === "Ray_Charles" ? ray : albany));
+    const { container } = render(<ReferencePanel api={api} projectId="prj_1" initial="flint" />);
+    expect(await screen.findByText("Articles that use these words")).toBeInTheDocument();
+    expect(screen.getByText("Flint").tagName).toBe("MARK");
+    expect(screen.getByText(/Folio's own index/)).toBeInTheDocument();
+    await noAxeViolations(container);
+    // Open an article, follow a link in it, and come back.
+    api.searchArticles = vi.fn(async () => ({ pack: ENC, query: "ray", hits: [{ title: "Ray Charles", path: "Ray_Charles" }], more: false }));
+    fireEvent.change(screen.getByLabelText("Look up", { selector: "input" }), { target: { value: "ray" } });
+    fireEvent.click(screen.getByRole("button", { name: "Look up" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Ray Charles" }));
+    const link = await screen.findByRole("button", { name: "Albany: open this article" });
+    expect(link.closest("p")?.textContent).toBe("An American singer born in Albany.");
+    fireEvent.click(link);
+    await waitFor(() => expect(api.article).toHaveBeenLastCalledWith("zim-wikipedia-en", "Albany,_Georgia"));
+    expect(await screen.findByRole("heading", { name: /Albany, Georgia/ })).toBeInTheDocument();
+    await noAxeViolations(container);
+    fireEvent.click(screen.getByRole("button", { name: "Back to “Ray Charles”" }));
+    expect(await screen.findByRole("heading", { name: /Ray Charles/ })).toBeInTheDocument();
+  });
+});
+
 describe("Packs screen", () => {
   test("lists licence, attribution and fingerprint; removing asks first; spelling is per paper", async () => {
     const api = fakeApi(false);

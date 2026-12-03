@@ -12,7 +12,7 @@ import type { WritingRuleInfo } from "../../contracts/WritingRuleInfo";
 import type { WritingSettingsView } from "../../contracts/WritingSettingsView";
 import { CATEGORY_LINE, CATEGORY_WORDS, type WritingApi } from "../../data/writing.ts";
 import { failureText } from "../../data/transport.ts";
-import { applySuggestion, issueRange, paperSegments, writingKey, type CheckedState } from "./writingText.ts";
+import { applySuggestion, issueElement, issueRange, paperSegments, writingKey, type CheckedState } from "./writingText.ts";
 import "./writing.css";
 
 const ORDER: WritingCategory[] = ["spelling", "grammar", "punctuation", "evidence", "style", "consistency", "readability"];
@@ -146,8 +146,9 @@ export function WritingPanel({ editor, api, check, projectId, documentId, segmen
   const select = (i: WritingIssue) => {
     check.setActive(check.active === i.key ? null : i.key);
     const st = writingKey.getState(editor.state);
-    const r = st ? issueRange(editor.state.doc, st, i) : null;
-    if (r) editor.view.domAtPos(r.from).node.parentElement?.scrollIntoView?.({ block: "center" });
+    if (!st || !issueRange(editor.state.doc, st, i)) return;
+    // The underline itself (drawn again with the active class just now), else its passage.
+    issueElement(editor.view, editor.state.doc, i)?.scrollIntoView?.({ block: "center" });
   };
 
   return (

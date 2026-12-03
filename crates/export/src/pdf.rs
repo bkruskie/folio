@@ -680,6 +680,9 @@ struct Writer<'a> {
     floor: usize,
     carry: Vec<NoteLine>,
     placed: HashSet<u32>,
+    /// For each item: the passage (segment id) it belongs to and how far into the passage's
+    /// text it starts (0 = its start), when it begins a passage or a line of one.
+    origins: Vec<Option<(String, f32)>>,
 }
 
 fn pt(tw: impl Into<f64>) -> f64 {
@@ -735,6 +738,7 @@ impl<'a> Writer<'a> {
             floor: 0,
             carry: Vec::new(),
             placed: HashSet::new(),
+            origins: Vec::new(),
         }
     }
 
@@ -923,8 +927,16 @@ impl<'a> Writer<'a> {
 
     // ---- placing items --------------------------------------------------------------------
 
-    fn push(&mut self, mut items: Vec<Item>) {
+    fn push(&mut self, items: Vec<Item>) {
+        let none = vec![None; items.len()];
+        self.push_from(items, none);
+    }
+
+    /// Push items with where each starts in its passage (see `origins`).
+    fn push_from(&mut self, mut items: Vec<Item>, origins: Vec<Option<(String, f32)>>) {
+        let mut origins = origins.into_iter();
         for it in items.drain(..) {
+            self.origins.push(origins.next().flatten());
             let i = self.items.len();
             // Header rows of a table are kept to repeat on the pages it continues on.
             if let Some((t, true, _)) = it.table {
@@ -1876,15 +1888,21 @@ impl<'a> Writer<'a> {
                     let mut q = p.clone();
                     q.fmt.line = Some(REPORT_LINE);
                     let items = self.para_items(&q, col_w);
-                    self.push(items);
+                    let o = line_origins(&items, p.seg.as_deref());
+                    self.push_from(items, o);
                 }
                 Block::P(p) => {
                     let items = self.para_items(p, col_w);
-                    self.push(items);
+                    let o = line_origins(&items, p.seg.as_deref());
+                    self.push_from(items, o);
                 }
                 Block::Table(t) => {
                     let items = self.table_items(t, col_w);
-                    self.push(items);
+                    let mut o = vec![None; items.len()];
+                    if let (Some(first), Some(seg)) = (o.first_mut(), t.seg.as_ref()) {
+                        *first = Some((seg.clone(), 0.0));
+                    }
+                    self.push_from(items, o);
                 }
                 Block::Image { asset_id, alt } => {
                     let items = self.image_item(asset_id, alt, col_w);
@@ -1921,6 +1939,59 @@ impl<'a> Writer<'a> {
             }
             self.new_page();
         }
+    }
+
+    /// Where each page begins: the first passage (or line of one) placed on it. A page that
+    /// begins with something that is not a passage (a picture, an equation) is said to begin
+    /// after the last passage before it.
+    fn page_starts(&self) -> Vec<PageStart> {
+        let mut out: Vec<PageStart> = Vec::new();
+        let mut seen = HashSet::new();
+        let mut last: Option<(String, f32)> = None;
+        let mut furthest: Option<usize> = None;
+        for (n, p) in self.placements.iter().enumerate() {
+            // Header rows repeated on a later page are not where anything begins.
+            let repeat = furthest.is_some_and(|f| p.item <= f);
+            let origin = if repeat {
+                None
+            } else {
+                self.origins.get(p.item).cloned().flatten()
+            };
+            if seen.insert(p.page) {
+                let page = &self.pages[p.page];
+                let sec = &self.doc.sections[p.sec];
+                let number = format_number(page.number, sec.number_format);
+                // Nothing of the paper's own before (a title page, a running title): the
+                // page begins before the first passage placed on it, if any.
+                let ahead = || {
+                    self.placements[n..]
+                        .iter()
+                        .take_while(|q| q.page == p.page)
+                        .find_map(|q| self.origins.get(q.item).cloned().flatten())
+                };
+                let (segment, at, after) = match (&origin, &last) {
+                    (Some((s, a)), _) => (Some(s.clone()), *a, false),
+                    (None, Some((s, _))) => (Some(s.clone()), 1.0, true),
+                    (None, None) => match ahead() {
+                        Some((s, a)) => (Some(s), a, false),
+                        None => (None, 0.0, false),
+                    },
+                };
+                out.push(PageStart {
+                    index: p.page as u32,
+                    number,
+                    segment,
+                    at,
+                    after,
+                    columns: sec.columns.max(1),
+                });
+            }
+            if origin.is_some() {
+                last = origin;
+            }
+            furthest = Some(furthest.map_or(p.item, |f| f.max(p.item)));
+        }
+        out
     }
 
     /// The page each anchored place is on, as printed.
@@ -2294,6 +2365,62 @@ fn paint(w: &Writer) -> Painter {
         }
     }
     pt_
+}
+
+/// Where one page of the laid-out paper begins (ADR-0055, live pagination in the editor).
+#[derive(Debug, Clone, PartialEq)]
+pub struct PageStart {
+    /// The page's place in the PDF (0 = the first sheet).
+    pub index: u32,
+    /// Its number as printed ("3", "iv").
+    pub number: String,
+    /// The passage it begins in (segment id), when known.
+    pub segment: Option<String>,
+    /// How far into that passage's text the page begins (0 = at its start, 0.5 = half way),
+    /// counted in printed characters.
+    pub at: f32,
+    /// The page begins after that passage (with something that is not a passage).
+    pub after: bool,
+    /// Columns in the page's section.
+    pub columns: u8,
+}
+
+/// For a paragraph's line items: the passage and how far into its printed text each line
+/// starts (the list marker is not counted).
+fn line_origins(items: &[Item], seg: Option<&str>) -> Vec<Option<(String, f32)>> {
+    let Some(seg) = seg else {
+        return vec![None; items.len()];
+    };
+    let chars: Vec<usize> = items
+        .iter()
+        .map(|it| {
+            it.draws
+                .iter()
+                .rev()
+                .find_map(|d| match d {
+                    Draw::Line { pieces, .. } => Some(pieces.iter().map(|p| p.text.chars().count()).sum()),
+                    _ => None,
+                })
+                .unwrap_or(0)
+        })
+        .collect();
+    let total: usize = chars.iter().sum::<usize>().max(1);
+    let mut before = 0usize;
+    chars
+        .iter()
+        .map(|n| {
+            let at = before as f32 / total as f32;
+            before += n;
+            Some((seg.to_string(), at))
+        })
+        .collect()
+}
+
+/// Lay the paper out and return where each page begins (the editor's live pagination).
+pub fn page_starts(doc: &Doc, assets: &Assets) -> Vec<PageStart> {
+    let mut w = Writer::new(doc, assets);
+    w.run();
+    w.page_starts()
 }
 
 /// Lay the paper out and return the page (as printed) of every anchored place: segment ids of
