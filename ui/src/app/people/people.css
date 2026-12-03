@@ -21,3 +21,9 @@
 .fo-people-pass textarea { width: 100%; }
 .fo-tl-person { flex-direction: row; flex-wrap: wrap; align-items: center; gap: var(--fo-space-2); margin-bottom: var(--fo-space-2); }
 .fo-hist-by { color: var(--fo-ink-soft); }
+.fo-people-keys { display: flex; flex-direction: column; gap: var(--fo-space-2); align-items: flex-start; }
+.fo-people-confirm { display: flex; flex-direction: column; gap: var(--fo-space-2); padding: var(--fo-space-3); border: 1px solid var(--fo-line); border-radius: var(--fo-radius-md); }
+.fo-people-confirm p { margin: 0; }
+.fo-people-wide { flex-basis: 100%; margin: 0; }
+.fo-people-keychange { display: flex; flex-direction: column; gap: var(--fo-space-1); align-items: flex-start; }
+.fo-people-choice { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--fo-space-1); }

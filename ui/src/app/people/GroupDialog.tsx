@@ -12,6 +12,7 @@ import type { HoldingState, PeopleApi } from "../../data/people.ts";
 import { failureText } from "../../data/transport.ts";
 import { Button, Dialog } from "../../components/index.tsx";
 import { announce } from "../../components/guide.tsx";
+import { KeySection, MemberExtras } from "./GroupKeys.tsx";
 import "./people.css";
 
 export const AREA_WORD: Record<ContributionArea, string> = {
@@ -51,11 +52,13 @@ export function ContributionTable({ people, caption }: { people: PersonContribut
   );
 }
 
-export function GroupDialog({ api, projectId, isOpen, onClose, onNotice, onProblem, startPassing }: {
+export function GroupDialog({ api, projectId, isOpen, onClose, onNotice, onProblem, startPassing, startOnKey }: {
   api: PeopleApi; projectId: string; isOpen: boolean; onClose: () => void;
   onNotice: (t: string) => void; onProblem: (t: string) => void;
   /** Open straight on the "pass it on" form (from the command palette). */
   startPassing?: boolean;
+  /** Open with "Make a new key" asked (from the command palette, ADR-0060). */
+  startOnKey?: boolean;
 }) {
   const [me, setMe] = useState<LocalPerson | null>(null);
   const [members, setMembers] = useState<MemberView[] | null>(null);
@@ -111,6 +114,7 @@ export function GroupDialog({ api, projectId, isOpen, onClose, onNotice, onProbl
             <button type="submit" className="fo-secondary" disabled={!name.trim() || name.trim() === me?.display_name}>Save name</button>
           </form>
           {me ? <p className="fo-muted">Your key: <span className="fo-people-fp">{me.fingerprint}</span>. It was made on this computer and never leaves it; others compare this short form with what their Folio shows when your work arrives.</p> : null}
+          {!passedOn ? <KeySection api={api} me={me} members={members ?? []} start={!!startOnKey} onChanged={() => void load()} onNotice={onNotice} onProblem={onProblem} /> : null}
         </section>
 
         {passing ? (
@@ -133,6 +137,8 @@ export function GroupDialog({ api, projectId, isOpen, onClose, onNotice, onProbl
                   {m.role === "owner" ? <span className="fo-tag">Owner</span> : null}
                   <span className="fo-muted"> key <span className="fo-people-fp">{m.fingerprint}</span></span>
                   <div className="fo-muted">{m.last_handoff ? `Last hand-off: ${handoffWords(m.last_handoff)}` : `Joined ${when(m.joined_at)}; no hand-off yet.`}</div>
+                  {!passedOn ? <MemberExtras api={api} projectId={projectId} member={m} me={me} isOwner={(members ?? []).some((x) => x.is_you && x.role === "owner")}
+                    onChanged={() => void load()} onNotice={onNotice} onProblem={onProblem} /> : null}
                 </li>
               ))}
             </ul>

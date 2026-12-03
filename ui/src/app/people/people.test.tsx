@@ -13,6 +13,7 @@ import { peopleFrom } from "../../data/people.ts";
 import type { CommandEnvelope } from "../../contracts/CommandEnvelope";
 import type { HandoffInspection } from "../../contracts/HandoffInspection";
 import type { MemberView } from "../../contracts/MemberView";
+import type { MergePlan } from "../../contracts/MergePlan";
 import type { CoreTransport, HandoffInspected, HandoffPassedEvent, HandoffReceived } from "../../data/transport.ts";
 
 const PID = "prj_01a232ba910774afa1d223b5757c9fff";
@@ -21,9 +22,9 @@ const BEN = "psn_01a232ba910774afa1d223b5757c9002";
 const HOF = "hof_01a232ba910774afa1d223b5757c9003";
 
 const members: MemberView[] = [
-  { person_id: ANA, display_name: "Ana Lima", public_key: "aa".repeat(32), fingerprint: "1a2b-3c4d-5e6f-7a8b", role: "owner", joined_at: 1_700_000_000_000, is_you: true, last_handoff: null },
+  { person_id: ANA, display_name: "Ana Lima", public_key: "aa".repeat(32), fingerprint: "1a2b-3c4d-5e6f-7a8b", role: "owner", joined_at: 1_700_000_000_000, is_you: true, last_handoff: null, key_changes: [], departed: null },
   { person_id: BEN, display_name: "Ben Okafor", public_key: "bb".repeat(32), fingerprint: "9f8e-7d6c-5b4a-3928", role: "member", joined_at: 1_700_000_100_000, is_you: false,
-    last_handoff: { id: HOF, from_person: ANA, from_name: "Ana Lima", to_person: BEN, to_name: "Ben Okafor", note: "Methods next", at: 1_700_000_200_000, events_before: 40, received: [{ person_id: BEN, name: "Ben Okafor", at: 1_700_000_300_000 }] } },
+    last_handoff: { id: HOF, from_person: ANA, from_name: "Ana Lima", to_person: BEN, to_name: "Ben Okafor", note: "Methods next", at: 1_700_000_200_000, events_before: 40, received: [{ person_id: BEN, name: "Ben Okafor", at: 1_700_000_300_000 }] }, key_changes: [], departed: null },
 ];
 
 function fake() {
@@ -53,6 +54,10 @@ function fake() {
     onHandoffPassed: (cb) => { passed = cb; return sub(); },
     onHandoffInspected: (cb) => { inspected = cb; return sub(); },
     onHandoffReceived: (cb) => { received = cb; return sub(); },
+    personNewKey: async () => { calls.push({ name: "newKey", args: [] }); return { id: ANA, display_name: "Ana Lima", public_key: "cc".repeat(32), fingerprint: "7777-8888-9999-aaaa", created_at: 0, revision: 3 }; },
+    memberReplaceKey: async (...args) => { calls.push({ name: "replaceKey", args }); return { replacement_id: "kch_1", confirmed: false }; },
+    handoffMergePlan: async (...args) => { calls.push({ name: "mergePlan", args }); return plan; },
+    handoffMerge: async (...args) => { calls.push({ name: "merge", args }); return { project_id: PID, merge: { merge_id: "mrg_1", papers: 1, decisions: 2 } }; },
   };
   return {
     api: peopleFrom(t), sent, calls,
@@ -61,6 +66,17 @@ function fake() {
     received: (r: HandoffReceived) => act(() => received?.(r)),
   };
 }
+
+const plan: MergePlan = {
+  token: "tok", project_name: "Group report", from_name: "Ben Okafor", base_events: 60, ours_new: 12, theirs_new: 9,
+  documents: [{ document_id: "doc_1", title: "Essay", new_from_theirs: false, passages: [
+    { key: "p:doc_1:seg_x", segment_id: "seg_x", outcome: "theirs", base: "X.", ours: "X.", theirs: "X at dawn.", ours_by: [], theirs_by: ["Ben Okafor"], editable: false },
+    { key: "p:doc_1:seg_z", segment_id: "seg_z", outcome: "conflict", base: "Z pending.", ours: "Z: phosphate rose (Cam).", theirs: "Z: nitrate fell (Ben).", ours_by: ["Cam Reyes"], theirs_by: ["Ben Okafor"], editable: true },
+  ] }],
+  items: [{ kind: "Learning record", added: 2, taken: 0 }],
+  item_conflicts: [{ key: "i:paper_comments:cmt_1", kind: "Comments", label: "“Check this number”", ours: "status: resolved", theirs: "status: open" }],
+  decisions_needed: 2, explanation: "Both records are kept whole.",
+};
 
 function inspection(over: Partial<HandoffInspection> = {}): HandoffInspection {
   return {
@@ -71,7 +87,7 @@ function inspection(over: Partial<HandoffInspection> = {}): HandoffInspection {
     events_new: 21, since_event: 60, you_last_had_it: 1_700_000_200_000, held_by: [],
     by_person: [{ contributor: { type: "person", person_id: BEN }, name: "Ben Okafor", fingerprint: "9f8e-7d6c-5b4a-3928", areas: [{ area: "paper", events: 6 }], passages: ["seg_1"], ai_sessions: 0, code_runs: 0, first_at: 1, last_at: 2, events: 6 }],
     passages: [{ segment_id: "seg_1", document_id: "doc_1", document_title: "Essay", changes: [{ change: "edited", contributor: { type: "person", person_id: BEN }, name: "Ben Okafor", at: 1 }], before: "Ana opens the introduction.", now: "Ana opens the introduction, tightened." }],
-    can_continue: true, ...over,
+    can_continue: true, key_changes: [], can_merge: false, merge_refusal: null, ...over,
   };
 }
 
@@ -98,8 +114,9 @@ describe("group work", () => {
     const f = fake();
     const notices: string[] = [];
     render(<GroupDialog api={f.api} projectId={PID} isOpen startPassing onClose={() => {}} onNotice={(t) => notices.push(t)} onProblem={() => {}} />);
-    await screen.findByRole("option", { name: /Ben Okafor/ });
-    const form = screen.getByRole("form", { name: "Pass this project to a group member" });
+    const named = { name: "Pass this project to a group member" };
+    await waitFor(() => within(screen.getByRole("form", named)).getByRole("option", { name: /Ben Okafor/ }));
+    const form = screen.getByRole("form", named);
     await userEvent.type(within(form).getByLabelText("Note for them (kept in the record)"), "Methods are yours");
     await userEvent.click(within(form).getByLabelText("Protect the file with a password"));
     await userEvent.type(within(form).getByLabelText(/Password \(at least 8/), "river-study-2026");
@@ -166,9 +183,93 @@ describe("group work", () => {
 
   test("palette entries say why they are unavailable", () => {
     const none = groupCommands({ people: null, needProject: "Open a project first.", openGroup: () => {}, onProblem: () => {} });
-    expect(none.map((c) => c.unavailable)).toEqual(["Open a project first.", "Open a project first.", "Not available here."]);
+    expect(none.map((c) => c.unavailable)).toEqual(["Open a project first.", "Open a project first.", "Not available here.",
+      "Open a project first.", "Open a project first.", "Open a project first.", "Not available here."]);
+    expect(none.map((c) => c.label)).toContain("Combine a copy that changed at the same time as yours…");
     const f = fake();
     const some = groupCommands({ people: f.api, needProject: undefined, openGroup: () => {}, onProblem: () => {} });
     expect(some.every((c) => !c.unavailable)).toBe(true);
+  });
+
+  test("a new key is asked for, made by the core, and announced", async () => {
+    const f = fake();
+    const notices: string[] = [];
+    render(<GroupDialog api={f.api} projectId={PID} isOpen startOnKey onClose={() => {}} onNotice={(t) => notices.push(t)} onProblem={() => {}} />);
+    const ask = await screen.findByRole("group", { name: /Make a new key\?/ });
+    await userEvent.click(within(ask).getByRole("button", { name: "Make the new key" }));
+    await waitFor(() => expect(notices[0]).toMatch(/Your new key is 7777-8888-9999-aaaa/));
+    expect(f.calls).toEqual([{ name: "newKey", args: [] }]);
+  });
+
+  test("a lost key: choose who you were; a replaced key is confirmed by someone else in person", async () => {
+    const f = fake();
+    members[1] = { ...members[1]!, key_changes: [{ id: "kch_1", kind: "replaced", person_id: BEN, name: "Ben Okafor", new_person_id: "psn_01a232ba910774afa1d223b5757c9004",
+      old_fingerprint: "9f8e-7d6c-5b4a-3928", new_fingerprint: "1111-2222-3333-4444", at: 1_700_000_500_000, signed_by_old_key: false, confirmed_by: null, confirmed_at: null }] };
+    try {
+      render(<GroupDialog api={f.api} projectId={PID} isOpen onClose={() => {}} onNotice={() => {}} onProblem={() => {}} />);
+      const confirm = await screen.findByRole("button", { name: "Confirm: I compared 1111-2222-3333-4444 with Ben Okafor in person" });
+      expect(screen.getByText(/Not confirmed yet/)).toBeTruthy();
+      await noAxeProblems();
+      await userEvent.click(confirm);
+      expect(f.sent.at(-1)?.command_type).toBe("member.key_confirm");
+      expect(f.sent.at(-1)?.payload).toEqual({ replacement_id: "kch_1" });
+    } finally {
+      members[1] = { ...members[1]!, key_changes: [] };
+    }
+  });
+
+  test("the owner records that a member left, with a note", async () => {
+    const f = fake();
+    render(<GroupDialog api={f.api} projectId={PID} isOpen onClose={() => {}} onNotice={() => {}} onProblem={() => {}} />);
+    await userEvent.click(await screen.findByRole("button", { name: /Record that Ben Okafor left/ }));
+    const form = screen.getByRole("form", { name: "Record that Ben Okafor left the project" });
+    await userEvent.click(within(form).getByLabelText("Ben Okafor was removed from the group"));
+    await userEvent.type(within(form).getByLabelText("Note (kept in the record)"), "Stopped coming to meetings.");
+    await noAxeProblems();
+    await userEvent.click(within(form).getByRole("button", { name: "Record it" }));
+    expect(f.sent.at(-1)?.command_type).toBe("member.depart");
+    expect(f.sent.at(-1)?.payload).toEqual({ person_id: BEN, how: "removed", note: "Stopped coming to meetings." });
+  });
+
+  test("two changed copies: nothing is combined until each passage and item changed in both has a choice", async () => {
+    const f = fake();
+    const notices: string[] = [];
+    render(<ReceiveHandoff api={f.api} onChanged={() => {}} onNotice={(t) => notices.push(t)} onProblem={() => {}} />);
+    f.inspected({ ok: true, inspection: inspection({ continuity: "concurrent", can_continue: false, can_merge: true,
+      explanation: "Your copy and this file were both changed after they parted. You can combine them." }) });
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Combine the copies…" }));
+    const merge = await screen.findByRole("dialog", { name: "Combine Ben Okafor's copy with yours" });
+    expect(within(merge).getByRole("status").textContent).toMatch(/0 of 2 decisions made/);
+    const go = within(merge).getByRole("button", { name: "Combine the copies" });
+    expect(go.getAttribute("aria-disabled") === "true" || (go as HTMLButtonElement).disabled).toBe(true);
+    const passage = within(merge).getByRole("group", { name: "Passage 1: changed in both copies" });
+    expect(within(passage).getByText("Z: nitrate fell (Ben).")).toBeTruthy();
+    expect(within(passage).getByText(/Cam Reyes/)).toBeTruthy();
+    await userEvent.click(within(passage).getByLabelText("Write your own words"));
+    const words = within(passage).getByLabelText(/Your words for passage 1/);
+    await userEvent.clear(words);
+    await userEvent.type(words, "Z: nitrate fell and phosphate rose.");
+    const item = within(merge).getByRole("group", { name: /Comments: “Check this number”/ });
+    await userEvent.click(within(item).getByLabelText(/Take Ben Okafor's: status: open/));
+    expect(within(merge).getByRole("status").textContent).toMatch(/2 of 2 decisions made/);
+    await noAxeProblems();
+    await userEvent.click(within(merge).getByRole("button", { name: "Combine the copies" }));
+    await waitFor(() => expect(f.calls.find((c) => c.name === "merge")).toBeTruthy());
+    expect(f.calls.find((c) => c.name === "merge")?.args).toEqual(["tok", [
+      { key: "p:doc_1:seg_z", choice: "edited", text: "Z: nitrate fell and phosphate rose." },
+      { key: "i:paper_comments:cmt_1", choice: "theirs", text: null },
+    ]]);
+    await waitFor(() => expect(notices[0]).toMatch(/Combined Ben Okafor's copy with yours/));
+  });
+
+  test("key changes in a received file are shown, an unconfirmed replacement as a warning", async () => {
+    const f = fake();
+    render(<ReceiveHandoff api={f.api} onChanged={() => {}} onNotice={() => {}} onProblem={() => {}} />);
+    f.inspected({ ok: true, inspection: inspection({ key_changes: [
+      { id: "kch_r", kind: "rotated", person_id: BEN, name: "Ben Okafor", new_person_id: null, old_fingerprint: "9f8e-7d6c-5b4a-3928", new_fingerprint: "5555-6666-7777-8888", at: 1, signed_by_old_key: true, confirmed_by: null, confirmed_at: null },
+    ] }) });
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/made a new key .* signed with the old one: 9f8e-7d6c-5b4a-3928 → 5555-6666-7777-8888/)).toBeTruthy();
   });
 });

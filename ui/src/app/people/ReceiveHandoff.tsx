@@ -3,13 +3,17 @@
 // compare with them, who held it since you had it, and what changed, per person and per passage.
 // Continue from it, open it as a separate copy, or leave it.
 import { useEffect, useState } from "react";
-import { FolderInput, ShieldAlert, ShieldCheck } from "lucide-react";
+import { FolderInput, GitMerge, KeyRound, ShieldAlert, ShieldCheck } from "lucide-react";
 import type { HandoffInspection } from "../../contracts/HandoffInspection";
+import type { MergeDecision } from "../../contracts/MergeDecision";
+import type { MergePlan } from "../../contracts/MergePlan";
 import type { PeopleApi } from "../../data/people.ts";
 import { failureText } from "../../data/transport.ts";
 import { Button, Dialog } from "../../components/index.tsx";
 import { announce } from "../../components/guide.tsx";
 import { ContributionTable, handoffWords, when } from "./GroupDialog.tsx";
+import { keyChangeWords } from "./GroupKeys.tsx";
+import { MergeView } from "./MergeView.tsx";
 import "./people.css";
 
 /** The link in the project library. */
@@ -32,6 +36,7 @@ export function ReceiveHandoff({ api, onChanged, onNotice, onProblem }: {
   const [locked, setLocked] = useState<{ token: string; fileName: string; wrong: boolean } | null>(null);
   const [pw, setPw] = useState("");
   const [busy, setBusy] = useState(false);
+  const [plan, setPlan] = useState<MergePlan | null>(null);
 
   useEffect(() => {
     const a = api.onInspected((r) => {
@@ -49,7 +54,21 @@ export function ReceiveHandoff({ api, onChanged, onNotice, onProblem }: {
     return () => { a(); b(); };
   }, [api, onChanged, onNotice, onProblem]);
 
-  const close = () => { setInspection(null); void api.cancel(); };
+  const close = () => { setInspection(null); setPlan(null); void api.cancel(); };
+  const openMerge = async () => {
+    if (!inspection) return;
+    setBusy(true);
+    try { setPlan(await api.mergePlan(inspection.token)); } catch (e) { onProblem(failureText(e)); } finally { setBusy(false); }
+  };
+  const combine = async (decisions: MergeDecision[]) => {
+    if (!plan) return;
+    setBusy(true);
+    try {
+      await api.merge(plan.token, decisions);
+      const t = `Combined ${plan.from_name}'s copy with yours: both records are kept, and your ${decisions.length} choice${decisions.length === 1 ? " is" : "s are"} in the record.`;
+      onNotice(t); announce(t); setPlan(null); setInspection(null); onChanged();
+    } catch (e) { onProblem(failureText(e)); } finally { setBusy(false); }
+  };
   const decide = (separate: boolean) => {
     if (!inspection) return;
     setBusy(true);
@@ -66,11 +85,13 @@ export function ReceiveHandoff({ api, onChanged, onNotice, onProblem }: {
         <label className="fo-muted" htmlFor="fo-recv-pw">Password</label>
         <input id="fo-recv-pw" type="password" autoComplete="current-password" value={pw} maxLength={1024} onChange={(e) => setPw(e.target.value)} />
       </Dialog>
-      <Dialog title={i ? `${i.handoff.from_name || "A member"} passed you “${i.project_name}”` : "Hand-off"} isOpen={!!i} onClose={close}
+      {plan ? <MergeView plan={plan} isOpen busy={busy} onCombine={(d) => void combine(d)} onCancel={() => setPlan(null)} /> : null}
+      <Dialog title={i ? `${i.handoff.from_name || "A member"} passed you “${i.project_name}”` : "Hand-off"} isOpen={!!i && !plan} onClose={close}
         {...(i && i.continuity === "concurrent" ? { caution: "Both copies changed" } : {})}
         actions={i ? <>
           <Button onPress={close}>Not now</Button>
           {i.continuity !== "already_have" ? <Button onPress={() => decide(true)} isPending={busy}>Open as a separate copy</Button> : null}
+          {i.can_merge ? <Button variant="primary" onPress={() => void openMerge()} isPending={busy}><GitMerge size={14} aria-hidden="true" /> Combine the copies…</Button> : null}
           {i.can_continue ? <Button variant="primary" onPress={() => decide(false)} isPending={busy}>Continue from it</Button> : null}
         </> : null}>
         {i ? (
@@ -86,6 +107,15 @@ export function ReceiveHandoff({ api, onChanged, onNotice, onProblem }: {
             <p className="fo-muted">Passed on {when(i.handoff.at)} as {i.file_name}.</p>
             <p role={i.can_continue ? undefined : "alert"} className={i.can_continue ? undefined : "fo-warn"}>{i.explanation}</p>
             {i.you_last_had_it != null ? <p className="fo-muted">You last had it on {when(i.you_last_had_it)}.</p> : null}
+
+            {i.key_changes.length ? (<section aria-labelledby="fo-recv-keys">
+              <h3 id="fo-recv-keys" className="fo-label"><KeyRound size={14} aria-hidden="true" /> Key changes</h3>
+              <ul className="fo-people-list">{i.key_changes.map((k) => (
+                <li key={k.id} className={k.kind === "replaced" && !k.confirmed_by ? "fo-warn" : undefined}>{keyChangeWords(k)}
+                  {k.kind === "replaced" && !k.confirmed_by ? <> Compare <span className="fo-people-fp">{k.new_fingerprint}</span> with {k.name} in person, then confirm it under Group.</> : null}
+                </li>))}
+              </ul>
+            </section>) : null}
 
             {i.held_by.length ? (<section aria-labelledby="fo-recv-held">
               <h3 id="fo-recv-held" className="fo-label">Who held it since</h3>
