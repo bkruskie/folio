@@ -54,6 +54,13 @@ impl Tag {
     pub fn nominal(self) -> bool {
         matches!(self, Tag::Noun | Tag::Plural | Tag::Proper)
     }
+    /// A verb form, finite or not ("-ing" forms excluded).
+    pub fn verbal(self) -> bool {
+        matches!(
+            self,
+            Tag::Be | Tag::Have | Tag::Do | Tag::Modal | Tag::VerbS | Tag::Past | Tag::Verb | Tag::Part
+        )
+    }
 }
 
 /// A word's tag and what the lexicon allowed for it.
@@ -148,6 +155,8 @@ pub const PREPS: &[&str] = &[
     "between",
     "among",
     "amongst",
+    "amid",
+    "amidst",
     "through",
     "during",
     "after",
@@ -308,6 +317,58 @@ pub fn closed(lw: &str) -> Option<Tag> {
 }
 
 /// Tag every token of the passage (non-word tokens get `Punct`/`Num`/`Other`).
+/// Parts of speech of an inflected form from its stem: "-s"/"-es"/"-ies" (plural of a noun, -s
+/// form of a verb), "-ed"/"-d"/"-ied" (past and participle), "-ing".
+fn inflected_bits(lex: &lexicon::Lexicon, lw: &str) -> u16 {
+    let stem_bits = |stem: &str| lex.bits_lower(stem);
+    let mut out = 0;
+    let s_stems: Vec<String> = [
+        lw.strip_suffix("ies").map(|x| format!("{x}y")),
+        lw.strip_suffix("es").map(str::to_string),
+        lw.strip_suffix('s').map(str::to_string),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    for st in &s_stems {
+        let b = stem_bits(st);
+        if b & L::NOUN != 0 {
+            out |= L::PLURAL;
+        }
+        if b & L::VERB != 0 {
+            out |= L::VERB_S;
+        }
+    }
+    let mut ed_stems: Vec<String> = [
+        lw.strip_suffix("ied").map(|x| format!("{x}y")),
+        lw.strip_suffix("ed").map(str::to_string),
+        lw.strip_suffix('d').map(str::to_string),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    if let Some(x) = lw.strip_suffix("ed") {
+        let c: Vec<char> = x.chars().collect();
+        if c.len() >= 2 && c[c.len() - 1] == c[c.len() - 2] {
+            ed_stems.push(c[..c.len() - 1].iter().collect());
+        }
+    }
+    if ed_stems.iter().any(|st| stem_bits(st) & L::VERB != 0) {
+        out |= L::PAST | L::PART;
+    }
+    if let Some(x) = lw.strip_suffix("ing") {
+        let c: Vec<char> = x.chars().collect();
+        let mut st = vec![x.to_string(), format!("{x}e")];
+        if c.len() >= 2 && c[c.len() - 1] == c[c.len() - 2] {
+            st.push(c[..c.len() - 1].iter().collect());
+        }
+        if st.iter().any(|t| stem_bits(t) & L::VERB != 0) {
+            out |= L::ING;
+        }
+    }
+    out
+}
+
 pub fn tag(t: &Text) -> Vec<Tagged> {
     let lex = lexicon::get();
     let n = t.toks.len();
@@ -330,6 +391,11 @@ pub fn tag(t: &Text) -> Vec<Tagged> {
                     Tagged { tag: c, bits: 0 }
                 } else {
                     let mut bits = lex.bits_lower(&lw);
+                    // A known form the word list gives no part of speech ("concerns",
+                    // "activities", "associations"): from its stem.
+                    if bits & !(L::US | L::UK | L::RARE) == 0 && lex.lookup(&lw).is_some() {
+                        bits |= inflected_bits(lex, &lw);
+                    }
                     // "matters", "programs": a plural whose stem is also a verb is also that
                     // verb's -s form (the word list marks some only as plurals).
                     if bits & L::PLURAL != 0 && bits & L::VERB_S == 0 && lw.ends_with('s') {
@@ -509,6 +575,23 @@ pub fn tag(t: &Text) -> Vec<Tagged> {
                         Tag::Noun
                     };
                 }
+            }
+        }
+    }
+    // "own" after a subject and before its object is the verb ("80 percent of adults own an
+    // automobile", "they own the land"), not the determiner of "their own land".
+    for (si, &i) in solid.iter().enumerate() {
+        if si > 0 && t.toks[i].kind == Tk::Word && t.tok_lower(i) == "own" {
+            let before = out[solid[si - 1]].tag;
+            let after = solid.get(si + 1).map(|&j| out[j].tag);
+            if matches!(before, Tag::Plural | Tag::Subj | Tag::Proper)
+                && matches!(
+                    after,
+                    Some(Tag::Det | Tag::Poss | Tag::Noun | Tag::Plural | Tag::Adj | Tag::Num)
+                )
+            {
+                out[i].tag = Tag::Verb;
+                out[i].bits |= L::VERB;
             }
         }
     }

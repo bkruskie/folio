@@ -205,10 +205,19 @@ export function WritingPanel({ editor, api, check, projectId, documentId, segmen
                     <p className="fo-wc-why"><strong>Why it matters:</strong> {r.why}</p>
                     {r.engine === "harper" ? <p className="fo-muted">Rule from Harper (open-source grammar checker), run on this computer.</p> : null}
                   </> : null}
+                  {i.suggestions.length ? (
+                    // At most three fixes, best first; each shows the whole sentence it makes.
+                    <ol className="fo-wc-fixes" aria-label={i.suggestions.length > 1 ? "Fixes, best first" : "Fix"}>
+                      {i.suggestions.map((s, n) => (
+                        <li key={n}>
+                          <button className={n === 0 ? "fo-primary" : "fo-secondary"} onClick={() => apply(i, s)}
+                            aria-describedby={i.previews?.[n] ? `${i.key}-fix-${n}` : undefined}>{s ? `Use “${s}”` : "Remove"}</button>
+                          {i.previews?.[n] ? <span id={`${i.key}-fix-${n}`} className="fo-wc-preview">{i.previews[n]}</span> : null}
+                        </li>
+                      ))}
+                    </ol>
+                  ) : null}
                   <div className="fo-wc-actions">
-                    {i.suggestions.map((s, n) => (
-                      <button key={n} className="fo-primary" onClick={() => apply(i, s)}>{s ? `Use “${s}”` : "Remove"}</button>
-                    ))}
                     {!i.suggestions.length && i.category === "evidence" ? <span className="fo-muted">Use Cite… in the toolbar to link it to your evidence.</span> : null}
                     <button onClick={() => void act(() => api.ignore(projectId, documentId, i), "Ignored here. It comes back if these words change.")}>Ignore once</button>
                     <button onClick={() => void act(() => api.setRule(projectId, documentId, i.rule, false), `“${r?.title ?? i.rule}” is off for this paper. Turn it back on in Settings.`)}>Turn off this rule</button>

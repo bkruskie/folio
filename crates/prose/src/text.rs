@@ -67,7 +67,7 @@ const ABBREVIATIONS: &[&str] = &[
     "e.g", "i.e", "et al", "al", "etc", "dr", "mr", "mrs", "ms", "prof", "vs", "p", "pp", "fig", "figs",
     "no", "nos", "vol", "vols", "ed", "eds", "ch", "cf", "approx", "ca", "st", "jr", "sr", "inc", "ltd",
     "co", "jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec", "para", "sec",
-    "n.d", "u.s", "u.k", "a.m", "p.m", "ph.d", "trans", "rev", "est", "dept", "univ",
+    "n.d", "u.s", "u.k", "a.m", "p.m", "ph.d", "trans", "rev", "est", "dept", "univ", "avg", "v",
 ];
 
 fn is_word_char(c: char) -> bool {
@@ -432,9 +432,13 @@ fn sentences(t: &Text) -> Vec<Sentence> {
                 || (t.toks[j].kind == Tk::Space || t.toks[j].kind == Tk::Break)
                     && t.next_solid(j).is_some_and(|m| {
                         let c = t.chars[t.toks[m].start];
+                        // "(third column from the right)" after an abbreviation the list does
+                        // not know continues the sentence.
+                        let bracket_lower =
+                            c == '(' && t.chars.get(t.toks[m].start + 1).is_some_and(|d| d.is_lowercase());
                         c.is_uppercase()
                             || c.is_ascii_digit()
-                            || matches!(c, '"' | '\u{201C}' | '(' | '[' | '\u{2018}' | CITE)
+                            || matches!(c, '"' | '\u{201C}' | '(' | '[' | '\u{2018}' | CITE) && !bracket_lower
                     });
             if next_ok {
                 push_sentence(t, &mut out, s0, j);

@@ -434,21 +434,6 @@ pub const IRREGULAR_PARTICIPLES: &[&str] = &[
 
 pub const BE_FORMS: &[&str] = &["is", "are", "was", "were", "be", "been", "being"];
 
-pub const SUBORDINATORS: &[&str] = &[
-    "because",
-    "although",
-    "though",
-    "since",
-    "whereas",
-    "unless",
-    "while",
-    "even though",
-    "such as",
-    "especially",
-    "including",
-    "which",
-];
-
 /// Common abbreviations readers know without a definition (APA treats dictionary words, e.g.
 /// IQ and AIDS, as words).
 pub const KNOWN_ABBREVIATIONS: &[&str] = &[

@@ -21,6 +21,7 @@ pub mod context;
 #[cfg(feature = "harper")]
 mod deep;
 mod document;
+mod fixes;
 mod grammar;
 mod lexicon;
 mod lists;
@@ -298,6 +299,15 @@ impl Checker {
         if !matches!(s.kind, WritingBlockKind::Blockquote) {
             spell::check(&t, self.dict(engine), &opts.words, &mut found, &mut dialect_words);
         }
+        fixes::verify(
+            &t,
+            s.kind,
+            s.level,
+            opts.style,
+            self.dict(engine),
+            &opts.words,
+            &mut found,
+        );
         let stats = matches!(s.kind, WritingBlockKind::Paragraph | WritingBlockKind::ListItem)
             .then(|| readability::run(&t, &s.segment_id, &mut found));
         let mut facts = document::facts(&t, s.kind, opts.style);
@@ -399,6 +409,7 @@ impl Checker {
                         WritingConfidence::High
                     },
                     message: f.message,
+                    previews: Vec::new(),
                     suggestions: f.suggestions,
                 });
             }
@@ -486,6 +497,7 @@ impl Checker {
                 if !used.contains(&f.rule) {
                     used.push(f.rule.clone());
                 }
+                let previews = fixes::previews(&r.text, &f, uk);
                 issues.push(WritingIssue {
                     key,
                     segment_id: s.segment_id.clone(),
@@ -501,6 +513,7 @@ impl Checker {
                     },
                     message: f.message,
                     flagged,
+                    previews,
                     suggestions: f.suggestions.iter().map(|x| lists::localise(x, uk)).collect(),
                 });
             }

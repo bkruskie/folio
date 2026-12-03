@@ -2,7 +2,8 @@
 
 Status: accepted (built; reliability work and larger evaluation added 2026-12-02, §6–9; English
 learners, context statistics and weak categories §10–12; a clause parser for sentence shape
-2026-12-03, §13–14). Extends ADR-0046.
+2026-12-03, §13–14; fragments, verb frames, instructions and checked fixes 2026-12-03, §15–16).
+Extends ADR-0046.
 
 ## Context
 
@@ -526,4 +527,131 @@ transitivity data and stays silent), clause series ("A, B, and C"), and imperati
 run-ons are two edited sentences glued together, so real student run-ons (shorter, more pronoun
 subjects) should be found more often than these numbers show; real student writing remains the
 missing test.
+
+## 15. Fragments on clean text, verb frames, instructions and checked fixes (2026-12-03, fifth slice)
+
+§14 left four things open: fragment flags on the clean test text had doubled (7 → 14) and the cause
+was not inspected; run-ons whose second clause could be a relative clause without "that" were
+missed because the parser had no transitivity data; clause series and instructions; and fixes that
+were not checked. As before, everything below was found and tuned on the `tune` split, on all
+14,318 sentences of the tune documents (`build_eval.py`'s own extraction and split, permissive
+sources only, dumped to a local file), on the hand-written corpora and on new sentences written
+for probing; `test` and the ESL test set were read only as totals.
+
+- **Measuring without looking.** `FOLIO_EVAL_SHOW` now lists misses and flags of the tune split
+  only (test and local sets are scored with `evaluate_reported`, which never prints sentences).
+  `FOLIO_EVAL_BY_MESSAGE=<rule>` counts a rule's clean-text flags by confidence and message, so the
+  branch of a rule that fires can be counted on the test split without reading its sentences;
+  `FOLIO_PROBE=<file>` (ignored test `probe`) prints findings and fixes for any file of sentences.
+- **Why fragments doubled.** Counting branches (no sentences) showed the test-split clean flags were
+  2 "no main clause after a subordinate clause" and 12 "verbless" (pre-parser: 7, all verbless): the
+  parser slice's tagger changes had made more sentences look verbless, and its new
+  subordinate-clause check added the rest. On the 14,318 tune sentences, fragment flags were 64 before
+  the parser and 91 after it. The causes, reproduced on tune and probe sentences: (1) the new
+  subordinate-clause and opener checks trusted the tagger's reading of the main verb, so a main
+  verb read as a noun or adjective ("…the standard deviation of the mean *decreases*", "some *found*
+  work", "the South *fell* to…", "*Confounding makes*…") made a fragment; (2) instructions after an
+  elliptical clause ("If possible, avoid jargon", "When in doubt, leave it out") and inverted main
+  clauses ("Only when … can we use…"); (3) the lexicon gives no part of speech to some lower-case
+  inflected forms (about 4,800 lower-case forms have none) ("concerns", "activities", "associations"), so their sentences looked
+  verbless; (4) the tagger read "own" in "adults own an automobile" as a determiner; (5) the old
+  words-only fragment rule in `rules.rs` (≤ 15 words, no comma) still flagged sentences the parser
+  had cleared ("Including the subscribers in the design improves usability", "Especially important
+  is…"). Fixes: a fragment is reported only when **no** main clause is possible — a word the lexicon
+  allows as a finite verb (an -s form, a past, an irregular past, a finite auxiliary) after a word
+  that can end a subject counts, whatever its tag; an instruction after the comma counts (also when
+  tagged a noun), but not a verb continuing the subordinate clause after an aside (", including
+  several in the South, disagree…"); ", and" closing a list of noun phrases can carry the main
+  verb; inversion counts; without a comma, a new clause right after a verb needs a plainly finite
+  verb or a pronoun subject ("…supported the ideas *presented* in…" is one clause). Openers
+  ("Including…", "Such as…", "Especially…", "Because of…", -ing) need a finite verb outside the
+  clauses embedded in them (each subordinator or relative word owes one verb group, "how to" none, a
+  comma settles the debt); "Including"/"Such as"/"Especially" phrases are flagged even when they
+  look like titles. The tagger derives parts of speech of untagged inflected forms from the stem,
+  reads "own" after a subject as a verb, knows "amid/amidst"; the splitter knows "avg." and "v." and
+  does not end a sentence before "(" and a lower-case word; titles (half the words capitalised) are
+  not fragments; the `rules.rs` fragment rule is gone (the parser covers its subordinators).
+- **Verb frames** (`data/verbframes.tsv`, 7,586 verbs and prepositional verbs, 121 KB, built by
+  `data/build_verbframes.py` from Princeton WordNet 3.1's verb frames — the WordNet licence already
+  in `data/LICENSE-WordNet.txt`, which 3.1 shares; rebuilding reproduces the file): for each verb,
+  the share of its senses, weighted by WordNet's sense tag counts, that take an object, no object, or
+  a that-clause (`grammar/frames.rs`). The parser uses them where the words alone cannot decide:
+  after a noun, a clause whose verb is mostly intransitive (or a prepositional verb such as "account
+  for") followed by a preposition with its own object, an adverb or the end, has no gap, so it is a
+  new sentence ("…on older data it did not account for the change…", "We collected the data the
+  results were clear"), while a stranded preposition or a time phrase after it leaves a gap ("the
+  survey the results came from", "a prospectus they had worked on a few months earlier"); a past form
+  of a verb almost never used with an object (≤ 10% of senses) followed by a phrase or the end is
+  finite, since such verbs have no passive participle; and inside an opening prepositional phrase, a
+  clause whose verb mostly takes an object and has none before the comma is a relative clause, not
+  the main clause ("Amid disputes over the direction the company should take, Jobs…"). Broader
+  uses (an intransitive verb ending its clause before any noun phrase) were tried and dropped: they
+  added false run-ons ("armed forces", "ran its course") on the 14,318 tune sentences. Findings that
+  rest only on the frames are never shown as sure.
+- **Instructions and series.** An instruction opens a clause even with a particle ("Write out all
+  numbers"); after an instruction, a comma and another instruction ("…, round your answers…", "…,
+  then follow with…") is a comma splice, except in a series closed by ", and" ("Open the file,
+  select the text, and press Delete"), which the series rule now counts with instructions. A comma
+  before "whose" never joins two sentences (seven false splices on the tune sentences, once frames
+  confirmed more verbs).
+- **Typed fixes, checked** (`src/fixes.rs`). Every finding offers at most three fixes, best first,
+  without repeats or a fix equal to the flagged words. For grammar and punctuation findings Folio
+  checks each fix before offering it: applied to the sentence, the sentence must no longer be
+  flagged for that rule there, no other rule (grammar, punctuation) may find more than before, and
+  every word of the fix must be in the dictionary or the project's words; a fix that fails is
+  dropped, never shown. Splice fixes keep a capital on names the word list knows only capitalised
+  ("; Americans", not "; americans"). `WritingIssue.previews` (csm; optional in TypeScript, serde
+  default) holds, for each fix, the whole sentence it makes; the writing panel lists the fixes best
+  first (the first as the primary button) with that sentence under each, tied to its button by
+  `aria-describedby`. `tests/fixes.rs` applies every offered fix on the hand-written corpora, the
+  tune split and the ESL tune set (3,180 grammar and punctuation findings, 3,544 fixes) and fails if
+  one leaves its finding, makes a new finding of another rule (spelling included) or lacks a
+  preview. Without the check, 30 of 3,579 fixes failed (mostly lower-cased names after a splice
+  fix, a new agreement or run-on finding after a fix, a confusable after "less" → "many"). Speed:
+  each sentence's findings before any fix are worked out once; 5,000 words with 20 slips 82 ms
+  (debug build, alone on the machine; the original build 92 ms; budget 300 ms).
+
+## 16. Measured (2026-12-03, `grammar_eval`, debug build)
+
+Before = the build at the start of this slice (§14). Recall / precision; clean-text flags per
+1,000 words ("sure" = shown as problems), with counts.
+
+| set / category | before | after |
+|---|---|---|
+| test, all categories (3,122 errors) | 75% / 90% | 75% / 90% |
+| test, comma splice | 45% / 78% | **46% / 78%** |
+| test, run-on | 24% / 58% | **26% / 60%** |
+| test, fragment | 94% / 97% | 93% / 97% |
+| test, clean text, all flags | 3.53 (124) | **3.33 (117)** |
+| test, clean text, sure | 0.28 (10) | 0.28 (10) |
+| test, clean flags from sentence-shape rules (comma, run-on, fragment) | 7, 10, 14 | **5, 10, 9** |
+| tune, all categories (3,153 errors) | 77% / 92% | 77% / 92% |
+| tune, comma splice / run-on / fragment | 41% / 72%, 32% / 64%, 94% / 99% | **43% / 71%**, 32% / 63%, 94% / 99% |
+| tune, clean text, all / sure | 1.89 (65) / 0.17 (6) | **1.80 (62)** / 0.17 (6) |
+| tune, clean flags (comma, run-on, fragment) | 0, 4, 5 | 1, 4, **1** |
+| all 14,318 tune sentences, flags (comma, run-on, fragment) | 60, 100, 91 (pre-parser 87, 102, 64) | 54, 100, **22** |
+| ESL test, tips on (852) | 71% / 92% | 71% / 93% |
+| ESL test, tips off | 66% / 92% | 66% / 92% |
+| ESL tune, tips on (924) | 75% / 91% | 75% / 91% |
+
+Other test categories moved by at most one point (agreement precision 90 → 89, confusable
+precision 87 → 89, there/their 92 → 93, then/than and your/you're precision −1); the ESL categories
+are unchanged except idioms' precision (+1). Hand-written corpora: development unchanged (97% /
+99%, 0 false on 168 correct sentences); held-out run-ons 1 → 2 of 3 ("…on older data it did not
+account for recent changes…", by the verb frames), comma splices 5 → 4 of 5 — the one lost
+("Funding fell by a third, this forced…") was counted before only because the old -ing opener rule
+flagged the whole sentence as a fragment, which overlapped the label; the parser still misreads
+"fell" there. Held-out false flags on its 69 correct sentences: 1 before and after. Golden recall:
+tune comma splices 43, test comma splices 46, run-ons 26.
+
+**Reading the numbers.** Fragment flags on the clean test text fell from 14 to 9 — not back to the
+pre-parser 7: by branch, the 9 are 1 subordinate clause with no main clause and 8 verbless
+sentences, the same kinds as the 7 before the parser (titles and genuine fragments of the edited
+text are the usual verbless ones on tune), and the test sentences themselves were not read. On all
+14,318 tune sentences the fragment flags fell from 91 to 22 (64 before the parser), and most of the
+22 are real fragments or titles of the source text. Fragment recall held (test 94% → 93%, within one
+sentence of the golden). The verb frames and instructions moved run-ons and comma splices by one or
+two points, at the same precision: most remaining misses are still tagger misreadings (a verb read as
+a noun) and lower-case names injected at a join. Confident false flags stay at 0.28 per 1,000
+words on the test split (ceiling 1.0). Real student writing remains the missing test.
 

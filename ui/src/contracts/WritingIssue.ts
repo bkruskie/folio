@@ -28,6 +28,12 @@ message: string,
  */
 flagged: string, 
 /**
- * Replacements the student may apply (never applied by Folio). Empty: explain only.
+ * Replacements the student may apply (never applied by Folio). Empty: explain only. At most
+ * three, best first; for grammar and punctuation, only fixes Folio checked: applied, the
+ * sentence is no longer flagged for this rule and has no new finding of another rule.
  */
-suggestions: Array<string>, };
+suggestions: Array<string>, 
+/**
+ * For each suggestion, the whole sentence as it would read with it (to preview the fix).
+ */
+previews?: Array<string>, };
