@@ -50,12 +50,12 @@
 .fo-map-focus { margin: 0; min-height: 1.5em; font-size: 12.5px; }
 
 /* ADR-0062: drawing and changing links on the map. */
-.fo-map-drawing { margin: 0; padding: 6px 10px; border: 1px dashed var(--fo-accent); border-radius: 8px; background: var(--fo-sheet); font-size: 12.5px; }
+.fo-map-drawing { margin: 0; padding: 6px 10px; border: 1px dashed var(--fo-accent); border-radius: 8px; background: var(--fo-paper); color: var(--fo-ink); font-size: 12.5px; }
 .fo-map-node[data-drawfrom="true"] .fo-map-box { stroke: var(--fo-accent); stroke-width: 3; stroke-dasharray: 6 3; }
 .fo-map-node[data-target="true"] .fo-map-box { stroke: var(--fo-accent); stroke-width: 2; }
 .fo-map-edge-tools { display: inline-flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; margin-left: 6px; }
 .fo-map-edge-tools select { font-size: 12px; }
-.fo-map-linkpanel { background: var(--fo-sheet); border: 1px solid var(--fo-line); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; font-size: 12.5px; }
+.fo-map-linkpanel { background: var(--fo-paper); color: var(--fo-ink); border: 1px solid var(--fo-line); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; font-size: 12.5px; }
 .fo-map-linkpanel h3 { margin: 0; font-size: 14px; }
 .fo-map-linkpanel p { margin: 0; }
 .fo-map-linklist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }

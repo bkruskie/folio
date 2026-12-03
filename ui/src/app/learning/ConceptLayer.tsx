@@ -30,11 +30,6 @@ export function ConceptLayer({ api, projectId, onOpenInsights }: { api: Learning
     return () => document.removeEventListener("keydown", key);
   }, []);
   const { notice } = useConceptStore();
-  useEffect(() => {
-    if (!notice) return;
-    const t = setTimeout(clearConceptNotice, 9_000);
-    return () => clearTimeout(t);
-  }, [notice]);
   if (!notice) return null;
   // Read already by the app's live region; this is the visible copy.
   return (

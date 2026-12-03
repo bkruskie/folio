@@ -340,18 +340,18 @@ function GraphView({ tab, g, p }: { tab: Exclude<MapTab, "timeline">; g: MapGrap
             edit={edit} onDraw={edit ? startDrawing : undefined} onProblem={setEditProblem} />
         </div>
       ) : null}
-      {edit && editTab ? <MapLinksPanel tab={editTab} g={g} api={edit} words={(e) => edgeWords(e, byId)} /> : null}
+      {edit && editTab ? <MapLinksPanel tab={editTab} g={g} api={edit} words={(e) => edgeWords(e, byId, false)} /> : null}
     </div>
   );
 }
 
-function edgeWords(e: MapEdge, byId: Map<string, MapNode>): string {
+function edgeWords(e: MapEdge, byId: Map<string, MapNode>, withWho = true): string {
   const a = byId.get(e.from), b = byId.get(e.to);
   const count = e.relation === "cites" && e.count > 1 ? ` (${e.count} citations)` : "";
   const via = e.via === "claim" ? ", through a cited claim" : e.via === "evidence" ? ", through cited evidence" : "";
   const verb = e.concept_relation ? RELATION_WORD[e.concept_relation] : REL_OUT[e.relation];
   const who = e.drawn_by ? AUTHOR_WORD[e.drawn_by] : BASIS_WORD[e.basis];
-  return `${a?.label ?? e.from} ${verb} ${b?.label ?? e.to}${count}${via} — ${who}`;
+  return withWho ? `${a?.label ?? e.from} ${verb} ${b?.label ?? e.to}${count}${via} — ${who}` : `${a?.label ?? e.from} ${verb} ${b?.label ?? e.to}${count}${via}`;
 }
 
 function NodeShape({ n, b, focused, tabbable, drawFrom, target, refFn, onFocus, onClick, onKey }: {
@@ -388,7 +388,8 @@ function Details({ n, g, byId, p, onFocus, edit, onDraw, onProblem }: {
       <div className="fo-label">{KIND_WORD[n.kind]}{n.claim_kind ? ` · ${claimLabel(n.claim_kind)}` : ""}</div>
       <p className="fo-map-words">{n.label}</p>
       {n.detail ? <p className="fo-muted">{n.detail}</p> : null}
-      {n.basis ? <p className="fo-muted">{n.kind === "claim" ? "Kind: " : "Basis: "}{BASIS_WORD[n.basis]}</p> : null}
+      {n.basis && !(n.kind === "concept" || n.kind === "definition" || n.kind === "question")
+        ? <p className="fo-muted">{n.kind === "claim" ? "Kind: " : "Basis: "}{BASIS_WORD[n.basis]}</p> : null}
       {n.flags.length ? <div className="fo-ev-meta">{n.flags.map((f) => <span key={f} className="fo-tag" data-tone={tone(f)}>{FLAG_WORD[f]}</span>)}</div> : null}
       {n.gaps.length ? <ul className="fo-gaps">{n.gaps.map((x) => <li key={x}>{x}</li>)}</ul> : null}
       {open ? <button className="fo-primary" onClick={open}>{openWord(n)}</button>

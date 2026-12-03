@@ -22,10 +22,14 @@ interface Store {
 }
 
 let store: Store = { api: null, projectId: null, concepts: [], layer: false, notice: null };
+let noticeTimer: ReturnType<typeof setTimeout> | null = null;
 function tell(text: string, id: string | null = null): void {
   announce(text);
   store = { ...store, notice: { text, id, n: (store.notice?.n ?? 0) + 1 } };
   emit();
+  // Shown for a while, then gone (it was read out already; the concept stays in Learning).
+  if (noticeTimer) clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(() => { noticeTimer = null; clearConceptNotice(); }, 9_000);
 }
 export function clearConceptNotice(): void { store = { ...store, notice: null }; emit(); }
 const listeners = new Set<() => void>();
