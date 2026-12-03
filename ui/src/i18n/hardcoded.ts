@@ -17,6 +17,8 @@ export const SAME_IN_EVERY_LANGUAGE = new Set([
   "Folio", "APA", "APA 7", "MLA", "MLA 9", "Chicago", "IEEE", "DOI", "ISBN", "URL", "PDF", "DOCX", "HTML", "Markdown", "LaTeX", "TeX",
   "OCR", "Ctrl", "Shift", "Alt", "Esc", "Enter", "Tab", "F6", "Wikipedia", "Wiktionary", "Lean", "Python", "R", "Julia", "Ed25519",
   "Lucide", "Glass Screen", "Folio Capture", "ZIM", "UTF-8", "px", "pt", "cm", "in", "mm", "×", "·", "—", "…", "OK",
+  // A sample of underlined text in the writing check's legend, and an example of a label's syntax.
+  "ab", "eq:energy",
 ]);
 
 export interface Finding { line: number; text: string; where: "text" | "attribute" | "expression" }

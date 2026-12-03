@@ -25,8 +25,8 @@
 }
 
 /* ---------------------------------------------------------------- Skip links */
-.fo-skip { position: absolute; left: 8px; top: 8px; z-index: 100; display: flex; gap: 8px; }
-.fo-skip a { position: absolute; left: -10000px; padding: 6px 12px; background: var(--fo-inverse-bg); color: var(--fo-inverse-ink); border-radius: var(--fo-radius-md); font-weight: 600; }
+.fo-skip { position: absolute; inset-inline-start: 8px; top: 8px; z-index: 100; display: flex; gap: 8px; }
+.fo-skip a { position: absolute; inset-inline-start: -10000px; padding: 6px 12px; background: var(--fo-inverse-bg); color: var(--fo-inverse-ink); border-radius: var(--fo-radius-md); font-weight: 600; }
 .fo-skip a:focus { position: static; outline: 2px solid var(--fo-focus); outline-offset: 2px; }
 
 /* -------------------------------------------------------------------- Top bar */
@@ -36,7 +36,7 @@
 
 /* ------------------------------------------------------------- Project panel */
 .fo-project-tools { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
-.fo-tool { width: 100%; display: flex; align-items: center; gap: var(--fo-space-3); background: none; border: 0; border-radius: var(--fo-radius-md); padding: 5px 8px; color: var(--fo-ink-soft); text-align: left; }
+.fo-tool { width: 100%; display: flex; align-items: center; gap: var(--fo-space-3); background: none; border: 0; border-radius: var(--fo-radius-md); padding: 5px 8px; color: var(--fo-ink-soft); text-align: start; }
 .fo-tool:hover { background: var(--fo-sunken); color: var(--fo-ink); }
 .fo-tool[aria-pressed="true"] { background: var(--fo-info-bg); color: var(--fo-info); font-weight: 600; }
 .fo-tool > svg { flex: none; color: currentColor; }
@@ -54,7 +54,7 @@
 .fo-status .fo-help-box { top: auto; bottom: calc(100% + 4px); }
 
 /* ----------------------------------------------------------------- Welcome */
-.fo-welcome { max-width: 560px; margin: 40px auto; padding: 24px 28px; background: var(--fo-panel); border: 1px solid var(--fo-line); border-radius: var(--fo-radius-lg); box-shadow: var(--fo-elev-page); color: var(--fo-ink); text-align: left; }
+.fo-welcome { max-width: 560px; margin: 40px auto; padding: 24px 28px; background: var(--fo-panel); border: 1px solid var(--fo-line); border-radius: var(--fo-radius-lg); box-shadow: var(--fo-elev-page); color: var(--fo-ink); text-align: start; }
 .fo-welcome h2 { margin: 0 0 6px; font: 600 var(--fo-type-title-size)/var(--fo-type-title-line) var(--fo-font-serif); }
 .fo-welcome-lead { margin: 0 0 12px; color: var(--fo-ink-soft); }
 .fo-welcome-steps { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
@@ -91,7 +91,7 @@ p.fo-next-now { background: none; }
 /* The step's action sits under its words, so the words keep the card's width. */
 .fo-next-now, .fo-next-list li { flex-wrap: wrap; }
 .fo-next-now .fo-next-text, .fo-next-list li .fo-next-text { flex: 1 1 calc(100% - 30px); }
-.fo-next-go { flex: 0 0 auto; margin-left: 22px; }
+.fo-next-go { flex: 0 0 auto; margin-inline-start: 22px; }
 .fo-next-now .fo-next-go { font-weight: 600; }
 
 /* ------------------------------------------------------------ Command palette */
@@ -106,7 +106,7 @@ p.fo-next-now { background: none; }
 .fo-palette-item { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: var(--fo-radius-md); cursor: pointer; }
 .fo-palette-item[data-group-start]::before { content: attr(data-group); display: block; }
 .fo-palette-item[data-group-start] { margin-top: 18px; position: relative; }
-.fo-palette-item[data-group-start]::before { position: absolute; top: -16px; left: 8px; font-size: var(--fo-type-label-size); font-weight: 600; letter-spacing: .07em; text-transform: uppercase; color: var(--fo-muted); }
+.fo-palette-item[data-group-start]::before { position: absolute; top: -16px; inset-inline-start: 8px; font-size: var(--fo-type-label-size); font-weight: 600; letter-spacing: .07em; text-transform: uppercase; color: var(--fo-muted); }
 .fo-palette-item:first-child[data-group-start] { margin-top: 16px; }
 .fo-palette-item[aria-selected="true"] { background: var(--fo-info-bg); color: var(--fo-info); outline: 2px solid var(--fo-focus); outline-offset: -2px; }
 .fo-palette-item[aria-disabled="true"] { color: var(--fo-muted); cursor: not-allowed; }
@@ -120,10 +120,10 @@ p.fo-next-now { background: none; }
 .fo-sheetdialog { width: min(640px, calc(100vw - 32px)); max-height: 86vh; display: flex; flex-direction: column; }
 .fo-keys { overflow: auto; }
 .fo-keytable { width: 100%; border-collapse: collapse; margin: 8px 0 14px; font-size: var(--fo-type-body-sm-size); }
-.fo-keytable caption { text-align: left; font-weight: 600; font-size: var(--fo-type-heading-size); padding: 4px 0; color: var(--fo-ink); }
-.fo-keytable thead th { text-align: left; font-size: var(--fo-type-label-size); text-transform: uppercase; letter-spacing: .06em; color: var(--fo-muted); border-bottom: 1px solid var(--fo-line); padding: 2px 4px; }
-.fo-keytable tbody th { text-align: left; font-weight: 400; padding: 4px; border-bottom: 1px solid var(--fo-line-faint); }
-.fo-keytable td { padding: 4px; border-bottom: 1px solid var(--fo-line-faint); text-align: right; white-space: nowrap; }
+.fo-keytable caption { text-align: start; font-weight: 600; font-size: var(--fo-type-heading-size); padding: 4px 0; color: var(--fo-ink); }
+.fo-keytable thead th { text-align: start; font-size: var(--fo-type-label-size); text-transform: uppercase; letter-spacing: .06em; color: var(--fo-muted); border-bottom: 1px solid var(--fo-line); padding: 2px 4px; }
+.fo-keytable tbody th { text-align: start; font-weight: 400; padding: 4px; border-bottom: 1px solid var(--fo-line-faint); }
+.fo-keytable td { padding: 4px; border-bottom: 1px solid var(--fo-line-faint); text-align: end; white-space: nowrap; }
 
 /* ---------------------------------------------------------- Accessibility */
 .fo-a11y { width: min(560px, calc(100vw - 32px)); max-height: 88vh; display: flex; flex-direction: column; }

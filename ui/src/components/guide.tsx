@@ -138,7 +138,7 @@ export function PanelHeader({ icon: Icon, title, help, children, level = 2, id }
 
 /** A small "Why?" button that opens a plain-language explanation beside it. Not modal: Esc or
  *  the close button closes it and focus goes back to the button. */
-export function HelpPopover({ title, label = "Why?", children }: { title: string; label?: string; children: ReactNode }) {
+export function HelpPopover({ title, label = t("ui.why"), children }: { title: string; label?: string; children: ReactNode }) {
   const t = useT();
   const [open, setOpen] = useState(false);
   const id = useId();

@@ -267,6 +267,7 @@ export const es: Catalog = {
   "ui.of": "{done} de {total}",
   "ui.problem": "Problema",
   "ui.result": "Resultado",
+  "ui.why": "¿Por qué?",
   "ui.working": "Procesando…",
   "ui.working2": "{label}: en curso",
   "ui.working3": "{label} · en curso",

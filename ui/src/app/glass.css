@@ -2,7 +2,7 @@
    Text colours are the app's own (each passes 4.5:1 on its background). */
 .fo-glass { width: 100%; max-width: 880px; box-sizing: border-box; padding: 16px 24px 8px; display: flex; flex-direction: column; gap: 10px; color: var(--fo-ink); }
 .fo-glass-head { display: flex; flex-wrap: wrap; gap: 10px; align-items: baseline; font-size: 13px; }
-.fo-glass-pages { display: inline-flex; gap: 10px; align-items: baseline; margin-left: auto; }
+.fo-glass-pages { display: inline-flex; gap: 10px; align-items: baseline; margin-inline-start: auto; }
 .fo-glass-stage { background: var(--fo-paper); border: 1px solid var(--fo-line); border-radius: var(--fo-radius-lg); padding: 10px; display: flex; justify-content: center; }
 .fo-glass-frame { position: relative; display: inline-block; cursor: crosshair; user-select: none; touch-action: none; max-width: 100%; }
 .fo-glass-frame img { display: block; max-width: 100%; max-height: 70vh; }
@@ -33,4 +33,4 @@
 .fo-ocrcmp-line { width: 100%; }
 .fo-ocrwords { margin: 4px 0; font-size: var(--fo-type-body-sm-size); color: var(--fo-ink-soft); }
 .fo-ocrwords q { font-family: var(--fo-font-serif); color: var(--fo-ink); }
-.fo-ocrcmp-words blockquote { margin: 4px 0 8px; padding: 6px 10px; border-left: 3px solid var(--fo-line); font-family: var(--fo-font-serif); }
+.fo-ocrcmp-words blockquote { margin: 4px 0 8px; padding: 6px 10px; border-inline-start: 3px solid var(--fo-line); font-family: var(--fo-font-serif); }

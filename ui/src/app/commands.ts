@@ -51,15 +51,18 @@ export function matchesShortcut(e: Pick<KeyboardEvent, "key" | "ctrlKey" | "meta
   });
 }
 
+/** Lower case without accents, so "revision" finds "Revisión" in any language (ADR-0062). */
+const fold = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+
 /** Commands that match what was typed: every word must appear in the label, group or keywords.
  *  Matches at the start of the label come first; otherwise the order given is kept. */
 export function filterCommands(list: Command[], query: string): Command[] {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const words = fold(query).split(/\s+/).filter(Boolean);
   if (!words.length) return list;
   const scored = list.flatMap((c, i) => {
-    const hay = `${c.label} ${c.group} ${c.keywords ?? ""}`.toLowerCase();
+    const hay = fold(`${c.label} ${c.group} ${c.keywords ?? ""}`);
     if (!words.every((w) => hay.includes(w))) return [];
-    const label = c.label.toLowerCase();
+    const label = fold(c.label);
     const score = label.startsWith(words[0]!) ? 0 : label.includes(words[0]!) ? 1 : 2;
     return [{ c, i, score }];
   });

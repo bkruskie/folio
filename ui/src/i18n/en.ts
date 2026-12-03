@@ -268,6 +268,7 @@ export const en = {
   "ui.of": "{done} of {total}",
   "ui.problem": "Problem",
   "ui.result": "Result",
+  "ui.why": "Why?",
   "ui.working": "Working…",
   "ui.working2": "{label}: working",
   "ui.working3": "{label} · working",

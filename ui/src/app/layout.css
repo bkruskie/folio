@@ -13,11 +13,11 @@
 .fo-handle-toggle { position: relative; z-index: 2; margin-top: var(--fo-space-3); width: 22px; height: 22px; padding: 0; display: grid; place-items: center; border: 1px solid var(--fo-line); border-radius: var(--fo-radius-sm); background: var(--fo-paper); color: var(--fo-muted); }
 .fo-handle-toggle:hover { color: var(--fo-ink); border-color: var(--fo-field-line); }
 .fo-handle-grip { flex: 1; width: 10px; cursor: col-resize; touch-action: none; }
-.fo-handle-grip::after { content: ""; position: absolute; top: 0; bottom: 0; left: 4px; width: 2px; background: transparent; }
+.fo-handle-grip::after { content: ""; position: absolute; top: 0; bottom: 0; inset-inline-start: 4px; width: 2px; background: transparent; }
 .fo-handle-grip:hover::after, .fo-handle-grip:focus-visible::after { background: var(--fo-accent); }
 .fo-app .fo-handle-grip:focus-visible { outline-offset: -2px; }
-.fo-handle[data-collapsed] { flex-basis: 30px; border-right: 1px solid var(--fo-line); }
-.fo-handle[data-side="right"][data-collapsed] { border-right: 0; border-left: 1px solid var(--fo-line); }
+.fo-handle[data-collapsed] { flex-basis: 30px; border-inline-end: 1px solid var(--fo-line); }
+.fo-handle[data-side="right"][data-collapsed] { border-inline-end: 0; border-inline-start: 1px solid var(--fo-line); }
 
 :root[data-left="collapsed"] .fo-left, :root[data-right="collapsed"] .fo-right { display: none; }
 

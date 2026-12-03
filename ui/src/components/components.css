@@ -57,15 +57,15 @@
 .bp-activity-tick[data-on] { background: var(--fo-accent); }
 
 /* Toasts: the word on the left says what kind of message it is; the title says what happened. */
-.bp-toasts { position: fixed; right: var(--fo-space-5); bottom: 56px; display: flex; flex-direction: column; gap: var(--fo-space-3); z-index: 50; width: 380px; max-width: calc(100vw - 96px); }
+.bp-toasts { position: fixed; inset-inline-end: var(--fo-space-5); bottom: 56px; display: flex; flex-direction: column; gap: var(--fo-space-3); z-index: 50; width: 380px; max-width: calc(100vw - 96px); }
 .bp-toast {
   display: grid; grid-template-columns: auto 1fr auto; gap: var(--fo-space-2) var(--fo-space-4); align-items: start;
   padding: var(--fo-space-3) var(--fo-space-3) var(--fo-space-3) var(--fo-space-4); border-radius: var(--fo-radius-lg);
-  background: var(--fo-paper); border: 1px solid var(--fo-line); border-left: 3px solid var(--fo-ok);
+  background: var(--fo-paper); border: 1px solid var(--fo-line); border-inline-start: 3px solid var(--fo-ok);
   box-shadow: var(--fo-elev-popover); color: var(--fo-ink); font-size: var(--fo-type-body-size);
 }
-.bp-toast[data-kind="outcome"] { border-left-color: var(--fo-info); }
-.bp-toast[data-kind="failure"] { border-left-color: var(--fo-danger); }
+.bp-toast[data-kind="outcome"] { border-inline-start-color: var(--fo-info); }
+.bp-toast[data-kind="failure"] { border-inline-start-color: var(--fo-danger); }
 .bp-toast-lamp { grid-column: 1 / 2; padding-top: 2px; font: var(--fo-type-label-weight) var(--fo-type-label-size) / var(--fo-type-label-line) var(--fo-font-ui); letter-spacing: 0.07em; text-transform: uppercase; color: var(--fo-muted); white-space: nowrap; }
 .bp-toast-body { min-width: 0; overflow-wrap: anywhere; }
 .bp-toast-title { font-weight: 600; color: var(--fo-ink); }
@@ -89,7 +89,7 @@
 .bp-dialog-body > :first-child { margin-top: 0; }
 .bp-dialog-body > :last-child, .bp-dialog-body .bp-field:last-child { margin-bottom: 0; }
 .bp-dialog-actions { display: flex; align-items: center; justify-content: flex-end; gap: var(--fo-space-3); flex-wrap: wrap; padding-top: var(--fo-space-3); border-top: 1px solid var(--fo-line); }
-.bp-dialog-hint { margin-right: auto; display: inline-flex; align-items: center; gap: var(--fo-space-2); font-size: var(--fo-type-body-sm-size); color: var(--fo-muted); white-space: nowrap; }
+.bp-dialog-hint { margin-inline-end: auto; display: inline-flex; align-items: center; gap: var(--fo-space-2); font-size: var(--fo-type-body-sm-size); color: var(--fo-muted); white-space: nowrap; }
 
 /* A key on the keyboard (shortcuts in menus and dialogs). */
 .bp-keycap {
@@ -113,10 +113,10 @@
 /* Focus/selection marks. */
 .bp-marks { position: absolute; inset: 3px; pointer-events: none; display: none; }
 .bp-marks i { position: absolute; width: 6px; height: 6px; border-color: var(--fo-focus); border-style: solid; border-width: 0; }
-.bp-marks i:nth-child(1) { top: 0; left: 0; border-top-width: 1.5px; border-left-width: 1.5px; }
-.bp-marks i:nth-child(2) { top: 0; right: 0; border-top-width: 1.5px; border-right-width: 1.5px; }
-.bp-marks i:nth-child(3) { bottom: 0; left: 0; border-bottom-width: 1.5px; border-left-width: 1.5px; }
-.bp-marks i:nth-child(4) { bottom: 0; right: 0; border-bottom-width: 1.5px; border-right-width: 1.5px; }
+.bp-marks i:nth-child(1) { top: 0; inset-inline-start: 0; border-top-width: 1.5px; border-inline-start-width: 1.5px; }
+.bp-marks i:nth-child(2) { top: 0; inset-inline-end: 0; border-top-width: 1.5px; border-inline-end-width: 1.5px; }
+.bp-marks i:nth-child(3) { bottom: 0; inset-inline-start: 0; border-bottom-width: 1.5px; border-inline-start-width: 1.5px; }
+.bp-marks i:nth-child(4) { bottom: 0; inset-inline-end: 0; border-bottom-width: 1.5px; border-inline-end-width: 1.5px; }
 
 @media (forced-colors: active) {
   .bp-button { border-color: ButtonText; }

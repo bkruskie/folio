@@ -47,10 +47,10 @@
 .fo-prose h1 { text-align: center; }
 .fo-prose h3 { font-style: italic; }
 .fo-prose blockquote { margin: 0 0 0 .5in; }
-.fo-prose ul, .fo-prose ol { margin: 0; padding-left: .5in; }
+.fo-prose ul, .fo-prose ol { margin: 0; padding-inline-start: .5in; }
 .fo-prose table { border-collapse: collapse; width: 100%; line-height: 1.5; margin: 12pt 0; }
 .fo-prose td, .fo-prose th { border: 1px solid var(--fo-rule); padding: 4px 6px; vertical-align: top; }
-.fo-prose th { font-weight: 700; text-align: left; }
+.fo-prose th { font-weight: 700; text-align: start; }
 .fo-prose .fo-cite { color: var(--fo-info); background: var(--fo-info-bg); border-radius: var(--fo-radius-sm); padding: 0 2px; }
 .fo-prose .fo-cite::before { content: "("; } .fo-prose .fo-cite::after { content: ")"; }
 .fo-prose .fo-fn { counter-increment: fo-fn; color: var(--fo-info); cursor: help; }
@@ -58,9 +58,9 @@
 .fo-prose .fo-pagebreak { border-top: 1px dashed var(--fo-rule); margin: 12pt 0; height: 0; position: relative; }
 .fo-prose .fo-pagebreak::after { content: "Page break"; position: absolute; top: -9px; left: 50%; transform: translateX(-50%); background: var(--fo-sheet); padding: 0 6px; font: 11px/1 var(--fo-font-ui); color: var(--fo-muted); }
 .fo-prose .ProseMirror-selectednode { outline: 2px solid var(--fo-accent); }
-.fo-prose p.is-editor-empty:first-child::before { content: attr(data-placeholder); color: var(--fo-muted); float: left; height: 0; pointer-events: none; }
+.fo-prose p.is-editor-empty:first-child::before { content: attr(data-placeholder); color: var(--fo-muted); float: inline-start; height: 0; pointer-events: none; }
 .fo-find-hit { background: var(--fo-warn-bg); } .fo-find-current { background: var(--fo-highlight); }
-.fo-side { flex: 0 0 300px; overflow: auto; padding: 12px; background: var(--fo-panel); border-left: 1px solid var(--fo-line); }
+.fo-side { flex: 0 0 300px; overflow: auto; padding: 12px; background: var(--fo-panel); border-inline-start: 1px solid var(--fo-line); }
 .fo-hist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .fo-hist li { background: var(--fo-paper); border: 1px solid var(--fo-line); border-radius: var(--fo-radius-lg); padding: 8px 10px; }
 .fo-hist-head { display: flex; justify-content: space-between; gap: 8px; }

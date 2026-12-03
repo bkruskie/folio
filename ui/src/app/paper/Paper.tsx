@@ -507,7 +507,7 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
       {noting ? <FootnoteBar editor={editor} onDone={() => setNoting(false)} /> : null}
       <div className="fo-paper-row">
         <div className="fo-paper-scroll">
-          <div className={`fo-sheet fo-sheet-doc${look.print ? " fo-print-layout" : " fo-web-layout"}`} ref={sheetVars} data-zoom={look.zoom}>
+          <div className={`fo-sheet fo-sheet-doc${look.print ? " fo-print-layout" : " fo-web-layout"}`} ref={sheetVars} data-zoom={look.zoom} dir="ltr" lang="en">
             <EditorContent editor={editor} />
           </div>
         </div>
