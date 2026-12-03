@@ -33,7 +33,18 @@ fn spec(program: PathBuf, args: &[&str], cwd: &Path) -> SandboxSpec {
 }
 
 fn run(s: &SandboxSpec) -> runtime::sandbox::SandboxOutcome {
-    run_sandboxed(s, &AtomicBool::new(false)).expect("runs")
+    // A fake interpreter written moments ago can be briefly "busy" (ETXTBSY):
+    // another test thread forking at that moment inherits the write handle.
+    let mut tries = 0;
+    loop {
+        match run_sandboxed(s, &AtomicBool::new(false)) {
+            Err(e) if tries < 50 && format!("{e:?}").contains("Text file busy") => {
+                tries += 1;
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            r => return r.expect("runs"),
+        }
+    }
 }
 
 fn alive(pid: i32) -> bool {
