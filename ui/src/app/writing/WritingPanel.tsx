@@ -270,7 +270,7 @@ function WritingSettings({ api, projectId, documentId, onChanged, onProblem }: {
         {rules.map((r) => (
           <label key={r.id} className="fo-wc-rule">
             <input type="checkbox" checked={isOn(r)} onChange={(e) => void run(() => api.setRule(projectId, documentId, r.id, e.target.checked))} />
-            <span>{r.title}<span className="fo-muted"> · {CATEGORY_WORDS[r.category]}{r.default_on ? "" : " · off by default for this style"}</span></span>
+            <span>{r.title}<span className="fo-muted"> · {CATEGORY_WORDS[r.category]}{r.default_on ? "" : r.id === "learner_tip" ? " · off unless you turn it on" : " · off by default for this style"}</span></span>
           </label>
         ))}
         {harperOff.map((id) => (

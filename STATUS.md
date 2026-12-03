@@ -1,6 +1,6 @@
 # Status (2026-12-01)
 
-**Totals:** 88 Rust test binaries passing (`cargo test --workspace`, Linux), clippy clean with `-D warnings`; 225 UI tests; UI typecheck, contrast (both themes), colour and motion checks pass. CI runs Linux, Windows and macOS (Intel and Apple silicon).
+**Totals:** 88 Rust test binaries passing (`cargo test --workspace`, Linux), clippy clean with `-D warnings`; 237 UI tests; UI typecheck, contrast (both themes), colour and motion checks pass. CI runs Linux, Windows and macOS (Intel and Apple silicon).
 
 Only what was actually run is marked done. "Linux" means verified in the Linux cloud workspace.
 Windows and macOS have not been run yet for Folio (Blueprint's Windows CI history does not count).
