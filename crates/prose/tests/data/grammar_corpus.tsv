@@ -155,11 +155,11 @@ comma_splice	, these	Several reviews were published that year, these differ in s
 comma_splice	, she	The author interviewed forty teachers, she then coded the transcripts.
 comma_splice	, it	The method is simple, it does not require special software.
 run_on	The	The participants completed the survey and then they attended the workshop and after that they completed a second survey and the researchers compared the answers and found no change in attitudes over the term.
-run_on	The	The data were collected in three waves the first wave took place in spring the second in summer and the third in the autumn of the same year.
-run_on	Rural	Rural schools received less funding they also had fewer specialist teachers and their students travelled further to attend class each day.
-run_on	The	The committee met in May it reviewed the evidence it then published its recommendations in a short report to the minister.
+run_on	waves the	The data were collected in three waves the first wave took place in spring the second in summer and the third in the autumn of the same year.
+run_on	funding they	Rural schools received less funding they also had fewer specialist teachers and their students travelled further to attend class each day.
+run_on	May it	The committee met in May it reviewed the evidence it then published its recommendations in a short report to the minister.
 run_on	Many	Many students work while they study and this reduces the time available for reading and so their grades fall and they are more likely to leave the course early.
-run_on	The	The model performed well on the training data it performed poorly on new data this suggests that it was overfitted to the original sample.
+run_on	data it	The model performed well on the training data it performed poorly on new data this suggests that it was overfitted to the original sample.
 fragment	Because	Because the data were incomplete.
 fragment	Although	Although the sample was large.
 fragment	Which	Which explains the decline in attendance.

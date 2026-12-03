@@ -74,9 +74,9 @@ comma_splice	, they	The pupils enjoyed the lessons, they asked for more.
 comma_splice	, this	Funding fell by a third, this forced schools to cut staff.
 comma_splice	, the	The interviews were recorded, the transcripts were checked twice.
 comma_splice	, she	Garcia collected the data in 2018, she published the results a year later.
-run_on	The	The survey was sent to every household most families replied within a week and the rest replied after a reminder was sent by post.
-run_on	Teachers	Teachers reported more stress they also reported longer hours and many of them said that they planned to leave the profession soon.
-run_on	The	The model was trained on older data it did not account for recent changes in the labour market.
+run_on	household most	The survey was sent to every household most families replied within a week and the rest replied after a reminder was sent by post.
+run_on	stress they	Teachers reported more stress they also reported longer hours and many of them said that they planned to leave the profession soon.
+run_on	data it	The model was trained on older data it did not account for recent changes in the labour market.
 fragment	Because	Because the funding ended.
 fragment	Especially	Especially among older adults.
 fragment	Whereas	Whereas the second group improved.

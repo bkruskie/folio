@@ -1,7 +1,8 @@
 # ADR-0050: Folio's own grammar and spelling engine (Harper optional)
 
 Status: accepted (built; reliability work and larger evaluation added 2026-12-02, §6–9; English
-learners, context statistics and weak categories §10–12). Extends ADR-0046.
+learners, context statistics and weak categories §10–12; a clause parser for sentence shape
+2026-12-03, §13–14). Extends ADR-0046.
 
 ## Context
 
@@ -413,3 +414,116 @@ prose). The ESL numbers are the most optimistic in this ADR: the injector and th
 written together and share word lists (idioms, uncountable nouns, gerund verbs), and the small
 categories are a handful of sentences. Run-ons and comma splices remain the weakest categories;
 real student writing (with consent) is still the missing test.
+
+## 13. A clause parser for sentence shape (2026-12-03, fourth slice)
+
+Run-ons (16% recall) and comma splices (26%) were the weakest categories, and §11 concluded they
+needed real clause analysis. `crates/prose/src/grammar/clause.rs` is a light, deterministic clause
+parser over the tagger. It builds no tree; it answers the questions the sentence-shape rules ask.
+
+- **Opaque spans.** Quotations, brackets, citations, footnotes and links are taken out of the
+  sentence before parsing (`view`), so a comma inside them never joins anything; a short quotation
+  used as a noun ("The “Port Huron Statement” reflects…") keeps its last word as a stand-in.
+- **Chunks** (`chunks`): noun phrases (determiner or possessive, modifiers including coordinated
+  adjectives, head), verb groups (modals, auxiliaries, "not"/adverbs inside, finite or not; a past
+  form that is also a participle, or a base form, is "maybe finite"), prepositions, subordinators,
+  relative words, conjunctions, adverbs, commas, and stops (";", ":", dashes).
+- **Subjects** (`subject`): a personal pronoun, existential "there", "this/these/those" before a
+  verb, a name (with a possessive or a following noun: "CIO unions"), a quantity ("tens of thousands
+  of…", "about thirty"), a noun phrase with its prepositional phrases, a list closed by "and/or"
+  ("careers in business, engineering, and law were…") and a ", which …," clause.
+- **Independent clauses** (`ic_at`): a subject and a verb group that the words confirm: a plainly
+  finite verb, or a "maybe" verb with an object after it, a pronoun or name subject, "he cut" (a
+  base form that is its own past after a singular subject); a participle phrase inside the subject
+  ("surveys mailed to households … may be") is looked through; contractions ("we're", "it's") count;
+  the verb's number must not contradict the subject's; "the higher…, the less…" is not a clause.
+- **Joins** (`joins`): for each segment between stops, the main clause is found first (not inside an
+  opening subordinate clause, after opening phrases); then every comma and every place two words meet
+  with no punctuation is tested. A comma does **not** join two clauses when the second opens with a
+  conjunction, subordinator or relative word; when a subordinate clause, "that" or a question word
+  before it is still open (no verb yet) or is a condition or time clause; after a reporting verb, in
+  a parenthetical (", it seems,"), an appositive, a "not only…", "that is,"/"for example,"; in a
+  series of three or more clauses before a closing ", and" (or with none), or a list of short
+  clauses. Two words with no punctuation start a new sentence only after a word that can end a
+  clause (a noun, pronoun, number, adverb, predicative adjective, participle after "be"/"have"), and
+  not after a verb with a clause or indirect object ("told the students it was…", "make sure they"),
+  a noun of time, manner or reason ("the way they work"), a conjunction still waiting for its verb, a
+  title before a name, or when the second clause is a relative clause without "that": after a noun
+  it must have no gap (an object or complement right after its verb, not a time phrase) and no
+  later verb ("the evidence they found was weak", "a key it shares with the RP", "terms they think
+  they might use"). An opening phrase between the two sentences ("…atrophied in the meantime, the
+  AFL had…", "…in 1585, raising too few crops, they…") is covered by the finding, whose fixes put
+  the full stop before or after it (a date first goes with the first sentence).
+- **Findings.** Comma splices: the comma and the next word, with fixes "; next", ". Next" and ", and
+  next" (not after a linking adverb). Run-ons: the two words that meet, with fixes "word. Next" and
+  "word; next" (they used to be the whole sentence, without fixes). Confidence as before: sure only
+  for a whole first sentence and a pronoun (or linking adverb) opening the second.
+- **Fragments.** A sentence opened by a subordinator (also "Especially because…", "Even though…")
+  is a fragment when the parser finds no main clause anywhere after it — a piece after a comma with a
+  verb that can be finite or an instruction ("If you have questions, contact us", "If you are not
+  sure, ask"), or a clause right after the subordinate clause's own words (a missing comma) — however
+  long and with or without commas (long or comma-containing ones are "worth a look"); the old
+  "≤ 15 words, no comma" rule now also needs that, so "When students read more they write better."
+  is no longer flagged. "Because of…", "Especially after…" and an -ing phrase with no finite verb
+  anywhere (a verb only after "which/who" does not count) are verbless fragments. A sentence starting
+  with "Which" is flagged even with a quotation in it.
+- **Agreement across relative clauses.** After a subject noun phrase, `verb_after_relative` skips a
+  relative clause ("that the committee reviewed", "who attended the lecture", "in which the United
+  States took a leading role", or one without a relative word after a noun phrase) to the sentence's
+  own verb ("…was flawed"), unless the relative verb takes a clause; a subject relative's own verb
+  must agree with its noun ("the studies that was reviewed"). Both are "worth a look".
+- **Tagger fixes the parser exposed.** A bracketed aside is looked through for context ("The
+  consumer price index (CPI) measures…"); a base form after a singular noun with a determiner
+  continues a compound ("the consumer price index", "the cotton gin"; not after data/staff/police…,
+  not "need/dare", not before an object); a plural whose stem is a verb is also that verb's -s form
+  ("matters", "programs"); a verb after a subject and an adverb is a verb ("they also faced…"); a
+  participle that is also a noun after "be" is a passive ("are classified"); an adjective opening the
+  sentence before a noun ("Professional careers…"); a noun-like -ing word after a determiner before a
+  new subject ("the high spending he…"); a base form after a comma before a determiner is an
+  instruction ("…, reject the null hypothesis"); "this helps the reader" (a verb after a singular
+  determiner, before an object); "one" before a noun is a number; "May" inside a sentence is the month.
+- **Measuring.** Everything was tuned on the `tune` split and on sentences written for probing;
+  `test` numbers were read only as totals. (Once, a parallel test run printed some test-split
+  clean-text flags among the tune output; no change was made in response to them.) The hand-written
+  corpus labelled each run-on with its first word (the old rule flagged whole sentences); the labels
+  now name the two words where the sentences meet (seven rows, no sentence changed).
+  `cargo test -p prose --lib clause` has unit tests; `FOLIO_CLAUSE_DEBUG=<file> cargo test -p prose
+  --lib clause::tests::debug -- --ignored --nocapture` prints tags, chunks, clauses and joins.
+
+## 14. Measured (2026-12-03, `grammar_eval`, debug build)
+
+Before = the build before this slice (§12, re-measured). Recall / precision; clean-text rates are
+flags per 1,000 words; "sure" = shown as problems.
+
+| category / set | tune before → after | test before → after |
+|---|---|---|
+| comma splice | 21% / 51% → **41% / 72%** | 26% / 64% → **45%** (37–53) **/ 78%** |
+| run-on | 15% / 44% → **32% / 64%** | 16% / 55% → **24%** (18–32) **/ 58%** |
+| fragment | 88% / 99% → **94% / 99%** | 91% / 97% → **94% / 97%** |
+| agreement | 59% / 88% → 60% / 86% | 66% / 92% → 66% / 90% |
+| all categories | 75% / 91% → **77% / 92%** | 74% / 91% → **75% / 90%** |
+| clean text, all flags /1k | 2.09 (72) → **1.89** (65) | 3.33 (117) → 3.53 (124) |
+| clean text, sure /1k | 0.17 (6) → 0.17 (6) | 0.37 (13) → **0.28** (10) |
+| clean flags from sentence-shape rules | comma 2, run-on 8, fragment 6 → 0, 4, 5 | comma 8, run-on 10, fragment 7 → 7, 10, 14 |
+
+Other categories moved by at most one sentence either way (test: affect/effect 74 → 73, then/than
+81 → 80, its/it's 76 → 77). The ESL sets are unchanged (test 71% / 92% with tips on); the
+hand-written corpus: development comma splices 80% → 90%, run-ons 67% → 50% (the old rule's
+whole-sentence flags overlapped any label; two of the three misses are long "and … and …" chains),
+held-out comma splices 80% → 100%, run-ons 0 → 1 of 3; no new false flag on its 237 correct
+sentences. Speed: own engine, 5,000 clean words 51 ms, with 20 slips 80 ms (debug build; budget 300
+ms). Golden recall floors for comma splices, run-ons and fragments are raised to the new numbers.
+
+**Reading the numbers.** Comma-splice recall roughly doubled and run-on recall rose by half on the
+test split, with higher precision, and the confident false-flag rate fell (0.37 → 0.28 per 1,000
+words; ceiling 1.0). The cost is on the test split's clean text: fragment flags went from 7 to 14
+(all "worth a look" or the old short-sentence rule), so all findings rose from 3.33 to 3.53 per
+1,000 words (ceiling 4.0); on the tune split every sentence-shape rule flags less than before. The
+remaining misses are mostly where the tagger misreads a word (a noun read as a verb or the reverse),
+run-ons whose second clause could be a relative clause without "that" (a pronoun subject and a
+verb followed by a preposition: "…on older data it did not account for…" — the parser has no
+transitivity data and stays silent), clause series ("A, B, and C"), and imperatives. Injected
+run-ons are two edited sentences glued together, so real student run-ons (shorter, more pronoun
+subjects) should be found more often than these numbers show; real student writing remains the
+missing test.
+

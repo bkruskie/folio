@@ -75,7 +75,7 @@ const POSITIVE: &[(&str, &str, &str)] = &[
     ("then_than", "The second group scored higher then the first.", "then"),
     ("affect_effect", "The policy had a significant affect on wages.", "affect"),
     ("less_fewer", "Less students enrolled in the second year.", "Less"),
-    ("comma_splice", "The survey closed in March 2020, it was too early to measure recovery.", ", it"),
+    ("comma_splice", "The survey closed in March 2020, it was too early to measure recovery.", "closed in March 2020, it"),
     ("fragment", "Because the data were incomplete.", "Because the data were incomplete."),
     ("double_space", "The data  were incomplete.", "  "),
     ("space_before_punct", "The data were incomplete , as noted.", " ,"),
