@@ -381,6 +381,11 @@ jobs:
           * **Linux** (\`.AppImage\`: make it executable and run it; \`.deb\`: \`sudo apt install ./Folio_*.deb\`).
           * **Folio Capture** browser extension (\`folio-capture-extension-*.zip\`): unzip, then load the folder unpacked (Chrome/Edge: *Extensions → Developer mode → Load unpacked*; Firefox: *about:debugging → Load Temporary Add-on*). It talks only to Folio on this computer.
           EOF
+          # Artifacts keep their bundler folders (deb/, appimage/, dmg/, nsis/): upload the files.
+          mkdir -p upload
+          find dist -type f \( -name '*.exe' -o -name '*.dmg' -o -name '*.AppImage' -o -name '*.deb' -o -name '*.zip' \) -exec cp {} upload/ \;
+          ls -la upload
+          test -n "$(ls upload)"
           gh release delete latest-build --repo "$REPO" --cleanup-tag --yes || true
-          gh release create latest-build dist/* --repo "$REPO" --target "$SHA" --prerelease \
+          gh release create latest-build upload/* --repo "$REPO" --target "$SHA" --prerelease \
             --title "Latest build (${SHA:0:7})" --notes-file notes.md
