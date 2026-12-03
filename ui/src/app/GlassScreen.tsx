@@ -2,6 +2,7 @@
 // figure evidence. Each figure keeps three layers apart: what Folio read from its pixels (visible,
 // observed), what a vision model says (suggested, never a fact), and your own description
 // (declared). Only a number Folio read in the figure, confirmed by you, can back a statistic.
+import { RegionWordsLine } from "./OcrWords.tsx";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Badge } from "../components/guide.tsx";
 import { Why } from "./Guide.tsx";
@@ -88,6 +89,7 @@ export function GlassScreen({ api, projectId, asset, onNotice }: {
         area={area} onArea={(a) => setArea(a ? { ...a, page: pdf ? page : null } : null)}
         saved={onPage.map((f) => f.area)} detected={detected}
       />
+      {area ? <RegionWordsLine api={api} assetId={asset.id} area={area} /> : null}
       <div className="fo-glass-actions" role="toolbar" aria-label="Save a figure">
         {area ? (
           <>

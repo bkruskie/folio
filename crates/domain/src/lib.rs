@@ -37,6 +37,7 @@ pub mod learning;
 pub mod maps;
 pub mod migrations;
 pub mod models;
+pub mod ocrwords;
 pub mod originality;
 pub mod outbox;
 pub mod paperfigures;

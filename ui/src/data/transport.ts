@@ -127,6 +127,8 @@ export interface Queries extends ComputeQueries {
   "asset.visual": import("../contracts/AssetVisual").AssetVisual | null;
   "asset.image": { data_url: string };
   "asset.page_image": { data_url: string };
+  "evidence.ocr_crop": import("./vision.ts").OcrCrop;
+  "ocr.region_words": import("./vision.ts").RegionWords;
   "figures.list": import("../contracts/FigureView").FigureView[];
   "figure.readings": import("../contracts/ModelReading").ModelReading[];
   "vision.status": import("./vision.ts").VisionStatus;
@@ -221,6 +223,8 @@ export interface QueryArgs {
   "asset.visual": { asset_id: string };
   "asset.image": { asset_id: string };
   "asset.page_image": { asset_id: string; page: number; max_px?: number };
+  "evidence.ocr_crop": { evidence_id: string };
+  "ocr.region_words": { asset_id: string; page?: number; region: [number, number, number, number] };
   "figures.list": { asset_id?: string };
   "figure.readings": { evidence_id: string };
   "maps.timeline": { writing_limit?: number };

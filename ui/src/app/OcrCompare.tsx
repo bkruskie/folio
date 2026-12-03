@@ -4,6 +4,7 @@
 // they match; only then does Folio treat the quotation as checked. Recorded either way.
 import { useEffect, useState } from "react";
 import type { EvidenceView } from "../contracts/EvidenceView";
+import type { OcrCrop } from "../data/vision.ts";
 import { Button, Dialog } from "../components/index.tsx";
 import { Badge } from "../components/guide.tsx";
 import "./glass.css";
@@ -15,22 +16,28 @@ export function OcrBadge({ e }: { e: EvidenceView }) {
   return <Badge kind="ocr">Found in OCR text</Badge>;
 }
 
-export function OcrCompare({ e, picture, onAnswer, onClose }: {
+export function OcrCompare({ e, picture, crop, onAnswer, onClose }: {
   e: EvidenceView;
   /** The picture or the scanned page the words were read from, as a data URL. */
   picture: () => Promise<string>;
+  /** The exact line(s) the words were read from, cut out by OCR's word positions (ADR-0054). */
+  crop?: () => Promise<OcrCrop>;
   onAnswer: (matches: boolean) => Promise<void>;
   onClose: () => void;
 }) {
   const [url, setUrl] = useState<string | null>(null);
+  const [cut, setCut] = useState<OcrCrop | null>(null);
+  const [whole, setWhole] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
     picture().then((u) => { if (live) setUrl(u); }, () => { if (live) setProblem("The picture could not be shown."); });
+    crop?.().then((c) => { if (live) setCut(c); }, () => { if (live) setCut({ data_url: null, reason: "The line could not be cut out." }); });
     return () => { live = false; };
     // The picture is fetched once per piece of evidence.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [e.id]);
+  const showCut = !!cut?.data_url && !whole;
   const answer = (m: boolean) => { void onAnswer(m).then(onClose, () => setProblem("Folio could not record your answer.")); };
   return (
     <Dialog title="Compare with the picture" isOpen onClose={onClose}
@@ -41,8 +48,13 @@ export function OcrCompare({ e, picture, onAnswer, onClose }: {
       </>}>
       <div className="fo-ocrcmp">
         <figure className="fo-ocrcmp-pic">
-          {url ? <img src={url} alt={`The picture the words were read from${e.locator?.page ? `, page ${e.locator.page}` : ""}`} /> : <p className="fo-muted">{problem ?? "Loading the picture…"}</p>}
-          <figcaption className="fo-muted">What the picture shows{e.locator?.page ? ` (page ${e.locator.page}, line ${e.locator.line_start + 1})` : ""}</figcaption>
+          {showCut ? <img className="fo-ocrcmp-line" src={cut!.data_url!} alt={`The line${e.locator?.page ? ` on page ${e.locator.page}` : ""} the words were read from, cut out of the picture`} />
+            : url ? <img src={url} alt={`The picture the words were read from${e.locator?.page ? `, page ${e.locator.page}` : ""}`} /> : <p className="fo-muted">{problem ?? "Loading the picture…"}</p>}
+          <figcaption className="fo-muted">
+            {showCut ? "Exactly where OCR found these words" : "What the picture shows"}{e.locator?.page ? ` (page ${e.locator.page}, line ${e.locator.line_start + 1})` : ""}
+            {cut?.data_url ? <> · <button type="button" className="fo-link" onClick={() => setWhole((w) => !w)}>{whole ? "Show only the line" : "Show the whole picture"}</button></> : null}
+          </figcaption>
+          {cut && !cut.data_url && cut.reason ? <p className="fo-muted">{cut.reason}</p> : null}
         </figure>
         <div className="fo-ocrcmp-words">
           <div className="fo-label">What OCR read</div>

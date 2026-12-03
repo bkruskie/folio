@@ -52,7 +52,18 @@ fn emit_all(ds: Vec<csm::EventDelivery>) {
 
 fn main() {
     if std::env::args().nth(1).as_deref() == Some(extract::EXTRACT_ARG) {
-        let code = extractor::serve(std::io::stdin().lock(), std::io::stdout().lock());
+        let code = if std::env::args().nth(2).as_deref() == Some(extractor::FILE_ARG) {
+            match extractor::stdin_file() {
+                Ok(f) => extractor::serve_file(
+                    &std::env::args().nth(3).unwrap_or_default(),
+                    f,
+                    std::io::stdout().lock(),
+                ),
+                Err(_) => 2,
+            }
+        } else {
+            extractor::serve(std::io::stdin().lock(), std::io::stdout().lock())
+        };
         std::process::exit(code);
     }
     let args: Vec<String> = std::env::args().skip(1).collect();

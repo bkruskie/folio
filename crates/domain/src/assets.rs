@@ -103,6 +103,9 @@ pub struct Extracted {
     /// PDF pages whose words came from OCR (no text layer on that page).
     #[serde(default)]
     pub ocr_pages: Vec<u32>,
+    /// Where each OCR word sits on its picture or page (Tesseract's boxes), by page.
+    #[serde(default)]
+    pub ocr_words: Vec<crate::ocrwords::PageWords>,
     /// A PDF's document properties (title, author) as the file states them.
     #[serde(default)]
     pub doc_meta: Option<crate::sourcedetails::DocMeta>,
@@ -641,6 +644,7 @@ fn store_text(
         )?;
         crate::vision::store_visual(conn, id, x.text_origin, x.image.as_ref(), &x.figures, x.pages)?;
         crate::annotations::store_ocr_pages(conn, id, &x.ocr_pages)?;
+        crate::ocrwords::store(conn, id, &x.ocr_words)?;
         crate::sourcedetails::store_doc_meta(conn, id, x.doc_meta.as_ref())?;
         match (&x.details, &x.doc_meta) {
             (Some(d), _) => crate::sourcedetails::store_details(conn, id, d)?,

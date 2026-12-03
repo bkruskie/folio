@@ -15,6 +15,9 @@ export interface VisionStatus {
   projectors: { model_id: string; projector_type: string | null }[];
 }
 
+export type OcrCrop = { data_url: string | null; reason?: string; region?: [number, number, number, number]; page?: number | null };
+export type RegionWords = { kept: boolean; words: number; char_start: number | null; char_end: number | null; text: string | null };
+
 export interface VisionApi {
   status(): Promise<VisionStatus>;
   visual(assetId: string): Promise<AssetVisual | null>;
@@ -23,6 +26,11 @@ export interface VisionApi {
   /** One PDF page drawn by Folio, as a data URL. */
   pageImage(assetId: string, page: number): Promise<string>;
   figures(assetId: string): Promise<FigureView[]>;
+  /** The exact line(s) of an OCR quotation cut out of its picture or page (null with a reason
+   *  when Folio did not keep OCR's word positions for that file). */
+  ocrCrop?: (evidenceId: string) => Promise<OcrCrop>;
+  /** The words of the source's OCR text inside a region of its picture or page. */
+  regionWords?: (assetId: string, page: number | null, region: [number, number, number, number]) => Promise<RegionWords>;
   readings(evidenceId: string): Promise<ModelReading[]>;
   capture(projectId: string, assetId: string, area: FigureArea, description: string | null): Promise<FigureView>;
   describe(projectId: string, f: FigureView, description: string): Promise<FigureView>;
@@ -46,6 +54,8 @@ export function visionFrom(t: CoreTransport): VisionApi {
     image: async (asset_id) => (await t.query("asset.image", { asset_id })).data_url,
     pageImage: async (asset_id, page) => (await t.query("asset.page_image", { asset_id, page, max_px: 1400 })).data_url,
     figures: (asset_id) => t.query("figures.list", { asset_id }),
+    ocrCrop: (evidence_id) => t.query("evidence.ocr_crop", { evidence_id }),
+    regionWords: (asset_id, page, region) => t.query("ocr.region_words", page ? { asset_id, page, region } : { asset_id, region }),
     readings: (evidence_id) => t.query("figure.readings", { evidence_id }),
     capture: (project, asset_id, area, description) =>
       t.execute(makeCommand("figure.capture", project, { asset_id, area, description })) as Promise<FigureView>,

@@ -172,3 +172,95 @@ fn a_picture_becomes_a_figure_with_layers_kept_apart_through_the_host() {
         .expect("figures");
     assert_eq!(figs.as_array().expect("list").len(), 1);
 }
+
+/// OCR word positions (ADR-0054): a quotation cut from a picture's OCR text has its exact line
+/// cut out of the picture, and a region of the picture names the words of the text it covers.
+#[test]
+fn an_ocr_quotation_is_cut_out_of_its_picture_by_word_positions() {
+    let Ok(tess) = folio_app::ocr::locate() else {
+        eprintln!("Tesseract not installed: skipped");
+        return;
+    };
+    folio_app::host::set_child(child().expect("child"));
+    let dir = tempfile::tempdir().expect("tmp");
+    let h = CoreHost::open(&DataDirs::under(&dir.path().join("data"))).expect("open");
+    let t = tess.clone();
+    h.start_background(
+        Arc::new(|| {}),
+        extractor_with(child, locate_pdfium(None), move || Ok(t.clone())),
+    )
+    .expect("background");
+    let (p, _) = h
+        .execute(cmd("project.create", json!({ "name": "Boxes" }), None))
+        .expect("create");
+    let project = p["id"].as_str().expect("id").to_string();
+    h.execute(cmd("project.open", json!({}), Some((&project, None))))
+        .expect("open");
+    PROJECT.with(|p| *p.borrow_mut() = Some(project.clone()));
+    let pic = picture_of_words(
+        dir.path(),
+        &[
+            "The harbour wall was rebuilt in 1931",
+            "after the great storm of that winter",
+        ],
+    );
+    h.import_paths(vec![pic]).expect("import");
+    settle(&h);
+    let assets = h.query("assets.list", &Value::Null).expect("assets");
+    let asset = assets[0]["id"].as_str().expect("id").to_string();
+    let text = h
+        .query("asset.text", &json!({ "asset_id": asset }))
+        .expect("text");
+    let whole = text["text"].as_str().expect("t").to_string();
+    let word = "storm";
+    let Some(byte) = whole.find(word) else {
+        panic!("OCR did not read the word: {whole:?}")
+    };
+    let at = whole[..byte].chars().count() as u64;
+    let (e, _) = h
+        .execute(cmd(
+            "evidence.capture",
+            json!({ "asset_id": asset, "char_start": at, "char_end": at + 5, "kind": "quote" }),
+            None,
+        ))
+        .expect("capture");
+    let id = e["id"].as_str().expect("id").to_string();
+    let c = h
+        .query("evidence.ocr_crop", &json!({ "evidence_id": id }))
+        .expect("crop");
+    assert!(
+        c["data_url"]
+            .as_str()
+            .expect("a crop")
+            .starts_with("data:image/png;base64,"),
+        "{c}"
+    );
+    let r: Vec<f64> = c["region"]
+        .as_array()
+        .expect("region")
+        .iter()
+        .filter_map(Value::as_f64)
+        .collect();
+    assert_eq!(r.len(), 4);
+    // The second line, not the whole picture.
+    assert!(
+        r[1] > 0.0 && r[3] < 0.2 && r.iter().all(|v| (0.0..=1.0).contains(v)),
+        "{r:?}"
+    );
+    // The whole picture's words, from the region.
+    let w = h
+        .query(
+            "ocr.region_words",
+            &json!({ "asset_id": asset, "region": [0.0, 0.0, 1.0, 1.0] }),
+        )
+        .expect("words");
+    assert_eq!(w["kept"], true);
+    assert!(w["text"].as_str().expect("text").contains("harbour"), "{w}");
+    let none = h
+        .query(
+            "ocr.region_words",
+            &json!({ "asset_id": asset, "region": [0.99, 0.99, 0.01, 0.01] }),
+        )
+        .expect("words");
+    assert_eq!(none["words"], 0);
+}
