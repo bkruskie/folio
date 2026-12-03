@@ -20,6 +20,8 @@ export default async function run(s) {
   s.expect(phrase.total >= 12, `a quoted phrase matches as a phrase (${phrase.total})`);
 
   const page = await s.page(b);
+  await page.locator(".fo-project-title").waitFor({ timeout: 30000 });
+  await page.locator("#fo-main").click({ position: { x: 5, y: 5 } }).catch(() => {});
   await page.keyboard.press("Control+Shift+E");
   const dialog = page.getByRole("dialog", { name: "Search this project" });
   if (s.expect(await dialog.waitFor({ timeout: 10000 }).then(() => true, () => false), "Ctrl+Shift+E opens the search")) {
@@ -28,6 +30,7 @@ export default async function run(s) {
     const said = await page.getByTestId("announcer").innerText();
     s.expect(/results? in \d+ groups?/.test(said), `the number of results is announced (“${said.trim()}”)`);
     s.expect(await dialog.getByRole("heading", { name: /Claims/ }).isVisible(), "results are grouped by kind");
+    await s.shot(page, "results");
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("ArrowDown");
     const focused = await page.evaluate(() => document.activeElement?.className ?? "");
@@ -36,6 +39,7 @@ export default async function run(s) {
     await page.getByRole("tab", { name: "Source", selected: true }).waitFor({ timeout: 10000 }).then(
       () => s.step("ok: a source-text result opens the source"),
       () => s.problem("expected: a source-text result opens the source"));
+    await s.shot(page, "opened");
   }
 
   // From the library: nothing is searched until she includes a project.
