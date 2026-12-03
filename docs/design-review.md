@@ -190,12 +190,41 @@ from the tokens, every text pair at 4.5:1 (7:1 in high contrast).
 
 ## Left as recommendations
 
-- The paper opens with the Passage history panel, which at 1440×900 with both side panels open
-  leaves the page partly behind it (the page scrolls sideways). Opening the paper with no side
-  panel, or fitting the page to its column, would look better; both change what the student sees
-  first, so they are left to the owner.
+- (Done in ADR-0065: the paper opens with no side panel, and Auto zoom fits the page.)
 - The AI statement and other reports are drawn by the core with their own fonts; they match the
   exports, not the window.
-- Review mode shows the editing toolbars (disabled in effect); hiding them there would be
-  clearer.
+- (Done in ADR-0065: review mode's ribbon leaves the editing tools out.)
 - The welcome card, tour and empty states are consistent; their words were not rewritten.
+
+## Paper first: the ribbon and panels on demand (ADR-0065)
+
+December 3. The owner: the project and side panels "get in the way"; the paper should come
+first, with tools on top in a balance of Word's ribbon and Docs' compactness. Checked by
+`ui/e2e/ribbon.mjs` against the real core (0 findings): axe on every screen, no window scrolling,
+no ribbon overflow or clipped text or blank controls or shared icons on any tab from 1920 to
+500 px, KeyTip chips at least 3 px from every word, icon and rule, the ruler on the page's edges
+at four zooms, four widths, with panels and the outline, and Auto zoom fitting the page at 700
+and 500 px. The journeys and the 17 scenarios run on the new window (`ui/e2e/ui.mjs`).
+
+| Before | Now |
+|---|---|
+| Permanent project panel (projects, tools, Next steps, sources) and right panel (evidence, assistant, reference) at every moment; the page had about half of 1440×900 | The page alone on the canvas (screenshots/ribbon/01-writing-light.png, 02-writing-dark.png); sources, evidence, the assistant and the paper's panels open when a tool needs them, with pin and close, and close when the task is done |
+| A top bar, the paper's menu bar and two toolbars, plus document tabs and a paper tab row | A title row ("Project › paper", Quick Access Toolbar, search, record, offline, Pass to member, Export) and the ribbon (03-tab-*.png); document tabs only while a source is open |
+| Tools as words and boxes in one long row | Word's layout: big tools, small rows, group names, ▾ menus with an icon per entry, ↘ launchers only where the dialog does more |
+| "Why?" links and paragraphs in panels | An ⓘ with one or two sentences and the guide; empty states as icon, one line, one button |
+| Zoom and view in the paper's View menu | Word's status bar (page, words, proofing, saved, zoom with Auto); View is views only |
+| A sidebar library of links | A start page like Word's File › Home (15-library.png) |
+| Review mode showed the editing toolbars | Review mode leaves out every tool that changes the paper (14-review-mode.png) |
+
+The ribbon folds to its tabs (11-collapsed.png) and shrinks one step at a time in narrow windows
+(13-home-700.png); KeyTips show as chips (10-keytips-home.png); File › Info is Word's Info page
+(08-file-info.png).
+
+In the interface languages (ADR-0063), the ribbon, title row, File page, panels and status bar
+read every word from the catalogue's `ribbon.*` area, with complete Spanish (Word's own Spanish
+names where Word has the tool: Inicio, Disposición, Portapapeles, Copiar formato…). Checked in
+`ribbon.mjs` in Spanish and in the right-to-left pseudo-locale on every tab, at 1440 and 900 px
+(16-es-tab1.png, 16-qps-plocm-tab1.png, 16-es-900.png): nothing untranslated, cut off or
+overflowing, the window mirrored and the ruler still on the page. Longer words (German-length
+pseudo-locale) wrap in big buttons up to 16 characters; the title row gives way names first, then
+the search box's words, then Pass to member's label.

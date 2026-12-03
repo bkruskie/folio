@@ -20,7 +20,7 @@ export default async function run(s) {
   s.expect(phrase.total >= 12, `a quoted phrase matches as a phrase (${phrase.total})`);
 
   const page = await s.page(b);
-  await page.locator(".fo-project-title").waitFor({ timeout: 30000 });
+  await page.locator(".fo-top-project").waitFor({ timeout: 30000 });
   await page.locator("#fo-main").click({ position: { x: 5, y: 5 } }).catch(() => {});
   await page.keyboard.press("Control+Shift+E");
   const dialog = page.getByRole("dialog", { name: "Search this project" });
@@ -36,7 +36,7 @@ export default async function run(s) {
     const focused = await page.evaluate(() => document.activeElement?.className ?? "");
     s.expect(focused.includes("fo-find-hit"), "the arrow keys move from the box through the results");
     await dialog.getByRole("heading", { name: /Source text/ }).locator("xpath=..").locator(".fo-find-hit").first().click();
-    await page.getByRole("tab", { name: "Source", selected: true }).waitFor({ timeout: 10000 }).then(
+    await page.locator(".fo-reader").first().waitFor({ timeout: 10000 }).then(
       () => s.step("ok: a source-text result opens the source"),
       () => s.problem("expected: a source-text result opens the source"));
     await s.shot(page, "opened");

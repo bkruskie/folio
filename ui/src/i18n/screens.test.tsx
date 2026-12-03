@@ -9,7 +9,7 @@ import { projectsFrom, type ProjectsApi } from "../data/projects.ts";
 import { sourcesFrom } from "../data/sources.ts";
 import { researchFrom } from "../data/research.ts";
 import type { CoreTransport } from "../data/transport.ts";
-import { clearMissingMessages, missingMessages, setLocale } from "./index.ts";
+import { clearMissingMessages, missingMessages, setLocale, t } from "./index.ts";
 
 const PID = "prj_01a232ba910774afa1d223b5757c9fff";
 const AID = "ast_01a232ba910774afa1d223b5757c9fff";
@@ -42,6 +42,9 @@ async function openProject() {
   const user = userEvent.setup();
   render(<App projects={projectsFrom(tr) as { kind: "core" } & ProjectsApi} sources={sourcesFrom(tr)} research={researchFrom(tr)} />);
   await user.click(await screen.findByRole("button", { name: PROJECT }));
+  // Research › Sources opens the sources panel (ADR-0062), in the language shown.
+  await user.click(await screen.findByRole("tab", { name: t("ribbon.tabs.research.label") }));
+  await user.click(screen.getByRole("button", { name: t("ribbon.cmd.sourceManager") }));
   await screen.findByRole("button", { name: /lindqvist\.pdf/ });
   return user;
 }
@@ -53,6 +56,8 @@ function untranslated(root: HTMLElement): string[] {
   for (let n = walker.nextNode(); n; n = walker.nextNode()) {
     // What an earlier test announced may still be in the live region.
     if (n.parentElement?.closest("[aria-live]")) continue;
+    // Keys are written the same in every language (Ctrl+K).
+    if (n.parentElement?.closest("kbd")) continue;
     const text = n.textContent ?? "";
     // Values are not translated: the project's and the source's names, Folio's own name.
     const rest = text.replace(PROJECT, "").replace(/lindqvist\.pdf/g, "").replace(/\bFolio\b/g, "").replace(/⟦[^⟧]*⟧/g, "");
@@ -68,18 +73,20 @@ describe("the window in other languages", () => {
     setLocale("es");
     await openProject();
     expect(document.documentElement.lang).toBe("es");
-    expect(screen.getByRole("button", { name: "Todos los proyectos" })).toBeInTheDocument();
-    expect(screen.getByRole("navigation", { name: "Proyecto" })).toBeInTheDocument();
+    const ribbon = screen.getByRole("tablist", { name: "Cinta de opciones" });
+    expect(within(ribbon).getByRole("tab", { name: "Inicio" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Archivo" })).toBeInTheDocument();
+    expect(screen.getByRole("navigation", { name: "Fuentes" })).toBeInTheDocument();
     expect(screen.getByTestId("record")).toHaveTextContent("Registro intacto · 3 eventos");
     expect(screen.getByText("1 fuente · 0 evidencias · 0 afirmaciones")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Acciones" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Buscar acciones" })).toBeInTheDocument();
     expect(missingMessages()).toEqual([]);
   });
 
   test("the command palette and the settings speak Spanish; search ignores accents", async () => {
     setLocale("es");
     const user = await openProject();
-    await user.click(screen.getByRole("button", { name: "Acciones" }));
+    await user.click(screen.getByRole("button", { name: "Buscar acciones" }));
     const palette = await screen.findByRole("dialog", { name: "Paleta de comandos" });
     await user.type(within(palette).getByRole("combobox"), "revision de citas");
     expect(within(palette).getByRole("option", { name: /Revisión de citas/ })).toBeInTheDocument();
@@ -91,7 +98,7 @@ describe("the window in other languages", () => {
     expect(within(settings).getByText(/el motor gramatical de Folio solo revisa inglés/)).toBeInTheDocument();
     await user.selectOptions(picker, "en");
     expect(await screen.findByRole("dialog", { name: "Accessibility" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "All projects", hidden: true })).toBeInTheDocument();
+    expect(screen.getByRole("tablist", { name: "Ribbon", hidden: true })).toBeInTheDocument();
   });
 
   test("in the pseudo-locale every word on the project screen comes from the catalogue", async () => {

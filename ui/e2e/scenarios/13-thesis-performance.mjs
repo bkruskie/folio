@@ -3,6 +3,7 @@
 // recorded. (The bridge is a debug build: release builds are several times faster, so the
 // budgets here are generous ceilings, not targets.)
 import { command, thesis, sleep } from "./lib.mjs";
+import { ribbon, toPaper, toSource, sourcesPanel, evidencePanel, fileInfo, closeFile } from "../ui.mjs";
 export const persona = "Graduate student with a 30,000-word thesis (performance)";
 
 export default async function run(s) {
@@ -52,7 +53,7 @@ export default async function run(s) {
   // The editor: open the thesis, type at the end, and measure each keystroke.
   const page = await s.page(b);
   const tOpen = performance.now();
-  await page.getByRole("tablist", { name: "Workspace" }).getByRole("tab", { name: "Paper" }).click();
+  await toPaper(page);
   await page.locator(".fo-prose").waitFor({ timeout: 120000 });
   await page.waitForFunction(() => document.querySelectorAll(".fo-prose p").length > 200, null, { timeout: 120000 });
   s.measure("open the 30,000-word paper in the editor", performance.now() - tOpen);

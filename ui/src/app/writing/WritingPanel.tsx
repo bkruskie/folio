@@ -3,6 +3,8 @@
 // are never automatic: the student applies a suggestion with a click (recorded in the passage
 // history as a writing-check change), ignores it once, or turns its rule off for this paper.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { InfoTip } from "../chrome/InfoTip.tsx";
+import { Eye, EyeOff, Settings2 } from "lucide-react";
 import type { Editor } from "@tiptap/react";
 import type { WritingCategory } from "../../contracts/WritingCategory";
 import type { WritingDialect } from "../../contracts/WritingDialect";
@@ -111,14 +113,17 @@ export function useWritingCheck(editor: Editor, api: WritingApi | null | undefin
   };
 }
 
-export function WritingPanel({ editor, api, check, projectId, documentId, segment, onProblem }: {
+export function WritingPanel({ editor, api, check, projectId, documentId, segment, onProblem, settingsAsked }: {
   editor: Editor; api: WritingApi; check: WritingCheck; projectId: string; documentId: string; segment: string | null;
   onProblem: (e: unknown) => void;
+  /** Changes when the ribbon's Proofing launcher asks for the settings (ADR-0065). */
+  settingsAsked?: number | undefined;
 }) {
   const t = useT();
   const { report } = check;
   const [filter, setFilter] = useState<WritingCategory | null>(null);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(!!settingsAsked);
+  useEffect(() => { if (settingsAsked) setSettingsOpen(true); }, [settingsAsked]);
   const [notice, setNotice] = useState<string | null>(null);
   const issues = report?.issues ?? [];
   const rules = useMemo(() => new Map((report?.rules ?? []).map((r) => [r.id, r])), [report]);
@@ -131,7 +136,7 @@ export function WritingPanel({ editor, api, check, projectId, documentId, segmen
   const shown = issues.filter((i) => !filter || i.category === filter)
     .sort((a, b) => Number(a.confidence === "low") - Number(b.confidence === "low"));
   const maybeCount = issues.filter((i) => i.confidence === "low").length;
-  const paragraph = report?.paragraphs.find((p) => p.segment_id === segment) ?? null;
+  void segment;
 
   const act = async (f: () => Promise<unknown>, done: string) => {
     try { await f(); setNotice(done); check.recheck(); } catch (e) { onProblem(e); }
@@ -158,17 +163,19 @@ export function WritingPanel({ editor, api, check, projectId, documentId, segmen
       <div className="fo-wc-head">
         <div className="fo-label">{t("writing.writingCheck")}</div>
         <span className="fo-grow" />
-        <button className="fo-link" aria-pressed={check.hidden} onClick={() => check.setHidden(!check.hidden)}>
-          {check.hidden ? t("writing.showUnderlines") : t("writing.hideUnderlines")}</button>
-        <button className="fo-link" aria-expanded={settingsOpen} onClick={() => setSettingsOpen((o) => !o)}>{t("writing.settings")}</button>
+        <button className="fo-quiet" aria-pressed={check.hidden} data-tip={check.hidden ? t("ribbon.writing.showTip") : t("ribbon.writing.hideTip")}
+          onClick={() => check.setHidden(!check.hidden)}>
+          {check.hidden ? <Eye size={14} aria-hidden="true" /> : <EyeOff size={14} aria-hidden="true" />}{check.hidden ? t("writing.showUnderlines") : t("writing.hideUnderlines")}</button>
+        <button className="fo-quiet" aria-expanded={settingsOpen} data-tip={t("ribbon.writing.settingsTip")} onClick={() => setSettingsOpen((o) => !o)}>
+          <Settings2 size={14} aria-hidden="true" />{t("writing.settings")}</button>
       </div>
       <p className="fo-muted fo-wc-note" role="status" aria-live="polite">
         {check.status === "failed" ? t("writing.couldNotCheck", { why: check.error ?? t("writing.unknownReason") })
           : check.status === "checking" && !report ? t("writing.checkingOnThisComputer")
           : report ? [t("writing.toLookAt", { count: issues.length }), maybeCount ? t("writing.onlyWorthALook", { count: maybeCount }) : "", report.hidden ? t("writing.hiddenByChoices", { count: report.hidden }) : "", ". ", report.deep ? t("writing.grammarCheckedInDepth") : t("writing.checkingGrammarInDepth")].join("") : ""}
       </p>
-      <p className="fo-muted fo-wc-note">{t("writing.folioSOwnRulesOn")}</p>
-      {notice ? <p className="fo-wc-notice" role="status">{notice} <button className="fo-link" onClick={() => setNotice(null)}>{t("writing.close")}</button></p> : null}
+      <p className="fo-muted fo-wc-note">{t("ribbon.writing.note")} <InfoTip title={t("ribbon.writing.title")} text={t("ribbon.writing.about")} anchor="writing-check" /></p>
+      {notice ? <p className="fo-wc-notice" role="status">{notice} <button className="fo-secondary" onClick={() => setNotice(null)}>{t("writing.close")}</button></p> : null}
       {settingsOpen ? <WritingSettings api={api} projectId={projectId} documentId={documentId} onChanged={check.recheck} onProblem={onProblem} /> : null}
       <div className="fo-wc-filters" role="group" aria-label={t("writing.showIssuesOfOneKind")}>
         <button aria-pressed={filter === null} onClick={() => setFilter(null)}>{t("writing.all", { issuesCount: issues.length })}</button>
@@ -178,14 +185,6 @@ export function WritingPanel({ editor, api, check, projectId, documentId, segmen
           </button>
         ))}
       </div>
-      {paragraph ? (
-        <div className="fo-wc-para" aria-label={t("writing.thisParagraph")}>
-          <div className="fo-label">{t("writing.thisParagraph")}</div>
-          <p className="fo-muted">
-            {t("writing.sentences", { count: paragraph.sentences })}{t("writing.wordsWordsASentenceOn", { words: paragraph.words, average_sentence_words: paragraph.average_sentence_words, longest_sentence_words: paragraph.longest_sentence_words })}{paragraph.grade_level != null ? t("writing.readingLevelAboutGradeFlesch", { grade_level: paragraph.grade_level }) : ""}
-          </p>
-        </div>
-      ) : null}
       {report && !shown.length ? <p className="fo-muted">{issues.length ? t("writing.nothingOfThisKind") : t("writing.nothingFoundTheCheckerCan")}</p> : null}
       <ol className="fo-wc-list">
         {shown.map((i) => {
@@ -195,8 +194,18 @@ export function WritingPanel({ editor, api, check, projectId, documentId, segmen
             <li key={i.key} className="fo-wc-item" data-open={open}>
               <button className="fo-wc-summary" aria-expanded={open} onClick={() => select(i)}>
                 <span className="fo-wc-cat"><span className={`fo-wc-swatch fo-wc-${i.category}`} aria-hidden="true">ab</span>{CATEGORY_WORDS[i.category]}{i.severity === "info" ? t("writing.information") : ""}{i.confidence === "low" ? <span className="fo-wc-maybe-tag">{" "}{t("writing.worthALook")}</span> : null}</span>
+                {i.flagged ? <span className="fo-wc-change"><s className="fo-wc-flagged">{i.flagged}</s>
+                  {i.suggestions.length ? <> <span aria-hidden="true">→</span><span className="fo-sr-only">{t("ribbon.writing.suggested")}</span> <ins className="fo-wc-fix">{i.suggestions[0] || t("ribbon.writing.remove")}</ins></> : null}</span> : null}
                 <span className="fo-wc-msg">{i.message}</span>
               </button>
+              {!open && i.previews?.[0] ? <span className="fo-wc-preview fo-wc-preview-short">{i.previews[0]}</span> : null}
+              {!open ? (
+                <div className="fo-wc-quick">
+                  {i.suggestions.length ? <button className="fo-primary" aria-label={i.suggestions[0] ? t("ribbon.writing.applyUse", { word: i.suggestions[0] }) : t("ribbon.writing.applyRemove")} onClick={() => apply(i, i.suggestions[0]!)}>{t("ribbon.writing.apply")}</button> : null}
+                  <button aria-label={t("ribbon.writing.ignoreOnce", { word: i.flagged })} onClick={() => void act(() => api.ignore(projectId, documentId, i), t("writing.ignoredHereItComesBack"))}>{t("ribbon.writing.ignore")}</button>
+                  {r ? <InfoTip title={r.title} text={r.explanation} anchor="writing-check" /> : null}
+                </div>
+              ) : null}
               {open ? (
                 <div className="fo-wc-detail">
                   {i.confidence === "low" ? <p className="fo-muted">{t("writing.folioIsNotSureHere")}</p> : null}

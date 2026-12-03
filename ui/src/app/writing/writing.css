@@ -50,3 +50,10 @@
 .fo-ws th, .fo-ws td { text-align: start; padding: 4px 6px; border-bottom: 1px solid var(--fo-line-faint); color: var(--fo-ink); }
 .fo-ws th { color: var(--fo-ink-soft); font-weight: 600; }
 .fo-ws-bar { display: inline-block; height: 8px; background: var(--fo-accent); border-radius: var(--fo-radius-sm); vertical-align: middle; margin-inline-end: 6px; }
+
+/* A finding shows the words, the fix and the sentence it makes, with Apply and Ignore (ADR-0062). */
+.fo-wc-change { display: block; margin: 2px 0; font-family: var(--fo-font-document); }
+.fo-wc-flagged { color: var(--fo-danger); }
+.fo-wc-fix { text-decoration: none; color: var(--fo-ok); font-weight: 600; }
+.fo-wc-preview-short { display: block; margin-block: 2px 0; margin-inline: 8px; font-size: var(--fo-type-body-sm-size); color: var(--fo-ink-soft); font-family: var(--fo-font-document); }
+.fo-wc-quick { display: flex; align-items: center; gap: 6px; margin-block: 6px 8px; margin-inline: 8px; }

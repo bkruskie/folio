@@ -7,6 +7,7 @@
 import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { command, doc, para, UI } from "./lib.mjs";
+import { ribbon, toPaper, toSource, sourcesPanel, evidencePanel, fileInfo, closeFile } from "../ui.mjs";
 export const persona = "Two students handing one group project back and forth between their own computers";
 
 const axe = readFileSync(join(UI, "node_modules", "axe-core", "axe.min.js"), "utf8");
@@ -47,7 +48,7 @@ export default async function run(s) {
   const intro = para("Ana opens the introduction: the river was sampled at dawn.");
   await s.savePaper(ana, pid, view, doc(intro));
   const anaPage = await s.page(ana);
-  await anaPage.getByRole("button", { name: "Group", exact: true }).click();
+  await ribbon(anaPage, "Review", /^Group: members/);
   await anaPage.getByRole("dialog").getByText("Ana Lima", { exact: true }).waitFor();
   await audit(s, anaPage, "group dialog");
   await s.shot(anaPage, "group-dialog");
@@ -60,7 +61,7 @@ export default async function run(s) {
   carry(ana, ben, "for-ben-1");
 
   const benPage = await s.page(ben);
-  await benPage.getByRole("button", { name: /Receive a project from a group member/ }).click();
+  await benPage.getByRole("button", { name: /Receive (a project )?from a group member/ }).click();
   const dlg = benPage.getByRole("dialog");
   await dlg.getByText("Signed by the sender's key", { exact: false }).waitFor();
   s.expect(await dlg.getByText(anaMe.fingerprint).count() > 0, "Ben sees Ana's key fingerprint to compare with her");

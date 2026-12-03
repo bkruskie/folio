@@ -25,6 +25,10 @@ how to add a language. The design and its reasons are in ADR-0063.
 - Components call `const t = useT();` and write `t("paper.compareVersions")`. Code outside
   React may call `t` from `ui/src/i18n/index.ts` directly. Never build a sentence by joining
   pieces: give the whole sentence one message, with values.
+- The window's chrome (ribbon, title row, File page, panels, status bar; ADR-0065) is the
+  `ribbon.*` area. `ui/src/app/chrome/ribbonStrings.ts` reads it as getters (`RS.paper.cite`),
+  so code keeps one readable name per word. KeyTip letters (`RS.tabs.home.tip`) are keys and
+  stay the same in every language.
 - If a language has no text for a message, the English text is shown and the id is reported
   (a warning in development; `missingMessages()` in tests).
 - Dates, numbers and lists go through `formatDate`, `formatNumber` and `formatList` in
@@ -97,7 +101,9 @@ then show in English and are listed by the tests.
 The window sets `<html dir>` from the language. Stylesheets use logical properties
 (`margin-inline-start`, `padding-inline-end`, `inset-inline-start`, `text-align: start`), so
 they mirror on their own; write new CSS the same way. The paper's page keeps its own direction
-(`dir="ltr" lang="en"` today, as the paper's language is English).
+(`dir="ltr" lang="en"` today, as the paper's language is English). The ruler follows the page, and the
+tooltip layer is placed at screen coordinates measured in script; those two are the only
+physical left/right positions in the chrome.
 
 ## What is not translated yet
 

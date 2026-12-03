@@ -8,6 +8,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { UI, command, doc, para } from "./lib.mjs";
+import { ribbonMenu, sourcesPanel, toPaper, tool } from "../ui.mjs";
 export const persona = "First-year student linking concepts on the knowledge map with the keyboard";
 
 const axe = readFileSync(join(UI, "node_modules", "axe-core", "axe.min.js"), "utf8");
@@ -53,12 +54,20 @@ async function dragOver(page, words) {
   await page.mouse.move(r.x2, r.y2, { steps: 10 }); await page.mouse.up();
 }
 
+/** Research › Learning › Show concepts: the concept layer, a check box on the ribbon (ADR-0065). */
+let showConcepts;
+
 export default async function run(s) {
   const b = await s.computer();
   s.give(b, "okonkwo-2023-sleep.pdf");
   const pid = await s.createProject(b, "Sleep, memory and study habits");
   await s.importAndWait(b, ["okonkwo-2023-sleep.pdf"]);
   const page = await s.page(b, { reducedMotion: "reduce" });
+  showConcepts = async () => {
+    await page.getByRole("tablist", { name: "Ribbon" }).getByRole("tab", { name: "Research", exact: true }).click();
+    await page.locator('.fo-rb-btn[data-id="concept-layer"]').click();
+  };
+  await sourcesPanel(page);
   await page.getByRole("button", { name: /okonkwo-2023-sleep\.pdf/ }).first().click();
   await page.getByRole("tablist", { name: "Workspace" }).getByRole("tab", { name: "Source" }).click().catch(() => {});
   await page.locator(".fo-page [data-start]").first().waitFor();
@@ -92,9 +101,9 @@ export default async function run(s) {
   const body = doc(para("All-night study feels productive, but sleep supports consolidation."), para("Without sleep, recall drops before the exam."));
   await s.savePaper(b, pid, made, body);
   const before = JSON.stringify((await b.query("document.get", { document_id: made.summary.id })).body);
-  await page.getByRole("tablist", { name: "Workspace" }).getByRole("tab", { name: "Paper" }).click();
+  await toPaper(page);
   await page.locator(".fo-prose").waitFor();
-  await page.getByRole("button", { name: "Show my concepts in the paper" }).click();
+  await showConcepts();
   await page.locator(".fo-prose .fo-concept-term").first().waitFor();
   const terms = await page.locator(".fo-prose .fo-concept-term").allInnerTexts();
   s.expect(terms.length === 3, `the concept layer underlines the three terms in the paper (${terms.join(", ")})`);
@@ -106,10 +115,10 @@ export default async function run(s) {
   await page.waitForTimeout(2500);
   const after = JSON.stringify((await b.query("document.get", { document_id: made.summary.id })).body);
   s.expect(before === after, "the paper's saved text is unchanged with the concept layer on");
-  await page.getByRole("button", { name: "Show my concepts in the paper" }).click();
+  await showConcepts();
 
   // 4. Knowledge map, keyboard only: L on a concept, arrows to another, Enter, choose how.
-  await page.getByRole("button", { name: "Maps" }).click();
+  await ribbonMenu(page, "Research", "Maps", "Knowledge map");
   await page.getByRole("tablist", { name: "Maps" }).getByRole("tab", { name: "Knowledge map" }).click();
   await page.locator("#fo-map-panel .fo-map-svg").waitFor();
   const first = page.getByRole("button", { name: /^Concept: all-night study/ });
@@ -166,7 +175,7 @@ export default async function run(s) {
   s.expect(true, "the list form adds a typed link without the drawing");
 
   // 7. The learning review: used and unused concepts, links she drew.
-  await page.getByRole("button", { name: "Project insights" }).click();
+  await tool(page, "Project insights");
   await page.getByRole("tab", { name: "Learning review" }).click();
   const used = page.locator("[data-topic='concepts_used']");
   await used.waitFor();

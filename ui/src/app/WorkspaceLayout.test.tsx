@@ -9,6 +9,7 @@ import { App } from "./App.tsx";
 import { AppearanceMenu } from "./AppearanceMenu.tsx";
 import { applyTheme, resolvedTheme, startAppearance, stopAppearance } from "./appearance.ts";
 import { PANEL_KEY, resetLayout } from "./layout.ts";
+import { resetPins } from "./chrome/panels.ts";
 import { projectsFrom, type ProjectsApi } from "../data/projects.ts";
 import { subscription, type CoreTransport } from "../data/transport.ts";
 import type { SettingsSource } from "../data/settings.ts";
@@ -29,6 +30,7 @@ beforeEach(() => {
   style.textContent = layoutCss;
   document.head.appendChild(style);
   resetLayout();
+  resetPins();
 });
 afterEach(() => {
   style.remove();
@@ -83,8 +85,9 @@ async function openWorkspace() {
   const projects = projectsFrom(fakeCore()) as { kind: "core" } & ProjectsApi;
   const user = userEvent.setup();
   const view = render(<App projects={projects} />);
-  await user.click(await screen.findByRole("button", { name: "Autonomous Cyber Defense" }));
-  await screen.findByRole("complementary", { hidden: true });
+  const name = await screen.findByRole("button", { name: "Autonomous Cyber Defense" }).catch(() => null);
+  if (name && !name.closest("header")) await user.click(name);
+  await waitFor(() => { if (!screen.queryByRole("tab", { name: "Research" })) throw new Error(`tabs: ${screen.queryAllByRole("tab").map((t) => t.textContent).join(",")} / ${document.body.textContent?.slice(0, 300)}`); });
   return { user, ...view };
 }
 
@@ -148,17 +151,12 @@ describe("theme", () => {
 });
 
 describe("writing mode", () => {
-  test("hides the side panels and keeps the page; Esc leaves it", async () => {
+  test("hides everything but the paper; Esc leaves it", async () => {
     const { user, container } = await openWorkspace();
-    const left = screen.getByRole("navigation", { name: "Project" });
-    const right = screen.getByRole("complementary");
     const center = screen.getByRole("main");
-    expect(left).toBeVisible();
-
-    await user.click(screen.getByRole("button", { name: "Writing mode" }));
+    await user.click(screen.getByRole("tab", { name: "View" }));
+    await user.click(screen.getByRole("button", { name: /^Writing mode/ }));
     expect(html()).toHaveAttribute("data-writing", "on");
-    expect(left).not.toBeVisible();
-    expect(right).not.toBeVisible();
     expect(center).toBeVisible();
     const leave = screen.getByRole("button", { name: "Leave writing mode" });
     expect(leave).toHaveAttribute("aria-pressed", "true");
@@ -166,43 +164,59 @@ describe("writing mode", () => {
 
     await user.keyboard("{Escape}");
     expect(html()).not.toHaveAttribute("data-writing");
-    expect(left).toBeVisible();
-    expect(right).toBeVisible();
-    expect(screen.getByRole("button", { name: "Writing mode" })).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByRole("button", { name: "Leave writing mode" })).toBeNull();
   });
 
   test("is not remembered across a restart", async () => {
     const { user, unmount } = await openWorkspace();
-    await user.click(screen.getByRole("button", { name: "Writing mode" }));
+    await user.click(screen.getByRole("tab", { name: "View" }));
+    await user.click(screen.getByRole("button", { name: /^Writing mode/ }));
     unmount();
     expect(html()).not.toHaveAttribute("data-writing");
   });
 });
 
-describe("side panels", () => {
-  test("collapse and show again, and the choice survives a restart", async () => {
-    const { user, container, unmount } = await openWorkspace();
-    const left = screen.getByRole("navigation", { name: "Project" });
-    await user.click(screen.getByRole("button", { name: "Hide the project panel" }));
-    expect(left).not.toBeVisible();
-    expect(screen.getByRole("button", { name: "Show the project panel" })).toHaveAttribute("aria-expanded", "false");
-    expect(screen.queryByRole("separator", { name: "Resize the project panel" })).toBeNull();
-    await user.click(screen.getByRole("button", { name: "Hide the side panel" }));
-    expect(screen.getByRole("complementary", { hidden: true })).not.toBeVisible();
-    await noSeriousAxe(container);
-    expect(JSON.parse(localStorage.getItem(PANEL_KEY)!)).toMatchObject({ left: { collapsed: true }, right: { collapsed: true } });
+describe("side panels on demand (ADR-0062)", () => {
+  const openSources = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(screen.getByRole("tab", { name: "Research" }));
+    await user.click(screen.getByRole("button", { name: /^Sources: manage/ }));
+    return screen.getByRole("navigation", { name: "Sources" });
+  };
 
-    unmount();
-    resetLayout(); // a fresh window reads storage again
-    const again = render(<App projects={projectsFrom(fakeCore()) as { kind: "core" } & ProjectsApi} />);
-    const nav = again.container.querySelector("nav.fo-left")!;
-    expect(nav).not.toBeVisible();
-    await userEvent.setup().click(screen.getByRole("button", { name: "Show the project panel" }));
+  test("the paper comes first: no side panel until an action opens one; Esc closes it and focus goes back", async () => {
+    const { user, container } = await openWorkspace();
+    expect(screen.queryByRole("navigation", { name: "Sources" })).toBeNull();
+    expect(screen.queryByRole("complementary")).toBeNull();
+    const nav = await openSources(user);
     expect(nav).toBeVisible();
+    await noSeriousAxe(container);
+    // Opened from the ribbon, the panel has the focus; Esc closes it and focus goes back where it
+    // was (the ribbon's tools keep the focus where it is when clicked, here the Research tab).
+    await waitFor(() => expect(nav.contains(document.activeElement)).toBe(true));
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("navigation", { name: "Sources" })).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("tab", { name: "Research" })));
+  });
+
+  test("a panel closes for the next window unless it is pinned", async () => {
+    const { user, unmount } = await openWorkspace();
+    await openSources(user);
+    unmount();
+    resetLayout(); resetPins();
+    const again = await openWorkspace();
+    expect(screen.queryByRole("navigation", { name: "Sources" })).toBeNull();
+    await openSources(again.user);
+    await again.user.click(screen.getByRole("button", { name: "Keep the sources panel open" }));
+    expect(screen.getByRole("button", { name: "Keep the sources panel open" })).toHaveAttribute("aria-pressed", "true");
+    again.unmount();
+    resetLayout(); resetPins();
+    await openWorkspace();
+    expect(screen.getByRole("navigation", { name: "Sources" })).toBeInTheDocument();
   });
 
   test("resize with the keyboard or by dragging, within limits, and remember the width", async () => {
     const { user } = await openWorkspace();
+    await openSources(user);
     const grip = screen.getByRole("separator", { name: "Resize the project panel" });
     expect(grip).toHaveAttribute("aria-valuenow", "256");
     grip.focus();
@@ -213,16 +227,7 @@ describe("side panels", () => {
     expect(grip).toHaveAttribute("aria-valuenow", "480");
     await user.keyboard("{ArrowRight}");
     expect(grip).toHaveAttribute("aria-valuenow", "480");
-
-    // The right panel grows when its edge moves left.
-    const rgrip = screen.getByRole("separator", { name: "Resize the side panel" });
-    await user.pointer([
-      { target: rgrip, coords: { clientX: 1000 }, keys: "[MouseLeft>]" },
-      { target: rgrip, coords: { clientX: 900 } },
-      { target: rgrip, coords: { clientX: 900 }, keys: "[/MouseLeft]" },
-    ]);
-    expect(rgrip).toHaveAttribute("aria-valuenow", "440");
-    expect(JSON.parse(localStorage.getItem(PANEL_KEY)!)).toMatchObject({ left: { width: 480 }, right: { width: 440 } });
+    expect(JSON.parse(localStorage.getItem(PANEL_KEY)!)).toMatchObject({ left: { width: 480 } });
   });
 
   test("broken or unavailable storage falls back to the defaults", async () => {
@@ -230,16 +235,11 @@ describe("side panels", () => {
     resetLayout();
     vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("quota"); });
     const { user } = await openWorkspace();
+    await openSources(user);
     const grip = screen.getByRole("separator", { name: "Resize the project panel" });
     expect(grip).toHaveAttribute("aria-valuenow", "256");
     grip.focus();
     await user.keyboard("{ArrowLeft}");
     expect(grip).toHaveAttribute("aria-valuenow", "240");
-
-    localStorage.removeItem(PANEL_KEY);
-    vi.restoreAllMocks();
-    localStorage.setItem(PANEL_KEY, JSON.stringify({ left: { width: 99999, collapsed: "yes" } }));
-    act(() => resetLayout());
-    expect(screen.getByRole("separator", { name: "Resize the project panel" })).toHaveAttribute("aria-valuenow", "480");
   });
 });

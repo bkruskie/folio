@@ -148,7 +148,8 @@ describe("the writing panel", () => {
     expect(paperSegments(e.state.doc)[1]!.text).toContain("resluts");
     fireEvent.click(screen.getByRole("button", { name: /not in Folio's dictionary/ }));
     expect(screen.getByText(/Misspellings distract/)).toBeTruthy();
-    expect(screen.getByText(/This paragraph/)).toBeTruthy();
+    // The paragraph's statistics moved to Word count (ADR-0062); the card shows the words and the fix.
+    expect(screen.queryByText(/This paragraph/)).toBeNull();
     const r = await axe.run(container, { rules: { "color-contrast": { enabled: false } } });
     expect(r.violations.map((v) => v.id)).toEqual([]);
     act(() => { fireEvent.click(screen.getByRole("button", { name: "Use “results”" })); });
@@ -156,6 +157,7 @@ describe("the writing panel", () => {
     expect(pendingOrigins(e)).toContainEqual({ segment_id: S2, origin: { type: "writing_check", rule: "spelling" } });
     fireEvent.click(screen.getByRole("button", { name: /not in Folio's dictionary/ }));
     fireEvent.click(screen.getByRole("button", { name: "Ignore once" }));
+    // Folded, the card offers Apply and Ignore at once.
     await waitFor(() => expect(api.ignore).toHaveBeenCalledWith(expect.any(String), DOC, expect.objectContaining({ rule: "spelling", flagged: "resluts" })));
   });
 

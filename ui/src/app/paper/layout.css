@@ -25,10 +25,14 @@
 .fo-toolbar .fo-tablegrid [role="gridcell"][aria-selected="true"] { background: var(--fo-info-bg); border-color: var(--fo-accent); }
 
 /* Ruler: the text width of the page, indents and tab stops of the current paragraph. */
-.fo-ruler { display: flex; justify-content: center; padding: 2px 0; background: var(--fo-chrome); border-bottom: 1px solid var(--fo-line); overflow: hidden; }
-.fo-ruler-track { position: relative; width: calc(var(--w) * var(--zoom, 1)); height: 22px; background: var(--fo-paper); border: 1px solid var(--fo-line); cursor: copy; }
-.fo-ruler-tick { position: absolute; inset-inline-start: var(--at); bottom: 0; height: 5px; border-inline-start: 1px solid var(--fo-rule); font: 9px/1 var(--fo-font-ui); color: var(--fo-muted); }
-.fo-ruler-inch { height: 9px; padding-inline-start: 2px; }
+.fo-ruler { position: relative; direction: ltr; height: 26px; padding-block: 2px; background: var(--fo-chrome); border-block-end: 1px solid var(--fo-line); overflow: hidden; box-sizing: border-box; }
+/* Placed over the page by measuring it (Ruler in LayoutBar.tsx): its ends are the page's edges.
+   The ruler follows the page, which is laid out left to right in every interface language. */
+.fo-ruler-track { position: absolute; inset-block-start: 2px; inset-inline-start: var(--x, 0); inline-size: var(--pw, 100%); block-size: 22px; box-sizing: border-box; background: var(--fo-paper); border-block: 1px solid var(--fo-line); cursor: copy; }
+.fo-ruler-track:not([data-measured]) { visibility: hidden; }
+.fo-ruler-margin { position: absolute; inset-block: 0; inset-inline-start: var(--at); inline-size: var(--len); background: var(--fo-sunken); pointer-events: none; }
+.fo-ruler-tick { position: absolute; inset-inline-start: var(--at); inset-block-end: 0; block-size: 5px; border-inline-start: 1px solid var(--fo-rule); font: 9px/1 var(--fo-font-ui); color: var(--fo-muted); }
+.fo-ruler-inch { block-size: 9px; padding-inline-start: 2px; }
 .fo-ruler-mark { position: absolute; left: var(--at); width: 0; height: 0; border-left: 6px solid transparent; border-right: 6px solid transparent; transform: translateX(-6px); cursor: ew-resize; }
 .fo-ruler-left { bottom: 0; border-bottom: 8px solid var(--fo-accent); }
 .fo-ruler-first { top: 0; border-top: 8px solid var(--fo-accent); }

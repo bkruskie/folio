@@ -157,13 +157,14 @@ describe("first run", () => {
     const user = userEvent.setup();
     renderApp();
     await user.click(await screen.findByRole("button", { name: "Take the 1-minute tour" }));
+    // With no project open, the start page (ADR-0065: no ribbon there yet).
     const tour = await screen.findByRole("dialog", { name: "Projects and sources" });
     expect(tour).toHaveAttribute("aria-modal", "false");
-    expect(document.querySelector(".fo-left")).toHaveAttribute("data-tour-active");
+    expect(document.querySelector(".fo-start")).toHaveAttribute("data-tour-active");
     expect(await axeFindings()).toEqual([]);
     await user.click(within(tour).getByRole("button", { name: /Next/ }));
     expect(await screen.findByRole("dialog", { name: "The page" })).toBeInTheDocument();
-    expect(document.querySelector(".fo-left")).not.toHaveAttribute("data-tour-active");
+    expect(document.querySelector(".fo-start")).not.toHaveAttribute("data-tour-active");
     // The rest of the window still works while it is showing.
     await user.click(screen.getByRole("button", { name: "Autonomous Cyber Defense" }));
     await user.keyboard("{Escape}");
@@ -205,7 +206,7 @@ describe("every action from the keyboard", () => {
     const user = userEvent.setup();
     renderApp();
     await user.click(await screen.findByRole("button", { name: "Autonomous Cyber Defense" }));
-    await screen.findByRole("button", { name: "All projects" });
+    await screen.findByRole("tab", { name: "Research" });
     await user.keyboard("{Control>}k{/Control}");
     await user.type(await screen.findByRole("combobox", { name: "Search actions" }), "add a claim");
     await user.keyboard("{Enter}");
@@ -216,11 +217,12 @@ describe("every action from the keyboard", () => {
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Keyboard shortcuts" })).toBeNull());
 
-    screen.getByRole("button", { name: "All projects" }).focus();
+    // The ribbon is a part of its own; with no side panel open, F6 goes from it to the page.
+    screen.getByRole("tab", { name: "Research" }).focus();
     act(() => { fireEvent.keyDown(window, { key: "F6" }); });
-    expect(document.querySelector(".fo-center")!.contains(document.activeElement)).toBe(true);
+    await waitFor(() => expect(document.querySelector(".fo-center")!.contains(document.activeElement)).toBe(true));
     act(() => { fireEvent.keyDown(window, { key: "F6", shiftKey: true }); });
-    expect(document.querySelector(".fo-left")!.contains(document.activeElement)).toBe(true);
+    expect(document.querySelector(".fo-ribbon")!.contains(document.activeElement)).toBe(true);
     fresh();
   });
 
@@ -231,6 +233,8 @@ describe("every action from the keyboard", () => {
     const first = await screen.findByRole("button", { name: "Autonomous Cyber Defense" });
     expect(first).toHaveAttribute("tabindex", "0");
     await user.click(first);
+    await user.click(await screen.findByRole("tab", { name: "Research" }));
+    await user.click(screen.getByRole("button", { name: /^Sources: manage/ }));
     const src = await screen.findByRole("button", { name: /lindqvist\.pdf/ });
     expect(src).toHaveAttribute("title", "lindqvist.pdf");
     // Skip links come first.
@@ -243,13 +247,16 @@ describe("every action from the keyboard", () => {
     const user = userEvent.setup();
     renderApp(false);
     await user.click(await screen.findByRole("button", { name: "Autonomous Cyber Defense" }));
+    // Empty panels: an icon, one line and one action (ADR-0062); each opens when asked for.
+    await user.click(await screen.findByRole("tab", { name: "Research" }));
+    await user.click(screen.getByRole("button", { name: /^Sources: manage/ }));
     expect(await screen.findByText("No sources yet")).toBeInTheDocument();
-    expect(screen.getByText("No evidence saved yet")).toBeInTheDocument();
-    expect(screen.getByText("Add a source first; then select the passages you need.")).toBeInTheDocument();
-    // "Why?" explains a concept in plain words; Esc closes it and focus returns.
-    const why = screen.getByRole("button", { name: "Why? Evidence, not just sources" });
+    await user.click(screen.getByRole("button", { name: /^Evidence and claims panel/ }));
+    expect(await screen.findByText("No evidence saved yet")).toBeInTheDocument();
+    // The ⓘ explains a concept in a line; Esc closes it and focus stays on it.
+    const why = screen.getByRole("button", { name: "About Evidence" });
     await user.click(why);
-    expect(screen.getByRole("note", { name: "Evidence, not just sources" })).toHaveTextContent(/A source is the book/);
+    expect(screen.getByRole("note")).toHaveTextContent(/exact passages you rely on/);
     expect(await axeFindings()).toEqual([]);
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("note")).toBeNull();

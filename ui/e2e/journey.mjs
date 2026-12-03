@@ -19,6 +19,7 @@ import { chromium } from "playwright";
 import { copyFileSync, mkdirSync, readFileSync, existsSync } from "node:fs";
 import { createServer } from "node:http";
 import { execFileSync } from "node:child_process";
+import { ribbon, ribbonMenu, tool, toPaper, toSource, sourcesPanel, evidencePanel, fileInfo, closeSide, closeSources, theme as setTheme } from "./ui.mjs";
 
 const [url, out, data] = process.argv.slice(2);
 mkdirSync(out, { recursive: true });
@@ -123,10 +124,12 @@ await shot("124-welcome-first-run");
 await contrast("welcome");
 await page.getByLabel("New project").fill("Who Decides? Responsibility in Autonomous Cyber Defense");
 await page.getByRole("button", { name: "Create" }).click();
+// The new project opens on the paper; its sources panel opens from Research › Sources.
+await sourcesPanel(page);
 await page.getByText("No sources yet").waitFor();
 await shot("125-new-project-empty-states-and-next-steps");
 await contrast("new project, empty states");
-await page.getByLabel("Theme").selectOption("light");
+await setTheme(page, "light");
 
 step("import");
 // Same trusted import path as the native file picker (paths never come from the window).
@@ -233,7 +236,7 @@ if (process.env.STOP === "formats") { await browser.close(); process.exit(0); }
 // ---------------------------------------------------------------------------------------------
 step("read the PDF");
 await page.getByRole("button", { name: /lindqvist-2024\.pdf/ }).click();
-await page.getByRole("tablist", { name: "Workspace" }).getByRole("tab", { name: "Source" }).click().catch(() => {});
+await toSource(page);
 await page.getByRole("region", { name: "Page 2" }).waitFor();
 
 // Highlight a passage (not evidence yet), then note on page 1.
@@ -324,10 +327,10 @@ await shot("74-claims-challenge-answered");
 
 // ---------------------------------------------------------------------------------------------
 step("paper");
-await page.getByRole("tablist", { name: "Workspace" }).getByRole("tab", { name: "Paper" }).click();
+await toPaper(page);
 await page.getByRole("button", { name: "Start a paper" }).click();
 await page.locator(".fo-prose").waitFor();
-await page.getByRole("button", { name: "Title page and style" }).click();
+await tool(page, "Title page and style");
 const tp = page.getByRole("dialog", { name: "Title page and style" });
 await tp.locator("select").first().selectOption("apa7");
 await tp.getByRole("textbox", { name: "Title", exact: true }).fill("Who Decides? Responsibility in Autonomous Cyber Defense");
@@ -341,20 +344,21 @@ await tp.waitFor({ state: "detached" });
 const prose = page.locator(".fo-prose");
 // The editor takes focus back a frame after a toolbar or dialog action; type only once it has.
 const inEditor = () => page.waitForFunction(() => !!document.activeElement?.closest(".ProseMirror"));
-const style = async (v) => { await page.getByLabel("Paragraph style").selectOption(v); await inEditor(); };
+// Paragraph styles by their keys (Ctrl+Alt+1 is Heading 1; the ribbon's Styles ▾ does the same).
+const style = async (v) => { await inEditor(); await page.keyboard.press(v === "normal" ? "Control+Alt+0" : `Control+Alt+${v.slice(7)}`); };
 const type = async (t) => { await inEditor(); await page.keyboard.type(t); };
 await prose.click();
 await style("heading1");
 await type("Responsibility Before the Response");
 await page.keyboard.press("Enter"); // a heading is followed by body text
 await type("Autonomous cyber defense seems to take the human out of the decision: a defensive system acts within milliseconds, faster than any review. Lindqvist argues that responsibility moves rather than disappears. As she puts it, ");
-await page.getByRole("button", { name: "Cite a claim or evidence" }).click();
+await tool(page, "Cite a claim or evidence");
 await page.getByRole("dialog", { name: "Cite" }).getByRole("button", { name: "Quote and cite" }).first().click();
 await type(" The speed is real: in one exercise, 62 of 80 automated responses ran before an analyst saw an alert ");
-await page.getByRole("button", { name: "Cite a claim or evidence" }).click();
+await tool(page, "Cite a claim or evidence");
 await page.getByRole("dialog", { name: "Cite" }).locator("li", { hasText: "62 of 80" }).getByRole("button", { name: "Cite", exact: true }).click();
 await type(".");
-await page.getByRole("button", { name: "Add a footnote" }).click();
+await tool(page, "Add a footnote");
 await page.getByLabel("Footnote text").fill("The exercise is described in the article as an illustration; it is not a field study.");
 await page.getByRole("button", { name: "Add footnote" }).click();
 await inEditor();
@@ -366,7 +370,7 @@ await type("The survey of analysts shows attribution taking fewer days each year
 await saved();
 
 // The figure: the student's saved Glass Screen figure, with a title; the credit is the engine's.
-await page.getByRole("button", { name: "Place a figure" }).click();
+await tool(page, "Place a figure");
 const fp = page.getByRole("dialog", { name: "Place a figure" });
 await fp.getByRole("button", { name: "Choose" }).first().click();
 await fp.getByLabel("Title", { exact: true }).fill("Days to Attribute an Incident, 2021–2024");
@@ -395,15 +399,15 @@ const cr = await page.evaluate((w) => {
 }, "responsibility moves rather than disappears");
 await page.mouse.move(cr.x1, cr.y1); await page.mouse.down(); await page.mouse.move(cr.x2, cr.y2, { steps: 12 }); await page.mouse.up();
 await page.waitForTimeout(200);
-await page.getByRole("button", { name: "Comment on the selected words" }).click();
+await tool(page, "Comment on the selected words");
 await page.getByLabel("Comment", { exact: true }).fill("Say where it moves to. Is the reviewer the same person as the engineer?");
 await page.getByRole("button", { name: "Add comment" }).click();
 // Adding opens the comments beside the page.
-await page.locator("button[aria-label='Comments'][aria-pressed='true']").waitFor();
+await page.getByRole("complementary", { name: "Comments" }).waitFor();
 await page.getByText("Say where it moves to.").first().waitFor();
 await page.getByRole("status").getByRole("button", { name: "Dismiss" }).click().catch(() => {});
 // The page and the comments beside it need the room the side panel takes: it folds away.
-await page.getByRole("button", { name: "Hide the side panel" }).click();
+await closeSide(page);
 for (const sel of [".fo-center", ".fo-paper-scroll"]) await page.locator(sel).evaluate((e) => { e.scrollTop = 0; e.scrollLeft = 0; });
 await shot("75-paper-heading-quote-cited-footnote-comment");
 await contrast("paper");
@@ -416,17 +420,21 @@ await page.evaluate(() => {
   }
 });
 await shot("76-paper-figure-caption-and-credit");
-await page.getByRole("button", { name: "Comments", exact: true }).click();
+await tool(page, "Comments");
 
 if (process.env.STOP === "paper") { await browser.close(); process.exit(0); }
 
 // ---------------------------------------------------------------------------------------------
 step("layout: page setup, a style, contents");
 // The Word-like menus above the formatting bar.
+// The paper's old menus, as the ribbon has them now (ADR-0065).
 const menu = async (top, item) => {
-  await page.getByRole("menubar", { name: "Paper menus" }).getByRole("menuitem", { name: top, exact: true }).click();
-  await page.getByRole("menu", { name: top }).getByRole("menuitem", { name: item, exact: true }).or(
-    page.getByRole("menu", { name: top }).getByRole("menuitemcheckbox", { name: item, exact: true })).click();
+  if (item.startsWith("Page setup")) return tool(page, /^More page setup/);
+  if (item === "Styles and presets…") return tool(page, "Change the styles of the whole paper");
+  if (item === "Cross-reference…") return tool(page, "Cross-reference…");
+  if (item.startsWith("Section break")) return ribbonMenu(page, "Layout", "Breaks", item);
+  if (item === "Table of contents") return ribbonMenu(page, "References", "Table of contents, figures or tables", "Table of contents");
+  throw new Error(`no ribbon place for ${top} › ${item}`);
 };
 const dialog = (title) => page.getByRole("dialog", { name: title });
 /** A dialog's field by the words of its label (a wrapping label also holds the options' words). */
@@ -499,9 +507,10 @@ await saved();
 if (process.env.STOP === "layout") { await browser.close(); process.exit(0); }
 // ---------------------------------------------------------------------------------------------
 step("equations");
-const tools = page.getByRole("toolbar", { name: "Paper tools" });
+// The paper's tools are on the ribbon now (`tool()` from ui.mjs).
 const equation = async (latex, { inline = false, label = "" } = {}) => {
-  await tools.getByRole("button", { name: "Insert an equation" }).click();
+  // Insert › Equation ▾: in the line, or on its own line (numbered).
+  await ribbonMenu(page, "Insert", "Insert an equation", inline ? "Equation in the line…" : "Display equation (numbered)…");
   const eq = page.getByRole("dialog", { name: "Insert equation" });
   if (inline) await eq.getByRole("radio", { name: "In the text" }).check();
   await eq.getByLabel("LaTeX").fill(latex);
@@ -535,7 +544,7 @@ await type("With ");
 eq = await equation("d_0 = 19", { inline: true });
 await eq.getByRole("button", { name: "Insert", exact: true }).click();
 await type(" days in 2021 and 11 in 2024, Equation ");
-await tools.getByRole("button", { name: "Refer to a numbered equation" }).click();
+await ribbonMenu(page, "Insert", "Insert an equation", "Refer to a numbered equation");
 await page.getByRole("group", { name: "Equation to refer to" }).getByRole("button", { name: /eq:decay/ }).click();
 await type(" gives ");
 eq = await equation("r = (11/19)^{1/3} \\approx 0.83", { inline: true });
@@ -553,7 +562,7 @@ step("code: a Python block run in the sandbox");
 await page.keyboard.press("Enter");
 await type("The fit can be checked by running it:");
 await page.keyboard.press("Enter");
-await tools.getByRole("button", { name: "Insert a code block" }).click();
+await tool(page, "Insert a code block");
 await inEditor();
 const CODE = [
   "import matplotlib.pyplot as plt",
@@ -617,7 +626,7 @@ await page.waitForFunction((n) => document.querySelectorAll(".fo-prose table").l
 await inEditor();
 const cells = ["Year", "Observed (days)", "Fitted, Equation 1 (days)", "2021", "19", "19.0", "2022", "15", "15.8", "2023", "13", "13.2"];
 for (const [i, c] of cells.entries()) { await page.keyboard.type(c); if (i < cells.length - 1) await page.keyboard.press("Tab"); }
-await page.getByRole("button", { name: "Table properties" }).click();
+await tool(page, "Table properties");
 await field(dialog("Table"), 'Title \\(numbered like figures: "Table 1"\\)').fill("Days to Attribute an Incident, Observed and Fitted");
 await dialog("Table").getByRole("button", { name: "Apply" }).click();
 await dialog("Table").waitFor({ state: "detached" });
@@ -647,7 +656,7 @@ await page.waitForFunction(() => [...document.querySelectorAll(".fo-prose > *")]
 await page.keyboard.press("Backspace");
 await type("The subtraction behind the claim that attribution fell by eight days can be checked by Lean:");
 await page.keyboard.press("Enter");
-await tools.getByRole("button", { name: "Insert a code block" }).click();
+await tool(page, "Insert a code block");
 await inEditor();
 const lean = page.locator(".fo-code").nth(1);
 await lean.getByLabel("Code language").selectOption("lean");
@@ -679,7 +688,7 @@ await style("heading1");
 await type("Who Reviews the Thresholds?");
 await page.keyboard.press("Enter");
 await type("Responsibility does not have to be located at the moment of execution; it can be fixed, documented and audited at the moment the thresholds are set ");
-await tools.getByRole("button", { name: "Cite a claim or evidence" }).click();
+await tool(page, "Cite a claim or evidence");
 await page.getByRole("dialog", { name: "Cite" }).locator("li", { hasText: "The engineer who sets" }).getByRole("button", { name: "Cite", exact: true }).first().click();
 await type(". Analysts recieve the alert only after the response has run, and studies show that few teams review a threshold more than once a year.");
 await saved();
@@ -729,7 +738,7 @@ if (process.env.STOP === "sections") { await browser.close(); process.exit(0); }
 step("writing check");
 // Folio's own rules on this computer (not AI): underlines by kind, the side panel explains, and
 // a fix changes the paper only when the student applies it.
-await tools.getByRole("button", { name: /^Writing check/ }).click();
+await tool(page, /^Writing check: spelling/);
 const wc = page.getByRole("complementary", { name: "Writing check" });
 await wc.getByText(/things? to look at/).waitFor({ timeout: 60000 });
 await wc.getByText("Grammar checked in depth.", { exact: false }).waitFor({ timeout: 60000 }).catch(() => {});
@@ -748,7 +757,7 @@ await page.waitForTimeout(300);
 await scrollPaperTo(byText, "Who Reviews the Thresholds?", 30);
 await shot("116-writing-check-fix-applied");
 await contrast("writing check applied");
-await tools.getByRole("button", { name: /^Writing check/ }).click();
+await tool(page, /^Writing check: spelling/);
 
 if (process.env.STOP === "writing") { await browser.close(); process.exit(0); }
 
@@ -758,8 +767,8 @@ if (process.env.STOP === "writing") { await browser.close(); process.exit(0); }
 
 // ---------------------------------------------------------------------------------------------
 step("citation check");
-await page.getByRole("button", { name: "Show the side panel" }).click();
-await page.getByRole("button", { name: "Citation check" }).click();
+await evidencePanel(page);
+await tool(page, "Citation check");
 const cc = page.locator("section.fo-cc");
 await cc.getByRole("heading", { name: "References preview" }).waitFor();
 await page.waitForFunction(() => !document.body.innerText.includes("Checking…"));
@@ -784,12 +793,12 @@ for (const [label, ext, file] of [["Word (.docx)", "docx", "Paper\\.docx"], ["PD
   await cc.getByRole("group", { name: "Export your paper" }).evaluate((e) => e.scrollIntoView({ block: "end", behavior: "instant" }));
   await shot(ext === "instructor" ? "117-exported-instructor-report" : `79-exported-${ext}`);
 }
-await page.getByRole("button", { name: "Citation check" }).click();
+await tool(page, "Citation check");
 
 // ---------------------------------------------------------------------------------------------
 step("originality");
 // Each save queued a check; the last one is read here.
-await page.getByRole("button", { name: "Originality" }).click();
+await tool(page, "Originality");
 const orig = page.locator("section.fo-or");
 await orig.getByText(/words are in a match/).waitFor({ timeout: 60000 });
 await shot("95-originality-check");
@@ -806,14 +815,15 @@ await close.waitFor();
 await close.evaluate((e) => e.scrollIntoView({ block: "start", behavior: "instant" }));
 await shot("118-originality-patchwriting-side-by-side");
 await contrast("originality patchwriting");
-await page.getByRole("button", { name: "Originality" }).click();
+await tool(page, "Originality");
 
 // ---------------------------------------------------------------------------------------------
 step("maps");
-await page.getByRole("button", { name: "Maps" }).click();
+await tool(page, "Maps");
+await page.getByRole("menu").getByRole("menuitem").first().click();
 // More room for the drawings: both side panels fold away (the buttons beside them).
-await page.getByRole("button", { name: "Hide the project panel" }).click();
-await page.getByRole("button", { name: "Hide the side panel" }).click();
+await closeSources(page);
+await closeSide(page);
 const maps = page.getByRole("tablist", { name: "Maps" });
 for (const [tab, name] of [["Evidence map", "80-map-evidence"], ["Argument map", "81-map-argument"], ["Source map", "82-map-sources"], ["Contribution timeline", "83-map-contribution-timeline"]]) {
   await maps.getByRole("tab", { name: tab }).click();
@@ -826,12 +836,12 @@ for (const [tab, name] of [["Evidence map", "80-map-evidence"], ["Argument map",
   if (tab === "Argument map") await page.setViewportSize({ width: 1440, height: 900 });
 }
 await page.getByRole("button", { name: "Back to the paper" }).click();
-await page.getByRole("button", { name: "Show the project panel" }).click();
-await page.getByRole("button", { name: "Show the side panel" }).click();
+await sourcesPanel(page);
+await evidencePanel(page);
 
 // ---------------------------------------------------------------------------------------------
 step("assistant");
-await page.getByRole("tab", { name: "Assistant" }).click();
+await page.getByRole("button", { name: "Assistant", exact: true }).click();
 const panel = page.getByRole("region", { name: "Assistant" });
 await panel.waitFor();
 const QUESTION = "Who has made the decision when an automated response follows a threshold?";
@@ -911,7 +921,7 @@ await contrast("assistant answer");
 step("rare, recorded changes: a withdrawn link and a reworded note");
 // The student withdraws the reply link (it answers a different objection); the link stays in the
 // claim's history, marked withdrawn, with the reason.
-await page.getByRole("tab", { name: "Evidence" }).click();
+await evidencePanel(page);
 const objection = claimCard("Thresholds cannot anticipate every adversary");
 const replyLink = objection.locator(".fo-claim-link", { hasText: "A threshold can be reviewed" }).first();
 await replyLink.getByRole("button", { name: "More for this link" }).click();
@@ -928,7 +938,7 @@ await contrast("withdrawn link");
 
 // The page note is reworded; the earlier wording is kept and shown.
 await page.getByRole("button", { name: /lindqvist-2024\.pdf/ }).click();
-await page.getByRole("tablist", { name: "Workspace" }).getByRole("tab", { name: "Source" }).click().catch(() => {});
+await toSource(page);
 await page.locator("details.fo-marks > summary").waitFor();
 if (!(await page.locator("details.fo-marks").evaluate((d) => d.open))) await page.locator("details.fo-marks > summary").click();
 const note = page.locator("details.fo-marks li.fo-note", { hasText: "Kinetic-weapons vocabulary" }).first();
@@ -948,8 +958,8 @@ await page.getByRole("status").getByRole("button", { name: "Dismiss" }).click().
 
 // ---------------------------------------------------------------------------------------------
 step("insights");
-await page.getByRole("tab", { name: "Evidence" }).click();
-await page.getByRole("button", { name: "Project insights" }).click();
+await evidencePanel(page);
+await tool(page, "Project insights");
 const ins = page.getByRole("region", { name: "Project insights" }).or(page.locator("[aria-label='Project insights']")).first();
 await page.getByRole("tab", { name: "AI statement" }).click();
 await page.waitForFunction(() => !document.body.innerText.includes("Writing the statement from the record…"));
@@ -988,60 +998,67 @@ await page.getByLabel("Include this review in my provenance and instructor repor
 await page.getByText("Included. Your reflections are included too.").waitFor();
 await shot("136-learning-review");
 await contrast("learning review");
-await page.getByRole("button", { name: "Maps" }).click();
-await page.getByRole("button", { name: "Hide the project panel" }).click();
-await page.getByRole("button", { name: "Hide the side panel" }).click();
+await tool(page, "Maps");
+await page.getByRole("menu").getByRole("menuitem").first().click();
+await closeSources(page);
+await closeSide(page);
 await page.getByRole("tablist", { name: "Maps" }).getByRole("tab", { name: "Knowledge map" }).click();
 await page.locator("#fo-map-panel .fo-map-svg").first().waitFor();
 await page.getByRole("button", { name: /^Concept: accountability/ }).focus();
 await shot("137-map-knowledge");
 await contrast("knowledge map");
 await page.getByRole("button", { name: "Back to the paper" }).click();
-await page.getByRole("button", { name: "Show the project panel" }).click();
-await page.getByRole("button", { name: "Show the side panel" }).click();
-await page.getByRole("button", { name: "Project insights" }).click();
+await sourcesPanel(page);
+await evidencePanel(page);
+await tool(page, "Project insights");
 
 // ---------------------------------------------------------------------------------------------
 step("dark");
-await page.getByLabel("Theme").selectOption("dark");
+await setTheme(page, "dark");
 await page.waitForFunction(() => document.documentElement.dataset.theme === "dark");
 await page.getByRole("tab", { name: "AI statement" }).click();
 await page.waitForTimeout(600);
 await shot("90-dark-ai-usage-statement");
 await contrast("dark ai statement");
-await page.getByRole("button", { name: "Project insights" }).click();
-await page.getByRole("tablist", { name: "Workspace" }).getByRole("tab", { name: "Paper" }).click();
+await tool(page, "Project insights");
+await toPaper(page);
 await page.locator(".fo-prose").waitFor();
 await shot("91-dark-paper");
 await contrast("dark paper");
-await page.getByRole("button", { name: "Maps" }).click();
+await tool(page, "Maps");
+await page.getByRole("menu").getByRole("menuitem").first().click();
 await page.getByRole("tablist", { name: "Maps" }).getByRole("tab", { name: "Evidence map" }).click();
 await page.locator("#fo-map-panel svg").first().waitFor();
 await shot("92-dark-evidence-map");
 await contrast("dark evidence map");
 await page.getByRole("button", { name: "Back to the paper" }).click();
+await sourcesPanel(page);
 await page.getByRole("button", { name: /attribution-chart\.png/ }).click();
-await page.getByRole("tablist", { name: "Workspace" }).getByRole("tab", { name: "Source" }).click().catch(() => {});
+await toSource(page);
 await page.getByRole("article", { name: "Figure" }).waitFor();
 await page.locator("[aria-label='Figures from this source']").evaluate((e) => e.scrollIntoView({ block: "end", behavior: "instant" }));
 await shot("93-dark-glass-screen");
 await contrast("dark glass screen");
-await page.getByLabel("Theme").selectOption("light");
+await setTheme(page, "light");
 await page.waitForFunction(() => document.documentElement.dataset.theme === "light");
 
 // ---------------------------------------------------------------------------------------------
 step("guidance and accessibility");
-await page.getByRole("tablist", { name: "Workspace" }).getByRole("tab", { name: "Paper" }).click().catch(() => {});
+await toPaper(page);
 await page.locator(".fo-prose").waitFor();
 // Next steps, ticked from the project: sources, evidence, claims, the draft, the citation check,
 // originality and the first export are all in the record by now.
-await page.locator("[data-tour='next-steps'] .fo-next-all > summary").click();
+// Next steps are on File › Info (ADR-0062).
+await fileInfo(page);
+const nextAll = page.locator("[data-tour='next-steps'] .fo-next-all > summary");
+if (await nextAll.count()) await nextAll.click();
 await page.locator("[data-tour='next-steps']").scrollIntoViewIfNeeded();
 await page.locator("[data-tour='next-steps']").screenshot({ path: `${out}/126-next-steps-from-the-project.png` }); shots.push("126-next-steps-from-the-project");
-// A "Why?" explanation beside a panel header.
-await page.getByRole("tab", { name: "Evidence" }).click().catch(() => {});
-await page.getByRole("button", { name: "Why? Evidence, not just sources" }).click();
-await page.getByRole("note", { name: "Evidence, not just sources" }).waitFor();
+await page.locator(".fo-backstage").getByRole("button", { name: "Back to the paper" }).click();
+// An ⓘ note beside a panel's title: one or two sentences and the guide.
+await sourcesPanel(page);
+await page.locator("nav.fo-left .fo-infotip-btn").first().click();
+await page.locator("nav.fo-left .fo-infotip-box").first().waitFor();
 await shot("127-why-evidence-explained");
 await contrast("why popover");
 await page.keyboard.press("Escape");
@@ -1067,19 +1084,21 @@ await contrast("accessibility settings, high contrast");
 await a11y.getByRole("button", { name: "Done" }).click();
 await shot("131-high-contrast-paper-larger-text");
 await contrast("high contrast paper, larger text");
-await page.getByRole("button", { name: "Citation check" }).click();
+await tool(page, "Citation check");
 await page.getByRole("heading", { name: "Citation check" }).waitFor();
 await page.waitForTimeout(600);
 await shot("132-high-contrast-citation-check");
 await contrast("high contrast citation check");
-await page.getByRole("button", { name: "Citation check" }).click();
-await page.getByLabel("Theme").selectOption("dark");
+await tool(page, "Citation check");
+await setTheme(page, "dark");
 await page.waitForFunction(() => document.documentElement.dataset.theme === "dark");
+await sourcesPanel(page);
 await page.getByRole("button", { name: /attribution-chart\.png/ }).click();
+await toSource(page);
 await page.getByRole("article", { name: "Figure" }).waitFor();
 await shot("133-high-contrast-dark-glass-screen");
 await contrast("high contrast dark glass screen");
-await page.getByLabel("Theme").selectOption("light");
+await setTheme(page, "light");
 await page.getByRole("button", { name: "Accessibility settings" }).click();
 await page.getByRole("dialog", { name: "Accessibility" }).getByRole("button", { name: "Reset to defaults" }).click();
 await page.getByRole("dialog", { name: "Accessibility" }).getByRole("button", { name: "Done" }).click();
@@ -1087,7 +1106,7 @@ await page.getByRole("dialog", { name: "Accessibility" }).getByRole("button", { 
 await page.keyboard.press("Control+K");
 await page.getByRole("combobox", { name: "Search actions" }).fill("tour");
 await page.keyboard.press("Enter");
-await page.getByRole("dialog", { name: "Projects and sources" }).waitFor();
+await page.getByRole("dialog", { name: "Tools on top" }).waitFor();
 await page.getByRole("button", { name: "Next", exact: true }).click();
 await page.getByRole("button", { name: "Next", exact: true }).click();
 await shot("134-tour-step");

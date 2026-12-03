@@ -1,6 +1,8 @@
 // Project Insights: how the work was done, from the record. Activity timeline, research and
 // evidence, learning, work sessions, and the statement of AI use. Every figure comes from the
 // core; what the record does not know is shown as not recorded, never estimated.
+import { CircleDot } from "lucide-react";
+import { onInsightsTab, takeInsightsTab } from "./chrome/insightsBus.ts";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { WritingApi } from "../data/writing.ts";
 import { WritingSummaryView } from "./writing/WritingSummary.tsx";
@@ -107,6 +109,8 @@ export function Insights({ api, projectId, onClose, writing, learning, research,
     return r ? r.tab : "timeline";
   });
   const [focusId, setFocusId] = useState<string | null>(null);
+  // Review › Integrity opens a report tab (ADR-0062).
+  useEffect(() => { const t = takeInsightsTab(); if (t) setTab(t as Tab); return onInsightsTab((x) => { takeInsightsTab(); setTab(x as Tab); }); }, []);
   useEffect(() => learning ? learningRequests.on((r) => { learningRequests.take(); setTab(r.tab); setFocusId(r.focusId ?? null); }) : undefined, [learning]);
   const [timeline, setTimeline] = useState<Timeline | null>(null);
   const [work, setWork] = useState<WorkSummary | null>(null);
@@ -474,9 +478,9 @@ export function RecordingControl({ api, projectId }: { api: ProvenanceApi; proje
     </span>
   ) : (
     <>
-      <button className="fo-link" title={t("shell.pausingStopsRecording")}
-        onClick={() => setAsking(true)}>
-        {t("shell.recordingPause")}
+      <button type="button" className="fo-iconbtn fo-recording" aria-label={t("shell.recordingPause")}
+        data-tip={t("ribbon.status.recordingTip")} onClick={() => setAsking(true)}>
+        <CircleDot size={14} aria-hidden="true" focusable="false" />
       </button>
       {dialog}
     </>

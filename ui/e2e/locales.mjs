@@ -34,17 +34,24 @@ const PROJECT = "Who Decides? Responsibility in Autonomous Cyber Defense";
   await page.goto(b.url);
   await page.getByLabel("New project").fill(PROJECT);
   await page.getByRole("button", { name: "Create" }).click();
-  await page.waitForFunction(() => !!document.querySelector(".fo-project-title"));
+  await page.waitForSelector(".fo-ribbon");
   await page.evaluate(() => window.__TAURI_INTERNALS__.invoke("journey_import", { names: ["lindqvist-2024.pdf"] }));
+  await openSources(page);
   await page.waitForFunction(() => document.querySelectorAll(".fo-source-item").length > 0, null, { timeout: 30000 });
   await page.close();
+}
+
+/** Research › Sources opens the sources panel (ADR-0065), found by the ribbon's ids in any language. */
+async function openSources(page) {
+  await page.locator("#fo-rb-tab-research").click();
+  await page.locator('.fo-rb-btn[data-id="source-manager"]').click();
 }
 
 /** Text left in English in the converted parts of the window (values are skipped). */
 function untranslatedIn(page) {
   return page.evaluate((project) => {
     // Parts not converted yet, and values: the page of the paper and the source, names.
-    const skip = "[aria-live], #fo-interface-language, .fo-sheet, .fo-source-page, .fo-nav-name, .fo-project-title, .fo-top-project, code, kbd, .fo-sv, .fo-insights, .fo-maps";
+    const skip = "[aria-live], #fo-interface-language, .fo-sheet, .fo-source-page, .fo-nav-name, .fo-project-title, .fo-top-project, .fo-title-name, code, kbd, time, [translate=no], .fo-sv, .fo-insights, .fo-maps";
     const out = new Set();
     const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let n = w.nextNode(); n; n = w.nextNode()) {
@@ -83,14 +90,27 @@ for (const lang of locales) {
     shots.push(found);
     console.log(`${lang} ${name}: axe ${found.axe.length}, untranslated ${found.untranslated.length}${opened ? "" : ""}`);
   };
-  // The project made above may still be open: go back to the library first.
-  await page.waitForSelector(".fo-project-item, .fo-project-tools");
-  if (await page.locator(".fo-project-tools").count()) await page.locator(".fo-project-tools button").first().click();
+  // The project made above may still be open: go back to the start page first (File › Open ›
+  // all projects, the last action there).
+  await page.waitForSelector(".fo-project-item, .fo-ribbon");
+  if (await page.locator(".fo-ribbon").count()) {
+    await page.locator(".fo-rb-file").click();
+    await page.locator("#fo-bs-tab-open").click();
+    await page.locator("#fo-bs-panel .fo-bs-action").last().click();
+  }
   await page.waitForSelector(".fo-project-item");
   await shot("01-library");
   await page.locator(".fo-project-item .fo-nav").first().click();
-  await page.waitForSelector(".fo-source-item");
+  await page.waitForSelector(".fo-ribbon");
   await shot("02-project-paper");
+  for (const tab of ["insert", "layout", "references", "research", "review", "view", "help"]) {
+    await page.locator(`#fo-rb-tab-${tab}`).click();
+    await shot(`02-ribbon-${tab}`);
+  }
+  await page.locator("#fo-rb-tab-home").click();
+  await openSources(page);
+  await page.waitForSelector(".fo-source-item");
+  await shot("02-sources-panel");
   await page.locator("[data-tour='palette'] button").click();
   await page.waitForSelector("[role=dialog]");
   await shot("03-command-palette");
@@ -99,8 +119,13 @@ for (const lang of locales) {
   await page.waitForSelector("#fo-interface-language");
   await shot("04-settings");
   await page.keyboard.press("Escape");
-  await page.locator(".fo-right-tabs [role=tab]").nth(1).click().catch(() => {});
+  await page.locator(".fo-rb-assistant").click();
+  await page.waitForSelector(".fo-right");
   await shot("05-assistant-panel");
+  await page.locator(".fo-rb-file").click();
+  await page.waitForSelector("#fo-bs-panel");
+  await shot("06-file-info");
+  await page.keyboard.press("Escape");
   report.push(...shots);
   await page.close();
 }

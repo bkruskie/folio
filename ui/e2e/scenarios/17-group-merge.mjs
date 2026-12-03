@@ -9,6 +9,7 @@
 import { copyFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { command, doc, para, UI } from "./lib.mjs";
+import { ribbon, toPaper, toSource, sourcesPanel, evidencePanel, fileInfo, closeFile } from "../ui.mjs";
 export const persona = "Three students whose copies of one group report changed at the same time, combined passage by passage";
 
 const axe = readFileSync(join(UI, "node_modules", "axe-core", "axe.min.js"), "utf8");
@@ -83,7 +84,7 @@ export default async function run(s) {
 
   // Ana's window: both copies changed, so Folio offers to combine them.
   const page = await s.page(ana);
-  await page.getByRole("button", { name: "Group", exact: true }).waitFor();
+  await page.getByRole("tab", { name: "Review", exact: true }).waitFor();
   const seen = await page.invoke("handoff_receive_dialog", {});
   if (!s.expect(seen.ok && seen.inspection.continuity === "concurrent" && seen.inspection.can_merge, `both copies changed and can be combined (${seen.summary ?? seen.inspection?.explanation})`)) return;
   const recv = page.getByRole("dialog");
@@ -120,7 +121,7 @@ export default async function run(s) {
   s.expect(!people.find((p) => p.name === "Ana Lima").passages.includes(b.attrs.segmentId), "combining Ben's words is not counted as Ana's writing");
 
   // A new key, signed with the old one.
-  await page.getByRole("button", { name: "Group", exact: true }).click();
+  await ribbon(page, "Review", /^Group: members/);
   const group = page.getByRole("dialog");
   await group.getByRole("button", { name: "Make a new key…" }).click();
   await group.getByRole("button", { name: "Make the new key" }).click();
@@ -148,7 +149,7 @@ export default async function run(s) {
   s.expect(back.ok && !back.inspection.first_contact, "Ana's Folio knows Ben's key");
   await page.getByRole("dialog").getByRole("button", { name: "Continue from it" }).click();
   await page.getByRole("status").getByText("You hold the project now", { exact: false }).waitFor();
-  await page.getByRole("button", { name: "Group", exact: true }).click();
+  await ribbon(page, "Review", /^Group: members/);
   const g2 = page.getByRole("dialog");
   await g2.getByRole("button", { name: /Record that Cam Reyes left/ }).click();
   const form = g2.getByRole("form", { name: "Record that Cam Reyes left the project" });

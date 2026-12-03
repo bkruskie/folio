@@ -1,7 +1,7 @@
 // Side panel handles (collapse and resize) and the distraction-free writing mode toggle.
 // Both only change presentation (layout.ts); nothing here touches records.
 import { useEffect, useRef, useSyncExternalStore, type KeyboardEvent, type PointerEvent } from "react";
-import { Maximize2, Minimize2, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen } from "lucide-react";
+import { Maximize2, Minimize2 } from "lucide-react";
 import {
   PANEL_LIMITS, layoutSnapshot, setCollapsed, setPanelWidth, setWriting, subscribeLayout, type Side,
 } from "./layout.ts";
@@ -24,9 +24,6 @@ export function PanelHandle({ side }: { side: Side }) {
   // Moving right widens the left panel and narrows the right one.
   const sign = side === "left" ? 1 : -1;
   const { min, max } = PANEL_LIMITS[side];
-  const Icon = side === "left"
-    ? (panel.collapsed ? PanelLeftOpen : PanelLeftClose)
-    : (panel.collapsed ? PanelRightOpen : PanelRightClose);
 
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
@@ -55,12 +52,7 @@ export function PanelHandle({ side }: { side: Side }) {
   return (
     // A small landmark of its own, so its two controls are not loose between the panels.
     <section className="fo-handle" data-side={side} data-collapsed={panel.collapsed || undefined} aria-label={t("shell.panelSize", { side })}>
-      <button type="button" className="fo-handle-toggle" aria-expanded={!panel.collapsed}
-        aria-label={panel.collapsed ? t("shell.showPanel", { side }) : t("shell.hidePanel", { side })}
-        title={panel.collapsed ? t("shell.showPanel", { side }) : t("shell.hidePanel", { side })}
-        onClick={() => setCollapsed(side, !panel.collapsed)}>
-        <Icon size={15} aria-hidden="true" />
-      </button>
+{/* Panels open and close from their own head (ADR-0062); the edge is only for resizing. */}
       {panel.collapsed ? null : (
         <div className="fo-handle-grip" role="separator" tabIndex={0} aria-orientation="vertical"
           aria-label={t("shell.resizePanel", { side })} aria-valuemin={min} aria-valuemax={max} aria-valuenow={panel.width}

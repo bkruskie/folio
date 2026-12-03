@@ -6,11 +6,13 @@
 // remembered (localStorage, like the panel sizes) so they show once. The checklist ticks a step
 // only from what is actually in the project (files, evidence, claims, the paper's words, the
 // citation check, the originality report, the record's first export), never from a guess.
+import { InfoTip } from "./chrome/InfoTip.tsx";
+import { RS } from "./chrome/ribbonStrings.ts";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type MouseEvent } from "react";
 import type { LucideIcon } from "lucide-react";
 import {
   ArrowLeft, ArrowRight, BookOpenText, CircleCheck, Circle, FileOutput, FileText, Highlighter, ListChecks,
-  MessageSquareQuote, PenLine, ScanSearch, ShieldCheck, X,
+  MessageSquareQuote, PenLine, ScanSearch, ShieldCheck, X, Sparkles, Compass,
 } from "lucide-react";
 import type { DocumentsApi } from "../data/documents.ts";
 import type { CitationsApi } from "../data/citations.ts";
@@ -68,29 +70,28 @@ export function Welcome({ onStart, hasProjects }: { onStart: () => void; hasProj
   const t = useT();
   const g = useGuide();
   if (g.welcomeDismissed) return null;
-  const steps: [LucideIcon, string, string][] = [
-    [FileText, t("guide.bringInYourSources"), t("guide.pdfsWordFilesWebPages")],
-    [Highlighter, t("guide.saveTheEvidenceYouNeed"), t("guide.selectAPassageToKeep")],
-    [MessageSquareQuote, t("guide.sayWhatYouClaim"), t("guide.eachClaimNamesItsKind")],
-    [PenLine, t("guide.writeAndCiteFromYour"), t("guide.everyCitationPointsToThe")],
-    [ShieldCheck, t("guide.checkThenExport"), t("guide.citationsOriginalityAndARecord")],
+  // A compact card (ADR-0062): three lines, the tour, the guide; the guide says the rest.
+  const steps: [LucideIcon, string][] = [
+    [FileText, t("ribbon.welcome.step1")],
+    [Highlighter, t("ribbon.welcome.step2")],
+    [ShieldCheck, t("ribbon.welcome.step3")],
   ];
   return (
-    <section className="fo-welcome" aria-labelledby="fo-welcome-title">
-      <h2 id="fo-welcome-title">{t("guide.welcomeToFolio")}</h2>
-      <p className="fo-welcome-lead">{t("guide.researchReasonRecordAPlace")}</p>
-      <ol className="fo-welcome-steps">
-        {steps.map(([Icon, t, d]) => (
-          <li key={t}><Icon size={16} aria-hidden="true" focusable="false" /><span><strong>{t}.</strong> {d}</span></li>
-        ))}
-      </ol>
-      <p className="fo-muted">{t("guide.theAssistantIsOptionalIt")}</p>
-      <div className="fo-welcome-actions">
-        <button type="button" className="fo-primary" onClick={onStart}>{hasProjects ? t("guide.openOrStartAProject") : t("guide.startYourFirstProject")}</button>
-        <button type="button" className="fo-secondary" onClick={() => setGuide({ touring: true })}>{t("guide.takeThe1MinuteTour")}</button>
-        <button type="button" className="fo-link" onClick={() => setGuide({ welcomeDismissed: true })}>{t("guide.donTShowThisAgain")}</button>
+    <section className="fo-welcome fo-welcome-compact" aria-labelledby="fo-welcome-title">
+      <div className="fo-welcome-head">
+        <h2 id="fo-welcome-title">{t("guide.welcomeToFolio")}</h2>
+        <button type="button" className="fo-iconbtn" aria-label={t("guide.donTShowThisAgain")} data-tip={t("guide.donTShowThisAgain")} onClick={() => setGuide({ welcomeDismissed: true })}>
+          <X size={15} aria-hidden="true" focusable="false" />
+        </button>
       </div>
-      <p className="fo-muted">{t("guide.tipPress")}{" "}<kbd className="fo-kbd">{keyLabel("Mod+K")}</kbd>{" "}{t("guide.forEveryAction")}{" "}<kbd className="fo-kbd">{keyLabel("Mod+/")}</kbd>{" "}{t("guide.forTheKeyboardShortcuts")}</p>
+      <ul className="fo-welcome-steps">
+        {steps.map(([Icon, line]) => <li key={line}><Icon size={16} aria-hidden="true" focusable="false" /><span>{line}</span></li>)}
+      </ul>
+      <p className="fo-sr-only">{t("ribbon.welcome.private")}</p>
+      <div className="fo-welcome-actions">
+        <button type="button" className="fo-primary" onClick={onStart}><Sparkles size={14} aria-hidden="true" />{hasProjects ? t("ribbon.welcome.startHere") : t("guide.startYourFirstProject")}</button>
+        <button type="button" className="fo-secondary" onClick={() => setGuide({ touring: true })}><Compass size={14} aria-hidden="true" />{t("guide.takeThe1MinuteTour")}</button>
+      </div>
     </section>
   );
 }
@@ -99,7 +100,8 @@ export function Welcome({ onStart, hasProjects }: { onStart: () => void; hasProj
 
 interface TourStep { target: string; title: string; text: string }
 const TOUR: TourStep[] = [
-  { target: ".fo-left", get title() { return t("guide.projectsAndSources"); }, get text() { return t("guide.eachProjectKeepsItsOwn"); } },
+  { target: ".fo-ribbon", get title() { return t("ribbon.tour.title"); }, get text() { return t("ribbon.tour.text"); } },
+  { target: ".fo-start, .fo-left", get title() { return t("guide.projectsAndSources"); }, get text() { return t("guide.eachProjectKeepsItsOwn"); } },
   { target: ".fo-center", get title() { return t("guide.thePage"); }, get text() { return t("guide.yourPaperOrTheSource"); } },
   { target: ".fo-right", get title() { return t("guide.evidenceClaimsAndTheAssistant"); }, get text() { return t("guide.whatYouSavedTheClaims"); } },
   { target: "[data-tour='next-steps']", get title() { return t("guide.nextSteps"); }, get text() { return t("guide.whatIsDoneAndWhat"); } },
@@ -246,7 +248,7 @@ export function NextSteps(p: NextStepsProps) {
         <ListChecks size={14} aria-hidden="true" focusable="false" />
         <h2 className="fo-next-title" id="fo-next-title">{t("guide.nextSteps")}</h2>
         <span className="fo-muted">{t("guide.doneOf", { done, total: rows.length })}</span>
-        <Why concept="nextSteps" label={t("guide.how")} />
+        <InfoTip title={t("guide.nextSteps")} text={RS.info.nextSteps} anchor="next-steps" />
       </div>
       {next ? (
         <div className="fo-next-now" data-next="">
@@ -283,7 +285,7 @@ export function NextSteps(p: NextStepsProps) {
 /* --------------------------------------------------- Skip links and regions */
 
 /** The parts of the window F6 moves between, in order. */
-export const REGIONS = [".fo-top", ".fo-left", ".fo-center", ".fo-right", ".fo-status"];
+export const REGIONS = [".fo-top", ".fo-ribbon", ".fo-left", ".fo-center", ".fo-right", ".fo-status"];
 
 /** Move focus to the next (or previous) part of the window: its first focusable control. */
 export function cycleRegion(back: boolean): void {

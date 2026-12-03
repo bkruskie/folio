@@ -1,6 +1,7 @@
 // Marcus keeps a reading note per source: 200 of them, imported at once. Opening the project,
 // listing the sources, searching and the citation check must stay quick.
 import { command } from "./lib.mjs";
+import { sourcesPanel } from "../ui.mjs";
 export const persona = "Student with 200 sources in one project";
 
 export default async function run(s) {
@@ -22,7 +23,8 @@ export default async function run(s) {
   await b.execute(command("session.close_project", null, {}));
   const page = await s.page(b);
   const t0 = performance.now();
-  await page.getByRole("button", { name: "Two hundred sources" }).click();
+  await page.getByRole("button", { name: "Two hundred sources" }).first().click();
+  await sourcesPanel(page);
   await page.waitForFunction(() => document.querySelectorAll(".fo-nav").length >= 200, null, { timeout: 60000 });
   s.measure("open the project in the window until 200 sources are listed", performance.now() - t0);
   s.budget("open the project in the window until 200 sources are listed", 10000);

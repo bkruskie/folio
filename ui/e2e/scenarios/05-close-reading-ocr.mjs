@@ -2,6 +2,7 @@
 // printed pages. She imports a page, expects Folio to read its words (OCR), and saves several
 // short quotations with their exact place, then cites them in her essay.
 import { seg, newId } from "./lib.mjs";
+import { evidencePanel } from "../ui.mjs";
 export const persona = "Humanities student, close reading of a photographed book page (OCR) with many quotations";
 
 export default async function run(s) {
@@ -47,6 +48,7 @@ export default async function run(s) {
   const step3 = check.units.find((u) => u.evidence_id === ev[1].id)?.steps.find((x) => x.step === 3);
   s.expect(step3?.status === "attention" && /OCR text/.test(step3.detail), `the citation check says it was found in the OCR text, not yet checked (“${step3?.detail}”)`);
   const page = await s.page(b);
+  await evidencePanel(page);
   const compare = page.getByRole("button", { name: "Compare with the picture" }).first();
   if (s.expect(await compare.waitFor({ timeout: 15000 }).then(() => true, () => false), "the evidence offers to compare the words with the picture")) {
     await compare.click();

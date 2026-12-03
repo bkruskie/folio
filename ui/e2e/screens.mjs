@@ -4,6 +4,7 @@
 import { chromium } from "playwright";
 import { mkdirSync, readFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
+import { ribbon, ribbonMenu, toPaper, toSource, sourcesPanel, evidencePanel, fileInfo, closeFile, theme as setTheme } from "./ui.mjs";
 
 const [url, out] = process.argv.slice(2);
 mkdirSync(out, { recursive: true });
@@ -15,10 +16,15 @@ const shot = async (name) => { await page.waitForTimeout(250); await page.screen
 const invoke = (cmd, args) => page.evaluate(([c, a]) => window.__TAURI_INTERNALS__.invoke(c, a), [cmd, args]);
 /** Drag the mouse across exactly these words, the way a person selects them. */
 async function dragOver(words) {
+  // The page is wide (ADR-0062): pictures above the passage load first; then it is scrolled into view.
+  await page.waitForFunction(() => [...document.querySelectorAll(".fo-center img")].every((i) => i.complete && i.naturalWidth > 0)).catch(() => {});
+  await page.evaluate((w) => [...document.querySelectorAll("[data-start]")].find((p) => p.textContent.includes(w))?.scrollIntoView({ block: "center", behavior: "instant" }), words);
+  await page.waitForTimeout(300);
   const r = await page.evaluate((w) => {
     for (const p of document.querySelectorAll("[data-start]")) {
       const t = p.firstChild; const i = t?.textContent.indexOf(w) ?? -1;
       if (i < 0) continue;
+      p.scrollIntoView({ block: "center" }); // the paper-first page is wide: the passage may be below the fold
       const range = document.createRange(); range.setStart(t, i); range.setEnd(t, i + w.length);
       const rects = [...range.getClientRects()]; const a = rects[0], b = rects[rects.length - 1];
       return { x1: a.left + 1, y1: a.top + a.height / 2, x2: b.right - 1, y2: b.top + b.height / 2 };
@@ -31,13 +37,13 @@ async function dragOver(words) {
 }
 
 await page.goto(url);
-await page.getByText("Projects", { exact: true }).waitFor();
+await page.getByLabel("New project").waitFor();
 await shot("01-start");
 
 await page.getByLabel("New project").fill("Ethics of Autonomous Cyber Defense");
 await shot("02-new-project");
 await page.getByRole("button", { name: "Create" }).click();
-await page.getByText("No files yet").waitFor();
+await sourcesPanel(page);
 await shot("03-empty-project");
 
 // Same trusted import path as the native file picker (paths never come from the window).

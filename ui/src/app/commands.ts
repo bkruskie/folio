@@ -18,6 +18,10 @@ export interface Command {
   icon?: LucideIcon;
   /** Why it cannot be run now, in words; absent when it can. */
   unavailable?: string | undefined;
+  /** A toggle's state (the ribbon shows it pressed). */
+  pressed?: boolean | undefined;
+  /** It changes the paper or the project: hidden from the ribbon in review mode (ADR-0065). */
+  edits?: boolean | undefined;
   run: () => void;
 }
 

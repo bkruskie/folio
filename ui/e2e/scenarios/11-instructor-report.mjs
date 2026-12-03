@@ -5,6 +5,7 @@
 // fingerprint then); in review he checks the project still continues from it, and that the Word
 // file she submitted is exactly one Folio exported (audit 2026-12, O3/O4).
 import { command, doc, para, heading } from "./lib.mjs";
+import { ribbon, toPaper, toSource, sourcesPanel, evidencePanel, fileInfo, closeFile } from "../ui.mjs";
 import { readFileSync, copyFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 export const persona = "Student sharing a project with an instructor; the instructor checks the record";
@@ -82,7 +83,7 @@ export default async function run(s) {
   await page.waitForFunction(() => /intact|altered/.test(document.querySelector("[data-review]")?.textContent ?? ""), null, { timeout: 10000 }).catch(() => {});
   const said = await banner.innerText().catch(() => "");
   s.expect(/read-only/.test(said) && /intact/.test(said), `with the record's check (“${said.replace(/\s+/g, " ").slice(0, 120)}”)`);
-  await page.getByRole("tablist", { name: "Workspace" }).getByRole("tab", { name: "Paper" }).click();
+  await toPaper(page);
   const editable = await page.locator(".fo-prose").getAttribute("contenteditable", { timeout: 10000 }).catch(() => null);
   s.expect(editable === "false", "the paper cannot be typed into");
   // In the window: the earlier fingerprint, the submitted-file check, the recorded checkpoints.
