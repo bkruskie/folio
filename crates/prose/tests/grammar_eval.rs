@@ -312,7 +312,7 @@ fn evaluate(name: &str, err: &[ErrCase], cl: &[String]) -> Vec<(Who, SetResult)>
 }
 
 /// Golden numbers for Folio's own engine (recall %, per category, measured 2026-12-02, ADR-0050
-/// §12)
+/// §12; comma splices, run-ons and fragments 2026-12-03 with the clause parser, §14)
 /// and the clean-text ceilings (flags per 1,000 words). A change must not drop a category's
 /// recall by more than `TOL_RECALL` points, nor raise the false-flag rates above the ceilings.
 const GOLDEN_TUNE: &[(&str, u32)] = &[
@@ -321,15 +321,15 @@ const GOLDEN_TUNE: &[(&str, u32)] = &[
     ("agreement", 59),
     ("article_mass", 99),
     ("article_missing", 26),
-    ("comma_splice", 19),
+    ("comma_splice", 41),
     ("confusable", 69),
     ("countable", 98),
-    ("fragment", 88),
+    ("fragment", 94),
     ("its_its", 86),
     ("preposition", 59),
     ("realword_other", 64),
     ("repeated_word", 98),
-    ("run_on", 15),
+    ("run_on", 32),
     ("spelling_keyboard", 100),
     ("spelling_phonetic", 98),
     ("then_than", 84),
@@ -343,15 +343,15 @@ const GOLDEN_TEST: &[(&str, u32)] = &[
     ("agreement", 66),
     ("article_mass", 89),
     ("article_missing", 24),
-    ("comma_splice", 26),
+    ("comma_splice", 45),
     ("confusable", 72),
     ("countable", 98),
-    ("fragment", 91),
+    ("fragment", 94),
     ("its_its", 76),
     ("preposition", 55),
     ("realword_other", 62),
     ("repeated_word", 98),
-    ("run_on", 16),
+    ("run_on", 24),
     ("spelling_keyboard", 98),
     ("spelling_phonetic", 96),
     ("then_than", 81),

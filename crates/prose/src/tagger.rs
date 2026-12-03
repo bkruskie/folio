@@ -317,11 +317,37 @@ pub fn tag(t: &Text) -> Vec<Tagged> {
         let tg = match k.kind {
             Tk::Word => {
                 let lw = t.tok_lower(i);
+                // "in May it…": a month, not a modal, inside a sentence.
+                if lw == "may" && t.tok_str(i) == "May" && !t.sentences.iter().any(|s| s.t0 == i) {
+                    out.push(Tagged {
+                        tag: Tag::Proper,
+                        bits: 0,
+                    });
+                    continue;
+                }
                 if let Some(c) = closed(&lw) {
                     // "that" before a noun is a determiner; otherwise a conjunction.
                     Tagged { tag: c, bits: 0 }
                 } else {
-                    let bits = lex.bits_lower(&lw);
+                    let mut bits = lex.bits_lower(&lw);
+                    // "matters", "programs": a plural whose stem is also a verb is also that
+                    // verb's -s form (the word list marks some only as plurals).
+                    if bits & L::PLURAL != 0 && bits & L::VERB_S == 0 && lw.ends_with('s') {
+                        let stem = if let Some(x) = lw.strip_suffix("ies") {
+                            format!("{x}y")
+                        } else if lw.ends_with("ches")
+                            || lw.ends_with("shes")
+                            || lw.ends_with("sses")
+                            || lw.ends_with("xes")
+                        {
+                            lw[..lw.len() - 2].to_string()
+                        } else {
+                            lw[..lw.len() - 1].to_string()
+                        };
+                        if lex.bits_lower(&stem) & L::VERB != 0 {
+                            bits |= L::VERB_S;
+                        }
+                    }
                     Tagged {
                         tag: Tag::Other,
                         bits,
@@ -348,6 +374,16 @@ pub fn tag(t: &Text) -> Vec<Tagged> {
         .filter(|&i| !matches!(t.toks[i].kind, Tk::Space | Tk::Break))
         .collect();
     let starts: Vec<usize> = t.sentences.iter().map(|s| s.t0).collect();
+    // "One matter…", "one school": "one" before a noun is a number, not a pronoun.
+    for (si, &i) in solid.iter().enumerate() {
+        if t.toks[i].kind == Tk::Word && t.tok_lower(i) == "one" {
+            if let Some(&j) = solid.get(si + 1) {
+                if t.toks[j].kind == Tk::Word && out[j].tag == Tag::Other && out[j].bits & L::NOMINAL != 0 {
+                    out[i].tag = Tag::Num;
+                }
+            }
+        }
+    }
     for (si, &i) in solid.iter().enumerate() {
         if t.toks[i].kind != Tk::Word || out[i].tag != Tag::Other {
             continue;
@@ -356,13 +392,38 @@ pub fn tag(t: &Text) -> Vec<Tagged> {
             || si == 0
             || matches!(out[solid[si - 1]].tag, Tag::Punct('"' | '\u{201C}' | '(' | '['))
                 && (si < 2 || starts.contains(&solid[si - 1]));
-        let mut prev = if si > 0 {
-            out[solid[si - 1]].tag
+        // A bracketed aside is looked through: "The consumer price index (CPI) measures…".
+        let mut back = si;
+        if si > 0 && out[solid[si - 1]].tag == Tag::Punct(')') {
+            let mut depth = 0usize;
+            let mut j = si;
+            while j > 0 {
+                j -= 1;
+                match out[solid[j]].tag {
+                    Tag::Punct(')') => depth += 1,
+                    Tag::Punct('(') => {
+                        depth -= 1;
+                        if depth == 0 {
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
+                if starts.contains(&solid[j]) {
+                    break;
+                }
+            }
+            if depth == 0 && j > 0 && j + 12 >= si {
+                back = j;
+            }
+        }
+        let mut prev = if back > 0 {
+            out[solid[back - 1]].tag
         } else {
             Tag::Punct('.')
         };
-        let mut prev2 = if si > 1 {
-            out[solid[si - 2]].tag
+        let mut prev2 = if back > 1 {
+            out[solid[back - 2]].tag
         } else {
             Tag::Punct('.')
         };
@@ -384,6 +445,40 @@ pub fn tag(t: &Text) -> Vec<Tagged> {
             continue;
         }
         let ctx = Ctx {
+            prev_sg_det: back > 0
+                && matches!(
+                    t.tok_lower(solid[back - 1]).as_str(),
+                    "this" | "that" | "each" | "every" | "another" | "a" | "an" | "one"
+                ),
+            prev_mass: back > 0
+                && matches!(
+                    t.tok_lower(solid[back - 1]).as_str(),
+                    "data"
+                        | "staff"
+                        | "police"
+                        | "people"
+                        | "media"
+                        | "public"
+                        | "team"
+                        | "government"
+                        | "committee"
+                        | "family"
+                        | "majority"
+                        | "couple"
+                        | "cattle"
+                        | "clergy"
+                        | "personnel"
+                        | "faculty"
+                        | "jury"
+                        | "crew"
+                        | "audience"
+                        | "group"
+                        | "class"
+                        | "board"
+                        | "council"
+                        | "army"
+                        | "navy"
+                ),
             next_of: solid.get(si + 1).is_some_and(|&j| t.tok_lower(j) == "of"),
             prev,
             prev2,
@@ -431,6 +526,10 @@ pub fn tag(t: &Text) -> Vec<Tagged> {
 }
 
 struct Ctx {
+    /// The previous word is a singular determiner ("this helps": a verb, not a plural noun).
+    prev_sg_det: bool,
+    /// The previous word is a noun that can take a plural verb ("the data show").
+    prev_mass: bool,
     /// The next word is "of".
     next_of: bool,
     prev: Tag,
@@ -494,6 +593,7 @@ fn choose(word: &str, lw: &str, bits: u16, c: &Ctx) -> Tag {
         && matches!(prev, Tag::Det | Tag::Poss | Tag::Adv | Tag::Adj)
         && next.is_some_and(|(t, b)| t == Tag::Other && b & L::NOMINAL != 0)
         && !(has(L::NOMINAL) && next_is_verb)
+        && !(prev == Tag::Adv && matches!(prev2, Tag::Subj) && has(L::PAST | L::VERB_S))
     {
         return Tag::Adj;
     }
@@ -512,17 +612,52 @@ fn choose(word: &str, lw: &str, bits: u16, c: &Ctx) -> Tag {
         {
             return Tag::Noun;
         }
+        // "the high spending he…", "their funding they…": a noun before a new subject.
+        if matches!(prev, Tag::Det | Tag::Poss | Tag::Adj)
+            && has(L::NOMINAL)
+            && next.is_some_and(|(t, _)| {
+                matches!(
+                    t,
+                    Tag::Subj | Tag::Conj | Tag::Sub | Tag::Wh | Tag::Have | Tag::Do | Tag::VerbS
+                )
+            })
+        {
+            return Tag::Noun;
+        }
         return Tag::Ing;
     }
     // "have found", "has set": after "have" a word that can be a participle is one.
     if has(L::PART) && (prev == Tag::Have || (prev == Tag::Adv && prev2 == Tag::Have)) {
         return Tag::Part;
     }
+    // "are classified as…": after "be", a participle that is also a noun is a passive.
+    if has(L::PART)
+        && has(L::NOMINAL)
+        && !has(L::ADJ)
+        && (prev == Tag::Be || (prev == Tag::Adv && prev2 == Tag::Be))
+    {
+        return Tag::Part;
+    }
+    // "Professional careers…": an adjective opening the sentence before a noun.
+    if sentence_start
+        && has(L::ADJ)
+        && !has(L::VERBAL)
+        && next.is_some_and(|(t, b)| t == Tag::Other && b & L::NOMINAL != 0)
+    {
+        return Tag::Adj;
+    }
+    // "they also faced religious prejudice": a subject, an adverb, then a verb.
+    let subject_adv = prev == Tag::Adv
+        && matches!(
+            prev2,
+            Tag::Subj | Tag::Noun | Tag::Plural | Tag::Proper | Tag::Pron
+        );
     if has(L::PAST | L::PART) && !has(L::NOMINAL) {
         if after_aux(prev, prev2) {
             return Tag::Part;
         }
         if matches!(prev, Tag::Det | Tag::Poss | Tag::Adv)
+            && !(subject_adv && has(L::PAST))
             && next.is_some_and(|(t, b)| t == Tag::Other && b & L::NOMINAL != 0)
         {
             return Tag::Adj;
@@ -564,6 +699,14 @@ fn choose(word: &str, lw: &str, bits: u16, c: &Ctx) -> Tag {
         if verbal_ctx {
             return verb_tag;
         }
+        // "this helps the reader": a singular determiner before an -s form that is also a
+        // plural noun, followed by an object.
+        if c.prev_sg_det
+            && verb_tag == Tag::VerbS
+            && next.is_some_and(|(t, _)| matches!(t, Tag::Det | Tag::Poss | Tag::Pron | Tag::Num))
+        {
+            return verb_tag;
+        }
         if nominal_ctx {
             // "the results show": a noun after a determiner, unless a noun precedes it already.
             if matches!(prev, Tag::Adj) && next_nominal && has(L::ADJ) {
@@ -577,6 +720,30 @@ fn choose(word: &str, lw: &str, bits: u16, c: &Ctx) -> Tag {
             if next_verbish || (c.next_of && matches!(prev2, Tag::Det | Tag::Poss | Tag::Adj)) {
                 return noun_tag;
             }
+            // "the consumer price index": a base form cannot be the verb of a singular noun
+            // after a determiner, so it continues the compound.
+            if verb_tag == Tag::Verb
+                && prev == Tag::Noun
+                && !c.prev_mass
+                && matches!(prev2, Tag::Det | Tag::Poss | Tag::Adj | Tag::Noun)
+                && !next.is_some_and(|(t, _)| {
+                    matches!(
+                        t,
+                        Tag::Det | Tag::Poss | Tag::Pron | Tag::To | Tag::Adv | Tag::Neg
+                    )
+                })
+                && !matches!(lw, "need" | "dare")
+            {
+                return noun_tag;
+            }
+            return verb_tag;
+        }
+        // "Using the function, reject the null hypothesis": after a comma, before a
+        // determiner, a base form is an instruction.
+        if prev == Tag::Punct(',')
+            && has(L::VERB)
+            && next.is_some_and(|(t, _)| matches!(t, Tag::Det | Tag::Poss))
+        {
             return verb_tag;
         }
         if sentence_start || matches!(prev, Tag::Punct(_) | Tag::Conj | Tag::Sub) {
