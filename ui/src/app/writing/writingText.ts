@@ -135,3 +135,17 @@ export function applySuggestion(state: EditorState, st: Pick<CheckedState, "text
   const tr = text ? state.tr.insertText(text, r.from, r.to) : state.tr.delete(r.from, r.to);
   return tr.setMeta(ORIGIN_META, origin);
 }
+
+/** The element to bring into view for an issue: its own underline when one is drawn, else the
+ *  passage (block) that holds it. Never the editor itself: the editor's position mapping gives
+ *  the paragraph's parent for an offset at the very start of a passage, and scrolling that sent
+ *  the paper to the wrong place (ADR-0054). */
+export function issueElement(view: { dom: Element; nodeDOM: (pos: number) => Node | null }, doc: PMNode, i: WritingIssue): HTMLElement | null {
+  for (const el of Array.from(view.dom.querySelectorAll<HTMLElement>("[data-wc]"))) {
+    if (el.getAttribute("data-wc") === i.key) return el;
+  }
+  const at = segmentStarts(doc).get(i.segment_id);
+  if (!at) return null;
+  const block = view.nodeDOM(at.from - 1);
+  return block instanceof HTMLElement ? block : null;
+}
