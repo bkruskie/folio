@@ -33,6 +33,7 @@ pub mod html;
 pub mod office;
 pub mod pack;
 pub mod rtf;
+pub mod worddoc;
 pub mod xml;
 pub mod zim;
 pub mod zip;
@@ -284,6 +285,19 @@ pub fn extract_full(
                 }
             }
         },
+        "application/msword" => {
+            let d = worddoc::parse(bytes)?;
+            let text = normalise(&d.text);
+            if text.trim().is_empty() {
+                return Err(Refusal::from("This file has no text Folio can read.".to_string()));
+            }
+            let segments = segment(&text, false)?;
+            Extraction {
+                text,
+                segments,
+                ..Default::default()
+            }
+        }
         "application/rtf" => {
             let r = rtf::parse(bytes)?;
             let text = normalise(&r.text);

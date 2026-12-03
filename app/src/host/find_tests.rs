@@ -220,3 +220,85 @@ fn everything_written_through_commands_is_found_and_the_library_searches_only_in
         ))
         .is_err());
 }
+
+fn settle(h: &CoreHost) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    loop {
+        let tasks = h.query("tasks.list", &Value::Null).expect("tasks");
+        let busy = tasks.as_array().is_some_and(|t| {
+            t.iter()
+                .any(|t| t["state"] == "queued" || t["state"] == "running")
+        });
+        if !busy || std::time::Instant::now() > deadline {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    h.drain();
+}
+
+/// Word 97-2003 and Rich Text files are imported, read (by the extractor's own code, as in the
+/// child) and found by the project search; before ADR-0062 the store refused their types.
+#[test]
+fn word_97_2003_and_rich_text_files_are_imported_and_searchable() {
+    let d = tempfile::tempdir().expect("tempdir");
+    let h = CoreHost::open(&DataDirs::under(d.path())).expect("open");
+    h.start_background(
+        std::sync::Arc::new(|| {}),
+        std::sync::Arc::new(|path: &std::path::Path, media: &str| {
+            let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+            let x = extractor::extract_full(media, &bytes, None).map_err(|r| r.reason)?;
+            Ok(domain::assets::Extracted {
+                text: x.text,
+                segments: x.segments.into_iter().map(|s| (s.text, s.locator)).collect(),
+                ..Default::default()
+            })
+        }),
+    )
+    .expect("background");
+    let (p, _) = h
+        .execute(command(
+            "project.create",
+            json!({ "name": "Old files" }),
+            None,
+            None,
+            20,
+        ))
+        .expect("create");
+    let pid = p["id"].as_str().expect("id").to_string();
+    h.execute(command("project.open", json!({}), Some((&pid, None)), None, 21))
+        .expect("open");
+    let doc = d.path().join("minutes.doc");
+    std::fs::write(
+        &doc,
+        extractor::worddoc::sample(
+            &[(
+                "Minutes of the harbour committee\rThe breakwater needs repair.\r",
+                false,
+            )],
+            Some("Harbour minutes"),
+            Some("J. Smith"),
+        ),
+    )
+    .expect("write");
+    let rtf = d.path().join("letter.rtf");
+    std::fs::write(
+        &rtf,
+        "{\\rtf1\\ansi Dear committee, the breakwater is failing.\\par}",
+    )
+    .expect("write");
+    h.import_paths(vec![doc, rtf]).expect("import");
+    settle(&h);
+    let assets = h.query("assets.list", &Value::Null).expect("assets");
+    let list = assets.as_array().expect("list");
+    assert_eq!(list.len(), 2, "{assets}");
+    for a in list {
+        assert_eq!(a["extraction"], json!("extracted"), "{a}");
+    }
+    let r = h
+        .query("search.everything", &json!({ "query": { "text": "breakwater" } }))
+        .expect("search");
+    assert_eq!(r["groups"][0]["kind"], json!("source_text"));
+    assert_eq!(r["groups"][0]["total"], json!(2), "{r}");
+    h.stop_background();
+}
