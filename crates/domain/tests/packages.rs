@@ -338,7 +338,14 @@ fn damaged_or_altered_packages_are_refused_with_a_reason_and_leave_nothing() {
     let good = fx.root().join("good.folio");
     archive::export(fx.root(), fx.project, "Cyber Defense", &good, None).expect("export");
     let sealed = fx.root().join("sealed.folio");
-    archive::export(fx.root(), fx.project, "Cyber Defense", &sealed, Some("pw")).expect("export");
+    // The core, not only the window, refuses a short password for a new sealed file.
+    let short = archive::export(fx.root(), fx.project, "Cyber Defense", &sealed, Some("pw"));
+    assert!(
+        matches!(short, Err(ref e) if e.to_string().contains("at least 8")),
+        "{short:?}"
+    );
+    assert!(!sealed.exists());
+    archive::export(fx.root(), fx.project, "Cyber Defense", &sealed, Some("pw-sealed")).expect("export");
     let before = std::fs::read_dir(project::projects_dir(fx.root()))
         .expect("dir")
         .count();
@@ -358,7 +365,7 @@ fn damaged_or_altered_packages_are_refused_with_a_reason_and_leave_nothing() {
         (altered(&fx, &good, "flip.folio", flip), None, "altered"),
         (
             altered(&fx, &sealed, "flip-sealed.folio", flip),
-            Some("pw"),
+            Some("pw-sealed"),
             "altered",
         ),
         (

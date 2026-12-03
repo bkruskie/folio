@@ -45,6 +45,9 @@ const KDF_PASSES: u32 = 3;
 const KDF_LANES: u32 = 1;
 /// The longest password accepted (bytes).
 pub const MAX_PASSWORD: usize = 1024;
+/// Shortest password a new sealed package accepts (the window says so too; the core enforces
+/// it, audit 2026-12). Opening keeps accepting any length, so older packages still open.
+pub const MIN_PASSWORD: usize = 8;
 
 /// Why a package could not be written or read. `summary` is safe to show and never contains a
 /// path or a password.
@@ -183,6 +186,11 @@ pub fn export(
     dest: &Path,
     password: Option<&str>,
 ) -> Result<PackageInfo, ArchiveError> {
+    if password.is_some_and(|p| p.chars().count() < MIN_PASSWORD) {
+        return Err(refused(
+            "A password for a sealed Folio file needs at least 8 characters. Nothing was exported.",
+        ));
+    }
     let project = crate::project::project_dir(root, id);
     let db = project.join(crate::project::DB_FILE);
     if !db.is_file() {
