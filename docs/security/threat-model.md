@@ -89,13 +89,21 @@ the data folder, the window's memory and every key Folio could keep there.
   ptrace), rlimits, own process group killed on stop, cleared environment, HOME in the run's
   folder; macOS `sandbox-exec (deny network*)`; only saved code runs. **New:** Landlock confines
   every write to the run's own folder (plus `/dev/null`, `/dev/shm`), recorded as
-  `limits.files_confined`.
+  `limits.files_confined`. **New (ADR-0060):** macOS's profile also denies every write outside
+  the run's folder (and a few devices); Windows runs inside Folio's AppContainer with no
+  capabilities (no internet, LAN or loopback), the run's folder the only place granted to it,
+  started suspended inside its Job Object; strict isolation works on Windows.
 * **Evidence:** `crates/runtime/tests/sandbox.rs` (network, filter, limits,
-  **`a_run_writes_only_inside_its_own_folder`**), `app/src/host/compute.rs` tests.
-* **Gaps:** Windows has no per-process isolation ("not isolated" is recorded). macOS denies the
-  network but not file writes. Reading is not restricted anywhere (an AI-suggested script can
-  read the student's files; with no network and confined writes it cannot send or plant them).
-  Unix-socket services (D-Bus) stay reachable (ADR-0049 §8).
+  **`a_run_writes_only_inside_its_own_folder`**), **`crates/runtime/tests/confine.rs`** (macOS and
+  Windows: network refused with a connecting baseline, writes outside refused),
+  `app/src/host/compute.rs` tests.
+* **Gaps:** on Windows an interpreter the container cannot run (unreadable files even after
+  Folio's read grant, or one that starts a second process) runs uncontained and is recorded
+  "not isolated" (refused under strict isolation). Reading is not restricted on Linux and macOS
+  (an AI-suggested script can read the student's files; with no network and confined writes it
+  cannot send or plant them); on Windows the container limits reading too. Unix-socket services
+  (D-Bus) and, on Windows, services open to every AppContainer stay reachable (ADR-0049 §8,
+  ADR-0060).
 
 ### 4.4 A tamper-evident record an instructor can check
 
@@ -106,7 +114,11 @@ the data folder, the window's memory and every key Folio could keep there.
   paper's text (saves now record its SHA-256), code runs, captures, evidence, and the database
   structure; reports call the record "intact" only when both agree. **New:** anchors —
   `audit::find_anchor` / `record.anchor` say whether today's record still contains an earlier
-  fingerprint; the review banner compares one.
+  fingerprint; the review banner compares one. **New (ADR-0060):** checkpoints —
+  `record.checkpoint` records the fingerprint the student hands in ("Checkpoint for my
+  instructor"), review lists them, the instructor report prints the data check, the checkpoints
+  and the earlier fingerprint checked; "Check a submitted file" matches a file's SHA-256 with
+  `document.exported`.
 * **Evidence:** `crates/domain/tests/research.rs` tamper test; **`crates/domain/tests/integrity.rs`**
   (8 tests: removed AI session, changed tokens/model, relabelled/reworded/removed passage, swapped
   paper text, dropped/added trigger, evidence without its event, anchors); `record.check` asserted
@@ -178,9 +190,14 @@ the data folder, the window's memory and every key Folio could keep there.
   cleared environment, files verified against the build manifest before every launch.
 * **Evidence:** `app/src/capture_server.rs` tests, `ui/e2e/capture/extension.mjs` hostile page,
   `crates/inference/tests/server.rs`; **new** `prompts_and_answers_never_reach_the_server_log`.
-* **Gaps:** the Capture port is fixed (47615): a local program started first could listen there
-  and receive what the extension sends (local processes are out of scope; noted). llama-server
-  answers `/health` without the key.
+* **New (ADR-0060):** a Capture port another program holds is detected (no pairing code is
+  shown); the extension sends its token or a capture only after Folio proves itself
+  (`POST /hello`: HMAC-SHA256 under the token's hash over a fresh nonce); llama-server's log
+  has file paths replaced (`<model>`, `<home>` …).
+* **Gaps:** the Capture port stays fixed (47615; the extension may reach only that address).
+  Pairing relies on the code reaching Folio, which holds the port while it shows the code; a
+  six-digit code cannot authenticate the receiver. llama-server answers `/health` without the
+  key.
 
 ### 4.10 Never invented data
 
