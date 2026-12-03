@@ -489,6 +489,9 @@ pub struct RecordRun {
     pub outputs: Vec<OutputIn>,
     #[serde(default)]
     pub lake_project: Option<String>,
+    /// The person who asked for the run (Folio records it; ADR-0058).
+    #[serde(default)]
+    pub requested_by: Option<Id<kinds::Person>>,
 }
 
 fn invalid(ctx: &HandlerCtx<'_>, why: &str) -> ErrorEnvelope {
@@ -728,6 +731,7 @@ fn record(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvel
             "outputs_changed": prev.as_ref().map(|x| x.1 != outputs_sha),
             "code_from_ai_suggestion": ai,
             "result": result,
+            "requested_by": p.requested_by,
         }),
     );
     let view = run(ctx.tx(), &id.to_string())

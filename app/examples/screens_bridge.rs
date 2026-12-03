@@ -408,6 +408,86 @@ fn invoke(cmd: &str, args: &Value, root: &Path) -> Result<Value, Value> {
             Ok(Value::Null)
         }
         "import_package_cancel" => Ok(Value::Null),
+        // Group hand-offs (ADR-0058), as the app's commands: the file goes to `exports/` (pass)
+        // or is the newest `.folio` in `fixtures/` (receive).
+        "handoff_pass_dialog" => {
+            let id: csm::Id<csm::kinds::Project> = args["projectId"]
+                .as_str()
+                .and_then(|s| s.parse().ok())
+                .ok_or_else(|| json!("Which project?"))?;
+            let to = args["toPerson"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .and_then(|s| s.parse().ok());
+            let dir = root.join("exports");
+            std::fs::create_dir_all(&dir).map_err(|e| json!(e.to_string()))?;
+            let file = args["fileName"]
+                .as_str()
+                .map(safe_name)
+                .unwrap_or_else(|| "handoff".into());
+            let path = dir.join(format!("{file}.folio"));
+            let password = args["password"].as_str().filter(|p| !p.is_empty());
+            let said = match host.pass_handoff(
+                id,
+                &path,
+                to,
+                args["toName"].as_str().unwrap_or(""),
+                args["note"].as_str().unwrap_or(""),
+                password,
+            ) {
+                Ok((passed, evs)) => {
+                    emit_all(evs);
+                    json!({ "ok": true, "passed": passed })
+                }
+                Err(e) => json!({ "ok": false, "summary": e.summary }),
+            };
+            emit(folio_app::HANDOFF_PASSED, said);
+            Ok(Value::Null)
+        }
+        "handoff_receive_dialog" | "handoff_receive_unlock" => {
+            let newest = std::fs::read_dir(root.join("fixtures"))
+                .map_err(|e| json!(e.to_string()))?
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| p.extension().is_some_and(|x| x == "folio"))
+                .max_by_key(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok());
+            let Some(path) = newest else {
+                return Ok(Value::Null);
+            };
+            let said = match host.inspect_handoff(&path, args["password"].as_str()) {
+                Ok(inspection) => json!({ "ok": true, "inspection": inspection }),
+                Err(e) => {
+                    let pw = e
+                        .field_errors
+                        .iter()
+                        .find(|f| f.field == "password")
+                        .map(|f| f.message.clone());
+                    let mut v = json!({ "ok": false, "summary": e.summary, "password": pw });
+                    if pw.is_some() {
+                        v["token"] = json!("bridge");
+                    }
+                    v
+                }
+            };
+            emit(folio_app::HANDOFF_INSPECTED, said);
+            Ok(Value::Null)
+        }
+        "handoff_decide" => {
+            let separate = args["separate"].as_bool().unwrap_or(false);
+            let said = match host.accept_handoff(args["token"].as_str().unwrap_or(""), separate) {
+                Ok((result, evs)) => {
+                    emit_all(evs);
+                    json!({ "ok": true, "separate": separate, "result": result })
+                }
+                Err(e) => json!({ "ok": false, "summary": e.summary }),
+            };
+            emit(folio_app::HANDOFF_RECEIVED, said);
+            Ok(Value::Null)
+        }
+        "handoff_cancel" => {
+            host.cancel_handoff();
+            Ok(Value::Null)
+        }
         // Backups (ADR-0030), as the app's commands (which answer with `backup://done`).
         "back_up_now" | "restore_backup" => {
             let id: csm::Id<csm::kinds::Project> = args["projectId"]
@@ -415,7 +495,7 @@ fn invoke(cmd: &str, args: &Value, root: &Path) -> Result<Value, Value> {
                 .and_then(|s| s.parse().ok())
                 .ok_or_else(|| json!("Which project?"))?;
             let said = if cmd == "back_up_now" {
-                match host.back_up_now(&domain::Session::new(csm::Actor::User), id) {
+                match host.back_up_now(&host.user_session(), id) {
                     Ok((entry, evs)) => {
                         emit_all(evs);
                         json!({ "ok": true, "action": "backup", "backup": entry })

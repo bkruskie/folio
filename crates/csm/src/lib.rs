@@ -23,6 +23,7 @@ pub mod maps;
 pub mod model;
 pub mod originality;
 pub mod package;
+pub mod people;
 pub mod project;
 pub mod provenance;
 pub mod reference;
@@ -69,7 +70,7 @@ pub use knowledge::{
 };
 pub use maps::{
     MapEdge, MapFlag, MapGraph, MapLane, MapNode, MapNodeKind, MapRelation, MapTimeline, MapTimelineItem,
-    OriginCount, WritingOrigin,
+    OriginCount, TimelinePerson, WritingOrigin,
 };
 pub use model::{
     Admission, BenchmarkResult, HardwareProfile, LoadModel, MemoryEstimate, ModelAppearance, ModelFileState,
@@ -81,6 +82,11 @@ pub use originality::{
     MeaningReport, OriginalityFlag, OriginalityMatch, OriginalityReport, Similarity, SourceTally, WordMark,
 };
 pub use package::{BackupEntry, BackupSettings, NetworkStatus, PackageInfo, SetBackupSettings, SetNetwork};
+pub use people::{
+    AreaCount, Continuity, ContributionArea, Contributor, HandoffInspection, HandoffPassed, HandoffReceipt,
+    HandoffView, HoldingState, LocalPerson, MemberRole, MemberView, PassageChange, PassageStep,
+    PersonContribution, RenamePerson,
+};
 pub use project::{
     ActivityEntry, CreateProject, DeleteProject, DeletedProjectBackup, ProjectActivity, ProjectStatus,
     ProjectSummary, RenameProject, RestoreProject,

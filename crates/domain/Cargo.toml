@@ -25,6 +25,7 @@ argon2 = { version = "0.5", default-features = false, features = ["alloc"] }
 zeroize = "1"
 getrandom = "=0.3.4"
 base64 = "0.22"
+ed25519-dalek = { version = "2", default-features = false, features = ["std", "zeroize", "fast"] }
 
 [dev-dependencies]
 tempfile.workspace = true

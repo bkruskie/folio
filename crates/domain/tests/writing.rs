@@ -20,7 +20,7 @@ struct Fx {
 }
 
 fn user() -> Session {
-    Session::new(Actor::User)
+    Session::new(Actor::user())
 }
 
 fn seg() -> String {

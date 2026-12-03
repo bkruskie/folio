@@ -36,7 +36,7 @@ impl Fx {
 }
 
 fn user() -> Session {
-    Session::new(Actor::User)
+    Session::new(Actor::user())
 }
 
 fn set(theme: &str, motion: &str, expected: Option<u64>) -> CommandEnvelope {

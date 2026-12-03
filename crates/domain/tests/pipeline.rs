@@ -101,7 +101,7 @@ fn fixture() -> Fixture {
 }
 
 fn user() -> Session {
-    Session::new(Actor::User)
+    Session::new(Actor::user())
 }
 
 fn counts(core: &Core) -> (i64, i64, i64) {
@@ -403,7 +403,7 @@ fn events_carry_actor_correlation_and_causation() {
         .query_row("SELECT envelope FROM outbox", [], |r| r.get(0))
         .expect("row");
     let ev: csm::EventEnvelope = serde_json::from_str(&json).expect("event");
-    assert_eq!(ev.actor, Actor::User);
+    assert_eq!(ev.actor, Actor::user());
     assert_eq!(ev.correlation_id, c.correlation_id);
     assert_eq!(ev.causation_id, Some(c.command_id.to_string()));
     assert_eq!(ev.project_id, Some(f.project));

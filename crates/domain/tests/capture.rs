@@ -305,7 +305,7 @@ fn pdf_extractor() -> Extractor {
 }
 
 fn user() -> Session {
-    Session::new(Actor::User)
+    Session::new(Actor::user())
 }
 fn system() -> Session {
     Session::new(Actor::System)

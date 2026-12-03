@@ -23,7 +23,7 @@ struct Fx {
 }
 
 fn user() -> Session {
-    Session::new(Actor::User)
+    Session::new(Actor::user())
 }
 
 fn para(id: &str, text: &str) -> Value {

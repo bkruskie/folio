@@ -40,7 +40,7 @@ impl Fx {
 }
 
 fn user() -> Session {
-    Session::new(Actor::User)
+    Session::new(Actor::user())
 }
 
 /// What the host sends after reading a header: a 7B-like model at Q4 (the size is the real file's).

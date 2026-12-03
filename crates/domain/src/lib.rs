@@ -42,6 +42,7 @@ pub mod ocrwords;
 pub mod originality;
 pub mod outbox;
 pub mod paperfigures;
+pub mod people;
 mod pipeline;
 pub mod project;
 pub mod provenance;

@@ -312,6 +312,11 @@ pub struct SegmentVersion {
     pub related: Option<String>,
     /// Origins the window declared for this change; empty means "origin not reported".
     pub origins: Vec<ChangeOrigin>,
+    /// In a group project: the member whose Folio recorded this change (ADR-0058). Absent in a
+    /// project without members.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub by: Option<String>,
 }
 
 /// `segment.history`: a segment's whole life.

@@ -24,7 +24,7 @@ pub const BACKUP_CHECK: Duration = Duration::from_secs(10 * 60);
 /// The first check after start-up waits a little so opening Folio stays quick.
 pub const BACKUP_FIRST_CHECK: Duration = Duration::from_secs(90);
 
-fn package_error(e: ArchiveError) -> ErrorEnvelope {
+pub(super) fn package_error(e: ArchiveError) -> ErrorEnvelope {
     let code = match e {
         ArchiveError::NeedsPassword => ErrorCode::AuthDenied,
         ArchiveError::WrongPassword => ErrorCode::AuthDenied,
@@ -54,7 +54,7 @@ fn which_project(v: &Value) -> Result<Id<kinds::Project>, ErrorEnvelope> {
 }
 
 impl CoreHost {
-    fn project_name(&self, id: Id<kinds::Project>) -> Result<String, ErrorEnvelope> {
+    pub(super) fn project_name(&self, id: Id<kinds::Project>) -> Result<String, ErrorEnvelope> {
         let core = self.core.lock().map_err(|_| stopped())?;
         project::list(core.app_db().conn(), None)?
             .into_iter()
@@ -70,7 +70,7 @@ impl CoreHost {
     }
 
     /// Record that a package was written (its file name only) as `who`.
-    fn record_package(
+    pub(super) fn record_package(
         &self,
         who: &Session,
         info: &PackageInfo,

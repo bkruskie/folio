@@ -794,6 +794,7 @@ fn item(lane: MapLane, at: TimestampMs, label: String) -> MapTimelineItem {
         record_id: None,
         document_id: None,
         asset_id: None,
+        person: None,
     }
 }
 
@@ -806,26 +807,30 @@ pub fn timeline(conn: &Connection, now: TimestampMs, writing_limit: u32) -> rusq
     let mut notes = Vec::new();
     // Writing: every recorded segment change, with the origins the window declared.
     let mut st = conn.prepare(
-        "SELECT document_id, segment_id, at, change, text, previous_text, origins FROM segment_history
+        "SELECT document_id, segment_id, at, change, text, previous_text, origins, revision FROM segment_history
          ORDER BY at, document_id, revision, segment_id, change",
     )?;
-    let rows: Vec<HistoryRow> = st
+    let rows: Vec<(HistoryRow, i64)> = st
         .query_map([], |r| {
             Ok((
-                r.get(0)?,
-                r.get(1)?,
-                r.get(2)?,
-                r.get(3)?,
-                r.get(4)?,
-                r.get(5)?,
-                r.get(6)?,
+                (
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                    r.get(6)?,
+                ),
+                r.get(7)?,
             ))
         })?
         .collect::<Result<_, _>>()?;
     let total = rows.len();
     let keep_from = total.saturating_sub(writing_limit.max(1) as usize);
     let mut by_origin: BTreeMap<WritingOrigin, u32> = BTreeMap::new();
-    for (i, (doc, seg, at, change, text, previous, origins)) in rows.into_iter().enumerate() {
+    let mut writing_revision: Vec<i64> = Vec::new();
+    for (i, ((doc, seg, at, change, text, previous, origins), revision)) in rows.into_iter().enumerate() {
         let declared: Vec<ChangeOrigin> = serde_json::from_str(&origins).unwrap_or_default();
         let mut origins: Vec<WritingOrigin> = declared.iter().map(origin_of).collect();
         origins.sort();
@@ -857,6 +862,7 @@ pub fn timeline(conn: &Connection, now: TimestampMs, writing_limit: u32) -> rusq
         it.origins = origins;
         it.record_id = Some(seg);
         it.document_id = Some(doc);
+        writing_revision.push(revision);
         items.push(it);
     }
     if keep_from > 0 {
@@ -970,6 +976,8 @@ pub fn timeline(conn: &Connection, now: TimestampMs, writing_limit: u32) -> rusq
             if work.pauses.len() == 1 { "time" } else { "times" }
         ));
     }
+    // In a group project, who each item belongs to, from the record (ADR-0058).
+    let people = person_keys(conn, &mut items, &writing_revision)?;
     items.sort_by(|a, b| {
         (a.at, lane_order(a.lane), &a.record_id).cmp(&(b.at, lane_order(b.lane), &b.record_id))
     });
@@ -989,5 +997,48 @@ pub fn timeline(conn: &Connection, now: TimestampMs, writing_limit: u32) -> rusq
         active_ms: work.active_ms,
         truncated: keep_from > 0,
         notes,
+        people,
     })
+}
+
+/// Fill in `person` on timeline items (writing items first, in order, matched to their
+/// revisions) and list the people found. Nothing when the project has no members.
+fn person_keys(
+    conn: &Connection,
+    items: &mut [MapTimelineItem],
+    writing_revision: &[i64],
+) -> rusqlite::Result<Vec<csm::TimelinePerson>> {
+    let has_members: bool = conn
+        .query_row("SELECT EXISTS (SELECT 1 FROM members)", [], |r| r.get(0))
+        .unwrap_or(false);
+    if !has_members {
+        return Ok(Vec::new());
+    }
+    let who = crate::people::record_people(conn)?;
+    let mut writing = writing_revision.iter();
+    let mut seen: Vec<csm::Contributor> = Vec::new();
+    for it in items.iter_mut() {
+        let Some(rid) = it.record_id.clone() else {
+            continue;
+        };
+        let key = if it.lane == MapLane::Writing {
+            writing.next().map(|rev| format!("{rid}@{rev}"))
+        } else {
+            Some(rid)
+        };
+        let Some(c) = key.and_then(|k| who.get(&k)) else {
+            continue;
+        };
+        it.person = Some(crate::people::contributor_key(c));
+        if !seen.contains(c) {
+            seen.push(c.clone());
+        }
+    }
+    Ok(seen
+        .into_iter()
+        .map(|c| csm::TimelinePerson {
+            key: crate::people::contributor_key(&c),
+            name: crate::people::name_of(conn, &c).0,
+        })
+        .collect())
 }

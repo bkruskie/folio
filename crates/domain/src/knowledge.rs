@@ -1594,6 +1594,8 @@ pub fn review(conn: &Connection) -> rusqlite::Result<LearningReview> {
             .cloned()
             .collect(),
         shared_in_reports: learning.review_shared,
+        person: None,
+        people: Vec::new(),
     })
 }
 

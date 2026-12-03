@@ -886,8 +886,10 @@ fn import_unpacked(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, E
         .and_then(|s| s.parse().ok())
         .ok_or_else(|| bad(ctx))?;
     let name = valid_name(ctx, payload["name"].as_str().unwrap_or(""))?;
+    // `handoff`: continuing from a group member's hand-off (ADR-0058; keeps the project's id
+    // when it is free); `copy`: a hand-off opened as a separate copy (always a new id).
     let from = match payload["from"].as_str() {
-        Some(f @ ("package" | "backup")) => f.to_string(),
+        Some(f @ ("package" | "backup" | "handoff" | "copy")) => f.to_string(),
         _ => return Err(bad(ctx)),
     };
     let fingerprint = payload["fingerprint"]
@@ -905,12 +907,18 @@ fn import_unpacked(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, E
         ));
     }
     // Never overwrite: a project with this identity already here is imported as a new one.
-    let id = if summary_of(ctx, wanted_id).is_ok() || project_dir(&root, wanted_id).exists() {
+    let id = if from == "copy" || summary_of(ctx, wanted_id).is_ok() || project_dir(&root, wanted_id).exists()
+    {
         Id::new()
     } else {
         wanted_id
     };
-    let suffix = if from == "backup" { "restored" } else { "imported" };
+    let suffix = match from.as_str() {
+        "backup" => "restored",
+        "copy" => "separate copy",
+        "handoff" => "received",
+        _ => "imported",
+    };
     let name = free_name(ctx, &name, suffix)?;
     let summary = adopt_folder(ctx, &staging, id, &name)?;
     let body =
