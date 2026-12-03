@@ -2,6 +2,7 @@
 // long PDF is being read. When he opens Folio again he expects his paper as it was last saved,
 // the record intact, the half-done import explained, and a backup he can restore.
 import { command, doc, para, sleep } from "./lib.mjs";
+import { ribbon, toPaper, toSource, sourcesPanel, evidencePanel, fileInfo, closeFile } from "../ui.mjs";
 export const persona = "Student whose laptop crashes mid-session (recovery and backups)";
 
 export default async function run(s) {
@@ -11,7 +12,7 @@ export default async function run(s) {
   const pid = await s.createProject(b, "Crash test essay");
   await s.importAndWait(b, ["okonkwo-2023-sleep.pdf"]);
   let page = await s.page(b);
-  await page.getByRole("tablist", { name: "Workspace" }).getByRole("tab", { name: "Paper" }).click();
+  await toPaper(page);
   await page.getByRole("button", { name: "Start a paper" }).click();
   await page.locator(".fo-prose").click();
   await page.keyboard.type("This paragraph was saved before the crash.");
@@ -47,7 +48,7 @@ export default async function run(s) {
   s.expect(body.includes("saved before the crash"), "what was saved is there");
   s.expect(!body.includes("typed in the second before"), "the last words were not in the last save (the journal is what keeps them)");
   // Reopening the paper offers the journaled words back; nothing is applied until Kofi says so.
-  await page.getByRole("tablist", { name: "Workspace" }).getByRole("tab", { name: "Paper" }).click();
+  await toPaper(page);
   const offer = page.locator("[data-draft-offer]");
   const offered = await offer.waitFor({ timeout: 15000 }).then(() => true, () => false);
   s.expect(offered, "the paper offers the words typed before Folio closed");

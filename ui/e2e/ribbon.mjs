@@ -215,7 +215,7 @@ try {
   await page.getByRole("button", { name: "Close this project and show all projects" }).click();
   await page.locator(".fo-list[aria-label=Projects] .fo-nav").first().waitFor();
   await shot("15-library");
-  await page.getByRole("button", { name: "Review options" }).click();
+  await page.getByRole("button", { name: /^Options for / }).first().click();
   await page.getByRole("button", { name: "Open for review (read-only)" }).click();
   await page.locator(".fo-prose").waitFor({ timeout: 15000 });
   await shot("14-review-mode");

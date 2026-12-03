@@ -4,6 +4,7 @@
 import { chromium } from "playwright";
 import { mkdirSync, readFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
+import { ribbon, ribbonMenu, toPaper, toSource, sourcesPanel, evidencePanel, fileInfo, closeFile, theme as setTheme } from "./ui.mjs";
 
 const [url, out] = process.argv.slice(2);
 mkdirSync(out, { recursive: true });
@@ -37,7 +38,7 @@ await shot("01-start");
 await page.getByLabel("New project").fill("Ethics of Autonomous Cyber Defense");
 await shot("02-new-project");
 await page.getByRole("button", { name: "Create" }).click();
-await page.getByText("No files yet").waitFor();
+await sourcesPanel(page);
 await shot("03-empty-project");
 
 // Same trusted import path as the native file picker (paths never come from the window).

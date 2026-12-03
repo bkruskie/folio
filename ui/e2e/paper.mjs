@@ -3,6 +3,7 @@
 // Usage: node e2e/paper.mjs <bridge url> <out folder>
 import { chromium } from "playwright";
 import { mkdirSync, readFileSync } from "node:fs";
+import { ribbon, ribbonMenu, toPaper, toSource, sourcesPanel, evidencePanel, fileInfo, closeFile, theme as setTheme } from "./ui.mjs";
 
 const [url, out] = process.argv.slice(2);
 mkdirSync(out, { recursive: true });
@@ -17,7 +18,7 @@ const saved = () => page.locator("[data-save='saved']").waitFor({ timeout: 15000
 await page.goto(url);
 await page.getByLabel("New project").fill("Ethics of Autonomous Cyber Defense");
 await page.getByRole("button", { name: "Create" }).click();
-await page.getByText("No files yet").waitFor();
+await sourcesPanel(page);
 await invoke("journey_import", { names: ["lindqvist-2024.md"] });
 await page.getByText(/\d+ passages?$/).first().waitFor({ timeout: 30000 });
 

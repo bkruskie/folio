@@ -90,6 +90,7 @@ import { RS } from "./chrome/ribbonStrings.ts";
 import { TipLayer } from "./chrome/TipLayer.tsx";
 import { QuickAccess } from "./chrome/QuickAccess.tsx";
 import { InfoPage } from "./chrome/InfoPage.tsx";
+import { StartPage, type StartStyle } from "./chrome/StartPage.tsx";
 import { requestInsightsTab } from "./chrome/insightsBus.ts";
 import type { WritingDialect } from "../contracts/WritingDialect";
 import { ZoomControl, openZoomMenu } from "./chrome/ZoomControl.tsx";
@@ -275,6 +276,19 @@ export function App({ projects, sources, research, provenance, capture, packages
     return () => { clearTimeout(timer); stop(); };
   }, [research, openId]);
 
+  /** A new project from the start page: blank, or set up for a citation style. */
+  const createWith = async (name: string, style: StartStyle) => {
+    if (!projects) return;
+    try {
+      const p = await projects.create(name);
+      await projects.open(p.id);
+      if (style && documents?.setAssignment) {
+        const a = await documents.assignment();
+        await documents.setAssignment(p.id, { ...a.details, citation_style: style }, a.revision);
+      }
+      await loadProjects();
+    } catch (e) { fail(e); }
+  };
   const create = async () => {
     if (!projects || !newName.trim()) return;
     try {
@@ -497,7 +511,7 @@ export function App({ projects, sources, research, provenance, capture, packages
           qat={open ? <QuickAccess commands={commands} /> : null}
           end={<>{open && layout.writing ? <WritingModeToggle /> : null}<OfflineIndicator api={packages} />{capture ? <CaptureBadge api={capture} /> : null}</>} />
       </div>
-      {projects && !unavailable ? <Ribbon tabs={shownTabs} commands={commands} review={review} onFile={() => showFile()} fileOpen={fileOpen}
+      {projects && !unavailable && open ? <Ribbon tabs={shownTabs} commands={commands} review={review} onFile={() => showFile()} fileOpen={fileOpen}
         onFullScreen={open ? () => { setFullScreen(true); announce(RS.display.fullScreen); } : undefined}
         assistant={open && assistant ? { run: openAssistant, pressed: !layout.right.collapsed && rightTab === "assistant" } : undefined} /> : null}
     </header>
@@ -518,7 +532,7 @@ export function App({ projects, sources, research, provenance, capture, packages
 
   return (
     <div className="shell fo-app">
-      <SkipLinks hasLeft={!open || !layout.left.collapsed} hasRight={!!open && !layout.right.collapsed} />
+      <SkipLinks hasLeft={!!open && !layout.left.collapsed} hasRight={!!open && !layout.right.collapsed} />
       <FollowPageWhenStacked />
       {fullScreen ? <div className="fo-fullscreen-zone" aria-hidden="true" /> : null}
       {head}
@@ -532,7 +546,7 @@ export function App({ projects, sources, research, provenance, capture, packages
       {integrity && checkpointOpen && open ? <CheckpointDialog api={integrity} projectId={open.id} readOnly={review} onClose={() => setCheckpointOpen(false)} /> : null}
       {review && open ? <ReviewBanner research={research} integrity={integrity} onShowCheckpoints={() => setCheckpointOpen(true)} onOpenNormally={() => void openProject(open.id)} onClose={() => void close()} /> : null}
       <div className="fo-body">
-        {open && layout.left.collapsed ? null : <nav className={open ? "fo-left" : "fo-left fo-library"} id="fo-left" aria-label={open ? "Sources" : "Projects"}>
+        {!open || layout.left.collapsed ? null : <nav className="fo-left" id="fo-left" aria-label="Sources">
           {open ? (
             <PanelFrame name={RS.panel.sources} title={RS.panel.sourcesTitle} onClose={() => setCollapsed("left", true)} pinned={pins.left} onPin={(on) => setPinned("left", on)}
               tools={<>
@@ -558,35 +572,13 @@ export function App({ projects, sources, research, provenance, capture, packages
                 ))}
               </ul>
             </PanelFrame>
-          ) : (
-            <>
-              <PanelHeader icon={FolderOpen} title="Projects" />
-              {list.filter((p) => p.status === "active").length === 0 ? (
-                <EmptyState icon={FolderPlus} title="No projects yet">
-                  <p>A project is one paper with its own sources, evidence and record. Give it the title of your paper below.</p>
-                </EmptyState>
-              ) : null}
-              <ul className="fo-list" ref={projectList} onKeyDown={projectKeys} aria-label="Projects">
-                {list.filter((p) => p.status === "active").map((p) => (
-                  <li key={p.id} className="fo-project-item"><button className="fo-nav" onClick={() => void openProject(p.id)} title={p.name}><span className="fo-nav-name">{p.name}</span></button>
-                    {projects.review ? <MoreMenu label="Review options" items={[{ label: "Open for review (read-only)", onSelect: () => void reviewProject(p.id) }]} /> : null}</li>
-                ))}
-              </ul>
-              <form className="fo-new" onSubmit={(e) => { e.preventDefault(); void create(); }}>
-                <label htmlFor="fo-new-name" className="fo-label">New project</label>
-                <input id="fo-new-name" value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Title of your paper" maxLength={200} />
-                <button type="submit" className="fo-primary" disabled={!newName.trim()} aria-describedby={newName.trim() ? undefined : "fo-new-why"}><FolderPlus size={14} aria-hidden="true" />Create</button>
-                {newName.trim() ? null : <span id="fo-new-why" className="fo-muted">Type a title to create the project.</span>}
-              </form>
-              {packages ? <ProjectActions projects={list} api={packages} onChanged={() => void loadProjects()} onProblem={setProblem} onNotice={setNotice} /> : null}
-              {people ? <ReceiveButton api={people} onProblem={setProblem} /> : null}
-            </>
-          )}
-          {!open && capture ? <CaptureControl api={capture} /> : null}
+          ) : null}
         </nav>}
         {open && !layout.left.collapsed ? <PanelHandle side="left" /> : null}
 
         <main className="fo-center" id="fo-main">
+          {/* Files that could not be imported are said even while the sources panel is closed. */}
+          {open && sources && layout.left.collapsed ? <ImportProblems api={sources} projectId={open.id} /> : null}
           {open && people && group !== "closed" ? <GroupDialog api={people} projectId={open.id} isOpen onClose={() => setGroup("closed")} startPassing={group === "passing"} startOnKey={group === "key"}
             onNotice={(t) => { setNotice(t); void loadProjects(); }} onProblem={setProblem} /> : null}
           {open && documents && detailsOpen ? <ProjectDetailsDialog api={documents} projectId={open.id} onClose={() => setDetailsOpen(false)} /> : null}
@@ -612,12 +604,15 @@ export function App({ projects, sources, research, provenance, capture, packages
               learning={learning} research={research}
               onOpenClaim={(id) => { setRightTab("evidence"); setCollapsed("right", false); scrollToSegment(null, `fo-claim-${id}`); }}
               onOpenPassage={(assetId, at) => { const a = assets.find((x) => x.id === assetId); if (a) { setInsights(false); void read(a).then(() => scrollToPassage(at)); } }} />
-            : !open ? <div className="fo-empty">
-                <Welcome hasProjects={list.some((p) => p.status === "active")} onStart={() => { const first = projectList.current?.querySelector<HTMLElement>(".fo-nav"); if (first) first.focus(); else focusNewProject(); }} />
-                {guide.welcomeDismissed ? <EmptyState icon={FolderOpen} title="Open a project or start a new one" action={{ label: "New project", onClick: focusNewProject, icon: FolderPlus }}>
-                  <p>Each project keeps its own sources, evidence and record.</p>
-                </EmptyState> : null}
-              </div>
+            : !open ? <StartPage projects={list} onOpen={(id) => void openProject(id)} onReview={projects.review ? (id) => void reviewProject(id) : undefined}
+                onCreate={createWith}
+                onOpenFile={packages?.canUseFiles ? () => void packages.openPackage().catch(fail) : undefined}
+                onReviewFile={packages?.reviewPackage ? () => void packages.reviewPackage!().catch(fail) : undefined}
+                onReceive={people?.canUseFiles ? () => void people.receive().catch(fail) : undefined}
+                onFiles={packages ? () => showFile("share") : undefined}
+                welcome={<Welcome hasProjects={list.some((p) => p.status === "active")} onStart={() => { const first = document.querySelector<HTMLElement>(".fo-start-list .fo-nav"); if (first) first.focus(); else focusNewProject(); }} />}
+                capture={capture ? <CaptureControl api={capture} /> : null}
+                files={packages ? <ProjectActions projects={list} api={packages} onChanged={() => void loadProjects()} onProblem={setProblem} onNotice={setNotice} /> : null} />
             : documents && centerTab === "paper" && !(split && reading) ? <><Outline />{paperEl}</>
             : !reading ? <div className="fo-empty">
                 <EmptyState icon={BookOpenText} title={assets.length ? "Choose a source to read it" : "No sources to read yet"}
@@ -675,7 +670,7 @@ export function App({ projects, sources, research, provenance, capture, packages
       <footer className="fo-status">
         <span id={PAPER_STATUS_SLOT} className="fo-status-paper" />
         <span className="fo-grow" />
-        {open ? <span className="fo-sr-only">{`${assets.length} sources · ${evidence.length} evidence · ${claims.length} claims`}</span> : <span className="fo-muted">{`${list.length} projects`}</span>}
+        {open ? <span className="fo-sr-only">{`${assets.length} sources · ${evidence.length} evidence · ${claims.length} claims`}</span> : <span className="fo-muted">{new Intl.PluralRules().select(list.length) === "one" ? "1 project" : `${list.length} projects`}</span>}
         {open && provenance ? <RecordingControl api={provenance} projectId={open.id} /> : null}
         {record ? <>
           <span data-testid="record" className="fo-status-icon" data-broken={record.broken_at != null || undefined}

@@ -3,6 +3,8 @@
 // start typing, cite the article "somewhere on page 2", and export to Word.
 // Unhappy paths: a paragraph deleted by mistake (undo), text pasted from a web page, closing
 // the window straight after typing, and an assignment that asked for MLA, not APA.
+import { ribbon, toPaper, toSource, sourcesPanel, fileInfo } from "../ui.mjs";
+
 export const persona = "First-year student, 5-page APA argumentative essay, the night before it is due";
 
 export default async function run(s) {
@@ -13,7 +15,7 @@ export default async function run(s) {
   // What she tries first: a project, named after the essay.
   await page.getByLabel("New project").fill("ENG 101 essay: all-nighters");
   await page.getByRole("button", { name: "Create" }).click();
-  await page.getByText("No files yet").first().waitFor();
+  await sourcesPanel(page);
   s.step("created a project from the start screen");
 
   await page.invoke("journey_import", { names: ["okonkwo-2023-sleep.pdf"] });
@@ -21,7 +23,7 @@ export default async function run(s) {
   s.step("imported the PDF");
 
   // Straight to writing.
-  await page.getByRole("tablist", { name: "Workspace" }).getByRole("tab", { name: "Paper" }).click();
+  await toPaper(page);
   await page.getByRole("button", { name: "Start a paper" }).click();
   const prose = page.locator(".fo-prose");
   await prose.waitFor();
@@ -31,7 +33,7 @@ export default async function run(s) {
   s.step("typed the opening and autosave said Saved");
 
   // Cite the article: no evidence saved, so what does the Cite dialog offer?
-  await page.getByRole("button", { name: "Cite a claim or evidence" }).click();
+  await ribbon(page, "Insert", "Cite a claim or evidence");
   const cite = page.getByRole("dialog", { name: "Cite" });
   await cite.waitFor();
   // R2: a file with no source details yet is citable from what Folio found in it, unverified.
@@ -57,7 +59,8 @@ export default async function run(s) {
     s.expect(/Source details/.test(text), "with no evidence and no source details, the Cite dialog says what to do next");
     await cite.getByRole("button", { name: "Close" }).click();
     // She opens Source details, uses the title and author found in the PDF, adds the year.
-    await page.getByRole("tablist", { name: "Workspace" }).getByRole("tab", { name: "Source" }).click().catch(() => {});
+    await toSource(page);
+    await sourcesPanel(page);
     await page.getByRole("button", { name: "Source details", description: "okonkwo-2023-sleep.pdf" }).click();
     const details = page.getByRole("region", { name: "Source details" });
     const found = details.getByRole("group", { name: "Found in the file" });
@@ -68,11 +71,11 @@ export default async function run(s) {
     await details.getByText(/^Saved\./).waitFor();
     await details.getByRole("button", { name: "Close" }).click();
     s.step("gave the PDF its details (title and author from the file, year typed)");
-    await page.getByRole("tablist", { name: "Workspace" }).getByRole("tab", { name: "Paper" }).click();
+    await toPaper(page);
     await prose.waitFor();
     await prose.click();
     await page.keyboard.press("End");
-    await page.getByRole("button", { name: "Cite a claim or evidence" }).click();
+    await ribbon(page, "Insert", "Cite a claim or evidence");
     await cite.waitFor();
   }
   if (!offersFile && s.expect(await cite.getByText("Sources (the whole work)").isVisible().catch(() => false), "the Cite dialog offers the source as a whole work, with a page")) {
@@ -130,7 +133,7 @@ export default async function run(s) {
   const a = await b.query("assignment.get");
   await b.execute((await import("./lib.mjs")).command("assignment.set", pid, { details: { ...a.details, citation_style: "mla9" }, expected_revision: a.revision }));
   await page2.reload();
-  await page2.getByRole("button", { name: "Citation check" }).click();
+  await ribbon(page2, "References", "Citation check");
   const warn = page2.getByTestId("style-mismatch");
   const shown = await warn.waitFor({ timeout: 8000 }).then(() => true, () => false);
   s.expect(shown, "the citation check says the assignment asks for MLA 9 but the paper is in APA 7");
@@ -148,6 +151,7 @@ export default async function run(s) {
   const ms = await b.query("provenance.milestones");
   s.expect(ms.some((m) => m.kind === "first_export"), "the record's first-export milestone is there");
   await page2.reload();
+  await fileInfo(page2);
   const exportStep = page2.locator(".fo-next-list li", { hasText: "Export" });
   const ticked = await exportStep.getByText("Exported at least once (in the record)").waitFor({ state: "attached", timeout: 10000 }).then(() => true, () => false);
   s.expect(ticked, "Next steps ticks Export from the record");

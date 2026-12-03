@@ -4,6 +4,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { UI } from "./lib.mjs";
+import { ribbon, toPaper, toSource, sourcesPanel, evidencePanel, fileInfo, closeFile } from "../ui.mjs";
 export const persona = "Blind student using a screen reader and the keyboard only";
 
 const axe = readFileSync(join(UI, "node_modules", "axe-core", "axe.min.js"), "utf8");
@@ -30,13 +31,13 @@ export default async function run(s) {
   if (s.expect(reached, "the new-project field is reachable with Tab")) {
     await page.keyboard.type("Sleep and memory");
     await page.keyboard.press("Enter");
-    await page.getByText("No files yet").first().waitFor();
+    await sourcesPanel(page);
     s.step("created a project with the keyboard only");
   }
   await page.invoke("journey_import", { names: ["okonkwo-2023-sleep.pdf"] });
   await page.waitForFunction(() => !document.body.innerText.includes("Reading…") && document.querySelectorAll(".fo-nav").length >= 1);
   await audit(s, page, "project with a source");
-  await page.getByRole("tablist", { name: "Workspace" }).getByRole("tab", { name: "Paper" }).click();
+  await toPaper(page);
   await page.getByRole("button", { name: "Start a paper" }).click();
   await page.locator(".fo-prose").waitFor();
   await page.keyboard.type("Typing goes into the paper when it opens.");

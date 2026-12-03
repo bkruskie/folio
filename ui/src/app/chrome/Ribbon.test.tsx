@@ -15,7 +15,7 @@ afterEach(() => { resetQat(); });
 
 function setup(review = false) {
   const ran: string[] = [];
-  const cmd = (id: string, label: string, icon: Command["icon"], edits = false): Command => ({ id, label, group: "Test", icon, edits, run: () => ran.push(id) });
+  const cmd = (id: string, label: string, icon: NonNullable<Command["icon"]>, edits = false): Command => ({ id, label, group: "Test", icon, edits, run: () => { ran.push(id); } });
   const commands = [cmd("bold", "Bold", Bold, true), cmd("italic", "Italic", Italic, true), cmd("underline", "Underline", Underline, true),
     cmd("find", "Find in paper", Search), cmd("cite", "Cite a claim or evidence", Quote, true), cmd("print", "Print layout", Printer)];
   const tabs: RibbonTab[] = [

@@ -12,7 +12,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type Mo
 import type { LucideIcon } from "lucide-react";
 import {
   ArrowLeft, ArrowRight, BookOpenText, CircleCheck, Circle, FileOutput, FileText, Highlighter, ListChecks,
-  MessageSquareQuote, PenLine, ScanSearch, ShieldCheck, X,
+  MessageSquareQuote, PenLine, ScanSearch, ShieldCheck, X, Sparkles, Compass,
 } from "lucide-react";
 import type { DocumentsApi } from "../data/documents.ts";
 import type { CitationsApi } from "../data/citations.ts";
@@ -68,29 +68,28 @@ export function Why({ concept, label }: { concept: ConceptId; label?: string }) 
 export function Welcome({ onStart, hasProjects }: { onStart: () => void; hasProjects: boolean }) {
   const g = useGuide();
   if (g.welcomeDismissed) return null;
-  const steps: [LucideIcon, string, string][] = [
-    [FileText, "Bring in your sources", "PDFs, Word files, web pages, pictures. They stay on this computer, exactly as they are."],
-    [Highlighter, "Save the evidence you need", "Select a passage to keep it with its page, word for word."],
-    [MessageSquareQuote, "Say what you claim", "Each claim names its kind and the evidence it rests on."],
-    [PenLine, "Write, and cite from your evidence", "Every citation points to the exact passage."],
-    [ShieldCheck, "Check, then export", "Citations, originality, and a record of how the paper was made."],
+  // A compact card (ADR-0062): three lines, the tour, the guide; the guide says the rest.
+  const steps: [LucideIcon, string][] = [
+    [FileText, "Bring in your sources; they stay on this computer, exactly as they are."],
+    [Highlighter, "Save the passages you need, and cite each from its exact place."],
+    [ShieldCheck, "Check, then export, with a record of how the paper was made."],
   ];
   return (
-    <section className="fo-welcome" aria-labelledby="fo-welcome-title">
-      <h2 id="fo-welcome-title">Welcome to Folio</h2>
-      <p className="fo-welcome-lead">Research. Reason. Record. A place to write a paper from your own sources, where every quote, citation and AI suggestion can be traced. Everything stays on this computer; nothing is sent anywhere.</p>
-      <ol className="fo-welcome-steps">
-        {steps.map(([Icon, t, d]) => (
-          <li key={t}><Icon size={16} aria-hidden="true" focusable="false" /><span><strong>{t}.</strong> {d}</span></li>
-        ))}
-      </ol>
-      <p className="fo-muted">The assistant is optional: it runs on a model on this computer, only proposes, and everything it proposes is labelled.</p>
-      <div className="fo-welcome-actions">
-        <button type="button" className="fo-primary" onClick={onStart}>{hasProjects ? "Open or start a project" : "Start your first project"}</button>
-        <button type="button" className="fo-secondary" onClick={() => setGuide({ touring: true })}>Take the 1-minute tour</button>
-        <button type="button" className="fo-link" onClick={() => setGuide({ welcomeDismissed: true })}>Don't show this again</button>
+    <section className="fo-welcome fo-welcome-compact" aria-labelledby="fo-welcome-title">
+      <div className="fo-welcome-head">
+        <h2 id="fo-welcome-title">Welcome to Folio</h2>
+        <button type="button" className="fo-iconbtn" aria-label="Don't show this again" data-tip="Don't show this again" onClick={() => setGuide({ welcomeDismissed: true })}>
+          <X size={15} aria-hidden="true" focusable="false" />
+        </button>
       </div>
-      <p className="fo-muted">Tip: press <kbd className="fo-kbd">{keyLabel("Mod+K")}</kbd> for every action, <kbd className="fo-kbd">{keyLabel("Mod+/")}</kbd> for the keyboard shortcuts.</p>
+      <ul className="fo-welcome-steps">
+        {steps.map(([Icon, t]) => <li key={t}><Icon size={16} aria-hidden="true" focusable="false" /><span>{t}</span></li>)}
+      </ul>
+      <p className="fo-sr-only">Everything stays on this computer; nothing is sent anywhere.</p>
+      <div className="fo-welcome-actions">
+        <button type="button" className="fo-primary" onClick={onStart}><Sparkles size={14} aria-hidden="true" />{hasProjects ? "Start here" : "Start your first project"}</button>
+        <button type="button" className="fo-secondary" onClick={() => setGuide({ touring: true })}><Compass size={14} aria-hidden="true" />Take the 1-minute tour</button>
+      </div>
     </section>
   );
 }
@@ -100,7 +99,7 @@ export function Welcome({ onStart, hasProjects }: { onStart: () => void; hasProj
 interface TourStep { target: string; title: string; text: string }
 const TOUR: TourStep[] = [
   { target: ".fo-ribbon", title: "Tools on top", text: "Every tool is on a tab of the ribbon, as in Word. Press Alt to see a letter for each; Ctrl+F1 folds the ribbon away. Panels open only when a tool needs one." },
-  { target: ".fo-left", title: "Projects and sources", text: "Each project keeps its own sources, evidence, claims and record. Import files here; choose one to read it." },
+  { target: ".fo-start, .fo-left", title: "Projects and sources", text: "Each project keeps its own sources, evidence, claims and record. Import files here; choose one to read it." },
   { target: ".fo-center", title: "The page", text: "Your paper, or the source you are reading. Select a passage in a source to save it as evidence with its exact place." },
   { target: ".fo-right", title: "Evidence, claims and the assistant", text: "What you saved, the claims it supports, and the optional assistant, which only proposes." },
   { target: "[data-tour='next-steps']", title: "Next steps", text: "What is done and what comes next, ticked from what is really in the project." },

@@ -3,7 +3,7 @@
 // style (Home › Styles), the table grid (Insert › Tables), quick page setup (Layout) and the
 // citation style (References). They do what the paper's own format bar did (LayoutBar.tsx), on
 // the paper published to the chrome; with no paper open they are shown disabled.
-import { useMemo, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useEditorState, type Editor } from "@tiptap/react";
 import {
   AlignCenter, AlignJustify, AlignLeft, AlignRight, ArrowUpDown, BadgeCheck, Baseline, Bold, BookMarked, BookOpen, Captions, CaseSensitive,
@@ -15,7 +15,7 @@ import {
 import { documentHighlight, documentText } from "../../tokens/tokens.ts";
 import { FONTS, FONT_SIZES, PRESETS, STYLE_IDS, STYLE_NAMES, resolvePage, resolveStyles, type StyleId } from "../paper/layout.ts";
 import { selectionLook, setBlockAttrs, setParentAttrs } from "../paper/layoutExtensions.ts";
-import { BULLETS, NUMBERS, Swatches, TablePicker } from "../paper/LayoutBar.tsx";
+import { BULLETS, NUMBERS, TablePicker } from "../paper/LayoutBar.tsx";
 import { insertBlockAtCaret } from "../paper/mathcode.ts";
 import type { DocumentSettings } from "../../contracts/DocumentSettings";
 import type { SectionSetup } from "../../contracts/SectionSetup";
@@ -122,9 +122,8 @@ function FontControls({ p }: { p: PaperChrome }) {
         {tool("Superscript", s.sup, () => c().toggleMark("superscript").run(), <Superscript {...I} />, "Mod+.")}
         {tool("Subscript", s.sub, () => c().toggleMark("subscript").run(), <Subscript {...I} />, "Mod+,")}
         {tool("Small capitals", s.caps, () => c().toggleMark("smallCaps").run(), <CaseSensitive {...I} />)}
-        <Swatches label="Text colour" palette={documentText} value={s.color} onPick={(v) => textStyle(e, { color: v })} glyph={<Baseline {...I} />} />
-        <Swatches label="Highlight" palette={documentHighlight} value={null}
-          onPick={(v) => (v ? c().setMark("highlight", { color: v }).run() : c().unsetMark("highlight").run())} glyph={<Highlighter {...I} />} />
+        <ColourSplit kind="text" current={s.color} apply={(v) => textStyle(e, { color: v })} />
+        <ColourSplit kind="highlight" current={null} apply={(v) => (v ? c().setMark("highlight", { color: v }).run() : c().unsetMark("highlight").run())} />
       </span>
     </span>
   );
@@ -302,6 +301,71 @@ function ListSplit({ editor, kind, on }: { editor: Editor; kind: "bullet" | "ord
         ...(bullet ? BULLETS : NUMBERS).map(([v, l]) => ({ label: l, run: () => pick(v) })),
         ...(bullet ? [] : [{ sep: true, label: "", run: () => {} }, { label: L.restart, disabled: !on, run: () => pick("restart") }, { label: L.continue, disabled: !on, run: () => pick("continue") }]),
       ] }} />
+    </span>
+  );
+}
+
+// Font colour and text highlight colour, as Word's split buttons (ADR-0062): the main part applies
+// the colour last used (shown as the bar under the icon); ▾ opens the palette: automatic / no
+// colour, the paper's colours, the ones used lately and More colours…. These are the student's
+// formatting of the paper, saved with it and written by the exports; not source highlights.
+const lastColour: Record<"text" | "highlight", string> = { text: documentText.Red, highlight: documentHighlight.Gold };
+const recentColours: Record<"text" | "highlight", string[]> = { text: [], highlight: [] };
+
+function ColourSplit({ kind, current, apply }: { kind: "text" | "highlight"; current: string | null; apply: (v: string | null) => void }) {
+  const [open, setOpen] = useState(false);
+  const [last, setLast] = useState(lastColour[kind]);
+  const [hex, setHex] = useState(last);
+  const root = useRef<HTMLSpanElement>(null);
+  const C = kind === "text" ? P.colourText : P.colourHighlight;
+  const palette = kind === "text" ? documentText : documentHighlight;
+  useEffect(() => {
+    if (!open) return;
+    const away = (ev: MouseEvent) => { if (!root.current?.contains(ev.target as Node)) setOpen(false); };
+    document.addEventListener("mousedown", away);
+    setTimeout(() => root.current?.querySelector<HTMLElement>(".fo-colour-pop button")?.focus(), 0);
+    return () => document.removeEventListener("mousedown", away);
+  }, [open]);
+  const use = (v: string | null) => {
+    if (v) {
+      lastColour[kind] = v; setLast(v);
+      recentColours[kind] = [v, ...recentColours[kind].filter((x) => x.toLowerCase() !== v.toLowerCase())].slice(0, 6);
+    }
+    apply(v);
+    setOpen(false);
+  };
+  const Icon = kind === "text" ? Baseline : Highlighter;
+  const name = (v: string) => Object.entries(palette).find(([, h]) => h.toLowerCase() === v.toLowerCase())?.[0] ?? v.toUpperCase();
+  const swatch = (n: string, v: string) => (
+    <button key={`${n}${v}`} type="button" className="fo-swatch" aria-label={n} title={n} aria-pressed={current?.toLowerCase() === v.toLowerCase()}
+      ref={(el) => { if (el) el.style.setProperty("--swatch", v); }} onMouseDown={(ev) => ev.preventDefault()} onClick={() => use(v)} />
+  );
+  return (
+    <span className="fo-swatches fo-rb-split fo-colour" ref={root}
+      onKeyDown={(ev) => { if (ev.key === "Escape" && open) { ev.preventDefault(); ev.stopPropagation(); setOpen(false); root.current?.querySelector<HTMLElement>(".fo-rb-split-more")?.focus(); } }}>
+      <button type="button" className="fo-rb-btn" aria-label={`${C.label}: ${name(last)}`} data-tip={`${C.label}: ${name(last)}`}
+        onMouseDown={(ev) => ev.preventDefault()} onClick={() => use(last)}>
+        <span className="fo-colour-icon" ref={(el) => { if (el) el.style.setProperty("--bar", last); }}><Icon {...I} /><span className="fo-colour-bar" aria-hidden="true" /></span>
+      </button>
+      <button type="button" className="fo-rb-split-more" aria-label={C.more} data-tip={C.more} aria-expanded={open} aria-haspopup="true"
+        onMouseDown={(ev) => ev.preventDefault()} onClick={() => setOpen(!open)}>
+        <ChevronDown size={12} aria-hidden="true" focusable="false" />
+      </button>
+      {open ? (
+        <span className="fo-swatch-pop fo-colour-pop" role="group" aria-label={C.more}>
+          <button type="button" className="fo-colour-auto" onMouseDown={(ev) => ev.preventDefault()} onClick={() => use(null)}>{C.none}</button>
+          <span className="fo-colour-head">{P.colourPaper}</span>
+          <span className="fo-colour-row">{Object.entries(palette).map(([n, v]) => swatch(n, v))}</span>
+          {recentColours[kind].length ? <><span className="fo-colour-head">{P.colourRecent}</span>
+            <span className="fo-colour-row">{recentColours[kind].map((v) => swatch(name(v), v))}</span></> : null}
+          <span className="fo-colour-head">{P.colourMore}</span>
+          <span className="fo-colour-custom">
+            <input type="color" aria-label={P.colourPick} value={/^#[0-9a-f]{6}$/i.test(hex) ? hex : "#000000"} onChange={(ev) => setHex(ev.target.value)} />
+            <input aria-label={P.colourHex} value={hex} maxLength={7} onChange={(ev) => setHex(ev.target.value)} />
+            <button type="button" disabled={!/^#[0-9a-f]{6}$/i.test(hex)} onMouseDown={(ev) => ev.preventDefault()} onClick={() => use(hex)}>{P.colourApply}</button>
+          </span>
+        </span>
+      ) : null}
     </span>
   );
 }

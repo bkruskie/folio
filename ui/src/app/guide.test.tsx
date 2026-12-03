@@ -157,17 +157,14 @@ describe("first run", () => {
     const user = userEvent.setup();
     renderApp();
     await user.click(await screen.findByRole("button", { name: "Take the 1-minute tour" }));
-    // The ribbon first (ADR-0062), then the projects.
-    const top = await screen.findByRole("dialog", { name: "Tools on top" });
-    expect(document.querySelector(".fo-ribbon")).toHaveAttribute("data-tour-active");
-    await user.click(within(top).getByRole("button", { name: /Next/ }));
+    // With no project open, the start page (ADR-0062: no ribbon there yet).
     const tour = await screen.findByRole("dialog", { name: "Projects and sources" });
     expect(tour).toHaveAttribute("aria-modal", "false");
-    expect(document.querySelector(".fo-left")).toHaveAttribute("data-tour-active");
+    expect(document.querySelector(".fo-start")).toHaveAttribute("data-tour-active");
     expect(await axeFindings()).toEqual([]);
     await user.click(within(tour).getByRole("button", { name: /Next/ }));
     expect(await screen.findByRole("dialog", { name: "The page" })).toBeInTheDocument();
-    expect(document.querySelector(".fo-left")).not.toHaveAttribute("data-tour-active");
+    expect(document.querySelector(".fo-start")).not.toHaveAttribute("data-tour-active");
     // The rest of the window still works while it is showing.
     await user.click(screen.getByRole("button", { name: "Autonomous Cyber Defense" }));
     await user.keyboard("{Escape}");

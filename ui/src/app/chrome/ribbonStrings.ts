@@ -83,6 +83,9 @@ export const RS = {
     margins: "Margins", orientation: "Orientation", size: "Paper size", columns: "Columns",
     portrait: "Portrait", landscape: "Landscape", styleDefault: "As the style sets",
     citationStyle: "Citation style",
+    colourText: { label: "Font colour", more: "Font colours", none: "Automatic (as the style)" },
+    colourHighlight: { label: "Text highlight colour", more: "Highlight colours", none: "No colour" },
+    colourPaper: "Colours", colourRecent: "Recent colours", colourMore: "More colours", colourPick: "Choose a colour", colourHex: "Colour as hex (#RRGGBB)", colourApply: "Apply",
     insertFootnote: "Insert Footnote", nextFootnote: "Next footnote", nextFootnoteLong: "Go to the next footnote", noFootnote: "No footnote after the cursor.",
     insertCitation: "Insert Citation", manageSources: "Manage sources", bibliography: "Bibliography", tableOfFigures: "Table of Figures", listOfTables: "List of tables",
     tocLong: "Table of contents, figures or tables", tocUpdates: "Lists update themselves as you write", addText: "Add text", addTextLong: "Add text to the table of contents (heading level)",
@@ -220,6 +223,16 @@ export const RS = {
     versionsNone: "Every save is kept; restoring adds a version.",
     integrityTitle: "Integrity", copy: "Copy fingerprint", copied: "Fingerprint copied.", checkpoint: "Checkpoint…",
     groupTitle: "Group", groupLine: "Members, hand-offs and who did what.",
+  },
+
+  start: {
+    new: "New", recent: "Recent", more: "More", templates: "Start a project",
+    blank: "Blank paper", blankWhy: "Choose the style later", apaWhy: "Title page, running head, references",
+    mlaWhy: "Heading block, Works Cited", chicagoWhy: "Author-date, title page", ieeeWhy: "Numbered references",
+    titlePlaceholder: "Title of your paper", typeTitle: "Type a title, or choose a kind of paper below.", untitled: "Untitled paper",
+    lastOpened: (d: string) => `Last opened ${d}`, options: (n: string) => `Options for ${n}`, files: "Save as .folio, duplicate, backups…",
+    openFile: "Open a .folio file…", reviewFile: "Review a .folio file (read-only)…", receive: "Receive from a group member…",
+    capture: "Folio Capture", captureWhy: "Save pages and passages from your browser into a project, on this computer only.",
   },
 
   // Status bar and guidance.

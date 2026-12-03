@@ -3,6 +3,7 @@
 // Usage: node e2e/theme.mjs <bridge url> <out folder>
 import { chromium } from "playwright";
 import { mkdirSync, readFileSync } from "node:fs";
+import { ribbon, ribbonMenu, toPaper, toSource, sourcesPanel, evidencePanel, fileInfo, closeFile, theme as setTheme } from "./ui.mjs";
 
 const [url, out] = process.argv.slice(2);
 mkdirSync(out, { recursive: true });
@@ -31,7 +32,7 @@ const theme = async (value) => {
 await page.goto(url);
 await page.getByLabel("New project").fill("Ethics of Autonomous Cyber Defense");
 await page.getByRole("button", { name: "Create" }).click();
-await page.getByText("No files yet").waitFor();
+await sourcesPanel(page);
 await invoke("journey_import", { names: ["lindqvist-2024.pdf", "field-notes.md"] });
 await page.waitForFunction(() => !document.body.innerText.includes("Reading…") && document.querySelectorAll(".fo-nav").length >= 2, null, { timeout: 30000 });
 await theme("light");

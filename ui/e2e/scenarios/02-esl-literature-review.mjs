@@ -6,6 +6,7 @@
 import { truncateSync, writeFileSync as write } from "node:fs";
 import { join } from "node:path";
 import { command, doc, para, newId } from "./lib.mjs";
+import { sourcesPanel } from "../ui.mjs";
 export const persona = "ESL graduate student, literature review from many PDFs, some of them broken";
 
 export default async function run(s) {
@@ -41,6 +42,7 @@ export default async function run(s) {
     await region.getByRole("button", { name: "Dismiss all" }).click();
     s.expect(await region.waitFor({ state: "detached", timeout: 5000 }).then(() => true, () => false), "the notice can be dismissed");
   }
+  await sourcesPanel(page);
   const lockedLine = await page.getByText(/locked with a password/).first().isVisible().catch(() => false);
   s.expect(lockedLine, "the locked PDF's reason is shown under it in the sources list");
 
