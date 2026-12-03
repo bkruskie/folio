@@ -29,6 +29,7 @@ import { LearningPanel, type LinkSources } from "./learning/LearningPanel.tsx";
 import { LearningReviewPanel } from "./learning/LearningReview.tsx";
 import { learningRequests } from "./learning/bus.ts";
 import { formatDate } from "../i18n/index.ts";
+import { useT } from "../i18n/index.ts";
 
 type Tab = "timeline" | "research" | "learning" | "review" | "work" | "ai" | "writing";
 const TABS: { id: Tab; label: string }[] = [
@@ -459,20 +460,21 @@ export function RecordingControl({ api, projectId }: { api: ProvenanceApi; proje
   const refresh = useCallback(() => { void api.work().then((w) => setPaused(w.recording_paused), () => setPaused(null)); }, [api]);
   useEffect(() => { refresh(); const stop = api.watch(refresh); return () => stop(); }, [api, refresh]);
   const [asking, setAsking] = useState(false);
+  const t = useT();
   if (paused == null) return null;
-  const dialog = <ReasonDialog title="Pause recording?" label="Reason (optional)" required={false}
-    description="The pause and its length will appear in your reports." confirm="Pause" isOpen={asking}
+  const dialog = <ReasonDialog title={t("shell.pauseRecordingQ")} label={t("shell.reasonOptional")} required={false}
+    description={t("shell.pauseShownInReports")} confirm={t("shell.pause")} isOpen={asking}
     onCancel={() => setAsking(false)} onConfirm={(r) => { setAsking(false); void api.pause(projectId, r || undefined).then(refresh); }} />;
   return paused ? (
     <span className="fo-paused" role="status">
-      Recording paused — shown in your reports
-      <button className="fo-link fo-link--light" onClick={() => void api.resume(projectId).then(refresh)}>Resume</button>
+      {t("shell.recordingPaused")}
+      <button className="fo-link fo-link--light" onClick={() => void api.resume(projectId).then(refresh)}>{t("shell.resume")}</button>
     </span>
   ) : (
     <>
-      <button className="fo-link" title="Pausing stops activity recording. The pause and its length are shown in your reports."
+      <button className="fo-link" title={t("shell.pausingStopsRecording")}
         onClick={() => setAsking(true)}>
-        Recording · Pause
+        {t("shell.recordingPause")}
       </button>
       {dialog}
     </>

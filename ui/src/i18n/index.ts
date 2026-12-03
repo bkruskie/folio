@@ -31,6 +31,8 @@ export interface LocaleDef {
   wrap?: (s: string) => string;
   /** Only for testing: shown in the picker in development builds. */
   testing?: boolean;
+  /** `<html lang>` when it differs from `intl` (pseudo-locales use the reserved en-XA / ar-XB). */
+  htmlLang?: string;
 }
 
 export const LOCALES: LocaleDef[] = [
@@ -39,8 +41,8 @@ export const LOCALES: LocaleDef[] = [
   // Pseudo-locales (Microsoft's names): every message accented and a third longer, so a string
   // left in English and a box too small for a longer language both show. The mirrored one is
   // written right to left, to check the layout for Arabic, Hebrew, Persian or Urdu.
-  { id: "qps-ploc", name: "Pseudo (accented, longer)", intl: "en", dir: "ltr", messages: en, literal: pseudo, wrap: (s) => `⟦${s}⟧`, testing: true },
-  { id: "qps-plocm", name: "Pseudo (right to left)", intl: "en", dir: "rtl", messages: en, literal: pseudoMirrored, wrap: (s) => `⟦${s}⟧`, testing: true },
+  { id: "qps-ploc", name: "Pseudo (accented, longer)", intl: "en", dir: "ltr", messages: en, literal: pseudo, wrap: (s) => `⟦${s}⟧`, testing: true, htmlLang: "en-XA" },
+  { id: "qps-plocm", name: "Pseudo (right to left)", intl: "en", dir: "rtl", messages: en, literal: pseudoMirrored, wrap: (s) => `⟦${s}⟧`, testing: true, htmlLang: "ar-XB" },
 ];
 
 const KEY = "folio.language.v1";
@@ -74,7 +76,7 @@ const missing = new Set<string>();
 
 function applyToDocument() {
   if (typeof document === "undefined") return;
-  document.documentElement.lang = current.intl === "en" && current.id !== "en" ? current.id : current.intl;
+  document.documentElement.lang = current.htmlLang ?? current.intl;
   document.documentElement.dir = current.dir;
 }
 applyToDocument();

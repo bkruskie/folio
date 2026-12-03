@@ -44,7 +44,7 @@ const PROJECT = "Who Decides? Responsibility in Autonomous Cyber Defense";
 function untranslatedIn(page) {
   return page.evaluate((project) => {
     // Parts not converted yet, and values: the page of the paper and the source, names.
-    const skip = "[aria-live], .fo-sheet, .fo-source-page, .fo-nav-name, .fo-project-title, .fo-top-project, code, kbd, .fo-sv, .fo-insights, .fo-maps";
+    const skip = "[aria-live], #fo-interface-language, .fo-sheet, .fo-source-page, .fo-nav-name, .fo-project-title, .fo-top-project, code, kbd, .fo-sv, .fo-insights, .fo-maps";
     const out = new Set();
     const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let n = w.nextNode(); n; n = w.nextNode()) {
@@ -83,6 +83,9 @@ for (const lang of locales) {
     shots.push(found);
     console.log(`${lang} ${name}: axe ${found.axe.length}, untranslated ${found.untranslated.length}${opened ? "" : ""}`);
   };
+  // The project made above may still be open: go back to the library first.
+  await page.waitForSelector(".fo-project-item, .fo-project-tools");
+  if (await page.locator(".fo-project-tools").count()) await page.locator(".fo-project-tools button").first().click();
   await page.waitForSelector(".fo-project-item");
   await shot("01-library");
   await page.locator(".fo-project-item .fo-nav").first().click();
