@@ -864,3 +864,495 @@ fn the_learning_review_answers_from_the_record_and_is_shared_only_by_choice() {
     assert_eq!(n, 2);
     let _ = (b.blog, b.article);
 }
+
+// ---------------------------------------------------------------------------------------------
+// ADR-0062: where concepts were met, typed links drawn on the maps, the review's new questions
+
+fn id_of(v: &Value) -> String {
+    v["id"].as_str().expect("id").to_string()
+}
+
+#[test]
+fn a_concept_keeps_where_it_was_met_observed_or_declared() {
+    let mut fx = Fx::new();
+    let b = build(&mut fx);
+    let (session, message) = recorded_answer(&mut fx, &b);
+
+    // Marked in one step: the term and where it was met; the definition comes later.
+    let s = at(ARTICLE, "threshold.");
+    let quick = id_of(&fx.run(
+        &user(),
+        learning::CONCEPT_ADD,
+        json!({ "term": "threshold", "definition": "",
+            "origin": { "type": "source", "asset_id": b.article, "char_start": s, "char_end": s + 9 } }),
+        None,
+    ));
+    // From the assistant's explanation: the term must be in that recorded answer.
+    let from_ai = id_of(&fx.run(
+        &user(),
+        learning::CONCEPT_ADD,
+        json!({ "term": "attribution", "definition": "Working out who did it.",
+            "origin": { "type": "assistant", "session_id": session, "message_id": message } }),
+        None,
+    ));
+    assert!(
+        fx.try_run(
+            &user(),
+            learning::CONCEPT_ADD,
+            json!({ "term": "deterrence", "definition": "x",
+                "origin": { "type": "assistant", "session_id": session, "message_id": message } }),
+            None,
+        )
+        .is_err(),
+        "a term the answer never used"
+    );
+    assert!(
+        fx.try_run(
+            &user(),
+            learning::CONCEPT_ADD,
+            json!({ "term": "attribution", "definition": "x",
+                "origin": { "type": "assistant", "session_id": Id::<kinds::AiSession>::new(), "message_id": message } }),
+            None,
+        )
+        .is_err(),
+        "an answer from another session"
+    );
+    // From a lecture, and the student's own idea: declared.
+    let lecture = id_of(&fx.run(
+        &user(),
+        learning::CONCEPT_ADD,
+        json!({ "term": "deterrence", "definition": "Stopping an attack by the threat of a response.",
+            "origin": { "type": "lecture", "note": "Week 3 lecture on cyber conflict" } }),
+        None,
+    ));
+    assert!(fx
+        .try_run(
+            &user(),
+            learning::CONCEPT_ADD,
+            json!({ "term": "x", "definition": "y", "origin": { "type": "lecture", "note": "  " } }),
+            None
+        )
+        .is_err());
+    let own = id_of(&fx.run(
+        &user(),
+        learning::CONCEPT_ADD,
+        json!({ "term": "accountability gap", "definition": "", "origin": { "type": "own_idea" } }),
+        None,
+    ));
+
+    let v = learning::view(fx.conn()).expect("view");
+    let c = |id: &str| {
+        v.concepts
+            .iter()
+            .find(|c| c.id.to_string() == id)
+            .expect("concept")
+    };
+    assert_eq!(c(&quick).origin_basis, Some(Basis::Observed));
+    assert_eq!(c(&quick).origin_words.as_deref(), Some("page 2 of article.txt"));
+    assert_eq!(c(&quick).origin_excerpt.as_deref(), Some("threshold"));
+    assert_eq!(c(&from_ai).origin_basis, Some(Basis::Observed));
+    assert!(c(&from_ai)
+        .origin_words
+        .as_deref()
+        .expect("words")
+        .contains("assistant (tiny)"));
+    assert_eq!(
+        c(&from_ai).origin_excerpt.as_deref(),
+        Some("Accountability gaps grow when attribution is slow and nobody reviews the response.")
+    );
+    assert_eq!(c(&lecture).origin_basis, Some(Basis::Declared));
+    assert_eq!(
+        c(&lecture).origin_words.as_deref(),
+        Some("a lecture: Week 3 lecture on cyber conflict")
+    );
+    assert_eq!(c(&own).origin_words.as_deref(), Some("your own idea"));
+    assert_eq!(c(&b.concept).origin_basis, Some(Basis::Observed));
+
+    // Writing the first definition later is not a revision (nothing earlier to keep), and an
+    // empty definition is never counted as explained in the student's own words.
+    let r = knowledge::review(fx.conn()).expect("review");
+    let concepts = r
+        .sections
+        .iter()
+        .find(|s| s.topic == ReviewTopic::Concepts)
+        .expect("concepts");
+    assert!(concepts
+        .summary
+        .starts_with("3 concepts with your own definition (2 still to define)"));
+    let g = knowledge::knowledge_map(fx.conn()).expect("map");
+    assert!(!g.nodes.iter().any(|n| n.id == format!("{quick}#definition")));
+    fx.run(
+        &user(),
+        learning::CONCEPT_UPDATE,
+        json!({ "term": "threshold", "definition": "The point where the system acts on its own." }),
+        Some((quick.clone(), 1)),
+    );
+    let v = learning::view(fx.conn()).expect("view");
+    assert!(v
+        .concepts
+        .iter()
+        .find(|c| c.id.to_string() == quick)
+        .expect("c")
+        .earlier
+        .is_empty());
+    // A corrected misconception needs an earlier definition.
+    assert!(fx
+        .try_run(
+            &user(),
+            learning::CONCEPT_UPDATE,
+            json!({ "term": "accountability gap", "definition": "A gap.", "corrects_misconception": true }),
+            Some((own.clone(), 1)),
+        )
+        .is_err());
+}
+
+fn concept(fx: &mut Fx, term: &str) -> String {
+    id_of(&fx.run(
+        &user(),
+        learning::CONCEPT_ADD,
+        json!({ "term": term, "definition": format!("{term}, in my words") }),
+        None,
+    ))
+}
+
+#[test]
+fn concept_links_are_typed_relabelled_and_the_assistants_wait_for_the_student() {
+    let mut fx = Fx::new();
+    let b = build(&mut fx);
+    let (session, message) = recorded_answer(&mut fx, &b);
+    let gap = concept(&mut fx, "accountability gaps");
+    let attribution = concept(&mut fx, "attribution");
+    let response = concept(&mut fx, "response");
+
+    // A typed link between two concepts; a relation only between concepts.
+    let l = id_of(&fx.run(
+        &user(),
+        learning::LINK_ADD,
+        json!({ "from_id": attribution, "target_kind": "concept", "target_id": gap, "role": "related", "relation": "causes" }),
+        None,
+    ));
+    assert!(fx
+        .try_run(
+            &user(),
+            learning::LINK_ADD,
+            json!({ "from_id": b.concept, "target_kind": "claim", "target_id": b.c_arg, "role": "related", "relation": "kind_of" }),
+            None
+        )
+        .is_err());
+    assert!(
+        fx.link(&gap, "concept", &attribution, "related").is_err(),
+        "the same pair the other way round"
+    );
+
+    // Relabel: the old link is removed with the reason, a new one replaces it.
+    assert!(fx
+        .try_run(
+            &user(),
+            learning::LINK_RELABEL,
+            json!({ "relation": "causes" }),
+            Some((l.clone(), 0))
+        )
+        .is_err());
+    let r = fx.run(
+        &user(),
+        learning::LINK_RELABEL,
+        json!({ "relation": "depends_on", "reason": "It is the other way round" }),
+        Some((l.clone(), 0)),
+    );
+    let new = id_of(&r);
+    let links = learning::links(fx.conn()).expect("links");
+    let old = links.iter().find(|x| x.id.to_string() == l).expect("old kept");
+    assert!(old.removed_at.is_some());
+    assert_eq!(
+        old.removed_reason.as_deref(),
+        Some("Relabelled: causes → depends on. It is the other way round")
+    );
+    let now = links.iter().find(|x| x.id.to_string() == new).expect("new");
+    assert_eq!(now.relation, Some(csm::ConceptRelation::DependsOn));
+    assert_eq!(now.replaces.map(|r| r.to_string()), Some(l.clone()));
+    assert!(
+        fx.conn()
+            .execute(
+                "UPDATE learning_links SET relation = 'causes' WHERE id = ?1",
+                [&new]
+            )
+            .is_err(),
+        "a link's relation is never edited in place"
+    );
+
+    // The assistant suggests links from a statement naming two or more concepts; Folio reads
+    // the statement. Only the assistant may; the student decides.
+    let ai = Session::new(Actor::Assistant { session_id: session });
+    assert!(fx
+        .try_run(
+            &user(),
+            learning::PROPOSE_LINKS,
+            json!({ "message_id": message, "statement": 1 }),
+            None
+        )
+        .is_err());
+    assert!(
+        fx.try_run(
+            &ai,
+            learning::PROPOSE_LINKS,
+            json!({ "message_id": message, "statement": 0 }),
+            None
+        )
+        .is_err(),
+        "the first statement names one concept"
+    );
+    let made = fx.run(
+        &ai,
+        learning::PROPOSE_LINKS,
+        json!({ "message_id": message, "statement": 1 }),
+        None,
+    );
+    let suggested: Vec<String> = made["suggested"]
+        .as_array()
+        .expect("list")
+        .iter()
+        .map(id_of)
+        .collect();
+    // "Accountability gaps grow when attribution is slow and nobody reviews the response."
+    // names accountability, accountability gaps, attribution and response: six pairs, and
+    // gaps–attribution is linked already.
+    assert_eq!(suggested.len(), 5, "{made}");
+    assert!(fx
+        .try_run(
+            &user(),
+            learning::LINK_REMOVE,
+            json!({ "reason": "no" }),
+            Some((suggested[0].clone(), 0))
+        )
+        .is_err());
+    assert!(fx
+        .try_run(
+            &user(),
+            learning::LINK_RELABEL,
+            json!({ "relation": "part_of" }),
+            Some((suggested[0].clone(), 0))
+        )
+        .is_err());
+    // Waiting: counted for nothing, drawn dashed, said to be the assistant's.
+    let g = knowledge::knowledge_map(fx.conn()).expect("map");
+    let edge = |id: &str| g.edges.iter().find(|e| e.id == id).cloned().expect("edge");
+    let e = edge(&suggested[0]);
+    assert_eq!(e.basis, Basis::Suggested);
+    assert_eq!(e.drawn_by, Some(csm::EdgeAuthor::Assistant));
+    assert_eq!(e.link_kind, Some(csm::MapLinkKind::Learning));
+    assert!(e
+        .reason
+        .as_deref()
+        .expect("statement")
+        .contains("attribution is slow"));
+    let e = edge(&new);
+    assert_eq!(
+        (e.basis, e.drawn_by),
+        (Basis::Declared, Some(csm::EdgeAuthor::Student))
+    );
+    assert_eq!(e.concept_relation, Some(csm::ConceptRelation::DependsOn));
+    let v = learning::view(fx.conn()).expect("view");
+    let resp = v
+        .concepts
+        .iter()
+        .find(|c| c.id.to_string() == response)
+        .expect("c");
+    assert!(resp.links.is_empty() || !resp.links.iter().any(|l| l.counts()));
+    assert!(!v
+        .concepts
+        .iter()
+        .flat_map(|c| c.links.iter())
+        .any(|l| l.state == csm::EvidenceState::Proposed && l.counts()));
+
+    // The student accepts one and rejects the other; a decided link is not decided again.
+    fx.run(
+        &user(),
+        learning::DECIDE_LINK,
+        json!({ "accept": true }),
+        Some((suggested[0].clone(), 0)),
+    );
+    fx.run(
+        &user(),
+        learning::DECIDE_LINK,
+        json!({ "accept": false, "note": "Not what I meant" }),
+        Some((suggested[1].clone(), 0)),
+    );
+    assert!(fx
+        .try_run(
+            &user(),
+            learning::DECIDE_LINK,
+            json!({ "accept": true }),
+            Some((suggested[1].clone(), 0))
+        )
+        .is_err());
+    assert!(
+        fx.try_run(
+            &ai,
+            learning::DECIDE_LINK,
+            json!({ "accept": true }),
+            Some((suggested[0].clone(), 0))
+        )
+        .is_err(),
+        "the assistant never decides"
+    );
+    let g = knowledge::knowledge_map(fx.conn()).expect("map");
+    let accepted = g.edges.iter().find(|e| e.id == suggested[0]).expect("accepted");
+    assert_eq!(accepted.drawn_by, Some(csm::EdgeAuthor::AssistantAccepted));
+    assert_eq!(accepted.basis, Basis::Declared);
+    assert!(
+        !g.edges.iter().any(|e| e.id == suggested[1]),
+        "rejected ones are not drawn"
+    );
+
+    // Every change is in the record.
+    let kinds: Vec<String> = {
+        let mut st = fx.conn().prepare("SELECT event_type FROM audit").expect("audit");
+        let rows = st.query_map([], |r| r.get::<_, String>(0)).expect("rows");
+        rows.map(|r| r.expect("row")).collect()
+    };
+    for k in [
+        "learning.link_relabelled",
+        "learning.link_suggested",
+        "learning.link_decided",
+    ] {
+        assert!(kinds.iter().any(|x| x == k), "{k} recorded: {kinds:?}");
+    }
+}
+
+#[test]
+fn maps_say_who_drew_each_claim_link() {
+    let mut fx = Fx::new();
+    let b = build(&mut fx);
+    let (session, _) = recorded_answer(&mut fx, &b);
+    let ai = Session::new(Actor::Assistant { session_id: session });
+    let rev = fx.claim_rev(&b.c_assume);
+    fx.run(
+        &ai,
+        claims::PROPOSE_LINK,
+        json!({ "relation": "supports", "to": { "type": "claim", "id": b.c_echo }, "reason": "Both are about review." }),
+        Some((b.c_assume.clone(), rev)),
+    );
+    let g = domain::maps::argument_map(fx.conn()).expect("map");
+    let challenge = g
+        .edges
+        .iter()
+        .find(|e| e.from == b.c_counter && e.to == b.c_arg)
+        .expect("challenge");
+    assert_eq!(challenge.drawn_by, Some(csm::EdgeAuthor::Student));
+    assert_eq!(challenge.link_kind, Some(csm::MapLinkKind::Claim));
+    assert!(challenge.id.starts_with("rel_"));
+    let proposed = g
+        .edges
+        .iter()
+        .find(|e| e.from == b.c_echo && e.to == b.c_assume)
+        .expect("proposed");
+    assert_eq!(
+        (proposed.basis, proposed.drawn_by),
+        (Basis::Suggested, Some(csm::EdgeAuthor::Assistant))
+    );
+    let g = domain::maps::evidence_map(fx.conn()).expect("evidence map");
+    assert!(g
+        .edges
+        .iter()
+        .filter(|e| e.relation == MapRelation::TakenFrom)
+        .all(|e| e.drawn_by == Some(csm::EdgeAuthor::Folio) && e.link_kind.is_none()));
+}
+
+#[test]
+fn the_review_lists_concepts_used_and_unused_and_links_drawn_by_the_student() {
+    let mut fx = Fx::new();
+    let b = build(&mut fx);
+    let (session, message) = recorded_answer(&mut fx, &b);
+    let unused = concept(&mut fx, "deterrence");
+    let gaps = concept(&mut fx, "accountability gaps");
+    let attribution = concept(&mut fx, "attribution");
+    let made = fx.run(&user(), documents::CREATE, json!({ "name": "Essay" }), None);
+    let doc = made["summary"]["id"].as_str().expect("doc").to_string();
+    let rev = made["summary"]["revision"].as_u64().expect("rev");
+    let (s1, s2) = (
+        Id::<kinds::Segment>::new().to_string(),
+        Id::<kinds::Segment>::new().to_string(),
+    );
+    let body = json!({ "type": "doc", "content": [
+        { "type": "paragraph", "attrs": { "segmentId": s1 }, "content": [{ "type": "text", "text": "Thresholds are set early." }] },
+        { "type": "paragraph", "attrs": { "segmentId": s2 }, "content": [{ "type": "text", "text": "Accountability needs review. Accountability is shared." }] } ]});
+    fx.run(
+        &user(),
+        documents::SAVE,
+        json!({ "body": body }),
+        Some((doc.clone(), rev)),
+    );
+    let ai = Session::new(Actor::Assistant { session_id: session });
+    let made = fx.run(
+        &ai,
+        learning::PROPOSE_LINKS,
+        json!({ "message_id": message, "statement": 1 }),
+        None,
+    );
+    let first = id_of(&made["suggested"][0]);
+    fx.run(
+        &user(),
+        learning::DECIDE_LINK,
+        json!({ "accept": true }),
+        Some((first.clone(), 0)),
+    );
+    let own = id_of(&fx.run(
+        &user(),
+        learning::LINK_ADD,
+        json!({ "from_id": gaps, "target_kind": "concept", "target_id": unused, "role": "related", "relation": "part_of" }),
+        None,
+    ));
+
+    let r = knowledge::review(fx.conn()).expect("review");
+    let sec = |t: ReviewTopic| r.sections.iter().find(|s| s.topic == t).expect("section");
+    let used = sec(ReviewTopic::ConceptsUsed);
+    assert_eq!(used.items.len(), 1);
+    let item = &used.items[0];
+    assert_eq!(item.id, b.concept);
+    assert_eq!(item.segment_id.as_deref(), Some(s2.as_str()));
+    assert_eq!(item.document_id.as_deref(), Some(doc.as_str()));
+    let d = item.detail.as_deref().expect("detail");
+    assert!(d.starts_with("Used 2 times in “Essay”"), "{d}");
+    assert!(
+        d.contains("met in page 1 of article.txt (checked by Folio)"),
+        "{d}"
+    );
+    let not_used: Vec<&str> = sec(ReviewTopic::ConceptsUnused)
+        .items
+        .iter()
+        .map(|i| i.id.as_str())
+        .collect();
+    assert!(not_used.contains(&unused.as_str()) && not_used.contains(&attribution.as_str()));
+    assert!(!not_used.contains(&b.concept.as_str()));
+
+    let links = sec(ReviewTopic::OwnLinks);
+    let ids: Vec<&str> = links.items.iter().map(|i| i.id.as_str()).collect();
+    assert!(ids.contains(&own.as_str()));
+    let own_item = links.items.iter().find(|i| i.id == own).expect("own");
+    assert_eq!(own_item.text, "“accountability gaps” is part of “deterrence”");
+    assert_eq!(own_item.opens.as_deref(), Some(gaps.as_str()));
+    // The accepted suggestion is listed after the student's own, and said to be the assistant's.
+    let acc = links
+        .items
+        .iter()
+        .position(|i| i.id == first)
+        .expect("accepted listed");
+    assert!(links.items[acc]
+        .detail
+        .as_deref()
+        .expect("d")
+        .contains("the assistant suggested it"));
+    assert!(links.items[..acc]
+        .iter()
+        .all(|i| !i.detail.as_deref().unwrap_or("").contains("assistant")));
+    assert!(
+        links.summary.contains("1 the assistant suggested"),
+        "{}",
+        links.summary
+    );
+    // The claim challenge the student drew is one of theirs.
+    assert!(links
+        .items
+        .iter()
+        .any(|i| i.opens.as_deref() == Some(b.c_arg.as_str())));
+}

@@ -60,6 +60,14 @@ export function notePick(doc: Document = document, documentId: string | null = n
     picked = { term: words, where: "a source", origin: end > start ? { type: "source", asset_id: page.dataset.assetId!, char_start: start, char_end: end, page: null } : null };
     return;
   }
+  // An answer of the assistant (ADR-0062): the core checks the term is in that recorded answer.
+  const answer = a?.closest<HTMLElement>("[data-ai-message][data-ai-session]");
+  if (answer) {
+    const same = answer === b?.closest("[data-ai-message]");
+    picked = { term: words, where: "an answer of the assistant",
+      origin: same ? { type: "assistant", session_id: answer.dataset.aiSession!, message_id: answer.dataset.aiMessage! } : null };
+    return;
+  }
   const seg = a?.closest<HTMLElement>("[data-segment-id]");
   if (seg && a?.closest(".fo-editor")) {
     const same = seg === b?.closest("[data-segment-id]");

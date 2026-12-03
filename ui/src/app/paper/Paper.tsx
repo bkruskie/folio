@@ -58,6 +58,8 @@ import { WritingPanel, useWritingCheck } from "../writing/WritingPanel.tsx";
 import "./paper.css";
 import "./layout.css";
 import { mathCodeExtensions, mathStorage } from "./mathcode.ts";
+import { ConceptTerms } from "./conceptTerms.ts";
+import { ConceptTip, ConceptTools } from "./ConceptTools.tsx";
 import { MathCodeTools } from "./MathCodeViews.tsx";
 import "./mathcode.css";
 import "./review.css";
@@ -107,7 +109,7 @@ export function paperExtensions() {
     TableKit.configure({ table: { resizable: false } }),
     Placeholder.configure({ placeholder: "Start writing…" }),
     SegmentIds, OriginTracker, Citation, Footnote, PageBreak, FindHighlight,
-    FigureImage, Caption, CommentMarks, WritingMarks,
+    FigureImage, Caption, CommentMarks, WritingMarks, ConceptTerms,
     ...layoutExtensions(),
     ...mathCodeExtensions(),
     LivePages,
@@ -507,6 +509,7 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
           <div className={`fo-sheet fo-sheet-doc${look.print ? " fo-print-layout" : " fo-web-layout"}`} ref={sheetVars} data-zoom={look.zoom}>
             <EditorContent editor={editor} />
           </div>
+          <ConceptTip editor={editor} />
         </div>
         {panel === "history" ? <PassageHistory api={api} documentId={view.summary.id} segment={segment} revision={revision} /> : null}
         {panel === "versions" ? <Versions api={api} documentId={view.summary.id} revision={revision} onRestore={restore} /> : null}
@@ -581,6 +584,7 @@ function Toolbar({ editor, onFind, onCite, onNote, onComment, onFigure, onTitleP
       {btn("Add a footnote", undefined, onNote, <><Asterisk {...TI} /><span className="fo-tw">Footnote…</span></>)}
       {btn("Place a figure", undefined, onFigure, <><ImagePlus {...TI} /><span className="fo-tw">Figure…</span></>)}
       {btn("Comment on the selected words", undefined, onComment, <><MessageSquarePlus {...TI} /><span className="fo-tw">Comment</span></>)}
+      <ConceptTools editor={editor} />
       <span className="fo-sep" />
       <MathCodeTools editor={editor} />
       <span className="fo-sep" />

@@ -371,8 +371,22 @@ pub struct ConceptView {
     pub source_ids: Vec<crate::Id<crate::kinds::Source>>,
     /// Earlier definitions, oldest first.
     pub earlier: Vec<String>,
-    /// Where the student marked the term (a passage of a source, or a passage of the paper).
+    /// Where the student met the term: a passage of a source or the paper, an assistant's
+    /// answer, a lecture, or their own idea.
     pub origin: Option<crate::ConceptOrigin>,
+    /// How Folio knows the origin (`observed`: in a record Folio checked; `declared`: the
+    /// student said so).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub origin_basis: Option<crate::Basis>,
+    /// Where it was met, in words ("page 4 of Smith 2020", "the assistant's answer", "a lecture:
+    /// Week 3"), with the marked words when Folio has them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub origin_words: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub origin_excerpt: Option<String>,
     /// The Reference panel entry the student linked (dictionary, pack entry or article).
     pub reference: Option<crate::CiteEntry>,
     /// Links to source passages (definitions), sources, claims, other concepts and questions.

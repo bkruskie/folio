@@ -33,3 +33,26 @@
 /* Every link-button here is at least 24px tall (WCAG 2.2 target size). */
 .fo-learn .fo-link, .fo-learn-review .fo-link { min-height: 24px; display: inline-flex; align-items: center; gap: var(--fo-space-1); text-align: left; }
 .fo-learn-links .fo-iconbtn { min-width: 24px; min-height: 24px; }
+
+/* ADR-0062: where concepts were met, the paper's concept layer, one-step marking. */
+.fo-learn-met { border: 1px solid var(--fo-line); border-radius: var(--fo-radius-md); padding: var(--fo-space-2) var(--fo-space-3); display: flex; flex-direction: column; gap: var(--fo-space-1); }
+.fo-learn-met legend { font-weight: 600; padding: 0 var(--fo-space-1); }
+.fo-learn-met label { display: flex; gap: var(--fo-space-2); align-items: baseline; }
+.fo-learn-where { display: inline-block; margin-top: 2px; }
+.fo-learn-links li[data-state="proposed"] { border-left: 2px dashed var(--fo-warn); padding-left: var(--fo-space-2); }
+/* A short notice after marking a concept (the app's live region reads it). */
+.fo-concept-toast { position: fixed; z-index: 40; right: var(--fo-space-5); bottom: var(--fo-space-5); max-width: 420px; display: flex; gap: var(--fo-space-2); align-items: center; flex-wrap: wrap;
+  background: var(--fo-sheet); color: var(--fo-ink); border: 1px solid var(--fo-accent); border-radius: var(--fo-radius-lg); padding: var(--fo-space-2) var(--fo-space-3); box-shadow: var(--fo-elev-page); font-size: var(--fo-type-body-sm-size); }
+/* The paper's concept layer: a dotted underline, never a change to the text. */
+.fo-concept-term { text-decoration: underline dotted var(--fo-accent); text-decoration-thickness: 2px; text-underline-offset: 3px; cursor: help; }
+.fo-concept-card { position: fixed; z-index: 30; max-width: 340px; display: flex; flex-direction: column; gap: 2px; pointer-events: none;
+  background: var(--fo-sheet); color: var(--fo-ink); border: 1px solid var(--fo-line-strong); border-radius: var(--fo-radius-md); padding: var(--fo-space-2) var(--fo-space-3); box-shadow: var(--fo-elev-page); font-size: var(--fo-type-body-sm-size); }
+.fo-concept-status { min-height: 0; display: flex; gap: var(--fo-space-2); align-items: baseline; flex-wrap: wrap; font-size: var(--fo-type-body-sm-size); padding: 0 var(--fo-space-3); }
+.fo-concept-status:not(:empty) { padding: var(--fo-space-2) var(--fo-space-3); border-top: 1px solid var(--fo-line); background: var(--fo-paper); }
+.fo-concept-status-words { display: inline-flex; gap: var(--fo-space-2); flex-wrap: wrap; align-items: baseline; }
+/* Where a concept was first met, in the source viewer: a small mark in the margin, no text. */
+.fo-page p:has(> .fo-concept-pin) { position: relative; }
+.fo-concept-pin { position: absolute; left: -22px; top: .25em; width: 14px; height: 14px; padding: 0; border: 2px solid var(--fo-accent); border-radius: 3px; background: var(--fo-accent-tint, var(--fo-sheet)); transform: rotate(45deg); cursor: pointer; }
+.fo-concept-pin + .fo-concept-pin { top: 1.3em; }
+.fo-concept-pin:hover { background: var(--fo-accent); }
+.fo-concept-pin:focus-visible { outline: 3px solid var(--fo-focus); outline-offset: 2px; }

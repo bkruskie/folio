@@ -4,6 +4,7 @@
 // The core owns all of it and computes everything; this only asks.
 import type { CiteEntry } from "../contracts/CiteEntry";
 import type { ConceptOrigin } from "../contracts/ConceptOrigin";
+import type { ConceptRelation } from "../contracts/ConceptRelation";
 import type { InquiryKind } from "../contracts/InquiryKind";
 import type { KnowledgeConnections } from "../contracts/KnowledgeConnections";
 import type { LearningLinkRole } from "../contracts/LearningLinkRole";
@@ -30,7 +31,11 @@ export interface LearningApi {
   /** A new definition (earlier ones are kept). `corrects` records a corrected misconception. */
   updateConcept(projectId: string, id: string, revision: number, c: ConceptDraft, corrects?: { why?: string }): Promise<unknown>;
   addInquiry(projectId: string, text: string, kind: InquiryKind): Promise<{ id: string }>;
-  link(projectId: string, fromId: string, targetKind: LearningTargetKind, targetId: string, role: LearningLinkRole, note?: string): Promise<unknown>;
+  link(projectId: string, fromId: string, targetKind: LearningTargetKind, targetId: string, role: LearningLinkRole, note?: string, relation?: ConceptRelation): Promise<unknown>;
+  /** Give a concept-to-concept link another relation (the old link is kept, removed with the reason). */
+  relabel?(projectId: string, linkId: string, relation: ConceptRelation, reason?: string): Promise<unknown>;
+  /** Accept or reject a link the assistant suggested. */
+  decideLink?(projectId: string, linkId: string, accept: boolean, note?: string): Promise<unknown>;
   unlink(projectId: string, linkId: string, reason: string): Promise<unknown>;
   decideConnection(projectId: string, suggestionId: string, accept: boolean, note?: string): Promise<unknown>;
   shareReview(projectId: string, include: boolean): Promise<unknown>;
@@ -57,8 +62,12 @@ export function learningFrom(t: CoreTransport): LearningApi {
       return run("learning.concept.update", p, b, { record_id: id, expected_revision: revision });
     },
     addInquiry: (p, text, kind) => run("learning.question.add", p, { text, kind }) as Promise<{ id: string }>,
-    link: (p, from_id, target_kind, target_id, role, note) =>
-      run("learning.link.add", p, note ? { from_id, target_kind, target_id, role, note } : { from_id, target_kind, target_id, role }),
+    link: (p, from_id, target_kind, target_id, role, note, relation) =>
+      run("learning.link.add", p, { from_id, target_kind, target_id, role, ...(note ? { note } : {}), ...(relation ? { relation } : {}) }),
+    relabel: (p, id, relation, reason) =>
+      run("learning.link.relabel", p, reason ? { relation, reason } : { relation }, { record_id: id, expected_revision: null }),
+    decideLink: (p, id, accept, note) =>
+      run("learning.link.decide", p, note ? { accept, note } : { accept }, { record_id: id, expected_revision: null }),
     unlink: (p, id, reason) => run("learning.link.remove", p, { reason }, { record_id: id, expected_revision: null }),
     decideConnection: (p, id, accept, note) =>
       run("learning.connection.decide", p, note ? { accept, note } : { accept }, { record_id: id, expected_revision: null }),

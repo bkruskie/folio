@@ -14,4 +14,12 @@ text: string,
 /**
  * What the record says about it, in words (never a score).
  */
-detail: string | null, claim_kind: ClaimKind | null, asset_id: string | null, };
+detail: string | null, claim_kind: ClaimKind | null, asset_id: string | null, 
+/**
+ * Where in the paper (the first passage that uses it), when the item is there.
+ */
+document_id?: string, segment_id?: string, 
+/**
+ * For links: the claim or concept to open.
+ */
+opens?: string, };
