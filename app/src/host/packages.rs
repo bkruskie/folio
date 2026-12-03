@@ -146,10 +146,9 @@ impl CoreHost {
         if let Ok(mut g) = self.review_package.lock() {
             *g = Some(summary.clone());
         }
-        if let (Ok(search), Ok(mut p)) = (self.project_conn(summary.id), self.projection.lock()) {
-            *p = Some(super::Projections {
-                search: super::SearchProjection::new(search, summary.id),
-            });
+        let made = self.projections(summary.id);
+        if let (Some(made), Ok(mut p)) = (made, self.projection.lock()) {
+            *p = Some(made);
         }
         let events = self.drain_locked(&mut core);
         Ok((

@@ -117,6 +117,7 @@ const REVIEWED: &[(&str, &str, bool)] = &[
     ("project.package_written", "us", false),
     ("project.rename", "u", true),
     ("project.restore", "u", true),
+    ("project.search.share", "u", true),
     ("project.unarchive", "u", true),
     ("record.checkpoint", "u", true),
     ("recording.pause", "u", true),

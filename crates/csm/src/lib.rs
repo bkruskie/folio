@@ -115,7 +115,10 @@ pub use research::{
     SourceChange, SourceFields, SourceKind, SourceMark, SourceView, SuggestKind, UpdateSource, VerifyFields,
     WithdrawLink, WithdrawnLinkView,
 };
-pub use search::{SearchHit, SearchResults, MATCH_END, MATCH_START};
+pub use search::{
+    FindGroup, FindHit, FindKind, FindPlace, FindQuery, FindResults, LibraryProjectHits, LibrarySearch,
+    SearchHit, SearchResults, ShareInSearch, MATCH_END, MATCH_START,
+};
 pub use settings::{AppearanceSettings, MotionPreference, SetAppearance, ThemePreference};
 pub use task::{ResourceClass, TaskState, TaskSummary};
 pub use vision::{
