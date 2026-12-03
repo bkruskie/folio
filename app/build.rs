@@ -32,6 +32,7 @@ fn main() {
             "back_up_now",
             "restore_backup",
             "identify_file_dialog",
+            "check_submitted_file_dialog",
             "pick_label_image",
             "pick_projector_dialog",
             "smoke_import_fixture",

@@ -5,6 +5,7 @@
 
 import { metadataFrom } from "./lib/metadata.js";
 import { dataUrlBlob } from "./lib/dataurl.js";
+import { expectedProof, newNonce, sameProof } from "./lib/proof.js";
 import { scrollPlan, coveredHeight, pageSlices, assignText, assignImages, slicePieces, canvasScale, shotBand } from "./lib/stitch.js";
 
 export const FOLIO = "http://127.0.0.1:47615";
@@ -27,12 +28,44 @@ class FolioError extends Error {
   }
 }
 
-/** Talk to Folio. Every request but pairing carries the token. */
+/** Status for "something other than Folio answered": nothing was sent to it. */
+export const IMPOSTOR = 421;
+
+/**
+ * Ask whoever answers on Folio's port to prove it is the Folio this browser paired with. Only
+ * then does the token (or a capture) go out; another program on the port cannot answer.
+ */
+async function verifyFolio(t) {
+  const nonce = newNonce();
+  const { tokenId, proof } = await expectedProof(t, nonce);
+  let res;
+  try {
+    res = await fetch(FOLIO + "/hello", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token_id: tokenId, nonce }),
+    });
+  } catch {
+    throw new FolioError("Folio is not reachable. Open Folio and turn on Folio Capture.", 0);
+  }
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401) throw new FolioError(data.error || "Pair this extension with Folio first.", 401);
+  if (!res.ok) throw new FolioError(data.error || `Folio refused the request (${res.status}).`, res.status);
+  if (!sameProof(data.proof, proof)) {
+    throw new FolioError(
+      "Something other than Folio answered on Folio Capture's port, so nothing was sent. Close other programs, restart Folio and try again.",
+      IMPOSTOR,
+    );
+  }
+}
+
+/** Talk to Folio. Every request but pairing carries the token, sent only after Folio proved itself. */
 export async function folio(path, { method = "GET", body, auth = true } = {}) {
   const headers = { "Content-Type": "application/json" };
   if (auth) {
     const t = await token();
     if (!t) throw new FolioError("Pair with Folio first: open Folio, turn on Folio Capture, and enter the code it shows.", 401);
+    await verifyFolio(t);
     headers.Authorization = `Bearer ${t}`;
   }
   let res;

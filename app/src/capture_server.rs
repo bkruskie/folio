@@ -42,6 +42,7 @@ pub const MAX_CONNECTIONS: usize = 8;
 const PAIR_PER_MINUTE: usize = 10;
 const REFUSED_PER_MINUTE: usize = 60;
 const CAPTURES_PER_MINUTE: usize = 30;
+const HELLO_PER_MINUTE: usize = 60;
 
 /// A refusal from Folio: the HTTP status and the reason shown to the student.
 pub type Refusal = (u16, String);
@@ -62,6 +63,10 @@ pub trait Backend: Send + Sync + 'static {
     fn status(&self) -> Value;
     /// The student asked to see a captured source in Folio ("Show in Folio").
     fn show(&self, source_id: &str) -> Result<Value, Refusal>;
+    /// Folio's proof that it is the Folio this extension paired with (audit O7):
+    /// [`domain::capture::proof`] for a token's id and the extension's fresh nonce. `None`:
+    /// no paired extension has that id.
+    fn prove(&self, token_id: &str, nonce: &str) -> Option<String>;
 }
 
 /// The HTTP status for a refusal from the core: no project or a read-only project is a
@@ -120,6 +125,7 @@ struct Shared {
     pairing: Window,
     refused: Window,
     captures: Window,
+    hello: Window,
     saving: Mutex<()>,
 }
 
@@ -165,6 +171,7 @@ pub fn start(port: u16, backend: Arc<dyn Backend>) -> std::io::Result<Server> {
         pairing: Window::new(PAIR_PER_MINUTE),
         refused: Window::new(REFUSED_PER_MINUTE),
         captures: Window::new(CAPTURES_PER_MINUTE),
+        hello: Window::new(HELLO_PER_MINUTE),
         saving: Mutex::new(()),
     });
     let thread = std::thread::Builder::new()
@@ -388,12 +395,16 @@ fn answer(stream: TcpStream, peer: SocketAddr, shared: &Shared) -> std::io::Resu
     let route = (req.method.as_str(), req.path.as_str());
     let known = matches!(
         route,
-        ("POST", "/pair") | ("GET", "/status") | ("POST", "/capture") | ("POST", "/show")
+        ("POST", "/pair")
+            | ("POST", "/hello")
+            | ("GET", "/status")
+            | ("POST", "/capture")
+            | ("POST", "/show")
     );
     if !known {
         return refuse(&mut w, 404, "Not found.");
     }
-    if route != ("POST", "/pair") && !authorized {
+    if route != ("POST", "/pair") && route != ("POST", "/hello") && !authorized {
         // Unpaired callers are refused before any body is read, and only so often.
         if !shared.refused.allow() {
             return refuse(&mut w, 429, "Too many requests. Wait a minute and try again.");
@@ -421,6 +432,25 @@ fn answer(stream: TcpStream, peer: SocketAddr, shared: &Shared) -> std::io::Resu
             match backend.pair(code, label) {
                 Ok(token) => reply(&mut w, 200, &json!({ "token": token })),
                 Err(why) => refuse(&mut w, 403, &why),
+            }
+        }
+        // Before it sends its token, the extension asks Folio to prove it is the Folio it paired
+        // with; another program on this port cannot (audit O7). No token travels here.
+        ("POST", "/hello") => {
+            if !shared.hello.allow() {
+                return refuse(&mut w, 429, "Too many requests. Wait a minute and try again.");
+            }
+            let b = match body(MAX_SMALL_BODY) {
+                Ok(b) => b,
+                Err((c, why)) => return refuse(&mut w, c, why),
+            };
+            let v: Value = serde_json::from_slice(&b).unwrap_or(Value::Null);
+            match backend.prove(
+                v["token_id"].as_str().unwrap_or(""),
+                v["nonce"].as_str().unwrap_or(""),
+            ) {
+                Some(proof) => reply(&mut w, 200, &json!({ "proof": proof })),
+                None => refuse(&mut w, 401, "Pair this extension with Folio first."),
             }
         }
         ("GET", "/status") => reply(&mut w, 200, &backend.status()),
@@ -543,6 +573,12 @@ mod tests {
         }
         fn status(&self) -> Value {
             json!({ "project": "Paper" })
+        }
+        fn prove(&self, token_id: &str, nonce: &str) -> Option<String> {
+            let h = domain::capture::token_hash(&tok());
+            (token_id == &h[..16])
+                .then(|| domain::capture::proof_for(&h, nonce))
+                .flatten()
         }
         fn show(&self, source_id: &str) -> Result<Value, Refusal> {
             if source_id.starts_with("src_") {
@@ -824,5 +860,48 @@ mod tests {
             format!("GET /status HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{}\r\n", auth()).as_bytes(),
         );
         assert_eq!(code, 200);
+    }
+
+    /// Audit O7: whoever answers on the port must prove it is the Folio the extension paired
+    /// with, without the token travelling: only a paired token's id gets a proof, and the proof
+    /// is the HMAC the extension checks.
+    #[test]
+    fn folio_proves_itself_without_the_token_travelling() {
+        let server = start(0, Fake::new()).expect("start");
+        let port = server.port();
+        let h = domain::capture::token_hash(&tok());
+        let nonce = "5a".repeat(16);
+        let body = format!(r#"{{"token_id":"{}","nonce":"{nonce}"}}"#, &h[..16]);
+        let (code, text) = post(port, "/hello", "", &body);
+        assert_eq!(code, 200, "{text}");
+        let v: Value = serde_json::from_str(text.split("\r\n\r\n").nth(1).unwrap_or("")).expect("json");
+        let expected = hex::encode(domain::capture::hmac_sha256(
+            &hex::decode(&h).expect("hex"),
+            format!("folio-capture-proof-v1:{nonce}").as_bytes(),
+        ));
+        assert_eq!(v["proof"], expected.as_str());
+        assert!(
+            !text.contains(&tok()) && !text.contains(&h),
+            "neither token nor hash is sent"
+        );
+        // An unknown id gets no proof.
+        let (code, _) = post(
+            port,
+            "/hello",
+            "",
+            &format!(r#"{{"token_id":"0000000000000000","nonce":"{nonce}"}}"#),
+        );
+        assert_eq!(code, 401);
+        server.stop();
+    }
+
+    /// Audit O7: when another program already listens on the port, the receiver does not
+    /// start, and the error says the address is in use (the shell then shows no pairing code).
+    #[test]
+    fn a_port_another_program_holds_is_reported_as_taken() {
+        let other = TcpListener::bind(("127.0.0.1", 0)).expect("bind");
+        let port = other.local_addr().expect("addr").port();
+        let e = start(port, Fake::new()).err().expect("refused");
+        assert_eq!(e.kind(), std::io::ErrorKind::AddrInUse);
     }
 }

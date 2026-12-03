@@ -248,6 +248,11 @@ impl capture_server::Backend for AppBackend {
             .try_state::<CoreHost>()
             .is_some_and(|h| h.capture_authorized(token))
     }
+    fn prove(&self, token_id: &str, nonce: &str) -> Option<String> {
+        self.0
+            .try_state::<CoreHost>()
+            .and_then(|h| h.capture_prove(token_id, nonce))
+    }
     fn ready(&self) -> Result<(), capture_server::Refusal> {
         let h = self
             .0
@@ -296,10 +301,15 @@ pub const CAPTURE_SHOW: &str = "capture://show";
 /// Open or close the receiver to match the switch.
 fn capture_listen(app: &tauri::AppHandle, on: bool) {
     let Ok(mut slot) = CAPTURE.lock() else { return };
+    let mut taken = false;
     if on && slot.is_none() {
         match capture_server::start(capture_server::PORT, std::sync::Arc::new(AppBackend(app.clone()))) {
             Ok(s) => *slot = Some(s),
-            Err(e) => tracing::warn!(error = %e, "Folio Capture could not listen on its local port"),
+            Err(e) => {
+                // Another program holds the port: say so, and show no pairing code (audit O7).
+                taken = e.kind() == std::io::ErrorKind::AddrInUse;
+                tracing::warn!(error = %e, "Folio Capture could not listen on its local port");
+            }
         }
     } else if !on {
         if let Some(s) = slot.take() {
@@ -308,6 +318,7 @@ fn capture_listen(app: &tauri::AppHandle, on: bool) {
     }
     if let Some(h) = app.try_state::<CoreHost>() {
         h.set_capture_listening(slot.as_ref().map(|s| s.port()));
+        h.set_capture_port_taken(taken);
     }
 }
 
@@ -394,6 +405,37 @@ fn identify_file_dialog(app: tauri::AppHandle) {
                     Err(e) => json!({ "ok": false, "summary": e.summary }),
                 };
                 let _ = handle.emit(FILE_IDENTIFIED, said);
+            });
+        });
+}
+
+/// Event the window hears after "Check a submitted file": `{ ok: true, check }` (the file's name,
+/// size, SHA-256 and every recorded export with those bytes) or `{ ok: false, summary }`.
+pub const SUBMITTED_CHECKED: &str = "review://submitted-checked";
+
+/// Review mode, "Check a submitted file" (audit O4): the system's open dialog; the chosen file
+/// is hashed and compared with the exports the open project recorded. Nothing is imported,
+/// opened, run or recorded, and the window never learns where the file is.
+#[tauri::command]
+fn check_submitted_file_dialog(app: tauri::AppHandle) {
+    use tauri_plugin_dialog::DialogExt;
+    let handle = app.clone();
+    app.dialog()
+        .file()
+        .set_title("Check a submitted file against this project's exports")
+        .pick_file(move |picked| {
+            let Some(path) = picked.and_then(|p| p.into_path().ok()) else {
+                return;
+            };
+            std::thread::spawn(move || {
+                let Some(host) = handle.try_state::<CoreHost>() else {
+                    return;
+                };
+                let said = match host.check_submitted_file(&path) {
+                    Ok(check) => json!({ "ok": true, "check": check }),
+                    Err(e) => json!({ "ok": false, "summary": e.summary }),
+                };
+                let _ = handle.emit(SUBMITTED_CHECKED, said);
             });
         });
 }
@@ -1416,6 +1458,7 @@ pub fn run() {
             back_up_now,
             restore_backup,
             identify_file_dialog,
+            check_submitted_file_dialog,
             open_models_folder,
             pick_label_image,
             pick_projector_dialog,

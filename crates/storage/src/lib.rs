@@ -12,7 +12,7 @@ mod blob;
 mod db;
 
 pub use blob::{BlobRef, BlobStore};
-pub use db::{connect, Database, Migration};
+pub use db::{connect, harden, Database, Migration};
 
 use std::path::PathBuf;
 

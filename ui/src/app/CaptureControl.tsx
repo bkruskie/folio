@@ -51,12 +51,14 @@ export function CaptureControl({ api }: { api: CaptureApi }) {
         {status.enabled
           ? status.listening
             ? `Listening on this computer only (127.0.0.1:${status.port}). Pages go into the open project.`
-            : "On, but the receiver could not start. Another program may be using its port."
+            : status.port_taken
+              ? `On, but another program on this computer is already using Folio Capture's port (${status.port}). Folio shows no pairing code while it does: the extension would be talking to that program. Close it (or restart the computer), then turn this off and on again.`
+              : "On, but the receiver could not start. Another program may be using its port."
           : "Off. The browser extension cannot send anything to Folio."}
       </p>
       {status.enabled ? (
         <>
-          {code ? (
+          {status.port_taken ? null : code ? (
             <p className="fo-capture-code" aria-live="polite">
               Enter <strong>{code.code}</strong> in the extension · {left === 1 ? "1 minute" : `${left} minutes`} left
             </p>

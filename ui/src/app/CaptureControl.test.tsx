@@ -72,3 +72,11 @@ test("Show in Folio from the extension reaches the window only where the shell o
   sub();
   expect(deliver).toBeNull();
 });
+
+test("another program on the port: said plainly, and no pairing code is offered (audit O7)", async () => {
+  const { t, state } = fake();
+  Object.assign(state, { enabled: true, listening: false, port_taken: true });
+  render(<CaptureControl api={captureFrom(t)!} />);
+  expect(await screen.findByText(/another program on this computer is already using/i)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /show pairing code/i })).toBeNull();
+});

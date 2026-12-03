@@ -138,6 +138,22 @@ fn prompts_and_answers_never_reach_the_server_log() {
     let written = std::fs::read_to_string(&log).expect("the server wrote its log");
     assert!(written.lines().count() > 10, "the log is the server's own report");
     assert!(!written.contains(canary), "a prompt reached the server log");
+    // Audit O6: no file path either (the model's path holds the user's name).
+    let model = model();
+    assert!(
+        !written.contains(&*model.to_string_lossy()),
+        "the model's path reached the server log"
+    );
+    assert!(
+        written.contains("<model>"),
+        "the server did name its model; Folio replaced the path"
+    );
+    if let Some(parent) = model.parent() {
+        assert!(
+            !written.contains(&*parent.to_string_lossy()),
+            "a folder reached the log"
+        );
+    }
     // The tiny model's answer is noise; only look for it when it is long enough to be unique.
     if answer.chars().count() >= 12 {
         assert!(!written.contains(&answer), "an answer reached the server log");

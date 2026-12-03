@@ -3,7 +3,7 @@
 import { makeCommand } from "./contractCheck.ts";
 import type { CoreTransport, Subscription } from "./transport.ts";
 
-export interface CaptureStatus { enabled: boolean; paired: number; listening: boolean; port: number }
+export interface CaptureStatus { enabled: boolean; paired: number; listening: boolean; port: number; port_taken?: boolean }
 export interface PairingCode { code: string; expires_in_ms: number }
 /** The extension's "Show in Folio": which captured source to open. */
 export interface CaptureShow { source_id: string; asset_id: string }

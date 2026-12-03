@@ -876,6 +876,58 @@ pub fn token_valid(app: &Connection, token: &str) -> rusqlite::Result<bool> {
     )
 }
 
+/// What Folio proves it is with (audit O7): `HMAC-SHA256(key = SHA-256(token), "folio-capture-proof-v1:" + nonce)`,
+/// hex. Before the extension sends its token or a capture, it asks whoever answers on the
+/// receiver's port to compute this for a fresh nonce. Only the real Folio, which stored the
+/// token's hash at pairing, can; another program that took the port cannot, and the extension
+/// then sends nothing. The token's id is the first 16 hex digits of its hash (not secret).
+pub fn proof_for(token_hash_hex: &str, nonce: &str) -> Option<String> {
+    let key = hex::decode(token_hash_hex).ok()?;
+    let msg = format!("{PROOF_LABEL}{nonce}");
+    Some(hex::encode(hmac_sha256(&key, msg.as_bytes())))
+}
+
+/// The text the proof is computed over, before the nonce.
+pub const PROOF_LABEL: &str = "folio-capture-proof-v1:";
+
+/// Folio's proof for a paired, unrevoked token's id and a nonce; `None` when the id is not a
+/// paired extension's or either value is malformed (nonce: 32 to 128 hex digits).
+pub fn proof(app: &Connection, token_id: &str, nonce: &str) -> rusqlite::Result<Option<String>> {
+    let hexy = |s: &str| {
+        s.bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    };
+    if token_id.len() != 16 || !hexy(token_id) || !(32..=128).contains(&nonce.len()) || !hexy(nonce) {
+        return Ok(None);
+    }
+    let hash: Option<String> = app
+        .query_row(
+            "SELECT token_hash FROM capture_tokens WHERE substr(token_hash, 1, 16) = ?1 AND revoked_at IS NULL",
+            [token_id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(hash.and_then(|h| proof_for(&h, nonce)))
+}
+
+/// HMAC-SHA256 (RFC 2104) over `sha2`, which Folio already uses; no new dependency.
+pub fn hmac_sha256(key: &[u8], msg: &[u8]) -> [u8; 32] {
+    use sha2::{Digest, Sha256};
+    let mut k = [0u8; 64];
+    if key.len() > 64 {
+        k[..32].copy_from_slice(&Sha256::digest(key));
+    } else {
+        k[..key.len()].copy_from_slice(key);
+    }
+    let pad = |b: u8| k.map(|x| x ^ b);
+    let inner = Sha256::new().chain_update(pad(0x36)).chain_update(msg).finalize();
+    Sha256::new()
+        .chain_update(pad(0x5c))
+        .chain_update(inner)
+        .finalize()
+        .into()
+}
+
 /// How many extensions are paired and not revoked.
 pub fn paired_count(app: &Connection) -> rusqlite::Result<u32> {
     app.query_row(
@@ -1207,5 +1259,55 @@ mod tests {
         assert_eq!(f.doi, None, "a malformed DOI is left out");
         assert_eq!(f.url.as_deref(), Some("https://example.org/a"));
         assert_eq!(f.retrieved.as_deref(), Some("2025-12-01"));
+    }
+}
+
+#[cfg(test)]
+mod proof_tests {
+    use super::*;
+
+    #[test]
+    fn hmac_matches_rfc_4231() {
+        // Test case 2 of RFC 4231.
+        assert_eq!(
+            hex::encode(hmac_sha256(b"Jefe", b"what do ya want for nothing?")),
+            "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
+        );
+        // Test case 6: a key longer than the block.
+        assert_eq!(
+            hex::encode(hmac_sha256(
+                &[0xaa; 131],
+                b"Test Using Larger Than Block-Size Key - Hash Key First"
+            )),
+            "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54"
+        );
+    }
+
+    #[test]
+    fn only_a_paired_token_s_id_gets_a_proof() {
+        let app = Connection::open_in_memory().expect("db");
+        app.execute_batch(
+            "CREATE TABLE capture_tokens (token_hash TEXT PRIMARY KEY, label TEXT, created_at INTEGER, revoked_at INTEGER);",
+        )
+        .expect("table");
+        let token = "a".repeat(64);
+        let h = token_hash(&token);
+        app.execute(
+            "INSERT INTO capture_tokens (token_hash, label, created_at) VALUES (?1, 'x', 1)",
+            [&h],
+        )
+        .expect("insert");
+        let nonce = "0123456789abcdef".repeat(2);
+        let p = proof(&app, &h[..16], &nonce).expect("q").expect("paired");
+        assert_eq!(Some(p.clone()), proof_for(&h, &nonce));
+        assert_eq!(p.len(), 64);
+        // Another nonce, another proof; an unknown id, a short nonce, or capitals: none.
+        assert_ne!(proof(&app, &h[..16], &"1".repeat(32)).expect("q"), Some(p));
+        assert_eq!(proof(&app, "0000000000000000", &nonce).expect("q"), None);
+        assert_eq!(proof(&app, &h[..16], "abc").expect("q"), None);
+        assert_eq!(proof(&app, &h[..16].to_uppercase(), &nonce).expect("q"), None);
+        app.execute("UPDATE capture_tokens SET revoked_at = 2", [])
+            .expect("revoke");
+        assert_eq!(proof(&app, &h[..16], &nonce).expect("q"), None);
     }
 }

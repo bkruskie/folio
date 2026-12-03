@@ -29,6 +29,7 @@ use crate::models::ModelRuntime;
 
 mod assist;
 mod capture_ingest;
+mod checkpoints;
 mod compute;
 mod doctor;
 mod glass;
@@ -166,6 +167,11 @@ pub struct CoreHost {
     capture_pairing: Mutex<Option<(String, std::time::Instant)>>,
     /// The port the capture receiver listens on, 0 when it is not listening (set by the shell).
     capture_listening: std::sync::atomic::AtomicU32,
+    /// Another program already holds the receiver's port (audit O7): no code is shown.
+    capture_port_taken: std::sync::atomic::AtomicBool,
+    /// The last earlier fingerprint checked with `record.anchor`, and its project: the
+    /// instructor report made next for that project says whether it was found (audit O3).
+    checked_anchor: Mutex<Option<(String, String)>>,
     /// Wrong pairing codes tried against the code being shown.
     capture_wrong_codes: std::sync::atomic::AtomicU32,
     /// Dropping this stops the automatic backup thread.
@@ -281,6 +287,7 @@ impl CoreHost {
         domain::people::grant(&mut policy);
         domain::group::grant(&mut policy);
         domain::merge::grant(&mut policy);
+        domain::integrity::grant(&mut policy);
         let mut core = Core::new(db, policy).with_data_root(&dirs.data);
         settings::register(&mut core);
         project::register(&mut core);
@@ -303,6 +310,7 @@ impl CoreHost {
         domain::writing::register(&mut core);
         domain::compute::register(&mut core);
         domain::reference::register(&mut core);
+        domain::integrity::register(&mut core);
         domain::people::register(&mut core);
         domain::group::register(&mut core);
         domain::merge::register(&mut core);
@@ -335,6 +343,8 @@ impl CoreHost {
             models: Arc::new(ModelRuntime::new(None, None, dirs.logs.clone())),
             capture_pairing: Mutex::new(None),
             capture_listening: std::sync::atomic::AtomicU32::new(0),
+            capture_port_taken: std::sync::atomic::AtomicBool::new(false),
+            checked_anchor: Mutex::new(None),
             capture_wrong_codes: std::sync::atomic::AtomicU32::new(0),
             backup_stop: Mutex::new(None),
             assist_backend: Mutex::new(None),
@@ -1139,6 +1149,10 @@ impl CoreHost {
                     made: domain::provreport::when(now),
                     fingerprint: ai.fingerprint,
                     record_intact: ai.record_intact,
+                    record_notes: checkpoints::record_notes(
+                        conn,
+                        self.anchor_for(core.open_project_id()).as_deref(),
+                    ),
                 },
                 sections,
             )
@@ -1979,7 +1993,16 @@ impl CoreHost {
                 }
                 let a = domain::audit::find_anchor(db.conn(), fp)
                     .map_err(|_| internal("Could not read the record."))?;
+                self.remember_anchor(core.open_project_id(), fp);
                 encode(a)
+            }
+            // Checkpoints the student made, each still found in the record or not (audit O3).
+            "record.checkpoints" => {
+                let db = core.project_db().ok_or_else(no_project)?;
+                encode(
+                    domain::integrity::checkpoints(db.conn())
+                        .map_err(|_| internal("Could not read the record."))?,
+                )
             }
             "asset.json" => {
                 let db = core.project_db().ok_or_else(no_project)?;
@@ -2034,6 +2057,8 @@ impl CoreHost {
                     "paired": paired,
                     "listening": self.capture_port().is_some(),
                     "port": self.capture_port().unwrap_or(crate::capture_server::PORT),
+                    // Another program holds the port: Capture is off until it is closed.
+                    "port_taken": self.capture_port_taken(),
                 }))
             }
             "captures.list" => {

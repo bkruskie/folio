@@ -29,6 +29,7 @@ fn spec(program: PathBuf, args: &[&str], cwd: &Path) -> SandboxSpec {
             ..SandboxLimits::default()
         },
         network: Network::BestEffort,
+        own_folder: true,
     }
 }
 

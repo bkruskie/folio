@@ -600,3 +600,191 @@ fn noun(table: &str) -> &'static str {
         _ => "Row",
     }
 }
+
+// ---------------------------------------------------------------------------------------------
+// Checkpoints (audit O3) and submitted files (audit O4)
+
+/// The student hands a checkpoint to their instructor: the record's fingerprint now.
+pub const CHECKPOINT: &str = "record.checkpoint";
+
+pub fn grant(policy: &mut crate::authz::Policy) {
+    policy.grant(CHECKPOINT, &[crate::authz::ActorClass::User]);
+}
+
+pub fn register(core: &mut crate::pipeline::Core) {
+    core.register(crate::pipeline::CommandSpec {
+        command_type: CHECKPOINT,
+        scope: crate::pipeline::Scope::Project,
+        handler: checkpoint,
+    });
+}
+
+/// Record a checkpoint: the fingerprint of the record **as it stands before this event** (the
+/// hash of its last event) and how many events that covers. Shown to the student to hand to
+/// their instructor; later `record.anchor` (review mode, the instructor report) checks the
+/// project still continues from it. Refused when the chain does not check out: a checkpoint of
+/// an altered record would vouch for nothing. An optional note says where it went (≤ 200
+/// characters, e.g. "handed in with draft 1").
+fn checkpoint(
+    ctx: &mut crate::pipeline::HandlerCtx<'_>,
+    payload: &Value,
+) -> Result<Value, csm::ErrorEnvelope> {
+    use csm::ErrorCode;
+    let note: String = payload["note"]
+        .as_str()
+        .unwrap_or("")
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(200)
+        .collect::<String>()
+        .trim()
+        .to_string();
+    let chain = crate::audit::verify_chain(ctx.tx()).map_err(|_| {
+        ctx.error(
+            ErrorCode::StorageIo,
+            "Folio could not read the record. Nothing was recorded.",
+        )
+    })?;
+    if let Some(at) = chain.broken_at {
+        return Err(ctx.error(
+            ErrorCode::ValidationPayload,
+            &format!(
+                "The record does not check out (altered at event {at}), so a checkpoint of it would vouch for nothing. Nothing was recorded."
+            ),
+        ));
+    }
+    if chain.rows == 0 {
+        return Err(ctx.error(
+            ErrorCode::ValidationPayload,
+            "The record is empty: there is nothing to checkpoint yet. Nothing was recorded.",
+        ));
+    }
+    let body = serde_json::json!({
+        "fingerprint": chain.head,
+        "events": chain.rows,
+        "note": if note.is_empty() { Value::Null } else { Value::String(note) },
+    });
+    ctx.emit("record.checkpointed", None, None, body.clone());
+    Ok(body)
+}
+
+/// A checkpoint the record lists (its `record.checkpointed` events).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Checkpoint {
+    /// When it was made (ms since the epoch, the student's clock).
+    pub at: i64,
+    pub fingerprint: String,
+    /// Events the fingerprint covers.
+    pub events: u64,
+    pub note: Option<String>,
+    /// The fingerprint is still the hash of event `events` in today's record, and the chain
+    /// checks out up to it. False means the record was changed or rebuilt before that point
+    /// (the checkpoint event itself may have been carried over into a rebuilt record).
+    pub still_in_record: bool,
+}
+
+/// Every checkpoint recorded in this project, oldest first.
+pub fn checkpoints(conn: &Connection) -> rusqlite::Result<Vec<Checkpoint>> {
+    let chain = crate::audit::verify_chain(conn)?;
+    let mut hashes: Vec<(i64, String)> = Vec::new();
+    {
+        let mut st = conn.prepare("SELECT seq, hash FROM audit ORDER BY seq")?;
+        let rows = st.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?;
+        for r in rows {
+            hashes.push(r?);
+        }
+    }
+    let mut st =
+        conn.prepare("SELECT at, payload FROM audit WHERE event_type = 'record.checkpointed' ORDER BY seq")?;
+    let rows = st.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?;
+    let mut out = Vec::new();
+    for r in rows {
+        let (at, payload) = r?;
+        let v: Value = serde_json::from_str(&payload).unwrap_or(Value::Null);
+        let fingerprint = v["fingerprint"].as_str().unwrap_or("").to_string();
+        let events = v["events"].as_u64().unwrap_or(0);
+        let still_in_record = usize::try_from(events)
+            .ok()
+            .and_then(|n| n.checked_sub(1))
+            .and_then(|i| hashes.get(i))
+            .is_some_and(|(seq, h)| *h == fingerprint && chain.broken_at.is_none_or(|b| *seq < b));
+        out.push(Checkpoint {
+            at,
+            fingerprint,
+            events,
+            note: v["note"].as_str().map(str::to_string),
+            still_in_record,
+        });
+    }
+    Ok(out)
+}
+
+/// A recorded export whose file has a given SHA-256.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ExportMatch {
+    /// When it was exported (ms since the epoch, the student's clock).
+    pub at: i64,
+    pub document_id: String,
+    /// The paper's name today (None if the paper is no longer in the project).
+    pub paper: Option<String>,
+    pub format: String,
+    pub file_name: String,
+    /// The paper's version that was exported.
+    pub revision: Option<u64>,
+    pub words: Option<u64>,
+    /// The export's event lies before any break in the chain (when the chain is broken,
+    /// later events cannot be relied on).
+    pub before_any_break: bool,
+}
+
+/// What a submitted file's fingerprint says about it: every recorded export
+/// (`document.exported`) with exactly these bytes, and how many exports were recorded at all.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SubmittedCheck {
+    pub sha256: String,
+    pub matches: Vec<ExportMatch>,
+    pub exports_recorded: u64,
+}
+
+/// Compare a file's SHA-256 with the exports this project recorded. Exactly equal bytes only:
+/// a file opened and saved again (even unchanged in words) is a different file.
+pub fn submitted_file(conn: &Connection, sha256: &str) -> rusqlite::Result<SubmittedCheck> {
+    let want = sha256.trim().to_ascii_lowercase();
+    let chain = crate::audit::verify_chain(conn)?;
+    let mut st = conn
+        .prepare("SELECT seq, at, payload FROM audit WHERE event_type = 'document.exported' ORDER BY seq")?;
+    let rows = st.query_map([], |r| {
+        Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?))
+    })?;
+    let mut matches = Vec::new();
+    let mut recorded = 0u64;
+    for r in rows {
+        let (seq, at, payload) = r?;
+        recorded += 1;
+        let v: Value = serde_json::from_str(&payload).unwrap_or(Value::Null);
+        if want.len() != 64 || v["sha256"].as_str() != Some(want.as_str()) {
+            continue;
+        }
+        let document_id = v["document_id"].as_str().unwrap_or("").to_string();
+        let paper = document_id
+            .parse()
+            .ok()
+            .and_then(|id| crate::documents::get(conn, id).ok().flatten())
+            .map(|d| d.summary.name);
+        matches.push(ExportMatch {
+            at,
+            document_id,
+            paper,
+            format: v["format"].as_str().unwrap_or("").to_string(),
+            file_name: v["file_name"].as_str().unwrap_or("").to_string(),
+            revision: v["revision"].as_u64(),
+            words: v["words"].as_u64(),
+            before_any_break: chain.broken_at.is_none_or(|b| seq < b),
+        });
+    }
+    Ok(SubmittedCheck {
+        sha256: want,
+        matches,
+        exports_recorded: recorded,
+    })
+}

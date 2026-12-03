@@ -1254,6 +1254,7 @@ fn the_instructor_report_fills_contents_pages_and_leaves_a_last_two_column_secti
         made: "2026-12-02 10:00 UTC".into(),
         fingerprint: "ab".repeat(32),
         record_intact: true,
+        record_notes: Vec::new(),
     };
     let para = |seg: &str, words: &str| json!({ "type": "paragraph", "attrs": { "segmentId": seg }, "content": [text(words)] });
     let body = json!({ "type": "doc", "content": [
@@ -1309,6 +1310,7 @@ fn the_instructor_report_is_one_pdf_with_the_record_fingerprint_on_every_page() 
         made: "2026-12-01 10:00 UTC".into(),
         fingerprint: fp.into(),
         record_intact: true,
+        record_notes: vec!["Checkpoints the student made: 1. CHECKPOINTLINE".into()],
     };
     // Sections in the shape `domain::provreport::blocks_json` writes.
     let section = |v: Value| -> Vec<ReportBlock> { serde_json::from_value(v).expect("blocks") };
@@ -1366,6 +1368,7 @@ fn the_instructor_report_is_one_pdf_with_the_record_fingerprint_on_every_page() 
         "{cover}"
     );
     assert!(cover.contains("checked out"));
+    assert!(text.contains("CHECKPOINTLINE"), "the record notes are printed");
     // The paper as exported (its own title page, text, picture and references) …
     let (paper_page, _) = find(&pages, "Introduction");
     assert!(paper_page > 1);

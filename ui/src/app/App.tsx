@@ -54,7 +54,7 @@ import {
   Accessibility, ArrowLeft, Bot, BookA, BookOpenCheck, BookOpenText, ChartColumn, ClipboardList, Command as CommandIcon, Contrast, FileText,
   FileUp, FolderOpen, FolderPlus, HardDrive, Highlighter, Image as ImageIcon, Keyboard, ListChecks, Maximize2, Network, NotebookPen,
   OctagonAlert, PanelLeft, PanelRight, PenLine, Quote, ScanSearch, ShieldAlert, ShieldCheck, Sparkles, SunMoon, TextQuote, CircleCheck, Info, Users,
-  type LucideIcon,
+  type LucideIcon, Stamp,
 } from "lucide-react";
 import { Announcer, Badge, EmptyState, IconButton, PanelHeader, announce, useRovingFocus } from "../components/guide.tsx";
 import { CommandPalette, ShortcutSheet, useGlobalShortcuts } from "./CommandPalette.tsx";
@@ -70,6 +70,9 @@ import type { PeopleApi } from "../data/people.ts";
 import { GroupDialog } from "./people/GroupDialog.tsx";
 import { ReceiveButton, ReceiveHandoff } from "./people/ReceiveHandoff.tsx";
 import { groupCommands } from "./people/wiring.tsx";
+import type { IntegrityApi } from "../data/integrity.ts";
+import { CheckpointDialog } from "./integrity/CheckpointDialog.tsx";
+import { checkpointCommands } from "./integrity/wiring.ts";
 import "./app.css";
 
 export interface AppProps {
@@ -98,6 +101,8 @@ export interface AppProps {
   learning?: LearningApi | null | undefined;
   /** Group members and hand-offs (ADR-0059). */
   people?: PeopleApi | null | undefined;
+  /** Checkpoints for instructors and submitted-file checks (audit O3/O4). */
+  integrity?: IntegrityApi | null | undefined;
   /** Why there is no core (browser preview). */
   unavailable?: string;
 }
@@ -122,7 +127,7 @@ function tabKeys(e: ReactKeyboardEvent<HTMLElement>) {
   tabs[next]!.click();
 }
 
-export function App({ projects, sources, research, provenance, capture, packages, documents, citations, originality, assistant, vision, maps, annotations, writing, learning, people, unavailable }: AppProps) {
+export function App({ projects, sources, research, provenance, capture, packages, documents, citations, originality, assistant, vision, maps, annotations, writing, learning, people, integrity, unavailable }: AppProps) {
   const [centerTab, setCenterTab] = useState<"paper" | "source">("paper");
   const [rightTab, setRightTab] = useState<"evidence" | "assistant" | "reference">("evidence");
   useEffect(() => onLookup(() => setRightTab("reference")), []);
@@ -143,6 +148,7 @@ export function App({ projects, sources, research, provenance, capture, packages
   const [origView, setOrigView] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [group, setGroup] = useState<"closed" | "open" | "passing" | "key">("closed");
+  const [checkpointOpen, setCheckpointOpen] = useState(false);
   const [sourceDetails, setSourceDetails] = useState<string | null>(null);
   const [projectStyle, setProjectStyle] = useState<CitationStyle | undefined>(undefined);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -314,6 +320,7 @@ export function App({ projects, sources, research, provenance, capture, packages
       run: () => { void chooseTheme(t); announce(`Theme: ${t === "system" ? "match system" : t}.`); },
     })),
   ];
+  commands.push(...checkpointCommands({ integrity, needProject, open: () => setCheckpointOpen(true) }));
   commands.push(...groupCommands({ people, needProject, openGroup: (m) => setGroup(m === "key" ? "key" : m ? "passing" : "open"), onProblem: setProblem }));
   commands.push(...learningCommands({ learning, needProject, showInsights: () => showView("insights"), showMaps: (t) => { setMapsTab(t); showView("maps"); } }));
   useGlobalShortcuts(commands);
@@ -353,7 +360,8 @@ export function App({ projects, sources, research, provenance, capture, packages
         {...(vision.ocrCrop ? { crop: () => vision.ocrCrop!(comparing.id) } : {})}
         onAnswer={async (m) => { await research.confirmOcr!(openId, comparing, m); await loadProject(); }} /> : null}
       {people ? <ReceiveHandoff api={people} onChanged={() => void loadProjects()} onNotice={setNotice} onProblem={setProblem} /> : null}
-      {review && open ? <ReviewBanner research={research} onOpenNormally={() => void openProject(open.id)} onClose={() => void close()} /> : null}
+      {integrity && checkpointOpen && open ? <CheckpointDialog api={integrity} projectId={open.id} readOnly={review} onClose={() => setCheckpointOpen(false)} /> : null}
+      {review && open ? <ReviewBanner research={research} integrity={integrity} onShowCheckpoints={() => setCheckpointOpen(true)} onOpenNormally={() => void openProject(open.id)} onClose={() => void close()} /> : null}
       <div className="fo-body">
         <nav className="fo-left" id="fo-left" aria-label="Project">
           {open ? (
@@ -368,6 +376,7 @@ export function App({ projects, sources, research, provenance, capture, packages
                   {originality ? <li><button className="fo-tool" aria-pressed={origView} onClick={() => toggleView("originality")}><ScanSearch size={14} aria-hidden="true" />Originality</button></li> : null}
                   {documents ? <li><button className="fo-tool" onClick={() => setDetailsOpen(true)}><ClipboardList size={14} aria-hidden="true" />Project details</button></li> : null}
                   {people ? <li><button className="fo-tool" onClick={() => setGroup("open")}><Users size={14} aria-hidden="true" />Group</button></li> : null}
+                  {integrity && !review ? <li><button className="fo-tool" onClick={() => setCheckpointOpen(true)}><Stamp size={14} aria-hidden="true" />Checkpoint</button></li> : null}
                 </ul>
                 {people && group !== "closed" ? <GroupDialog api={people} projectId={open.id} isOpen onClose={() => setGroup("closed")} startPassing={group === "passing"} startOnKey={group === "key"}
                   onNotice={(t) => { setNotice(t); void loadProjects(); }} onProblem={setProblem} /> : null}

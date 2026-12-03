@@ -24,6 +24,7 @@ import { annotationsFrom, type AnnotationsApi } from "./data/annotations.ts";
 import { writingFrom, type WritingApi } from "./data/writing.ts";
 import { referenceFrom, setReference } from "./data/reference.ts";
 import { peopleFrom, setPeople, type PeopleApi } from "./data/people.ts";
+import { integrityFrom, type IntegrityApi } from "./data/integrity.ts";
 import { watchStateMotion } from "./motion/watch.ts";
 import { startAppearance } from "./app/appearance.ts";
 import { installCloseGuard } from "./app/closeGuard.ts";
@@ -51,6 +52,7 @@ let annotations: AnnotationsApi | null = null;
 let writing: WritingApi | null = null;
 let learning: LearningApi | null = null;
 let people: PeopleApi | null = null;
+let integrity: IntegrityApi | null = null;
 if (core.kind === "connected") {
   const { tauriTransport } = await import("./data/tauri.ts");
   settings = settingsFrom(tauriTransport);
@@ -73,6 +75,7 @@ if (core.kind === "connected") {
   setReference(referenceFrom(tauriTransport));
   people = peopleFrom(tauriTransport);
   setPeople(people);
+  integrity = integrityFrom(tauriTransport);
 }
 
 watchStateMotion(document.body);
@@ -87,7 +90,7 @@ void startAppearance(settings);
 createRoot(root).render(
   <StrictMode>
     {projects?.kind === "core"
-      ? <App projects={projects} sources={sources} research={research} provenance={provenance} capture={capture} packages={packages} documents={documents} citations={citations} originality={originality} assistant={assistant} vision={vision} maps={maps} annotations={annotations} writing={writing} learning={learning} people={people} />
+      ? <App projects={projects} sources={sources} research={research} provenance={provenance} capture={capture} packages={packages} documents={documents} citations={citations} originality={originality} assistant={assistant} vision={vision} maps={maps} annotations={annotations} writing={writing} learning={learning} people={people} integrity={integrity} />
       : <App unavailable={core.kind === "unavailable" ? core.reason : "The Folio core is not connected."} />}
   </StrictMode>,
 );

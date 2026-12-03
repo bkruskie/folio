@@ -20,6 +20,7 @@
     "allow-back-up-now",
     "allow-restore-backup",
     "allow-identify-file-dialog",
+    "allow-check-submitted-file-dialog",
     "allow-pick-label-image",
     "allow-pick-projector-dialog",
     "allow-app-ready",

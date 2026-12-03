@@ -259,6 +259,8 @@ impl CoreHost {
             rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
         )
         .map_err(|_| internal("Could not read the unpacked project."))?;
+        // Another person's database (audit O9).
+        storage::harden(&staged).map_err(|_| internal("Could not read the unpacked project."))?;
         let core = self.core.lock().map_err(|_| stopped())?;
         let app = core.app_db().conn();
         let registered = project::list(app, None)?

@@ -29,7 +29,7 @@ export interface RunView {
   finished_at: number;
   ended: string;
   exit_code: number | null;
-  isolation: "network_namespace" | "syscall_filter" | "sandbox_profile" | "none";
+  isolation: "network_namespace" | "syscall_filter" | "sandbox_profile" | "app_container" | "none";
   limits: Record<string, unknown>;
   stdout: string;
   stderr: string;
