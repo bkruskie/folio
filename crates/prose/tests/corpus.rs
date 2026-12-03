@@ -48,6 +48,14 @@ fn flagged(issues: &[WritingIssue], rule: &str) -> Vec<String> {
 
 /// (rule, text, words that must be flagged)
 const POSITIVE: &[(&str, &str, &str)] = &[
+    ("noun_number", "Many study shows that feedback helps learners.", "study"),
+    ("noun_number", "This is one of the reason for the decline.", "reason"),
+    ("noun_number", "Every students must submit a consent form.", "students"),
+    ("noun_number", "The informations in these sources are useful.", "informations"),
+    ("idiom", "In other hand, some learners do not read the comments.", "In other hand"),
+    ("idiom", "Despite of the cost, the school adopted the program.", "Despite of"),
+    ("verb_pattern", "Students should avoid to use contractions in formal papers.", "to use"),
+    ("verb_pattern", "The teacher made them to rewrite the essay.", "to rewrite"),
     ("preposition", "The outcome depends of the quality of teaching.", "of"),
     ("preposition", "The results were consistent to earlier studies.", "to"),
     ("preposition", "The authors discuss about the limits of the method.", "about "),
@@ -171,6 +179,19 @@ const NEGATIVE: &[(&str, &str)] = &[
     ("there_their", "There are three reasons for this decline."),
     ("your_youre", "If you are a new student, your tutor will explain."),
     ("verb_form", "The committee has written to every school."),
+    (
+        "noun_number",
+        "Many study participants withdrew before the second interview.",
+    ),
+    ("noun_number", "Round your answers to four decimal places."),
+    (
+        "noun_number",
+        "This means that every student needs a consent form.",
+    ),
+    ("noun_number", "She researches the history of the region."),
+    ("idiom", "On the other hand, some learners read every comment."),
+    ("verb_pattern", "The participants were made to wait for an hour."),
+    ("verb_pattern", "Users are recommended to change their passwords."),
     ("article", "She is a student at the university."),
     (
         "pronoun_number",
@@ -253,6 +274,7 @@ fn every_folio_rule_has_a_corpus_example() {
         "passive_share",
         "blockquote_uncited",
         "run_on",
+        "learner_tip",
     ];
     for r in prose::RULES {
         assert!(
@@ -754,5 +776,58 @@ fn budget_ms() -> u32 {
         900
     } else {
         300
+    }
+}
+
+/// English learner tips are off unless the student turns them on for the paper (ADR-0050 §10).
+#[test]
+fn learner_tips_are_opt_in() {
+    let text = "She is a teacher since 2010, and the factors related with stress were measured.";
+    let mut o = opts(DocumentStyle::Apa7, WritingDialect::Us);
+    let issues = check_with(&o, &[seg(1, K::Paragraph, text)], false);
+    assert!(flagged(&issues, "learner_tip").is_empty(), "{issues:?}");
+    o.rules_on.insert("learner_tip".into());
+    let issues = check_with(&o, &[seg(1, K::Paragraph, text)], false);
+    assert_eq!(
+        flagged(&issues, "learner_tip"),
+        vec!["is".to_string(), "with".to_string()]
+    );
+    let info = prose::catalogue(DocumentStyle::Apa7);
+    assert!(info.iter().any(|r| r.id == "learner_tip" && !r.default_on));
+}
+
+/// The English-as-a-second-language scenario's draft (ui/e2e/scenarios/02): every slip is found
+/// with the default settings, Harper or not.
+#[test]
+fn second_language_draft_from_the_scenario() {
+    let segs = [
+        "Many study shows that feedback help the learners.",
+        "The informations in these researchs are useful for teachers.",
+        "In other hand, some learners doesn't read the comments.",
+    ];
+    for engine in [prose::Engine::Own, prose::Engine::WithHarper] {
+        let o = Options {
+            engine,
+            ..opts(DocumentStyle::Apa7, WritingDialect::Us)
+        };
+        let all: Vec<WritingIssue> = segs
+            .iter()
+            .enumerate()
+            .flat_map(|(i, t)| check_with(&o, &[seg(100 + i, K::Paragraph, t)], true))
+            .collect();
+        let words: Vec<String> = all.iter().map(|i| i.flagged.to_lowercase()).collect();
+        for want in [
+            "study",
+            "help",
+            "informations",
+            "researchs",
+            "in other hand",
+            "doesn't",
+        ] {
+            assert!(
+                words.iter().any(|w| w == want),
+                "{engine:?}: {want} not flagged in {words:?}"
+            );
+        }
     }
 }

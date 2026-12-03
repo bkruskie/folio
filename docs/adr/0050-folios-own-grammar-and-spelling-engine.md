@@ -1,6 +1,7 @@
 # ADR-0050: Folio's own grammar and spelling engine (Harper optional)
 
-Status: accepted (built; reliability work and larger evaluation added 2026-12-02, §6–9). Extends ADR-0046.
+Status: accepted (built; reliability work and larger evaluation added 2026-12-02, §6–9; English
+learners, context statistics and weak categories §10–12). Extends ADR-0046.
 
 ## Context
 
@@ -294,3 +295,121 @@ affect/effect, there/their and some confusables), while Folio alone is more prec
 alone beats Harper alone on every set and nearly every category (not phonetic spelling). The
 default stays Folio + Harper until the owner decides; the trade is recall +2 points for about
 twice the false flags.
+
+
+## 10. Second-language writers (2026-12-02, third slice)
+
+The use-case scenario for an ESL graduate student (`ui/e2e/scenarios/02`) found slips Folio did
+not flag: "Many study shows", "learners doesn't", "In other hand". The engine is now measured and
+improved for writers whose first language is not English.
+
+- **Evaluation set** `tests/data/eval/esl_{tune,test}.tsv`, built by `eval/build_esl.py` (seed
+  20261203) from the same permissively licensed sources, extraction and split by document as §6:
+  ten L2 patterns injected one per sentence at a known span — singular nouns after quantifiers and
+  "one of the" (`esl_quantifier`), a singular verb after a plural subject (`esl_agreement`), a verb
+  agreeing with the noun of an of-phrase (`esl_agreement_of`), plurals of uncountable nouns
+  (`esl_uncountable`: informations, evidences, researches…), "a/an" before an uncountable noun
+  (`esl_article_extra`), a dropped "a/an" (`esl_article_missing`), preposition idioms
+  (`esl_idiom`: in other hand, discuss about, depend of, according with, related with, consist in,
+  reach to…), verb patterns (`esl_verb_pattern`: suggest to do, avoid to use, make them to go),
+  present for present perfect with since/for (`esl_since_for`) and question order in embedded
+  questions (`esl_word_order`: "how can we improve" inside a statement). Edited prose rarely has
+  sites for the last four, so they are small (4–28 sentences per split; read their intervals).
+  `tests/grammar_eval.rs` scores it with "English learner tips" on and off, and checks the clean
+  text with the tips on against the same ceilings.
+- **Rules.** Findings Folio is sure of are ordinary rules, always on: `noun_number` (quantifier +
+  singular countable noun, "one of the" + singular, every/each/another + plural, plurals of
+  uncountable nouns — the spelling check leaves "informations" etc. to this rule so the
+  explanation is about countability), `idiom` (a table of fixed expressions, each with a
+  learner-oriented explanation: on the other hand, despite, mention, explain to me, listen to,
+  lack as a verb, make a mistake, each other, another, go home, suffer from, participate in, cope
+  with, look forward to + -ing) and `verb_pattern` (gerund verbs + "to", make/let + object + "to",
+  allow/want/ask + object + bare verb, have/make/let/help + object + -s verb). Patterns that are
+  usually but not always wrong are **English learner tips** (`learner_tip`, catalogue entry off by
+  default for every style; a student turns it on per paper with the existing `writing.rule.set`,
+  audited; no migration): related/similar/same/different with, consist in, reach to, explain about,
+  contact with, comprise of, make research, according to me, in my point of view, as a
+  conclusion; the present with since/for (suggesting the present perfect); question order inside a
+  statement and statement order in a direct question ("What it means?"). Agreement now also finds
+  subjects after after/before/until/where/whether/how/why, ", and", "which" after a preposition,
+  and a bare plural after a complement verb; "all/most/such/certain/other", "a few" and "all the"
+  are read as determiners; the subjunctive exemption after "that" holds only after mandative
+  words (recommend, require, essential…), so "shows that feedback help" is flagged. A tagger fix:
+  after "have", a word that can be a participle is one ("have found").
+
+## 11. Context statistics for real-word errors and missing articles
+
+- **Countability** (`Lexicon::countable`): a noun is countable when its plural is listed and is used
+  at least about a twelfth as often as the singular (the lexicon's frequency score is Zipf × 10,
+  from spaCy's MIT-licensed `en_lexeme_prob` table, §5); Folio's uncountable list wins.
+- **`data/confusion.tsv`** (260 KB), built by `data/build_confusion.py` from the **tune**
+  documents only of the CC BY 4.0 (OpenStax) and US-Government/CC0 (NIST, GSA) sources (25,731
+  sentences, about 430,000 words), so the test split stays unseen: for 92 words in 46 confusion
+  sets (from/form, were/where, of/off, now/know, though/through, an/and, are/our, then/than,
+  their/there, its/it's, your/you're, affect/effect, the confusable pairs of §2 and a few more),
+  counts of the word or word class one and two positions before and after (the 1,500 commonest
+  words are kept as words, others become one of 12 classes from the lexicon); and for 1,605
+  singular nouns, how often they end a noun phrase with no determiner. These are statistics, not
+  text (no sentence can be rebuilt from them); the sources are credited in
+  `tests/data/eval/LICENSES.txt`. Rebuilding reproduces the file.
+- **Real-word errors** (`grammar/confusion.rs`): naive Bayes over the four context positions; the
+  other word of the set is suggested only if it was seen in this context, the written one was not,
+  it was seen at least 30 times, and the log-odds favour it by ≥ 4.5 ("worth a look") or ≥ 9
+  (shown as a problem). Guards: "an" only before a vowel sound; "it's/you're" before an adjective
+  or verb, possessives before a noun phrase, "too many", "lay off" and "if" are left alone. The
+  thresholds were chosen on the tune split (a sweep in a Python prototype of the same model).
+- **Missing articles**: after a word that takes a noun phrase (as, with, is, became, for, of…),
+  optional adjectives, then a singular noun (noun only, not uncountable or abstract by suffix) that
+  appears without a determiner at most 1 time in 8 in the statistics (seen ≥ 5 times), ending
+  its phrase. Always "worth a look" (many nouns also have uncountable uses: "all communication
+  is language").
+- **Sentence shape.** Comma splices: a comma inside brackets, after a dash list, or after a
+  "but/yet/since/because/although/if/unless/whereas" between the first verb and the comma is not
+  a splice; "that" after a verb no longer counts as joining; names after "the" and plural subjects
+  with a plain verb count as clauses. Run-ons: a clause may end on a predicative adjective or a
+  participle, the second may open with a name or a bare plural, longer subjects are recognised
+  with a plainly finite verb; "so … (that)" is left alone; the "many ands" heuristic now needs 40
+  words and four "and/so/but". Gains here are small (below): the tagger cannot yet tell where an
+  edited sentence's clauses begin often enough, and a boundary statistic (word classes that meet
+  across sentence boundaries) was tried in a prototype and rejected (24 of 160 run-ons found for
+  82 false flags on the clean test text).
+
+## 12. Measured (2026-12-02, `grammar_eval`, debug build)
+
+Before = §9 (the same sets, the build before this slice). Clean-text rates are flags per 1,000
+words; "sure" = shown as problems.
+
+| set | engine | recall before → after | precision before → after | all flags /1k | sure /1k |
+|---|---|---|---|---|---|
+| test (3,122 errors; 35,090 clean words) | Folio's own engine | 69% → **74%** (72–75) | 91% → 91% | 3.31 → 3.33 | 0.34 → **0.37** (0.20–0.63) |
+| | Folio + Harper | 71% → 75% | 83% → 84% | 6.98 → 6.98 | 0.46 → 0.48 |
+| tune (3,153 errors) | Folio's own engine | 69% → 75% | 90% → 91% | 2.27 → 2.09 | 0.20 → 0.17 |
+| local, CC BY-NC-SA, never used for tuning or statistics (6,400 errors; 74,076 words) | Folio's own engine | 67% → **71%** | 84% → 84% | 7.36 → 7.52 | 1.21 → 1.21 |
+| | Folio + Harper | 70% → 73% | 78% → 79% | 9.64 → 9.91 | 1.75 → 1.85 |
+| ESL test (852 errors), learner tips on | Folio's own engine | 36% → **71%** (68–74) | 87% → 93% | (clean with tips on: 3.33) | 0.37 |
+| | Harper alone / Folio + Harper, tips on | 20% / 72% | 64% / 87% | | |
+| ESL test, tips off (the default) | Folio's own engine | 36% → 66% | 87% → 93% | | |
+| ESL tune (924 errors), tips on | Folio's own engine | 40% → 75% | 85% → 91% | | |
+
+Per category, test split, Folio's own engine (recall before → after; precision after):
+the weak categories — run-on 14% → 16% (55%), comma splice 26% → 26% (64%, with 7 → 5 false flags
+on clean text, 3 sure → 2), missing article 8% → **24%** (76%), other real-word slips 33% →
+**62%** (89%), confusable pairs 46% → **72%** (88%); also there/their 66% → 77%, affect/effect
+68% → 74%, its/it's 76% → 76%, your/you're 83% → 85%, then/than 79% → 81%, agreement 64% → 66%,
+preposition 54% → 55%; the others unchanged (a/an 99, uncountable with a/an 89, countable 98,
+fragment 91, repeated word 98, spelling 96–98, verb form 92). No category fell.
+
+ESL test per category, tips on (before → after): quantifier 1% → 65%, agreement 58% → 78%,
+of-phrase agreement (n = 4) 100% → 100%, uncountable plurals 78% → 96%, a/an before uncountable
+81% → 81%, missing a/an 8% → 23%, idioms 41% → 98%, verb patterns (n = 21) 5% → 62%, since/for
+(n = 7) 0% → 57%, question order (n = 12) 0% → 58%. With tips off, idioms are 79% and since/for
+and question order 0% (they are tips by design).
+
+**Reading the numbers.** Recall rose by 5 points on the test split and 4 on the untouched local
+set at the same precision; the confident false-flag rate on the committed test split stays under
+the target (0.37 per 1,000 words, ceiling 1.0) and is unchanged on the local set (1.21: the same
+extraction artefacts and APA notes as §9, plus agreement and sentence shape on new kinds of
+prose). The ESL numbers are the most optimistic in this ADR: the injector and the rules were
+written together and share word lists (idioms, uncountable nouns, gerund verbs), and the small
+categories are a handful of sentences. Run-ons and comma splices remain the weakest categories;
+real student writing (with consent) is still the missing test.
