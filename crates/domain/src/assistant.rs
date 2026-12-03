@@ -892,7 +892,7 @@ fn session_start(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, Err
             "Glass Screen opens its own session for each figure it reads.",
         ));
     }
-    let id = insert_session(ctx, p.mode, &p.model, csm::now_ms())?;
+    let id = insert_session(ctx, p.mode, &p.model, csm::now_ms(), None)?;
     let v = open_session(ctx, id)?;
     encode(ctx, &v)
 }
@@ -903,6 +903,7 @@ fn insert_session(
     mode: AssistMode,
     used: &ModelUsed,
     at: csm::TimestampMs,
+    requested_by: Option<Id<kinds::Person>>,
 ) -> Result<Id<kinds::AiSession>, ErrorEnvelope> {
     if used.model.trim().is_empty() || used.model.chars().count() > 300 {
         return Err(invalid(ctx, "The model has no name."));
@@ -924,11 +925,16 @@ fn insert_session(
             ],
         )
         .map_err(|e| storage(ctx, e))?;
+    let mut body = json!({ "mode": mode, "model": used });
+    // A session Folio opens for someone (a Glass Screen reading) names them (ADR-0059).
+    if let Some(p) = requested_by {
+        body["requested_by"] = json!(p);
+    }
     ctx.emit(
         "ai.session.started",
         Some(id.to_string()),
         Some(Revision(1)),
-        json!({ "mode": mode, "model": used }),
+        body,
     );
     Ok(id)
 }
@@ -947,6 +953,9 @@ pub struct VisionExchange {
     pub usage: Usage,
     #[serde(default)]
     pub error: Option<String>,
+    /// The person who asked for the reading (ADR-0059).
+    #[serde(default)]
+    pub requested_by: Option<Id<kinds::Person>>,
 }
 
 /// One figure reading as one session: started, the question and the answer, ended. The answer
@@ -976,7 +985,7 @@ fn vision_record(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, Err
     }
     let now = csm::now_ms();
     let started = now.saturating_sub(p.usage.elapsed_ms as i64);
-    let id = insert_session(ctx, AssistMode::Vision, &p.model, started)?;
+    let id = insert_session(ctx, AssistMode::Vision, &p.model, started, p.requested_by)?;
     let asked: Id<kinds::Message> = Id::new();
     let answered: Id<kinds::Message> = Id::new();
     let question = format!("{label} ({}): {prompt}", p.evidence_id);

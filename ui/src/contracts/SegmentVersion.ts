@@ -29,4 +29,9 @@ related: string | null,
 /**
  * Origins the window declared for this change; empty means "origin not reported".
  */
-origins: Array<ChangeOrigin>, };
+origins: Array<ChangeOrigin>, 
+/**
+ * In a group project: the member whose Folio recorded this change (ADR-0059). Absent in a
+ * project without members.
+ */
+by?: string, };

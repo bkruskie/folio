@@ -530,6 +530,7 @@ impl CoreHost {
                 "truncated": o.ended == sandbox::Ended::OutputLimit,
                 "outputs": outputs,
                 "lake_project": if proof { lake } else { None },
+                "requested_by": self.session.actor().person_id(),
             }),
         );
         let (mut r, events) = {

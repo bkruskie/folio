@@ -304,7 +304,8 @@ impl CoreHost {
             domain::assistant::VISION_RECORD,
             Some(project),
             json!({ "model": used, "evidence_id": id, "prompt": format!("{SYSTEM}\n{PROMPT}"),
-                    "raw": raw, "usage": usage, "error": error }),
+                    "raw": raw, "usage": usage, "error": error,
+                    "requested_by": self.session.actor().person_id() }),
         );
         let (recorded, mut events) = self.run_as(&Session::new(Actor::System), &record)?;
         if let Some(e) = error {

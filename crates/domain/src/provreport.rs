@@ -705,6 +705,8 @@ pub fn ai_statement_parts(conn: &Connection, project: &str, now: TimestampMs) ->
     }
     // Code runs and Lean checks, with where each block's code came from (ADR-0049).
     b.extend(crate::compute::report_blocks(conn, false)?);
+    // In a group project: AI use per person, from the record (ADR-0059).
+    b.extend(crate::people::report_blocks(conn, true)?);
     b.push(Block::H(2, "Limits of this record".into()));
     b.push(Block::Bullets(limits(conn, now)?));
     let (footer, fingerprint, intact) = record_footer(conn)?;
@@ -978,6 +980,8 @@ pub fn project_report_parts(conn: &Connection, project: &str, now: TimestampMs) 
     b.extend(crate::compute::report_blocks(conn, false)?);
     // The learning review, only when the student chose to include it.
     b.extend(crate::knowledge::report_blocks(conn)?);
+    // In a group project: contributions per person and the hand-offs (ADR-0059).
+    b.extend(crate::people::report_blocks(conn, false)?);
     b.push(Block::H(2, "Limits of this record".into()));
     b.push(Block::Bullets(limits(conn, now)?));
     let (footer, fingerprint, intact) = record_footer(conn)?;

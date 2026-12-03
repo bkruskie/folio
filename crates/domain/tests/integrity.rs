@@ -17,7 +17,7 @@ struct Fx {
 }
 
 fn user() -> Session {
-    Session::new(Actor::User)
+    Session::new(Actor::user())
 }
 
 impl Fx {
@@ -73,7 +73,7 @@ impl Fx {
         let mut fx = Self::new();
         for t in ["Attribution took eleven days.", "Nobody reviewed the response."] {
             fx.run(
-                Actor::User,
+                Actor::user(),
                 research::EVIDENCE_OBSERVE,
                 json!({ "text": t }),
                 None,
@@ -88,7 +88,7 @@ impl Fx {
             context_window: Some(8192),
         };
         let s = fx.run(
-            Actor::User,
+            Actor::user(),
             assistant::SESSION_START,
             json!({ "mode": "writing", "model": model }),
             None,
@@ -107,7 +107,7 @@ impl Fx {
             json!({ "session_id": sid, "question": "Suggest a sentence", "passages": [], "raw": raw.to_string(), "usage": usage }),
             None,
         );
-        let d = fx.run(Actor::User, documents::CREATE, json!({ "name": "Paper" }), None);
+        let d = fx.run(Actor::user(), documents::CREATE, json!({ "name": "Paper" }), None);
         let doc = d["summary"]["id"].as_str().expect("id").to_string();
         let seg = Id::<kinds::Segment>::new().to_string();
         for (rev, text) in [
@@ -115,7 +115,7 @@ impl Fx {
             (2, "Speed removes the human from the loop."),
         ] {
             fx.run(
-                Actor::User,
+                Actor::user(),
                 documents::SAVE,
                 json!({
                     "body": { "type": "doc", "content": [
@@ -339,7 +339,7 @@ fn an_earlier_fingerprint_anchors_everything_before_it() {
     let earlier = domain::audit::verify_chain(fx.conn()).expect("chain");
     // More work after the checkpoint: the earlier fingerprint is still found, at its place.
     fx.run(
-        Actor::User,
+        Actor::user(),
         research::EVIDENCE_OBSERVE,
         json!({ "text": "A later note." }),
         None,

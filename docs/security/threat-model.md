@@ -149,7 +149,7 @@ the data folder, the window's memory and every key Folio could keep there.
   `withGlobalTauri: false`, `freezePrototype: true`; the actor comes from the host session;
   `HOST_ONLY` refuses path-taking and Folio-only commands; paths only from native dialogs.
 * **Evidence:** `app/tests/commands_allowed.rs`; **new** `app/src/host/policy_audit.rs`: a
-  reviewed table of all 125 registered commands with their actors and window reach, a check
+  reviewed table of all 130 registered commands (125 at the audit, plus 5 for group hand-offs) with their actors and window reach, a check
   that `HOST_ONLY`/`ASSISTANT_MAY`/grants name real commands, and that every command the table
   says is out of reach is refused through `execute`.
 * **Gaps:** a compromised window can still do anything the student can do in the window

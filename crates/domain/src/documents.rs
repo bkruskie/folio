@@ -914,12 +914,21 @@ pub fn segment_history(
             position: r.get(5)?,
             related: r.get(6)?,
             origins: serde_json::from_str(&origins).map_err(|e| bad(7, e.to_string()))?,
+            by: None,
         })
     })?;
+    let mut versions: Vec<SegmentVersion> = rows.collect::<Result<_, _>>()?;
+    // In a group project, who recorded each change (ADR-0059).
+    let people = crate::people::segment_people(conn, segment)?;
+    if !people.is_empty() {
+        for v in &mut versions {
+            v.by = people.get(&v.revision).cloned();
+        }
+    }
     Ok(SegmentHistory {
         segment_id: segment.to_string(),
         document_id: id,
-        versions: rows.collect::<Result<_, _>>()?,
+        versions,
     })
 }
 

@@ -312,4 +312,12 @@ pub struct LearningReview {
     /// The student's reflections, newest last.
     pub reflections: Vec<crate::LearningEntryView>,
     pub shared_in_reports: bool,
+    /// In a group project: whose learning this review shows (absent: everyone's) (ADR-0059).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub person: Option<crate::TimelinePerson>,
+    /// The people whose learning can be reviewed one by one (absent without members).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<crate::TimelinePerson>>", optional)]
+    pub people: Vec<crate::TimelinePerson>,
 }

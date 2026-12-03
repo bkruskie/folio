@@ -47,6 +47,11 @@ fn main() {
             "writing_check",
             "pick_reference_pack",
             "reference_cite",
+            "handoff_pass_dialog",
+            "handoff_receive_dialog",
+            "handoff_receive_unlock",
+            "handoff_decide",
+            "handoff_cancel",
         ]),
     ))
     .expect("tauri build script");

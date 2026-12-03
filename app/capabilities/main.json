@@ -35,6 +35,11 @@
     "allow-writing-check",
     "allow-pick-reference-pack",
     "allow-reference-cite",
+    "allow-handoff-pass-dialog",
+    "allow-handoff-receive-dialog",
+    "allow-handoff-receive-unlock",
+    "allow-handoff-decide",
+    "allow-handoff-cancel",
     "core:event:allow-listen",
     "core:event:allow-unlisten",
     "core:window:allow-destroy"

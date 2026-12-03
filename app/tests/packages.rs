@@ -185,7 +185,7 @@ fn backups_are_listed_verified_restored_and_made_on_schedule() {
         "{events:?}"
     );
     assert!(h.run_due_backups().is_empty());
-    let (entry, _) = h.back_up_now(&Session::new(Actor::User), pid).expect("now");
+    let (entry, _) = h.back_up_now(&Session::new(Actor::user()), pid).expect("now");
     let list = h
         .query("backups.list", &json!({ "project_id": id }))
         .expect("list");

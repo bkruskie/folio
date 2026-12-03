@@ -19,7 +19,7 @@ pub enum ActorClass {
 impl From<&Actor> for ActorClass {
     fn from(a: &Actor) -> Self {
         match a {
-            Actor::User => ActorClass::User,
+            Actor::User { .. } => ActorClass::User,
             Actor::System => ActorClass::System,
             Actor::Assistant { .. } => ActorClass::Assistant,
         }

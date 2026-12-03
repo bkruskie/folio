@@ -3,4 +3,4 @@
 /**
  * Who performed an action. Every canonical record and event carries one.
  */
-export type Actor = { "type": "user" } | { "type": "system" } | { "type": "assistant", session_id: string, };
+export type Actor = { "type": "user", person?: string, } | { "type": "system" } | { "type": "assistant", session_id: string, };

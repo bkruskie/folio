@@ -232,6 +232,20 @@ pub struct MapTimelineItem {
     pub document_id: Option<String>,
     #[ts(type = "string | null")]
     pub asset_id: Option<String>,
+    /// Who it belongs to, from the record: a person id, `owner` or `folio` (ADR-0059). Absent
+    /// when the project has no members.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub person: Option<String>,
+}
+
+/// A person who appears in the contribution timeline (for its filter).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct TimelinePerson {
+    /// A person id, `owner` or `folio`.
+    pub key: String,
+    pub name: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -258,4 +272,8 @@ pub struct MapTimeline {
     /// True when older writing changes were left out to keep the map readable (`notes` says how many).
     pub truncated: bool,
     pub notes: Vec<String>,
+    /// Everyone the items belong to (absent when the project has no members).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<TimelinePerson>>", optional)]
+    pub people: Vec<TimelinePerson>,
 }

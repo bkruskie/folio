@@ -173,6 +173,16 @@ export interface Queries extends ComputeQueries {
   "import.types": { label: string; extensions: string[]; media_type: string }[];
   /** Whether the open project is open for review (read-only). */
   "session.review": { review: boolean; project_id: string | null };
+  // ADR-0059: people and hand-offs between group members.
+  "people.me": import("../contracts/LocalPerson").LocalPerson;
+  "people.members": import("../contracts/MemberView").MemberView[];
+  "people.contributions": import("../contracts/PersonContribution").PersonContribution[];
+  "handoff.list": import("../contracts/HandoffView").HandoffView[];
+  /** Whether this computer holds the open project or passed it on (its copy is then read-only). */
+  "handoff.state": { project_id: string; state: "holding" | "passed"; other_name: string | null; at: number | null };
+  "handoff.pending": import("../contracts/HandoffInspection").HandoffInspection | null;
+  /** The learning review of one person in a group project (`person`: a person id or "owner"). */
+  "learning.review.person": import("../contracts/LearningReview").LearningReview;
 }
 
 /** `models.doctor`: each check (ok / warn / fail / unknown) and what will and will not work. */
@@ -251,6 +261,7 @@ export interface QueryArgs {
   "writing.settings": { document_id: string };
   "writing.rules": { document_id: string };
   "draft.pending": { document_id: string };
+  "learning.review.person": { person: string | null };
   "reference.preview": { style: CitationStyle; kind: import("../contracts/SourceKind").SourceKind; fields: import("../contracts/SourceFields").SourceFields };
 }
 type ArgsFor<Q extends keyof Queries> = Q extends keyof QueryArgs ? [args: QueryArgs[Q]] : [];
@@ -343,9 +354,33 @@ export interface CoreTransport {
   onReferencePack?(cb: (p: import("./reference.ts").PackProgress) => void): Subscription;
   /** Keep a dictionary or encyclopedia entry as a source (desktop only, off the window's thread). */
   referenceCite?(entry: import("../contracts/CiteEntry").CiteEntry): Promise<{ source: SourceView; asset_id: string }>;
+  /** Pass the open project to a group member (desktop; ADR-0059): signed in the core, saved where
+   *  the student chooses in the system's dialog; an optional password seals it. */
+  handoffPassDialog?(projectId: string, toPerson: string | null, toName: string, note: string, password: string | null): Promise<void>;
+  onHandoffPassed?(cb: (r: HandoffPassedEvent) => void): Subscription;
+  /** Pick a hand-off file and see who held it and what changed before deciding. */
+  handoffReceiveDialog?(): Promise<void>;
+  handoffReceiveUnlock?(token: string, password: string): Promise<void>;
+  onHandoffInspected?(cb: (r: HandoffInspected) => void): Subscription;
+  /** Continue from the inspected file, or open it as a separate copy. */
+  handoffDecide?(token: string, separate: boolean): Promise<void>;
+  handoffCancel?(): Promise<void>;
+  onHandoffReceived?(cb: (r: HandoffReceived) => void): Subscription;
   /** Core events (at-least-once, per-stream sequence). Call the result to unsubscribe. */
   subscribe?(onDelivery: (d: EventDelivery) => void): Subscription;
 }
+
+/** How passing a project on ended (ADR-0059). */
+export type HandoffPassedEvent =
+  | { ok: true; passed: import("../contracts/HandoffPassed").HandoffPassed }
+  | { ok: false; summary: string };
+/** A hand-off file looked at before deciding; `password` when it is sealed. */
+export type HandoffInspected =
+  | { ok: true; inspection: import("../contracts/HandoffInspection").HandoffInspection }
+  | { ok: false; summary: string; password?: "needed" | "wrong" | null; token?: string; file_name?: string };
+export type HandoffReceived =
+  | { ok: true; separate: boolean; result: { project: ProjectSummary | { project: ProjectSummary } } }
+  | { ok: false; summary: string };
 
 /** How a package export ended. Carries the file's name, never its folder. */
 export type PackageExported =

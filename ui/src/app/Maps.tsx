@@ -418,8 +418,10 @@ function when(t: number): string {
   return new Date(t).toLocaleString(undefined, { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 }
 
-function itemName(i: MapTimelineItem): string {
+function itemName(i: MapTimelineItem, names?: Map<string, string>): string {
   const bits = [`${LANE_WORD[i.lane]}, ${when(i.at)}`];
+  const by = i.person ? names?.get(i.person) : undefined;
+  if (by) bits.push(`by ${by}`);
   if (i.lane === "writing") {
     bits.push(`${i.change ?? "changed"}: ${i.label}`);
     bits.push(i.origins.length ? i.origins.map((o) => ORIGIN_WORD[o]).join(" and ") : ORIGIN_WORD.not_reported);
@@ -429,7 +431,12 @@ function itemName(i: MapTimelineItem): string {
   return sentences(bits);
 }
 
-function TimelineView({ t, p }: { t: MapTimeline; p: MapsProps }) {
+function TimelineView({ t: full, p }: { t: MapTimeline; p: MapsProps }) {
+  // In a group project: one person's part, or everyone's (ADR-0059).
+  const [who, setWho] = useState("");
+  const people = full.people ?? [];
+  const names = useMemo(() => new Map(people.map((x) => [x.key, x.name])), [people]);
+  const t = useMemo(() => (who ? { ...full, items: full.items.filter((i) => i.person === who) } : full), [full, who]);
   const lanes = useMemo(() => LANES.map((l) => t.items.map((it, k) => ({ it, k })).filter((x) => x.it.lane === l)), [t]);
   const columns = useMemo(() => lanes.map((xs) => xs.map((x) => String(x.k))), [lanes]);
   const x = timeScale(t.start ?? 0, t.end ?? 0, LANE_X + 8, TL_W - 16);
@@ -454,7 +461,17 @@ function TimelineView({ t, p }: { t: MapTimeline; p: MapsProps }) {
   return (
     <div className="fo-map-wrap">
       {t.notes.length ? <ul className="fo-map-notes">{t.notes.map((n) => <li key={n}>{n}</li>)}</ul> : null}
-      <p className="fo-muted">Recorded activity: {duration(t.active_ms)}. Where writing came from is what the editor reported; a change it did not report is shown as “origin not reported”, never guessed.</p>
+      {people.length ? (
+        <div className="fo-field fo-tl-person">
+          <label htmlFor="fo-tl-person" className="fo-label">Person</label>
+          <select id="fo-tl-person" value={who} onChange={(e) => { setWho(e.target.value); setFocus(null); }}>
+            <option value="">Everyone ({full.items.length} items)</option>
+            {people.map((x) => <option key={x.key} value={x.key}>{x.name} ({full.items.filter((i) => i.person === x.key).length} items)</option>)}
+          </select>
+          <span className="fo-muted">Who each item belongs to is what the record says: whose Folio recorded it.</span>
+        </div>
+      ) : null}
+      <p className="fo-muted">{who ? "Recorded activity of the whole group" : "Recorded activity"}: {duration(t.active_ms)}. Where writing came from is what the editor reported; a change it did not report is shown as “origin not reported”, never guessed.</p>
       <ul className="fo-map-legend" aria-label="Writing by origin">
         {t.writing.length === 0 ? <li className="fo-muted">No writing recorded yet.</li> : t.writing.map((c) => (
           <li key={c.origin}>
@@ -488,7 +505,7 @@ function TimelineView({ t, p }: { t: MapTimeline; p: MapsProps }) {
             const hollow = (it.lane === "writing" && originOf(it) === "not_reported") || it.basis === "suggested";
             return (
               <g key={id} ref={(el) => { if (el) refs.current.set(id, el); else refs.current.delete(id); }}
-                role="button" tabIndex={tabStop === id ? 0 : -1} aria-label={itemName(it)} className="fo-tl-item"
+                role="button" tabIndex={tabStop === id ? 0 : -1} aria-label={itemName(it, names)} className="fo-tl-item"
                 data-focused={focus === id ? "true" : undefined} data-lane={it.lane}
                 onFocus={() => setFocus(id)} onClick={() => { setFocus(id); open(it)?.(); }} onKeyDown={(e) => onKey(e, id, it)}>
                 {span ? <rect x={x0} y={cy - 7} width={span} height={14} rx={3} fill={colour} fillOpacity={0.85} />
@@ -499,7 +516,7 @@ function TimelineView({ t, p }: { t: MapTimeline; p: MapsProps }) {
           }))}
         </svg>
       </div>
-      <p className="fo-map-focus" aria-live="polite">{focused ? itemName(focused) : "Move to an item (Tab, then the arrow keys) to read it here; Enter opens it."}</p>
+      <p className="fo-map-focus" aria-live="polite">{focused ? itemName(focused, names) : "Move to an item (Tab, then the arrow keys) to read it here; Enter opens it."}</p>
     </div>
   );
 }

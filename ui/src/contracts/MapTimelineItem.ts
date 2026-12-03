@@ -20,4 +20,9 @@ change: SegmentChange | null, origins: Array<WritingOrigin>, basis: Basis | null
 /**
  * The record to open: `seg_…`, `ast_…`, `src_…`, `evd_…`, `ais_…`, `wss_…`.
  */
-record_id: string | null, document_id: string | null, asset_id: string | null, };
+record_id: string | null, document_id: string | null, asset_id: string | null, 
+/**
+ * Who it belongs to, from the record: a person id, `owner` or `folio` (ADR-0059). Absent
+ * when the project has no members.
+ */
+person?: string, };

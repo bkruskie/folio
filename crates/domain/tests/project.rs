@@ -96,7 +96,7 @@ impl Fx {
 }
 
 fn user() -> Session {
-    Session::new(Actor::User)
+    Session::new(Actor::user())
 }
 
 fn cmd(t: &str, payload: Value, target: Option<(Id<kinds::Project>, Option<u64>)>) -> CommandEnvelope {

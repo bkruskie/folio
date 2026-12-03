@@ -32,6 +32,7 @@ mod capture_ingest;
 mod compute;
 mod doctor;
 mod glass;
+mod handoff;
 mod originality;
 mod reference;
 pub use assist::{ASSIST_STOP, MODELS_TEST};
@@ -86,6 +87,10 @@ const HOST_ONLY: &[&str] = &[
     assistant::EXCHANGE_RECORD,
     assistant::VISION_RECORD,
     domain::capture::ENABLE,
+    domain::people::ENSURE,
+    domain::people::JOIN,
+    domain::people::PASS,
+    domain::people::RECEIVE,
     project::IMPORT_UNPACKED,
     project::PACKAGE_WRITTEN,
     domain::compute::LAKE_SET,
@@ -173,6 +178,8 @@ pub struct CoreHost {
     /// A `.folio` file opened for review without being brought in (ADR-0055): its summary, until
     /// the review ends and its unpacked copy is removed.
     review_package: Mutex<Option<csm::ProjectSummary>>,
+    /// A group member's hand-off file waiting for the student's decision (ADR-0059).
+    pending_handoff: Mutex<Option<handoff::PendingHandoff>>,
 }
 
 /// The open project's projections: the search index follows its events.
@@ -266,6 +273,7 @@ impl CoreHost {
         domain::writing::grant(&mut policy);
         domain::compute::grant(&mut policy);
         domain::reference::grant(&mut policy);
+        domain::people::grant(&mut policy);
         let mut core = Core::new(db, policy).with_data_root(&dirs.data);
         settings::register(&mut core);
         project::register(&mut core);
@@ -288,6 +296,16 @@ impl CoreHost {
         domain::writing::register(&mut core);
         domain::compute::register(&mut core);
         domain::reference::register(&mut core);
+        domain::people::register(&mut core);
+        // This computer's person, made on first use; every change the window asks for is theirs.
+        let me = handoff::ensure_person(&mut core).map_err(|e| {
+            storage::StorageError::Io(std::io::Error::other(format!(
+                "could not make this computer's person: {}",
+                e.summary
+            )))
+        })?;
+        // Made before any window listens: nothing to deliver.
+        let _ = core.dispatch(&mut []);
         // Tidy anything a crash left half-made (never touches registered projects).
         match project::reconcile(core.app_db().conn(), &dirs.data) {
             Ok(r) if r != project::Reconciled::default() => tracing::warn!(
@@ -303,7 +321,7 @@ impl CoreHost {
             core: Mutex::new(core),
             projection: Mutex::new(None),
             scheduler: Mutex::new(None),
-            session: Session::new(Actor::User),
+            session: Session::new(Actor::person(me.id)),
             dirs: dirs.clone(),
             models: Arc::new(ModelRuntime::new(None, None, dirs.logs.clone())),
             capture_pairing: Mutex::new(None),
@@ -316,6 +334,7 @@ impl CoreHost {
             drafts: draft_writer(),
             review: std::sync::atomic::AtomicBool::new(false),
             review_package: Mutex::new(None),
+            pending_handoff: Mutex::new(None),
         };
         host.reference_load();
         Ok(host)
@@ -688,9 +707,35 @@ impl CoreHost {
             self.end_package_review(&mut core);
         }
         let result = match cmd.command_type.as_str() {
+            project::OPEN
+                if cmd
+                    .target
+                    .as_ref()
+                    .and_then(|t| t.record_id.parse().ok())
+                    .is_some_and(|id| self.passed_on(&core, id)) =>
+            {
+                // Passed on to a group member (ADR-0059): this copy opens read-only until it
+                // comes back, so two people never change two copies by accident.
+                let mut r = project::open_for_review(&mut core, &self.session, cmd)?.result;
+                self.review.store(true, std::sync::atomic::Ordering::SeqCst);
+                if let Some(id) = core.open_project_id() {
+                    if let (Ok(search), Ok(mut p)) = (self.project_conn(id), self.projection.lock()) {
+                        *p = Some(Projections {
+                            search: SearchProjection::new(search, id),
+                        });
+                    }
+                }
+                r["review"] = json!(true);
+                r["passed_on"] = json!(true);
+                r
+            }
             project::OPEN => {
                 let r = project::open(&mut core, &self.session, cmd)?.result;
                 self.review.store(false, std::sync::atomic::Ordering::SeqCst);
+                // This computer's person is a member of every project they open (ADR-0059).
+                if let Err(e) = self.join_open_project(&mut core) {
+                    tracing::warn!(error = %e.summary, "could not record this person as a member");
+                }
                 self.attach_project(&core);
                 r
             }
@@ -1478,6 +1523,9 @@ impl CoreHost {
         if let Some(r) = self.package_query(name, args) {
             return r;
         }
+        if let Some(r) = self.people_query(name, args) {
+            return r;
+        }
         if let Some(r) = self.vision_query(name, args) {
             return r;
         }
@@ -1643,8 +1691,9 @@ impl CoreHost {
             }
             "learning.review" => {
                 let db = core.project_db().ok_or_else(no_project)?;
+                // One person's learning in a group project, or everyone's (ADR-0059).
                 encode(
-                    domain::knowledge::review(db.conn())
+                    domain::people::learning_review(db.conn(), args["person"].as_str())
                         .map_err(|_| internal("Could not read the learning review."))?,
                 )
             }

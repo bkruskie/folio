@@ -48,7 +48,7 @@ fn line_extractor() -> Extractor {
 }
 
 fn user() -> Session {
-    Session::new(Actor::User)
+    Session::new(Actor::user())
 }
 
 struct Fx {

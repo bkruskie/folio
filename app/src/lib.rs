@@ -629,6 +629,176 @@ fn import_package_cancel(app: tauri::AppHandle) {
     }
 }
 
+/// Events the window hears about group hand-offs (ADR-0059).
+pub const HANDOFF_PASSED: &str = "handoff://passed";
+pub const HANDOFF_INSPECTED: &str = "handoff://inspected";
+pub const HANDOFF_RECEIVED: &str = "handoff://received";
+
+/// A hand-off file picked in the open dialog that needs a password. Only a token goes to the window.
+#[derive(Default)]
+struct PendingHandoffFile(std::sync::Mutex<Option<(String, std::path::PathBuf)>>);
+
+/// Pass the open project to a group member: the student's note and the member (or a name for
+/// someone new) come from the window; the file's place from the system's save dialog. The
+/// hand-off is signed with this computer's key in the core; an optional password seals the file.
+#[tauri::command]
+fn handoff_pass_dialog(
+    app: tauri::AppHandle,
+    project_id: String,
+    to_person: Option<String>,
+    to_name: String,
+    note: String,
+    password: Option<String>,
+) {
+    use tauri_plugin_dialog::DialogExt;
+    let password = password.filter(|p| !p.is_empty()).map(zeroize::Zeroizing::new);
+    let (Ok(id), Ok(to)) = (
+        project_id.parse::<csm::Id<csm::kinds::Project>>(),
+        to_person
+            .filter(|t| !t.is_empty())
+            .map(|t| t.parse::<csm::Id<csm::kinds::Person>>())
+            .transpose(),
+    ) else {
+        let _ = app.emit(
+            HANDOFF_PASSED,
+            json!({ "ok": false, "summary": "Which project, and for whom?" }),
+        );
+        return;
+    };
+    let handle = app.clone();
+    app.dialog()
+        .file()
+        .set_title("Pass this project to a group member")
+        .set_file_name("project for the group.folio")
+        .add_filter("Folio project", &[domain::archive::EXTENSION])
+        .save_file(move |picked| {
+            let Some(path) = picked.and_then(|p| p.into_path().ok()) else {
+                return;
+            };
+            std::thread::spawn(move || {
+                let Some(host) = handle.try_state::<CoreHost>() else {
+                    return;
+                };
+                let said = match host.pass_handoff(
+                    id,
+                    &path,
+                    to,
+                    &to_name,
+                    &note,
+                    password.as_deref().map(String::as_str),
+                ) {
+                    Ok((passed, events)) => {
+                        emit_all(&handle, events);
+                        json!({ "ok": true, "passed": passed })
+                    }
+                    Err(e) => json!({ "ok": false, "summary": e.summary }),
+                };
+                let _ = handle.emit(HANDOFF_PASSED, said);
+            });
+        });
+}
+
+fn inspect_handoff_file(handle: &tauri::AppHandle, path: std::path::PathBuf, password: Option<&str>) {
+    let Some(host) = handle.try_state::<CoreHost>() else {
+        return;
+    };
+    let said = match host.inspect_handoff(&path, password) {
+        Ok(inspection) => {
+            if let Some(p) = handle.try_state::<PendingHandoffFile>() {
+                if let Ok(mut g) = p.0.lock() {
+                    g.take();
+                }
+            }
+            json!({ "ok": true, "inspection": inspection })
+        }
+        Err(e) => {
+            let mut v = package_failure(&e);
+            if v["password"].is_string() {
+                let token = csm::Id::<csm::kinds::Project>::new().to_string();
+                if let Some(p) = handle.try_state::<PendingHandoffFile>() {
+                    if let Ok(mut g) = p.0.lock() {
+                        *g = Some((token.clone(), path.clone()));
+                    }
+                }
+                v["token"] = json!(token);
+                v["file_name"] = json!(file_label(&path));
+            }
+            v
+        }
+    };
+    let _ = handle.emit(HANDOFF_INSPECTED, said);
+}
+
+/// Receive a project a group member passed on: pick the file, and see who held it and what
+/// changed before deciding (nothing is added until then).
+#[tauri::command]
+fn handoff_receive_dialog(app: tauri::AppHandle) {
+    use tauri_plugin_dialog::DialogExt;
+    let handle = app.clone();
+    app.dialog()
+        .file()
+        .set_title("Receive a project from a group member")
+        .add_filter("Folio project", &[domain::archive::EXTENSION])
+        .pick_file(move |picked| {
+            let Some(path) = picked.and_then(|p| p.into_path().ok()) else {
+                return;
+            };
+            std::thread::spawn(move || inspect_handoff_file(&handle, path, None));
+        });
+}
+
+/// The password for the sealed hand-off file picked last.
+#[tauri::command]
+fn handoff_receive_unlock(app: tauri::AppHandle, token: String, password: String) {
+    let password = zeroize::Zeroizing::new(password);
+    let path = app.try_state::<PendingHandoffFile>().and_then(|p| {
+        p.0.lock()
+            .ok()
+            .and_then(|g| g.as_ref().filter(|(t, _)| *t == token).map(|(_, p)| p.clone()))
+    });
+    let Some(path) = path else {
+        let _ = app.emit(
+            HANDOFF_INSPECTED,
+            json!({ "ok": false, "summary": "Pick the file again. Nothing was changed." }),
+        );
+        return;
+    };
+    let handle = app.clone();
+    std::thread::spawn(move || inspect_handoff_file(&handle, path, Some(password.as_str())));
+}
+
+/// The student's decision on the inspected file: continue from it, or open it as a separate copy.
+#[tauri::command]
+fn handoff_decide(app: tauri::AppHandle, token: String, separate: bool) {
+    let handle = app.clone();
+    std::thread::spawn(move || {
+        let Some(host) = handle.try_state::<CoreHost>() else {
+            return;
+        };
+        let said = match host.accept_handoff(&token, separate) {
+            Ok((result, events)) => {
+                emit_all(&handle, events);
+                json!({ "ok": true, "separate": separate, "result": result })
+            }
+            Err(e) => json!({ "ok": false, "summary": e.summary }),
+        };
+        let _ = handle.emit(HANDOFF_RECEIVED, said);
+    });
+}
+
+/// Forget an inspected hand-off file (its unpacked copy is removed).
+#[tauri::command]
+fn handoff_cancel(app: tauri::AppHandle) {
+    if let Some(host) = app.try_state::<CoreHost>() {
+        host.cancel_handoff();
+    }
+    if let Some(p) = app.try_state::<PendingHandoffFile>() {
+        if let Ok(mut g) = p.0.lock() {
+            g.take();
+        }
+    }
+}
+
 /// Make a backup of a project now (into Folio's own backups folder).
 #[tauri::command]
 fn back_up_now(app: tauri::AppHandle, project_id: String) {
@@ -638,7 +808,7 @@ fn back_up_now(app: tauri::AppHandle, project_id: String) {
             return;
         };
         let said = match project_id.parse() {
-            Ok(id) => match host.back_up_now(&domain::Session::new(csm::Actor::User), id) {
+            Ok(id) => match host.back_up_now(&host.user_session(), id) {
                 Ok((entry, events)) => {
                     emit_all(&handle, events);
                     json!({ "ok": true, "action": "backup", "backup": entry })
@@ -1200,7 +1370,12 @@ pub fn run() {
             choose_lake_project,
             writing_check,
             pick_reference_pack,
-            reference_cite
+            reference_cite,
+            handoff_pass_dialog,
+            handoff_receive_dialog,
+            handoff_receive_unlock,
+            handoff_decide,
+            handoff_cancel
         ])
         .on_window_event(|window, event| {
             // Files dropped on the window go to the core from here; the window only learns that
@@ -1286,6 +1461,7 @@ pub fn run() {
             // Journeys: a slower model, so a run can be paused or redirected part-way.
             app.manage(host);
             app.manage(PendingPackage::default());
+            app.manage(PendingHandoffFile::default());
             // Background work: recover interrupted tasks, then start the scheduler. Every change
             // it makes is delivered to the window as it happens.
             let handle = app.handle().clone();

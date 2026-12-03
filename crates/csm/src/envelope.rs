@@ -22,8 +22,15 @@ pub struct Revision(pub u64);
 #[serde(tag = "type", rename_all = "snake_case")]
 #[ts(export)]
 pub enum Actor {
-    /// The single local user (ADR-0007).
-    User,
+    /// A person using Folio on this computer (the student). Since group hand-offs (ADR-0059)
+    /// the person is named by their local identity; events recorded before people were recorded
+    /// carry none and belong to the project's owner. Absent from the JSON when unknown, so older
+    /// records keep their exact bytes (and their place in the hash chain).
+    User {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(type = "string", optional)]
+        person: Option<Id<kinds::Person>>,
+    },
     /// Folio itself (migrations, recovery, projections, deterministic checks).
     System,
     /// The local AI assistant, acting inside one recorded session. It may propose and suggest;
@@ -35,8 +42,23 @@ pub enum Actor {
 }
 
 impl Actor {
+    /// The user with no recorded person (older records, tests, single-person use).
+    pub const fn user() -> Self {
+        Actor::User { person: None }
+    }
+    /// The user, named by their local person identity.
+    pub const fn person(person: Id<kinds::Person>) -> Self {
+        Actor::User { person: Some(person) }
+    }
     pub fn is_user(&self) -> bool {
-        matches!(self, Actor::User)
+        matches!(self, Actor::User { .. })
+    }
+    /// The person who acted, when one was recorded.
+    pub fn person_id(&self) -> Option<Id<kinds::Person>> {
+        match self {
+            Actor::User { person } => *person,
+            _ => None,
+        }
     }
 }
 
@@ -127,8 +149,15 @@ mod tests {
 
     #[test]
     fn actor_serializes_with_type_tag() {
-        let json = serde_json::to_value(Actor::User).expect("serialize");
+        let json = serde_json::to_value(Actor::user()).expect("serialize");
         assert_eq!(json, serde_json::json!({"type": "user"}));
+        // An older record without a person reads back as the user with none.
+        let old: Actor = serde_json::from_str(r#"{"type":"user"}"#).expect("old");
+        assert_eq!(old, Actor::user());
+        let p = Actor::person(Id::new());
+        let back: Actor = serde_json::from_value(serde_json::to_value(&p).expect("ser")).expect("de");
+        assert_eq!(back, p);
+        assert!(back.is_user() && back.person_id().is_some());
         let run = Actor::Assistant {
             session_id: Id::new(),
         };

@@ -167,6 +167,7 @@ kinds! {
     Segment = "seg", Comment = "cmt",
     Highlight = "hlt",
     CodeRun = "crn",
+    Person = "psn", Handoff = "hof",
 }
 
 #[cfg(test)]

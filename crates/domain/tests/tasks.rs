@@ -41,7 +41,7 @@ fn enqueue(path: &Path, kind: &str, class: ResourceClass, n: usize) -> Vec<csm::
             let tx = conn.unchecked_transaction().expect("tx");
             let t = tasks::enqueue(
                 &tx,
-                &Actor::User,
+                &Actor::user(),
                 "test",
                 NewTask {
                     project_id: None,
@@ -167,7 +167,7 @@ fn cancel_stops_queued_tasks_at_once_and_running_ones_at_their_next_check() {
             record_id: t.id.to_string(),
             expected_revision: Some(Revision(0)),
         });
-        core.execute(&Session::new(Actor::User), &c)
+        core.execute(&Session::new(Actor::user()), &c)
     };
 
     let queued = enqueue(&path, "test.slow", ResourceClass::Io, 1).remove(0);
@@ -300,7 +300,16 @@ fn a_killed_process_leaves_tasks_interrupted_never_silently_running() {
 
     // Retrying puts it back in the queue and it runs to completion.
     let t = tasks::list(&conn, None, 10).expect("list").remove(0);
-    tasks::transition(&conn, &Actor::User, "retry", t.id, TaskState::Queued, None, None).expect("retry");
+    tasks::transition(
+        &conn,
+        &Actor::user(),
+        "retry",
+        t.id,
+        TaskState::Queued,
+        None,
+        None,
+    )
+    .expect("retry");
     let s = scheduler(dir.path());
     s.register("test.crash", Arc::new(|_, _| Ok(json!("second time lucky"))));
     assert!(s.wait_idle(Duration::from_secs(5)));
