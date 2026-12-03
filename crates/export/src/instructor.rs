@@ -155,7 +155,7 @@ pub fn instructor_pdf(
     instructor_pdf_in(body, settings, sources, assets, facts, sections, ReportLang::En)
 }
 
-/// As `instructor_pdf`, with the cover and Folio's headings in a language (ADR-0062). The
+/// As `instructor_pdf`, with the cover and Folio's headings in a language (ADR-0063). The
 /// sections are given already in that language; the paper is never translated.
 pub fn instructor_pdf_in(
     body: &Value,

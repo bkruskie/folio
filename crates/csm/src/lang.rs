@@ -1,4 +1,4 @@
-//! The language of reports Folio writes (ADR-0062): the citation verification report, the
+//! The language of reports Folio writes (ADR-0063): the citation verification report, the
 //! statement of AI use, the project (provenance) report and the instructor report. Headings and
 //! Folio's own fixed phrases are translated; everything that came from the student or from a
 //! source (titles, quotations, notes, names) is never translated and is passed through as it is.

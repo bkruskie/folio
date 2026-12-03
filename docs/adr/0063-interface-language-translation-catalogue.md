@@ -1,4 +1,4 @@
-# ADR-0062: The interface in the student's language
+# ADR-0063: The interface in the student's language
 
 Status: accepted (built; some screens still English, listed below).
 
@@ -25,9 +25,11 @@ from the language Folio speaks to the student in.
    (`Intl`); the command palette's search ignores accents.
 2. **Ids by area.** `area.name`, one area per screen or component family (app, shell, library,
    paper, layout, claims, assistant, reference, writing, people, integrity, guide, palette,
-   settings, data…), so a component that moves keeps its ids. Sentences are whole messages with
+   settings, data, maplinks…), so a component that moves keeps its ids. The concept tools
+   (ConceptDialog, ConceptLayer, ConceptPin, relations, ConceptTools, MapLinkEditor, linkEdit) are
+   converted too. Sentences are whole messages with
    values, never joined from pieces; plurals and choices are in the message.
-3. **English, Spanish and two pseudo-locales.** Spanish is complete (1,849 messages), neutral
+3. **English, Spanish and two pseudo-locales.** Spanish is complete (1,964 messages), neutral
    academic register, "tú". Pseudo-locales `qps-ploc` (accented, a third longer, inside `⟦…⟧`) and
    `qps-plocm` (the same, right to left) catch English left on screen, boxes that cut text off,
    and layout that does not mirror. They are in the picker in development builds only.

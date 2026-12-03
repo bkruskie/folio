@@ -11,6 +11,8 @@ import type { Passage } from "../contracts/Passage";
 import type { SuggestionView } from "../contracts/SuggestionView";
 import { BACKEND_WORD, LABELS, MODES, usageText, whyText, type AssistantApi } from "../data/assistant.ts";
 import { Arriving, Findings, LearningQuestions, RetrievalFooter, Stopped, outcomeOf } from "./AssistantParts.tsx";
+import { useConceptStore } from "./learning/conceptStore.ts";
+import { namedConcepts } from "./learning/terms.ts";
 import { failureText } from "../data/transport.ts";
 import { ModelsPanel } from "./ModelsPanel.tsx";
 import { keptWords, usePaperTarget } from "./paper/paperTarget.ts";
@@ -109,6 +111,15 @@ export function AssistantPanel({ api, projectId, assets, onOpenSource }: Assista
 
   // A statement that draws on passages of two or more sources can become a suggested connection,
   // which the student accepts or rejects in Learning.
+  // A statement naming two or more of the student's concepts can become suggested links between
+  // them (ADR-0062), accepted or rejected in Learning or on the knowledge map.
+  const proposeConceptLinks = async (sessionId: string, messageId: string, ix: number): Promise<string> => {
+    try {
+      const r = await api.proposeConceptLinks!(projectId, sessionId, messageId, [ix]);
+      const n = r.proposed.reduce((k, p) => k + (p.suggested?.length ?? 0), 0);
+      return n ? `${n === 1 ? "1 link" : `${n} links`} between your concepts suggested. Accept or reject ${n === 1 ? "it" : "them"} on the knowledge map or in Learning.` : r.refused.map((x) => x.reason).join(" ");
+    } catch (e) { return failureText(e); }
+  };
   const proposeConnection = async (sessionId: string, messageId: string, ix: number): Promise<string> => {
     try {
       const r = await api.proposeConnections!(projectId, sessionId, messageId, [ix]);
@@ -151,7 +162,8 @@ export function AssistantPanel({ api, projectId, assets, onOpenSource }: Assista
         {pairs.map(({ asked, reply }) => (
           <li key={asked.id} className="fo-turn">
             <div className="fo-asked">{asked.content ?? t("assistant.deleted")}</div>
-            {reply ? <Reply msg={reply} onOpenSource={onOpenSource}
+            {reply ? <Reply msg={reply} onOpenSource={onOpenSource} sessionId={current?.id}
+              onConceptLinks={current && api.proposeConceptLinks && open(current) ? (ix) => proposeConceptLinks(current.id, reply.id, ix) : undefined}
               onComment={current && reply.paper ? (ix) => proposeComments(current.id, reply.id, ix) : undefined}
               onConnect={current && api.proposeConnections && open(current) ? (ix) => proposeConnection(current.id, reply.id, ix) : undefined} /> : null}
           </li>
@@ -222,8 +234,11 @@ function exchanges(messages: AiMessageView[]): { asked: AiMessageView; reply: Ai
   return out;
 }
 
-function Reply({ msg, onOpenSource, onComment, onConnect }: {
+function Reply({ msg, onOpenSource, onComment, onConnect, onConceptLinks, sessionId }: {
   msg: AiMessageView;
+  /** The session the answer belongs to: selecting a term in it can mark a concept met here. */
+  sessionId?: string | undefined;
+  onConceptLinks?: ((index: number) => Promise<string>) | undefined;
   onOpenSource?: ((assetId: string) => void) | undefined;
   onComment?: ((indices: number[]) => Promise<string>) | undefined;
   onConnect?: ((index: number) => Promise<string>) | undefined;
@@ -231,6 +246,9 @@ function Reply({ msg, onOpenSource, onComment, onConnect }: {
   const t = useT();
   const [shown, setShown] = useState<number | null>(null);
   const [connected, setConnected] = useState<Record<number, string>>({});
+  const [linked, setLinked] = useState<Record<number, string>>({});
+  const { concepts } = useConceptStore();
+  const terms = concepts.map((c) => ({ id: c.id, term: c.term }));
   if (msg.content == null) return <div className="fo-muted">{t("assistant.deletedTheRecordKeepsOnly")}</div>;
   if (outcomeOf(msg.outcome) === "cancelled") return <><Stopped content={msg.content} /><RetrievalFooter note={msg.retrieval} /></>;
   if (msg.error) return <div className="fo-assist-problem">{t("assistant.theModelDidNotAnswer", { error: msg.error })}</div>;
@@ -248,7 +266,7 @@ function Reply({ msg, onOpenSource, onComment, onConnect }: {
   const toggle = (n: number) => setShown(shown === n ? null : n);
   const isReview = msg.paper != null || (a.findings?.length ?? 0) > 0;
   return (
-    <div className="fo-answer">
+    <div className="fo-answer" data-ai-message={msg.id} data-ai-session={sessionId}>
       {isReview ? (
         <Findings findings={a.findings ?? []} paper={msg.paper} onShowPassage={toggle} shown={shown} onComment={onComment} />
       ) : (
@@ -272,6 +290,11 @@ function Reply({ msg, onOpenSource, onComment, onConnect }: {
                 {onConnect && new Set(s.passages.map((n) => msg.context.find((p) => p.n === n)?.asset_id).filter(Boolean)).size >= 2 ? (
                   connected[i] ? <div className="fo-muted" role="status">{connected[i]}</div>
                     : <button className="fo-link" onClick={() => void onConnect(i).then((tx) => setConnected((c) => ({ ...c, [i]: tx })))}>{t("assistant.suggestAsAConnectionBetween")}</button>
+                ) : null}
+                {onConceptLinks && namedConcepts(s.text, terms).length >= 2 ? (
+                  linked[i] ? <div className="fo-muted" role="status">{linked[i]}</div>
+                    : <button className="fo-link" onClick={() => void onConceptLinks(i).then((said) => setLinked((c) => ({ ...c, [i]: said })))}>
+                      {t("assistant.suggestConceptLinks", { terms: namedConcepts(s.text, terms).map((id) => concepts.find((c) => c.id === id)?.term).join(", ") })}</button>
                 ) : null}
               </li>
             ))}

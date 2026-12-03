@@ -51,7 +51,7 @@ export function matchesShortcut(e: Pick<KeyboardEvent, "key" | "ctrlKey" | "meta
   });
 }
 
-/** Lower case without accents, so "revision" finds "Revisión" in any language (ADR-0062). */
+/** Lower case without accents, so "revision" finds "Revisión" in any language (ADR-0063). */
 const fold = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
 /** Commands that match what was typed: every word must appear in the label, group or keywords.

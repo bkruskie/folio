@@ -169,6 +169,45 @@ pub struct MapEdge {
     pub via: Option<String>,
     /// For accepted `challenges`: nobody has answered this challenge yet.
     pub unanswered: bool,
+    /// Who drew it, as the record has it (absent where the edge is not a link anyone drew).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub drawn_by: Option<EdgeAuthor>,
+    /// Which record the edge is, when the student can change it from the map (then `id` is the
+    /// link's `rel_…`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub link_kind: Option<MapLinkKind>,
+    /// Concept to concept: the typed relation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub concept_relation: Option<crate::ConceptRelation>,
+}
+
+/// Who drew a link on a map.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum EdgeAuthor {
+    /// The student drew it.
+    Student,
+    /// The assistant suggested it and the student accepted it.
+    AssistantAccepted,
+    /// The assistant suggested it; it waits for the student.
+    Assistant,
+    /// Folio computed it from the records by a stated rule.
+    Folio,
+}
+
+/// The record behind an editable edge.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum MapLinkKind {
+    /// A claim link (`claim.link`, `claim.withdraw_link`, `claim.decide_link`); `to` is the claim.
+    Claim,
+    /// A learning link (`learning.link.*`); `from` is the concept or question.
+    Learning,
 }
 
 /// One map: nodes and edges in a fixed order, and plain notes about what the map cannot show.

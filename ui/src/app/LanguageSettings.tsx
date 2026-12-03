@@ -1,4 +1,4 @@
-// Settings › Language (ADR-0062): the language Folio speaks to the student in. It is kept on this
+// Settings › Language (ADR-0063): the language Folio speaks to the student in. It is kept on this
 // computer (like the accessibility settings) and follows the system's language until one is
 // chosen. The paper's own language, which drives spelling and grammar, is a separate setting of
 // each paper (Writing check › English); Folio's grammar engine checks English only today.

@@ -1,4 +1,4 @@
-// The window in another language (ADR-0062): in Spanish, in the accented pseudo-locale (where
+// The window in another language (ADR-0063): in Spanish, in the accented pseudo-locale (where
 // an English word left on screen stands out) and in the right-to-left pseudo-locale. Each screen
 // is also checked with axe by the shared test setup when the test ends.
 import { afterEach, describe, expect, test } from "vitest";

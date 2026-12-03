@@ -1,4 +1,4 @@
-// Folio's interface language (ADR-0062). A typed message catalogue, offline: every message has an
+// Folio's interface language (ADR-0063). A typed message catalogue, offline: every message has an
 // id and an English text (`en.ts`, the source); a language is a catalogue of the same ids
 // (`es.ts`). A message missing from a catalogue falls back to English and is reported (a warning
 // once per message in development, and `missingMessages()` for tests). Dates, numbers and lists go

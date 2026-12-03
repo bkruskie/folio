@@ -51,7 +51,7 @@ export function provenanceFrom(t: CoreTransport): ProvenanceApi {
     timeline: (after = 0, limit = 500) => t.query("provenance.timeline", { after, limit }),
     trace: (id) => t.query("provenance.trace", { id }),
     learning: () => t.query("learning.view"),
-    // Folio's own words in the interface language; the student's never change (ADR-0062).
+    // Folio's own words in the interface language; the student's never change (ADR-0063).
     aiStatement: () => t.query("provenance.ai_statement", { lang: reportLang() }),
     report: () => t.query("provenance.report", { lang: reportLang() }),
     heartbeat: (p, kind) => run("activity.heartbeat", p, { kind }),

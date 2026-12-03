@@ -1,4 +1,4 @@
-// The main screens in other languages (ADR-0062), against the real core through the screens
+// The main screens in other languages (ADR-0063), against the real core through the screens
 // bridge: Spanish, the accented pseudo-locale (qps-ploc: every message accented and a third
 // longer, so English left on screen and text cut off by its box stand out) and the right-to-left
 // pseudo-locale (qps-plocm). Every screen is checked with axe (every WCAG 2.2 A/AA and

@@ -1,13 +1,15 @@
 // How Learning joins the window: its command palette entries, and the side panel opening when
 // something asks the assistant. Kept here so App.tsx only mounts it.
 import { useEffect } from "react";
-import { ClipboardCheck, GraduationCap, Lightbulb, MessageCircleQuestion, Share2 } from "lucide-react";
+import { ClipboardCheck, Eye, GraduationCap, Lightbulb, MessageCircleQuestion, Share2, TextSelect } from "lucide-react";
 import type { LearningApi } from "../../data/learning.ts";
 import type { Command } from "../commands.ts";
 import type { MapTab } from "../Maps.tsx";
 import { askRequests, learningRequests } from "./bus.ts";
 import { markSelectionAsConcept } from "./ConceptDialog.tsx";
 import { t, useT } from "../../i18n/index.ts";
+import { conceptStore, markPickedNow, setConceptLayer } from "./conceptStore.ts";
+import { MARK_KEYS } from "./ConceptLayer.tsx";
 
 export function learningCommands({ learning, needProject, showInsights, showMaps }: {
   learning: LearningApi | null | undefined;
@@ -24,6 +26,10 @@ export function learningCommands({ learning, needProject, showInsights, showMaps
   return [
     { id: "mark-concept", group: t("learning.learning"), label: t("learning.markSelectionAsAConcept"), icon: Lightbulb, keywords: t("learning.termDefineDefinitionGlossaryWord"),
       unavailable, run: markSelectionAsConcept },
+    { id: "mark-concept-now", group: t("learning.learning"), label: t("learning.markNowDefineLater", { keys: MARK_KEYS }), icon: TextSelect, keywords: t("learning.kwMarkNow"),
+      unavailable, run: () => void markPickedNow() },
+    { id: "concept-layer", group: t("learning.learning"), label: t("learning.showHideConceptLayer"), icon: Eye, keywords: t("learning.kwConceptLayer"),
+      unavailable, run: () => setConceptLayer(!conceptStore().layer) },
     { id: "learning", group: t("learning.learning"), label: t("learning.learningConceptsQuestionsAndConnections"), icon: GraduationCap, keywords: t("learning.conceptsDefinitionsMisconceptionRecurringTerms"),
       unavailable, run: go("learning") },
     { id: "add-question", group: t("learning.learning"), label: t("learning.addAQuestionOrUncertainty"), icon: MessageCircleQuestion, keywords: t("learning.unsureOpenQuestionDoubt"),

@@ -1,4 +1,4 @@
-// The message catalogue (ADR-0062): the formatter, Spanish completeness and consistency with
+// The message catalogue (ADR-0063): the formatter, Spanish completeness and consistency with
 // English, fallback and reporting of missing messages, the system language, the pseudo-locales.
 import { afterEach, describe, expect, test } from "vitest";
 import { en, type MessageId } from "./en.ts";

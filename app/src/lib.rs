@@ -962,7 +962,7 @@ fn export_document_dialog(
     lang: Option<String>,
 ) -> Result<(), String> {
     use tauri_plugin_dialog::DialogExt;
-    // The language of Folio's own words in an instructor report (ADR-0062); the paper never changes.
+    // The language of Folio's own words in an instructor report (ADR-0063); the paper never changes.
     let lang = csm::ReportLang::from_tag(lang.as_deref().unwrap_or("en"));
     // "instructor": the instructor report, one PDF (paper, citation check, AI use, process).
     let instructor = format == "instructor";

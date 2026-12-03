@@ -31,6 +31,83 @@ pub enum ConceptOrigin {
         document_id: crate::Id<crate::kinds::Document>,
         segment_id: String,
     },
+    /// An explanation the assistant gave in a recorded answer (the term must be in it; checked).
+    Assistant {
+        #[ts(type = "string")]
+        session_id: crate::Id<crate::kinds::AiSession>,
+        message_id: String,
+    },
+    /// A lecture or class, in the student's words ("Week 3 lecture on deterrence").
+    Lecture { note: String },
+    /// The student's own idea: they met it first in their own thinking.
+    OwnIdea {
+        #[serde(default)]
+        note: Option<String>,
+    },
+}
+
+impl ConceptOrigin {
+    /// How Folio knows where the concept was met: `observed` when the words are in a stored
+    /// record Folio checked (a source's text, the saved paper, a recorded answer), `declared`
+    /// when the student said so (a lecture, their own idea).
+    pub fn basis(&self) -> Basis {
+        match self {
+            Self::Source { .. } | Self::Paper { .. } | Self::Assistant { .. } => Basis::Observed,
+            Self::Lecture { .. } | Self::OwnIdea { .. } => Basis::Declared,
+        }
+    }
+}
+
+/// How one concept relates to another (the student's typed link; `related_to` when untyped).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum ConceptRelation {
+    RelatedTo,
+    KindOf,
+    PartOf,
+    ExampleOf,
+    Causes,
+    DependsOn,
+    ContrastsWith,
+}
+
+impl ConceptRelation {
+    pub const ALL: [Self; 7] = [
+        Self::RelatedTo,
+        Self::KindOf,
+        Self::PartOf,
+        Self::ExampleOf,
+        Self::Causes,
+        Self::DependsOn,
+        Self::ContrastsWith,
+    ];
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::RelatedTo => "related_to",
+            Self::KindOf => "kind_of",
+            Self::PartOf => "part_of",
+            Self::ExampleOf => "example_of",
+            Self::Causes => "causes",
+            Self::DependsOn => "depends_on",
+            Self::ContrastsWith => "contrasts_with",
+        }
+    }
+    pub fn parse(s: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|r| r.as_str() == s)
+    }
+    /// How the link reads from its first concept: "A is a kind of B".
+    pub fn words(self) -> &'static str {
+        match self {
+            Self::RelatedTo => "is related to",
+            Self::KindOf => "is a kind of",
+            Self::PartOf => "is part of",
+            Self::ExampleOf => "is an example of",
+            Self::Causes => "causes",
+            Self::DependsOn => "depends on",
+            Self::ContrastsWith => "contrasts with",
+        }
+    }
 }
 
 /// A question to answer, or a remaining uncertainty.
@@ -141,6 +218,49 @@ pub struct LearningLinkView {
     #[ts(type = "number | null")]
     pub removed_at: Option<TimestampMs>,
     pub removed_reason: Option<String>,
+    /// Concept to concept: how they relate (absent: untyped, "related to").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub relation: Option<ConceptRelation>,
+    /// `accepted` (the student's, or a suggestion they accepted), `proposed` (the assistant's
+    /// suggestion, counting for nothing) or `rejected` (kept, not shown).
+    pub state: crate::EvidenceState,
+    /// The assistant session that first suggested it, kept after the student accepts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(type = "string", optional)]
+    pub suggested_by: Option<crate::Id<crate::kinds::AiSession>>,
+    /// The link this one replaced when the student relabelled it (both are kept).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(type = "string", optional)]
+    pub replaces: Option<crate::Id<crate::kinds::Relationship>>,
+}
+
+impl LearningLinkView {
+    /// Counts in the record: not removed, and the student's (or accepted).
+    pub fn counts(&self) -> bool {
+        self.removed_at.is_none() && self.state == crate::EvidenceState::Accepted
+    }
+}
+
+/// `learning.link.relabel` (student; target: the link): a concept-to-concept link gets another
+/// relation. The old link is removed with a reason and a new one replaces it; both are kept.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct RelabelLearningLink {
+    pub relation: ConceptRelation,
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+/// `learning.link.decide` (student; target: a link the assistant suggested).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct DecideLearningLink {
+    pub accept: bool,
+    #[serde(default)]
+    pub note: Option<String>,
 }
 
 /// `learning.link.add` (student).
@@ -154,6 +274,10 @@ pub struct AddLearningLink {
     pub role: LearningLinkRole,
     #[serde(default)]
     pub note: Option<String>,
+    /// Concept to concept only: how they relate.
+    #[serde(default)]
+    #[ts(optional)]
+    pub relation: Option<ConceptRelation>,
 }
 
 /// A connection the assistant suggested from a statement of a recorded answer.
@@ -263,6 +387,12 @@ pub enum ReviewTopic {
     Independent,
     Open,
     FurtherStudy,
+    /// Concepts whose term is in the paper, and where each was met.
+    ConceptsUsed,
+    /// Concepts met but not (yet) in the paper.
+    ConceptsUnused,
+    /// Links on the maps the student drew themselves.
+    OwnLinks,
 }
 
 /// What a review item stands for, so the window can open it.
@@ -275,6 +405,8 @@ pub enum ReviewItemKind {
     Question,
     Source,
     Entry,
+    /// A link (`rel_…`): `opens` names the claim or concept to show.
+    Link,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -290,6 +422,33 @@ pub struct ReviewItem {
     pub claim_kind: Option<ClaimKind>,
     #[ts(type = "string | null")]
     pub asset_id: Option<String>,
+    /// Where in the paper (the first passage that uses it), when the item is there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub document_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub segment_id: Option<String>,
+    /// For links: the claim or concept to open.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub opens: Option<String>,
+}
+
+impl ReviewItem {
+    pub fn new(kind: ReviewItemKind, id: String, text: String, detail: Option<String>) -> Self {
+        Self {
+            kind,
+            id,
+            text,
+            detail,
+            claim_kind: None,
+            asset_id: None,
+            document_id: None,
+            segment_id: None,
+            opens: None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

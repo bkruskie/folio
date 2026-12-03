@@ -1,7 +1,7 @@
 # Translating Folio
 
 Folio's interface speaks English and Spanish. This page explains how the translation works and
-how to add a language. The design and its reasons are in ADR-0062.
+how to add a language. The design and its reasons are in ADR-0063.
 
 ## What is translated, and what never is
 

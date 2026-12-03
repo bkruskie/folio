@@ -674,7 +674,7 @@ fn citation_report_lists_steps_findings_and_references() {
     assert!(html.contains("<em>Book</em>") && html.contains("class=\"problem\""));
     assert!(html.contains("<html lang=\"en\">"));
 
-    // In Spanish (ADR-0062): Folio's headings and phrases; the claim, the citation, the
+    // In Spanish (ADR-0063): Folio's headings and phrases; the claim, the citation, the
     // reference and the check's own finding are values and stay as they are.
     let es = csm::ReportLang::Es;
     let md = citation_report_in("Essay", &check, &refs, ReportFormat::Markdown, es);

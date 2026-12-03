@@ -1,4 +1,4 @@
-// No interface text written straight into a converted component (ADR-0062): every word a person
+// No interface text written straight into a converted component (ADR-0063): every word a person
 // reads or hears comes from the catalogue. Screens not converted yet are listed; a listed file
 // that becomes clean must be taken off the list, so the list only shrinks.
 import { readdirSync, readFileSync, statSync } from "node:fs";

@@ -68,7 +68,7 @@ pub fn html(title: &str, blocks: &[Block]) -> String {
     html_in(ReportLang::En, title, blocks)
 }
 
-/// As `html`, with the document's language set (ADR-0062).
+/// As `html`, with the document's language set (ADR-0063).
 pub fn html_in(lang: ReportLang, title: &str, blocks: &[Block]) -> String {
     let esc = |s: &str| {
         s.replace('&', "&amp;")
@@ -590,7 +590,7 @@ impl Parts {
     }
 }
 
-/// A report in another language (ADR-0062): Folio's headings, table headers and fixed sentences
+/// A report in another language (ADR-0063): Folio's headings, table headers and fixed sentences
 /// are translated; the student's and the sources' words (titles, notes, names, quotations) are
 /// values and stay as they are. A sentence with no translation stays in English.
 pub fn localize(parts: Parts, lang: ReportLang) -> Parts {

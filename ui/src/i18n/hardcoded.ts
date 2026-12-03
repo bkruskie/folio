@@ -1,4 +1,4 @@
-// Finds interface text written straight into components instead of the catalogue (ADR-0062).
+// Finds interface text written straight into components instead of the catalogue (ADR-0063).
 // Used by hardcoded.test.ts; run on its own to list what is left in a file:
 //   node --experimental-strip-types src/i18n/hardcoded.ts src/app/App.tsx
 import ts from "typescript";

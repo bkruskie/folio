@@ -572,7 +572,7 @@ fn the_project_report_is_written_from_the_record() {
     assert!(r.record_intact && !r.fingerprint.is_empty());
 }
 
-/// Reports in Spanish (ADR-0062): every heading and table header Folio writes is translated, the
+/// Reports in Spanish (ADR-0063): every heading and table header Folio writes is translated, the
 /// student's words are not, and the HTML says which language it is in.
 #[test]
 fn reports_are_written_in_the_interface_language() {

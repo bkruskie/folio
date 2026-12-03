@@ -65,7 +65,7 @@ pub fn citation_report(
     citation_report_in(project, check, refs, fmt, ReportLang::En)
 }
 
-/// The report in a language (ADR-0062): headings and Folio's phrases translated; claims,
+/// The report in a language (ADR-0063): headings and Folio's phrases translated; claims,
 /// quotations, references and the check's own findings as they are.
 pub fn citation_report_in(
     project: &str,

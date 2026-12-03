@@ -1,4 +1,4 @@
-// A small ICU MessageFormat subset, enough for Folio's interface (ADR-0062):
+// A small ICU MessageFormat subset, enough for Folio's interface (ADR-0063):
 //
 //   Hello {name}                       a value, put in as it is
 //   {count, number}                    a number in the interface's language (Intl.NumberFormat)

@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { BookA, Bot, Lightbulb, Link2, MessageCircleQuestion, Network, NotebookPen, TextSelect, Unlink } from "lucide-react";
 import { EmptyState, IconButton, PanelHeader, announce } from "../../components/guide.tsx";
 import type { ClaimView } from "../../contracts/ClaimView";
+import type { ConceptRelation } from "../../contracts/ConceptRelation";
 import type { ConceptView } from "../../contracts/ConceptView";
 import type { ConnectionKind } from "../../contracts/ConnectionKind";
 import type { EvidenceView } from "../../contracts/EvidenceView";
@@ -25,6 +26,8 @@ import { Why } from "../Guide.tsx";
 import { ReasonDialog } from "../ReasonDialog.tsx";
 import { askRequests, conceptRequests } from "./bus.ts";
 import { markSelectionAsConcept } from "./ConceptDialog.tsx";
+import { originLine } from "./conceptStore.ts";
+import { CONCEPT_RELATIONS, RELATION_WORD } from "./relations.ts";
 import "./learning.css";
 import { formatDate } from "../../i18n/index.ts";
 
@@ -152,7 +155,8 @@ export function LearningPanel({ learning, provenance, projectId, research, focus
               <ConceptCard key={c.id} c={c} names={names} claims={claims} evidence={evidence} sources={sources} concepts={view.concepts}
                 onOpenPassage={onOpenPassage} onOpenClaim={onOpenClaim} onUnlink={setUnlinking}
                 onRevise={(def, corrects, why) => act(() => learning.updateConcept(projectId, c.id, c.revision, { term: c.term, definition: def, sourceIds: c.source_ids, reference: c.reference }, corrects ? (why ? { why } : {}) : undefined), corrects ? "Definition revised; the earlier one is kept as what you used to think." : "Definition revised; the earlier one is kept.")}
-                onLink={(kind, id, role) => act(() => learning.link(projectId, c.id, kind, id, role), "Linked.")} />
+                onLink={(kind, id, role, relation) => act(() => learning.link(projectId, c.id, kind, id, role, undefined, relation), "Linked.")}
+                onDecide={learning.decideLink ? (l, accept) => void act(() => learning.decideLink!(projectId, l.id, accept), accept ? "Link accepted." : "Link rejected; kept in the record.") : undefined} />
             ))}
           </ul>
         )}
@@ -166,51 +170,68 @@ export function LearningPanel({ learning, provenance, projectId, research, focus
   );
 }
 
-function LinkList({ links, names, onUnlink, onOpenClaim }: { links: LearningLinkView[]; names: Names; onUnlink: (l: LearningLinkView) => void; onOpenClaim?: ((id: string) => void) | undefined }) {
-  const live = links.filter((l) => l.removed_at == null);
-  const removed = links.length - live.length;
+function LinkList({ links, names, onUnlink, onOpenClaim, onDecide }: {
+  links: LearningLinkView[]; names: Names; onUnlink: (l: LearningLinkView) => void; onOpenClaim?: ((id: string) => void) | undefined;
+  /** Accept or reject a link the assistant suggested (ADR-0062). */
+  onDecide?: ((l: LearningLinkView, accept: boolean) => void) | undefined;
+}) {
+  const live = links.filter((l) => l.removed_at == null && l.state !== "rejected");
+  const removed = links.filter((l) => l.removed_at != null).length;
   if (!live.length && !removed) return null;
   return (
     <ul className="fo-learn-links" aria-label="Links">
       {live.map((l) => (
-        <li key={l.id}>
-          <span className="fo-muted">{l.role === "defines" ? "Defined in the source by" : ROLE_WORD[l.role]}</span>{" "}
+        <li key={l.id} data-state={l.state}>
+          <span className="fo-muted">{l.role === "defines" ? "Defined in the source by" : l.relation ? RELATION_WORD[l.relation] : ROLE_WORD[l.role]}</span>{" "}
           {l.target_kind === "claim" && onOpenClaim
             ? <button className="fo-link" onClick={() => onOpenClaim(l.target_id)}>{names.name(l.target_kind, l.target_id)}</button>
             : <span>{names.name(l.target_kind, l.target_id)}</span>}
-          <button className="fo-iconbtn" aria-label={`Remove the link to ${names.name(l.target_kind, l.target_id)}`} onClick={() => onUnlink(l)}><Unlink size={13} aria-hidden="true" /></button>
+          {l.state === "proposed" ? <>
+            {" "}<span className="fo-tag" data-tone="warn">Suggested by the assistant, not accepted</span>
+            {onDecide ? <>
+              <button className="fo-link" onClick={() => onDecide(l, true)}>Accept</button>
+              <button className="fo-link" onClick={() => onDecide(l, false)}>Reject</button>
+            </> : null}
+          </> : <>
+            {l.suggested_by ? <span className="fo-muted"> · the assistant suggested it; you accepted it</span> : null}
+            <button className="fo-iconbtn" aria-label={`Remove the link to ${names.name(l.target_kind, l.target_id)}`} onClick={() => onUnlink(l)}><Unlink size={13} aria-hidden="true" /></button>
+          </>}
         </li>
       ))}
-      {removed ? <li className="fo-muted">{removed} removed link{removed === 1 ? "" : "s"} kept in the record with the reasons.</li> : null}
+      {removed ? <li className="fo-muted">{removed} removed or relabelled link{removed === 1 ? "" : "s"} kept in the record with the reasons.</li> : null}
     </ul>
   );
 }
 
-function ConceptCard({ c, names, claims, evidence, sources, concepts, onOpenPassage, onOpenClaim, onUnlink, onRevise, onLink }: {
+function ConceptCard({ c, names, claims, evidence, sources, concepts, onOpenPassage, onOpenClaim, onUnlink, onRevise, onLink, onDecide }: {
   c: ConceptView; names: Names; claims: ClaimView[]; evidence: EvidenceView[]; sources: SourceView[]; concepts: ConceptView[];
   onOpenPassage?: ((assetId: string, charStart: number | null) => void) | undefined; onOpenClaim?: ((id: string) => void) | undefined;
   onUnlink: (l: LearningLinkView) => void;
   onRevise: (definition: string, corrects: boolean, why: string) => Promise<boolean>;
-  onLink: (kind: LearningLinkView["target_kind"], id: string, role: LearningLinkView["role"]) => Promise<boolean>;
+  onLink: (kind: LearningLinkView["target_kind"], id: string, role: LearningLinkView["role"], relation?: ConceptRelation) => Promise<boolean>;
+  onDecide?: ((l: LearningLinkView, accept: boolean) => void) | undefined;
 }) {
   const [revising, setRevising] = useState(false);
   const [def, setDef] = useState(c.definition);
   const [corrects, setCorrects] = useState(false);
   const [why, setWhy] = useState("");
   const [target, setTarget] = useState("");
+  const [relation, setRelation] = useState<ConceptRelation>("related_to");
   const o = c.origin;
   const ref = c.reference;
   const refWord = ref ? (ref.type === "article" ? ref.path : ref.word) : null;
   return (
     <li className="fo-learn-card" id={`fo-learn-${c.id}`} tabIndex={-1} aria-labelledby={`fo-learn-t-${c.id}`}>
       <h4 id={`fo-learn-t-${c.id}`}>{c.term}</h4>
-      <p className="fo-learn-def">{c.definition}</p>
+      {c.definition.trim() ? <p className="fo-learn-def">{c.definition}</p>
+        : <p className="fo-learn-def fo-muted">Not defined in your own words yet.</p>}
       <div className="fo-ev-meta">
-        <span className="fo-tag" data-tone="info">Your own words</span>
+        {c.definition.trim() ? <span className="fo-tag" data-tone="info">Your own words</span> : <span className="fo-tag" data-tone="warn">To define</span>}
         {c.earlier.length ? <span className="fo-tag">Revised {c.earlier.length} time{c.earlier.length === 1 ? "" : "s"}</span> : null}
         {o?.type === "source" ? <span className="fo-muted">Marked in {names.assetName(o.asset_id)}{o.page != null ? `, page ${o.page}` : ""}
           {onOpenPassage ? <> · <button className="fo-link" onClick={() => onOpenPassage(o.asset_id, o.char_start)}>Open</button></> : null}</span> : null}
         {o?.type === "paper" ? <span className="fo-muted">Marked in your paper</span> : null}
+        {o && o.type !== "source" && o.type !== "paper" && c.origin_words ? <span className="fo-muted">{originLine(c)}</span> : null}
         {refWord ? <span className="fo-muted"><BookA size={13} aria-hidden="true" /> Reference: {refWord} · <button className="fo-link" onClick={() => requestLookup({ term: refWord, from: "search" })}>Look up</button></span> : null}
       </div>
       {c.earlier.length ? (
@@ -219,9 +240,9 @@ function ConceptCard({ c, names, claims, evidence, sources, concepts, onOpenPass
           <ol>{c.earlier.map((d, i) => <li key={i}>{d}</li>)}</ol>
         </details>
       ) : null}
-      <LinkList links={c.links} names={names} onUnlink={onUnlink} onOpenClaim={onOpenClaim} />
+      <LinkList links={c.links} names={names} onUnlink={onUnlink} onOpenClaim={onOpenClaim} onDecide={onDecide} />
       <div className="fo-row-actions">
-        <button className="fo-link" aria-expanded={revising} onClick={() => { setRevising(!revising); setDef(c.definition); }}>Revise definition</button>
+        <button className="fo-link" aria-expanded={revising} onClick={() => { setRevising(!revising); setDef(c.definition); }}>{c.definition.trim() ? "Revise definition" : "Write your definition"}</button>
         <button className="fo-link" onClick={() => askRequests.request({ mode: "learning", question: `Help me check my understanding of “${c.term}”. My definition: ${c.definition}` })}>
           <Bot size={13} aria-hidden="true" /> Discuss with the assistant</button>
       </div>
@@ -229,7 +250,7 @@ function ConceptCard({ c, names, claims, evidence, sources, concepts, onOpenPass
         <form className="fo-claim-form" onSubmit={(e) => { e.preventDefault(); void onRevise(def.trim(), corrects, why.trim()).then((ok) => { if (ok) { setRevising(false); setCorrects(false); setWhy(""); } }); }}>
           <label className="fo-field"><span>New definition, in your own words</span>
             <textarea value={def} rows={3} onChange={(e) => setDef(e.target.value)} /></label>
-          <label className="fo-field fo-field-inline"><span><input type="checkbox" checked={corrects} onChange={(e) => setCorrects(e.target.checked)} /> My earlier definition was a misunderstanding</span></label>
+          {c.definition.trim() ? <label className="fo-field fo-field-inline"><span><input type="checkbox" checked={corrects} onChange={(e) => setCorrects(e.target.checked)} /> My earlier definition was a misunderstanding</span></label> : null}
           {corrects ? <label className="fo-field"><span>What changed your mind? (optional)</span><input value={why} maxLength={2000} onChange={(e) => setWhy(e.target.value)} /></label> : null}
           <button type="submit" className="fo-primary" disabled={!def.trim() || def.trim() === c.definition}>Save new definition</button>
         </form>
@@ -237,7 +258,7 @@ function ConceptCard({ c, names, claims, evidence, sources, concepts, onOpenPass
       <form className="fo-learn-linkform" onSubmit={(e) => {
         e.preventDefault();
         const [kind, role, id] = target.split("|");
-        if (kind && role && id) void onLink(kind as LearningLinkView["target_kind"], id, role as LearningLinkView["role"]).then((ok) => ok && setTarget(""));
+        if (kind && role && id) void onLink(kind as LearningLinkView["target_kind"], id, role as LearningLinkView["role"], kind === "concept" ? relation : undefined).then((ok) => ok && setTarget(""));
       }}>
         <label className="fo-sr-only" htmlFor={`fo-learn-link-${c.id}`}>Link “{c.term}” to</label>
         <select id={`fo-learn-link-${c.id}`} value={target} onChange={(e) => setTarget(e.target.value)}>
@@ -249,6 +270,12 @@ function ConceptCard({ c, names, claims, evidence, sources, concepts, onOpenPass
           {sources.length ? <optgroup label="A source">{sources.map((s) => <option key={s.id} value={`source|related|${s.id}`}>{clip(s.fields.title ?? "Untitled source")}</option>)}</optgroup> : null}
           {concepts.length > 1 ? <optgroup label="Another concept">{concepts.filter((x) => x.id !== c.id).map((x) => <option key={x.id} value={`concept|related|${x.id}`}>{x.term}</option>)}</optgroup> : null}
         </select>
+        {target.startsWith("concept|") ? <>
+          <label className="fo-sr-only" htmlFor={`fo-learn-rel-${c.id}`}>How “{c.term}” relates to it</label>
+          <select id={`fo-learn-rel-${c.id}`} value={relation} onChange={(e) => setRelation(e.target.value as ConceptRelation)}>
+            {CONCEPT_RELATIONS.map((r) => <option key={r} value={r}>{c.term} {RELATION_WORD[r]}…</option>)}
+          </select>
+        </> : null}
         <button type="submit" className="fo-secondary" disabled={!target}><Link2 size={13} aria-hidden="true" />Link</button>
       </form>
     </li>

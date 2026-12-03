@@ -1,4 +1,4 @@
-// Pseudo-locales for testing the interface (ADR-0062). Every letter of a message's own words is
+// Pseudo-locales for testing the interface (ADR-0063). Every letter of a message's own words is
 // swapped for an accented one and the text is made about a third longer, as German or Spanish
 // often are: an English word left on screen is plainly untranslated, and a box that cuts its text
 // off shows. Values (names, titles, numbers) are left as they are.

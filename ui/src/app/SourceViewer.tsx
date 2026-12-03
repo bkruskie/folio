@@ -20,6 +20,8 @@ import type { VisionApi } from "../data/vision.ts";
 import "./sourceviewer.css";
 import { referenceApi, requestLookup } from "../data/reference.ts";
 import { formatDateTime } from "../i18n/index.ts";
+import { markConcept, useConceptStore } from "./learning/conceptStore.ts";
+import { ConceptPin, conceptsMetIn } from "./learning/ConceptPin.tsx";
 
 const KIND_WORD: Record<EvidenceKind, string> = {
   quote: "Quote", paraphrase: "Paraphrase", statistic: "Statistic", figure: "Figure", observation: "Your observation",
@@ -153,6 +155,9 @@ function SourcePane({ projectId, text, research, provenance, annotations, vision
     return () => { io.disconnect(); clearInterval(timer); };
   }, [provenance, projectId, assetId, pages]);
 
+  // Where the student first met a concept in this source (ADR-0062): a small mark at the passage.
+  const { concepts, api: conceptsOn } = useConceptStore();
+  const met = useMemo(() => conceptsMetIn(concepts, assetId), [concepts, assetId]);
   const visible = useMemo(() => (marks?.highlights ?? []).filter((h) => !h.removed), [marks]);
   const removedCount = (marks?.highlights.filter((h) => h.removed).length ?? 0) + (marks?.notes.filter((n) => n.removed).length ?? 0);
   const selected = visible.find((h) => h.id === chosen) ?? null;
@@ -260,6 +265,12 @@ function SourcePane({ projectId, text, research, provenance, annotations, vision
           <span className="fo-muted">Save “{clip(picked.words)}” as</span>
           {SAVE_KINDS.map((k) => <button key={k} onClick={() => void save(k)}>{KIND_WORD[k]}</button>)}
           {referenceApi() && picked.words.trim().length <= 100 ? <button onClick={() => requestLookup({ term: picked.words.trim(), from: "source" })}>Look up</button> : null}
+          {conceptsOn && Array.from(picked.words.trim()).length <= 200 ? <button onClick={() => {
+            const { start, end, words } = picked;
+            setPicked(null);
+            window.getSelection()?.removeAllRanges();
+            void markConcept(words, { type: "source", asset_id: assetId, char_start: start, char_end: end, page: null });
+          }}>Mark as a concept</button> : null}
           {annotations ? <>
             <span className="fo-muted">or highlight</span>
             {COLOURS.map((c) => (
@@ -294,6 +305,7 @@ function SourcePane({ projectId, text, research, provenance, annotations, vision
             ) : null}
             {p.segs.map((s) => (
               <p key={s.seq} data-start={s.locator.char_start}>
+                {met.filter((m) => s.locator.char_start <= m.at && m.at < s.locator.char_end).map((m) => <ConceptPin key={m.concept.id} c={m.concept} />)}
                 {visible.length === 0 ? s.text : piecesOf(s.text, s.locator.char_start, visible).map((piece, k) => piece.highlight ? (
                   <mark key={k} className="fo-mark" data-colour={piece.highlight.colour} data-hl={piece.highlight.id}
                     data-evidence={piece.highlight.evidence_id ? "true" : undefined}
