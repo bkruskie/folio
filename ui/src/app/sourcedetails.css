@@ -20,7 +20,7 @@
 .fo-sd-preview-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .fo-sd-preview-head .fo-label { padding: 0; }
 .fo-sd-style { display: inline-flex; gap: 6px; align-items: center; font-size: 12px; }
-.fo-sd-entry { font: 14px/1.6 var(--fo-font-serif); padding-left: 2em; text-indent: -2em; color: var(--fo-ink); }
+.fo-sd-entry { font: 14px/1.6 var(--fo-font-serif); padding-inline-start: 2em; text-indent: -2em; color: var(--fo-ink); }
 .fo-sd-problem { color: var(--fo-danger); font-size: 12.5px; margin: 0; }
 .fo-sd-found-head { display: flex; align-items: baseline; gap: 8px; font-size: 12px; }
 .fo-sd-found-head .fo-label { padding: 0; }

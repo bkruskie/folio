@@ -202,7 +202,7 @@ describe("the writing panel", () => {
     await screen.findByText(/Nothing found/);
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
     await screen.findByText("ngata");
-    expect(screen.getByLabelText("English")).toBeTruthy();
+    expect(screen.getByLabelText(/English/)).toBeTruthy();
     fireEvent.click(screen.getByRole("checkbox", { name: /Spelling/ }));
     await waitFor(() => expect(api.setRule).toHaveBeenCalledWith(expect.any(String), DOC, "spelling", false));
     const r = await axe.run(container, { rules: { "color-contrast": { enabled: false } } });

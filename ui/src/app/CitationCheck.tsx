@@ -15,6 +15,7 @@ import { failureText, type ExportFormat } from "../data/transport.ts";
 import type { DocumentStyle } from "../contracts/DocumentStyle";
 import { citationStyleOf } from "./SourceDetails.tsx";
 import "./citations.css";
+import { formatNumber } from "../i18n/index.ts";
 
 const DOC_STYLE_LABEL: Record<DocumentStyle, string> = { apa7: "APA 7", mla9: "MLA 9", chicago17: "Chicago 17", ieee: "IEEE" };
 const styleLabel = (s: DocumentStyle) => DOC_STYLE_LABEL[s] ?? s;
@@ -107,7 +108,7 @@ export function CitationCheck({ api, projectId, projectName, documentId, onClose
   useEffect(() => {
     if (!api.onExported) return;
     const stop = api.onExported((r) => setExported(r.ok
-      ? `Saved ${r.file_name} (${r.bytes.toLocaleString()} bytes).`
+      ? `Saved ${r.file_name} (${formatNumber(r.bytes)} bytes).`
       : `The paper was not exported: ${r.summary}`));
     return () => stop();
   }, [api]);

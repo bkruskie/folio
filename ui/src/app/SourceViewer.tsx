@@ -19,6 +19,7 @@ import type { SourcesApi } from "../data/sources.ts";
 import type { VisionApi } from "../data/vision.ts";
 import "./sourceviewer.css";
 import { referenceApi, requestLookup } from "../data/reference.ts";
+import { formatDateTime } from "../i18n/index.ts";
 import { markConcept, useConceptStore } from "./learning/conceptStore.ts";
 import { ConceptPin, conceptsMetIn } from "./learning/ConceptPin.tsx";
 
@@ -392,7 +393,7 @@ function NoteItem({ n, prefix = "", onRemove, onEdit }: {
       ]} />
       {showEarlier && earlier.length ? (
         <ul className="fo-history" aria-label="Earlier wordings">
-          {earlier.map((e, i) => <li key={i}><del>{e.text}</del> · replaced {new Date(Number(e.replaced_at)).toLocaleString()}</li>)}
+          {earlier.map((e, i) => <li key={i}><del>{e.text}</del> · replaced {formatDateTime(new Date(Number(e.replaced_at)))}</li>)}
         </ul>
       ) : null}
     </li>

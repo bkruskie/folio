@@ -13,9 +13,10 @@ import { failureText } from "../../data/transport.ts";
 import { ReasonDialog } from "../ReasonDialog.tsx";
 import { AUTHOR_WORD } from "../learning/relations.ts";
 import { edgeActions, linkChoices, type EditTab, type MapEditApi } from "./linkEdit.ts";
+import { t, useT } from "../../i18n/index.ts";
 
 /** Send a change; say what happened (screen readers hear it too). */
-async function send(f: () => Promise<unknown>, done: string, onProblem: (t: string) => void): Promise<boolean> {
+async function send(f: () => Promise<unknown>, done: string, onProblem: (tx: string) => void): Promise<boolean> {
   try { await f(); announce(done); return true; } catch (e) { onProblem(failureText(e)); announce(failureText(e), "assertive"); return false; }
 }
 
@@ -23,6 +24,7 @@ async function send(f: () => Promise<unknown>, done: string, onProblem: (t: stri
 export function LinkChooser({ tab, from, to, api, onClose }: {
   tab: EditTab; from: MapNode; to: MapNode; api: MapEditApi; onClose: () => void;
 }) {
+  const t = useT();
   const choices = useMemo(() => linkChoices(tab, from, to), [tab, from, to]);
   const [key, setKey] = useState(choices[0]?.key ?? "");
   const [reason, setReason] = useState("");
@@ -31,21 +33,21 @@ export function LinkChooser({ tab, from, to, api, onClose }: {
   const save = async () => {
     const c = choices.find((x) => x.key === key);
     if (!c) return;
-    if (await send(() => c.make(api, reason.trim() || undefined), `Linked: ${c.label}. Drawn by you; kept in the record.`, setProblem)) onClose();
+    if (await send(() => c.make(api, reason.trim() || undefined), t("maplinks.linked", { label: c.label }), setProblem)) onClose();
   };
   return (
-    <Dialog title="Draw a link" isOpen onClose={onClose}
-      actions={<><Button onPress={onClose}>Cancel</Button>{choices.length ? <Button variant="primary" onPress={() => void save()}>Save link</Button> : null}</>}>
-      {choices.length === 0 ? <p>These two cannot be linked on this map. {whyNot(tab)}</p> : (
+    <Dialog title={t("maplinks.drawALink")} isOpen onClose={onClose}
+      actions={<><Button onPress={onClose}>{t("maplinks.cancel")}</Button>{choices.length ? <Button variant="primary" onPress={() => void save()}>{t("maplinks.saveLink")}</Button> : null}</>}>
+      {choices.length === 0 ? <p>{t("maplinks.theseTwoCannotBeLinked")}{" "}{whyNot(tab)}</p> : (
         <fieldset className="fo-map-choose">
-          <legend>How are they linked?</legend>
+          <legend>{t("maplinks.howAreTheyLinked")}</legend>
           {choices.map((c) => (
             <label key={c.key}><input type="radio" name={group} checked={key === c.key} onChange={() => setKey(c.key)} /> {c.label}</label>
           ))}
         </fieldset>
       )}
-      {choices.length ? <TextField label="Why (optional)" value={reason} onChange={setReason} maxLength={500}
-        description="Kept with the link in the record." onSubmit={() => void save()} /> : null}
+      {choices.length ? <TextField label={t("maplinks.whyOptional")} value={reason} onChange={setReason} maxLength={500}
+        description={t("maplinks.keptWithTheLinkIn")} onSubmit={() => void save()} /> : null}
       {problem ? <p className="fo-map-problem" role="alert">{problem}</p> : null}
     </Dialog>
   );
@@ -53,13 +55,14 @@ export function LinkChooser({ tab, from, to, api, onClose }: {
 
 function whyNot(tab: EditTab): string {
   return tab === "knowledge"
-    ? "Links start from a concept (to another concept, a claim, a source or a passage that defines it) or from a question (about a concept, claim or source)."
-    : tab === "argument" ? "On the argument map, a claim supports, challenges, qualifies or grounds another claim."
-    : "On the evidence map, accepted evidence or a claim bears on a claim.";
+    ? t("maplinks.linksStartFromAConcept")
+    : tab === "argument" ? t("maplinks.onTheArgumentMapA")
+    : t("maplinks.onTheEvidenceMapAccepted");
 }
 
 /** The things the student can do to one link: change its relation, remove it, or decide on a suggestion. */
-export function EdgeControls({ e, label, api, onProblem }: { e: MapEdge; label: string; api: MapEditApi; onProblem: (t: string) => void }) {
+export function EdgeControls({ e, label, api, onProblem }: { e: MapEdge; label: string; api: MapEditApi; onProblem: (tx: string) => void }) {
+  const t = useT();
   const a = edgeActions(e);
   const [asking, setAsking] = useState<null | { kind: "remove" } | { kind: "relabel"; key: string } | { kind: "reject" }>(null);
   const [to, setTo] = useState("");
@@ -70,33 +73,33 @@ export function EdgeControls({ e, label, api, onProblem }: { e: MapEdge; label: 
   return (
     <span className="fo-map-edge-tools">
       {a.decide ? <>
-        <button className="fo-link" onClick={() => go(() => a.decide!(api, true), `Accepted: ${label}. It now counts; the record keeps that the assistant suggested it.`)}>Accept</button>
-        <button className="fo-link" onClick={() => (a.rejectNeedsReason ? setAsking({ kind: "reject" }) : go(() => a.decide!(api, false), `Rejected: ${label}. Kept in the record, no longer drawn.`))}>Reject</button>
+        <button className="fo-link" onClick={() => go(() => a.decide!(api, true), t("maplinks.acceptedLabel", { label }))}>{t("maplinks.accept")}</button>
+        <button className="fo-link" onClick={() => (a.rejectNeedsReason ? setAsking({ kind: "reject" }) : go(() => a.decide!(api, false), t("maplinks.rejectedNoLongerDrawn", { label })))}>{t("maplinks.reject")}</button>
       </> : null}
       {a.relabel.length ? <>
-        <label className="fo-sr-only" htmlFor={selectId}>Change how it links: {label}</label>
+        <label className="fo-sr-only" htmlFor={selectId}>{t("maplinks.changeHowItLinks", { label })}</label>
         <select id={selectId} value={to} onChange={(ev) => setTo(ev.target.value)}>
-          <option value="">Change to…</option>
+          <option value="">{t("maplinks.changeTo")}</option>
           {a.relabel.map((r) => <option key={r.key} value={r.key}>{r.word}</option>)}
         </select>
         <button className="fo-link" disabled={!relabel} onClick={() => relabel && (relabel.reasonRequired ? setAsking({ kind: "relabel", key: relabel.key })
-          : go(() => relabel.run(api, ""), `Changed to “${relabel.word}”. The earlier link is kept in the record.`))}>Change</button>
+          : go(() => relabel.run(api, ""), t("maplinks.changedTo", { word: relabel.word })))}>{t("maplinks.change")}</button>
       </> : null}
-      {a.remove ? <button className="fo-iconbtn" aria-label={`Remove the link: ${label}`} onClick={() => setAsking({ kind: "remove" })}><Unlink size={13} aria-hidden="true" /></button> : null}
+      {a.remove ? <button className="fo-iconbtn" aria-label={t("maplinks.removeTheLink", { label })} onClick={() => setAsking({ kind: "remove" })}><Unlink size={13} aria-hidden="true" /></button> : null}
       <ReasonDialog isOpen={asking != null} required
-        title={asking?.kind === "remove" ? "Remove this link?" : asking?.kind === "reject" ? "Reject the suggestion?" : "Change how it links?"}
-        label={asking?.kind === "reject" ? "Why reject it?" : asking?.kind === "remove" ? "Why remove it?" : "Why change it?"}
-        description="The link stays in the record with your reason."
-        confirm={asking?.kind === "remove" ? "Remove link" : asking?.kind === "reject" ? "Reject" : "Change link"}
+        title={asking?.kind === "remove" ? t("maplinks.removeThisLink") : asking?.kind === "reject" ? t("maplinks.rejectTheSuggestion") : t("maplinks.changeHowItLinks2")}
+        label={asking?.kind === "reject" ? t("maplinks.whyRejectIt") : asking?.kind === "remove" ? t("maplinks.whyRemoveIt") : t("maplinks.whyChangeIt")}
+        description={t("maplinks.theLinkStaysInThe")}
+        confirm={asking?.kind === "remove" ? t("maplinks.removeLink") : asking?.kind === "reject" ? t("maplinks.reject") : t("maplinks.changeLink")}
         onCancel={() => setAsking(null)}
         onConfirm={(reason) => {
           const ask = asking;
           setAsking(null);
-          if (ask?.kind === "remove") go(() => a.remove!(api, reason), `Removed: ${label}. Kept in the record with your reason.`);
-          else if (ask?.kind === "reject") go(() => a.decide!(api, false, reason), `Rejected: ${label}. Kept in the record.`);
+          if (ask?.kind === "remove") go(() => a.remove!(api, reason), t("maplinks.removedLabel", { label }));
+          else if (ask?.kind === "reject") go(() => a.decide!(api, false, reason), t("maplinks.rejectedLabel", { label }));
           else if (ask?.kind === "relabel") {
             const r = a.relabel.find((x) => x.key === ask.key);
-            if (r) go(() => r.run(api, reason), `Changed to “${r.word}”. The earlier link is kept in the record.`);
+            if (r) go(() => r.run(api, reason), t("maplinks.changedTo", { word: r.word }));
           }
         }} />
     </span>
@@ -108,6 +111,7 @@ export function EdgeControls({ e, label, api, onProblem }: { e: MapEdge; label: 
 export function MapLinksPanel({ tab, g, api, words }: {
   tab: EditTab; g: MapGraph; api: MapEditApi; words: (e: MapEdge) => string;
 }) {
+  const t = useT();
   const [problem, setProblem] = useState<string | null>(null);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -123,17 +127,17 @@ export function MapLinksPanel({ tab, g, api, words }: {
   const ids = { from: useId(), to: useId(), how: useId() };
   const add = async () => {
     if (!choice) return;
-    if (await send(() => choice.make(api, reason.trim() || undefined), `Linked: ${choice.label}. Drawn by you; kept in the record.`, setProblem)) {
+    if (await send(() => choice.make(api, reason.trim() || undefined), t("maplinks.linked", { label: choice.label }), setProblem)) {
       setTo(""); setKey(""); setReason("");
     }
   };
   const label = (n: MapNode) => (n.label.length > 70 ? `${n.label.slice(0, 70)}…` : n.label);
   return (
     <section className="fo-map-linkpanel" aria-labelledby={`fo-map-links-${tab}`}>
-      <h3 id={`fo-map-links-${tab}`}>Links you can change</h3>
-      <p className="fo-muted">On the map: choose an item and press <kbd>L</kbd> (or “Draw a link from here”), then choose what it links to with the arrow keys and Enter, or click it. <kbd>Esc</kbd> stops. Or use this list.</p>
+      <h3 id={`fo-map-links-${tab}`}>{t("maplinks.linksYouCanChange")}</h3>
+      <p className="fo-muted">{t("maplinks.onTheMapChooseAn")}{" "}<kbd>L</kbd>{" "}{t("maplinks.orDrawALinkFrom")}{" "}<kbd>{t("maplinks.esc")}</kbd>{" "}{t("maplinks.stopsOrUseThisList")}</p>
       {problem ? <p className="fo-map-problem" role="alert">{problem}</p> : null}
-      {editable.length === 0 ? <p className="fo-muted">No links to change yet.</p> : (
+      {editable.length === 0 ? <p className="fo-muted">{t("maplinks.noLinksToChangeYet")}</p> : (
         <ul className="fo-map-linklist">
           {editable.map((e) => {
             const w = words(e);
@@ -147,23 +151,23 @@ export function MapLinksPanel({ tab, g, api, words }: {
           })}
         </ul>
       )}
-      <form className="fo-map-addlink" aria-label="Add a link" onSubmit={(e) => { e.preventDefault(); void add(); }}>
-        <label htmlFor={ids.from}>From</label>
+      <form className="fo-map-addlink" aria-label={t("maplinks.addALink")} onSubmit={(e) => { e.preventDefault(); void add(); }}>
+        <label htmlFor={ids.from}>{t("maplinks.from")}</label>
         <select id={ids.from} value={from} onChange={(e) => { setFrom(e.target.value); setTo(""); setKey(""); }}>
-          <option value="">Choose…</option>
+          <option value="">{t("maplinks.choose")}</option>
           {starts.map((n) => <option key={n.id} value={n.id}>{label(n)}</option>)}
         </select>
-        <label htmlFor={ids.to}>To</label>
+        <label htmlFor={ids.to}>{t("maplinks.to")}</label>
         <select id={ids.to} value={to} disabled={!a} onChange={(e) => { setTo(e.target.value); setKey(""); }}>
-          <option value="">Choose…</option>
+          <option value="">{t("maplinks.choose")}</option>
           {targets.map((n) => <option key={n.id} value={n.id}>{label(n)}</option>)}
         </select>
-        <label htmlFor={ids.how}>How</label>
+        <label htmlFor={ids.how}>{t("maplinks.how")}</label>
         <select id={ids.how} value={choice?.key ?? ""} disabled={!choices.length} onChange={(e) => setKey(e.target.value)}>
           {choices.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
         </select>
-        <TextField label="Why (optional)" value={reason} onChange={setReason} maxLength={500} />
-        <button type="submit" className="fo-secondary" disabled={!choice}><Link2 size={13} aria-hidden="true" />Add link</button>
+        <TextField label={t("maplinks.whyOptional")} value={reason} onChange={setReason} maxLength={500} />
+        <button type="submit" className="fo-secondary" disabled={!choice}><Link2 size={13} aria-hidden="true" />{t("maplinks.addLink")}</button>
       </form>
     </section>
   );

@@ -4,9 +4,11 @@
 import { useCallback, useEffect, useState } from "react";
 import type { CaptureApi, CaptureStatus, PairingCode } from "../data/capture.ts";
 import { failureText } from "../data/transport.ts";
+import { t, useT } from "../i18n/index.ts";
 import "./capture.css";
 
 export function CaptureControl({ api }: { api: CaptureApi }) {
+  const t = useT();
   const [status, setStatus] = useState<CaptureStatus | null>(null);
   const [code, setCode] = useState<(PairingCode & { until: number }) | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -40,37 +42,37 @@ export function CaptureControl({ api }: { api: CaptureApi }) {
   if (!status) return null;
   const left = code ? Math.max(0, Math.ceil((code.until - now) / 60000)) : 0;
   return (
-    <section className="fo-capture" aria-label="Folio Capture">
-      <div className="fo-label">Folio Capture</div>
+    <section className="fo-capture" aria-label={t("shell.folioCapture")}>
+      <div className="fo-label">{t("shell.folioCapture")}</div>
       <label className="fo-capture-switch">
         <input type="checkbox" role="switch" checked={status.enabled} disabled={busy}
           onChange={(e) => { const on = e.target.checked; if (!on) setCode(null); void act(() => api.setEnabled(on)); }} />
-        <span>Receive pages from my browser</span>
+        <span>{t("shell.receivePagesFromMyBrowser")}</span>
       </label>
       <p className="fo-muted">
         {status.enabled
           ? status.listening
-            ? `Listening on this computer only (127.0.0.1:${status.port}). Pages go into the open project.`
+            ? t("shell.listeningOnThisComputerOnly", { port: status.port })
             : status.port_taken
-              ? `On, but another program on this computer is already using Folio Capture's port (${status.port}). Folio shows no pairing code while it does: the extension would be talking to that program. Close it (or restart the computer), then turn this off and on again.`
-              : "On, but the receiver could not start. Another program may be using its port."
-          : "Off. The browser extension cannot send anything to Folio."}
+              ? t("shell.onButAnotherProgramOn", { port: status.port })
+              : t("shell.onButTheReceiverCould")
+          : t("shell.offTheBrowserExtensionCannot")}
       </p>
       {status.enabled ? (
         <>
           {status.port_taken ? null : code ? (
             <p className="fo-capture-code" aria-live="polite">
-              Enter <strong>{code.code}</strong> in the extension · {left === 1 ? "1 minute" : `${left} minutes`} left
+              {t("shell.pairingEnter")}{" "}<strong>{code.code}</strong>{" "}{t("shell.pairingInExtension", { left })}
             </p>
           ) : (
             <button className="fo-link" disabled={busy}
               onClick={() => void act(async () => { const c = await api.pairingCode(); setCode({ ...c, until: Date.now() + c.expires_in_ms }); })}>
-              Show pairing code
+              {t("shell.showPairingCode")}
             </button>
           )}
-          <p className="fo-muted">{status.paired === 0 ? "No browser paired." : status.paired === 1 ? "1 browser paired." : `${status.paired} browsers paired.`}</p>
+          <p className="fo-muted">{t("shell.browsersPaired", { paired: status.paired })}</p>
           {status.paired > 0 ? (
-            <button className="fo-link" disabled={busy} onClick={() => void act(() => api.revokeAll())}>Revoke all paired browsers</button>
+            <button className="fo-link" disabled={busy} onClick={() => void act(() => api.revokeAll())}>{t("shell.revokeAllPairedBrowsers")}</button>
           ) : null}
         </>
       ) : null}
@@ -81,6 +83,7 @@ export function CaptureControl({ api }: { api: CaptureApi }) {
 
 /** Beside "Offline · Local only": says when the capture receiver is listening, and where. */
 export function CaptureBadge({ api }: { api: CaptureApi }) {
+  const t = useT();
   const [listening, setListening] = useState(false);
   useEffect(() => {
     let live = true;
@@ -90,8 +93,8 @@ export function CaptureBadge({ api }: { api: CaptureApi }) {
     return () => { live = false; clearInterval(timer); };
   }, [api]);
   return listening ? (
-    <span className="fo-offline fo-capture-badge" title="Folio Capture is on. It accepts pages only from the paired extension on this computer (127.0.0.1); nothing is reachable from the network.">
-      Capture on · this computer only
+    <span className="fo-offline fo-capture-badge" title={t("shell.folioCaptureIsOnIt")}>
+      {t("shell.captureOnThisComputerOnly")}
     </span>
   ) : null;
 }

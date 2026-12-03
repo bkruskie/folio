@@ -7,6 +7,7 @@ import type { Command } from "../commands.ts";
 import type { MapTab } from "../Maps.tsx";
 import { askRequests, learningRequests } from "./bus.ts";
 import { markSelectionAsConcept } from "./ConceptDialog.tsx";
+import { t, useT } from "../../i18n/index.ts";
 import { conceptStore, markPickedNow, setConceptLayer } from "./conceptStore.ts";
 import { MARK_KEYS } from "./ConceptLayer.tsx";
 
@@ -16,26 +17,26 @@ export function learningCommands({ learning, needProject, showInsights, showMaps
   showInsights: () => void;
   showMaps: (tab: MapTab) => void;
 }): Command[] {
-  const unavailable = needProject ?? (learning ? undefined : "Not available here.");
+  const unavailable = needProject ?? (learning ? undefined : t("learning.notAvailableHere"));
   const go = (tab: "learning" | "review", then?: () => void) => () => {
     learningRequests.request({ tab });
     showInsights();
     if (then) setTimeout(then, 0);
   };
   return [
-    { id: "mark-concept", group: "Learning", label: "Mark selection as a concept", icon: Lightbulb, keywords: "term define definition glossary word understand",
+    { id: "mark-concept", group: t("learning.learning"), label: t("learning.markSelectionAsAConcept"), icon: Lightbulb, keywords: t("learning.termDefineDefinitionGlossaryWord"),
       unavailable, run: markSelectionAsConcept },
-    { id: "mark-concept-now", group: "Learning", label: `Mark selection as a concept now, define it later (${MARK_KEYS})`, icon: TextSelect, keywords: "one step quick term concept",
+    { id: "mark-concept-now", group: t("learning.learning"), label: t("learning.markNowDefineLater", { keys: MARK_KEYS }), icon: TextSelect, keywords: t("learning.kwMarkNow"),
       unavailable, run: () => void markPickedNow() },
-    { id: "concept-layer", group: "Learning", label: "Show or hide my concepts in the paper", icon: Eye, keywords: "concept layer underline terms definitions hover",
+    { id: "concept-layer", group: t("learning.learning"), label: t("learning.showHideConceptLayer"), icon: Eye, keywords: t("learning.kwConceptLayer"),
       unavailable, run: () => setConceptLayer(!conceptStore().layer) },
-    { id: "learning", group: "Learning", label: "Learning: concepts, questions and connections", icon: GraduationCap, keywords: "concepts definitions misconception recurring terms co-citation",
+    { id: "learning", group: t("learning.learning"), label: t("learning.learningConceptsQuestionsAndConnections"), icon: GraduationCap, keywords: t("learning.conceptsDefinitionsMisconceptionRecurringTerms"),
       unavailable, run: go("learning") },
-    { id: "add-question", group: "Learning", label: "Add a question or uncertainty", icon: MessageCircleQuestion, keywords: "unsure open question doubt",
+    { id: "add-question", group: t("learning.learning"), label: t("learning.addAQuestionOrUncertainty"), icon: MessageCircleQuestion, keywords: t("learning.unsureOpenQuestionDoubt"),
       unavailable, run: go("learning", () => document.querySelector<HTMLInputElement>("input[aria-label='New question'], input[aria-label='New uncertainty']")?.focus()) },
-    { id: "learning-review", group: "Learning", label: "Learning review", icon: ClipboardCheck, keywords: "what have I learned reflection assumptions further study",
+    { id: "learning-review", group: t("learning.learning"), label: t("learning.learningReview"), icon: ClipboardCheck, keywords: t("learning.whatHaveILearnedReflection"),
       unavailable, run: go("review") },
-    { id: "knowledge-map", group: "Learning", label: "Knowledge map", icon: Share2, keywords: "concepts map graph themes",
+    { id: "knowledge-map", group: t("learning.learning"), label: t("learning.knowledgeMap"), icon: Share2, keywords: t("learning.conceptsMapGraphThemes"),
       unavailable, run: () => showMaps("knowledge") },
   ];
 }

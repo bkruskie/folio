@@ -17,6 +17,7 @@ import { failureText } from "../data/transport.ts";
 import { ModelsPanel } from "./ModelsPanel.tsx";
 import { keptWords, usePaperTarget } from "./paper/paperTarget.ts";
 import { askRequests } from "./learning/bus.ts";
+import { t, useT } from "../i18n/index.ts";
 
 export interface AssistantPanelProps {
   api: AssistantApi;
@@ -29,6 +30,7 @@ export interface AssistantPanelProps {
 const open = (s: AiSessionView) => s.ended_at == null && s.deleted_at == null;
 
 export function AssistantPanel({ api, projectId, assets, onOpenSource }: AssistantPanelProps) {
+  const t = useT();
   const [mode, setMode] = useState<AssistMode>("research");
   const [sessions, setSessions] = useState<AiSessionView[]>([]);
   const [suggestions, setSuggestions] = useState<SuggestionView[]>([]);
@@ -74,7 +76,7 @@ export function AssistantPanel({ api, projectId, assets, onOpenSource }: Assista
 
   const review = mode === "review";
   const ask = async () => {
-    const q = question.trim() || (review ? "Review my paper against the assignment and my evidence." : "");
+    const q = question.trim() || (review ? t("assistant.reviewMyPaperAgainstThe") : "");
     if (!q || busy) return;
     setBusy(true);
     setProblem(null);
@@ -84,7 +86,7 @@ export function AssistantPanel({ api, projectId, assets, onOpenSource }: Assista
       setPending((p) => (p ? { ...p, sessionId: s.id } : p));
       const extra = review ? { instructions: instructions.trim() } : undefined;
       await api.ask(projectId, s.id, q, scope ? [scope] : [], extra,
-        (t) => setPending((p) => (p ? { ...p, raw: p.raw + t } : p)));
+        (tx) => setPending((p) => (p ? { ...p, raw: p.raw + tx } : p)));
       setQuestion("");
       await load();
     } catch (e) { setProblem(failureText(e)); }
@@ -102,7 +104,7 @@ export function AssistantPanel({ api, projectId, assets, onOpenSource }: Assista
     try {
       const r = await api.reviewComments(projectId, sessionId, messageId, ix);
       const n = r.proposed.length;
-      const head = n ? `${n === 1 ? "1 comment" : `${n} comments`} suggested on your paper. Keep or dismiss ${n === 1 ? "it" : "them"} in the paper's Comments panel.` : "No comment was suggested.";
+      const head = t("assistant.commentsSuggested", { n });
       return r.refused.length ? `${head} ${r.refused.map((x) => x.reason).join(" ")}` : head;
     } catch (e) { return failureText(e); }
   };
@@ -121,7 +123,7 @@ export function AssistantPanel({ api, projectId, assets, onOpenSource }: Assista
   const proposeConnection = async (sessionId: string, messageId: string, ix: number): Promise<string> => {
     try {
       const r = await api.proposeConnections!(projectId, sessionId, messageId, [ix]);
-      return r.proposed.length ? "Suggested as a connection. Accept or reject it in Project insights › Learning." : r.refused.map((x) => x.reason).join(" ");
+      return r.proposed.length ? t("assistant.suggestedAsAConnectionAccept") : r.refused.map((x) => x.reason).join(" ");
     } catch (e) { return failureText(e); }
   };
 
@@ -139,27 +141,27 @@ export function AssistantPanel({ api, projectId, assets, onOpenSource }: Assista
   const last = pairs.length ? pairs[pairs.length - 1]!.reply : null;
 
   return (
-    <section className="fo-assist" aria-label="Assistant">
+    <section className="fo-assist" aria-label={t("assistant.assistant")}>
       <div className="fo-assist-head">
-        <span className="fo-label">Assistant</span>
-        <button className="fo-link" onClick={() => setShowModels(true)}>Models</button>
+        <span className="fo-label">{t("assistant.assistant")}</span>
+        <button className="fo-link" onClick={() => setShowModels(true)}>{t("assistant.models")}</button>
       </div>
-      <div role="tablist" aria-label="Mode" className="fo-modes">
+      <div role="tablist" aria-label={t("assistant.mode")} className="fo-modes">
         {MODES.map((m) => (
           <button key={m.mode} role="tab" aria-selected={m.mode === mode} title={m.hint} className="fo-mode" onClick={() => { setMode(m.mode); setConfirmDelete(false); }}>
             {m.label}
           </button>
         ))}
       </div>
-      <p className="fo-muted fo-assist-hint">{MODES.find((m) => m.mode === mode)!.hint}. Answers come only from your sources and are checked by Folio.</p>
-      {review ? <p className="fo-muted fo-assist-hint">Review reads your most recently saved paper, as saved.</p> : null}
+      <p className="fo-muted fo-assist-hint">{t("assistant.answersComeOnlyFromYour", { hint: MODES.find((m) => m.mode === mode)!.hint })}</p>
+      {review ? <p className="fo-muted fo-assist-hint">{t("assistant.reviewReadsYourMostRecently")}</p> : null}
 
       {problem ? <div className="fo-assist-problem" role="alert">{problem}</div> : null}
 
-      <ol className="fo-thread" aria-label="Conversation">
+      <ol className="fo-thread" aria-label={t("assistant.conversation")}>
         {pairs.map(({ asked, reply }) => (
           <li key={asked.id} className="fo-turn">
-            <div className="fo-asked">{asked.content ?? "(deleted)"}</div>
+            <div className="fo-asked">{asked.content ?? t("assistant.deleted")}</div>
             {reply ? <Reply msg={reply} onOpenSource={onOpenSource} sessionId={current?.id}
               onConceptLinks={current && api.proposeConceptLinks && open(current) ? (ix) => proposeConceptLinks(current.id, reply.id, ix) : undefined}
               onComment={current && reply.paper ? (ix) => proposeComments(current.id, reply.id, ix) : undefined}
@@ -179,25 +181,25 @@ export function AssistantPanel({ api, projectId, assets, onOpenSource }: Assista
       ))}
 
       <form className="fo-composer" onSubmit={(e) => { e.preventDefault(); void ask(); }}>
-        <label htmlFor="fo-ask" className="fo-sr">Ask about your sources</label>
-        <textarea id="fo-ask" rows={3} value={question} maxLength={4000} placeholder={review ? "What should the review look at? (optional)" : "Ask about your sources…"}
+        <label htmlFor="fo-ask" className="fo-sr">{t("assistant.askAboutYourSources")}</label>
+        <textarea id="fo-ask" rows={3} value={question} maxLength={4000} placeholder={review ? t("assistant.whatShouldTheReviewLook") : t("assistant.askAboutYourSources2")}
           onChange={(e) => setQuestion(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void ask(); } }} />
         {review ? (
           <div className="fo-review-input">
-            <label htmlFor="fo-instructions" className="fo-muted">Other instructions for this question only (optional). Left empty, Review uses your Project details.</label>
+            <label htmlFor="fo-instructions" className="fo-muted">{t("assistant.otherInstructionsForThisQuestion")}</label>
             <textarea id="fo-instructions" rows={3} maxLength={8000} value={instructions} onChange={(e) => setInstructions(e.target.value)} />
           </div>
         ) : null}
         <div className="fo-composer-row">
-          <label className="fo-muted" htmlFor="fo-scope">Search</label>
+          <label className="fo-muted" htmlFor="fo-scope">{t("assistant.search")}</label>
           <select id="fo-scope" value={scope} onChange={(e) => setScope(e.target.value)}>
-            <option value="">All sources</option>
+            <option value="">{t("assistant.allSources")}</option>
             {assets.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
           </select>
           <span className="fo-grow" />
-          {busy && pending?.sessionId ? <button type="button" className="fo-secondary" onClick={stop}>Stop</button> : null}
-          <button type="submit" className="fo-primary" disabled={(!question.trim() && !review) || busy}>{busy ? "Asking…" : review ? "Review my paper" : "Ask"}</button>
+          {busy && pending?.sessionId ? <button type="button" className="fo-secondary" onClick={stop}>{t("assistant.stop")}</button> : null}
+          <button type="submit" className="fo-primary" disabled={(!question.trim() && !review) || busy}>{busy ? t("assistant.asking") : review ? t("assistant.reviewMyPaper") : t("assistant.ask")}</button>
         </div>
       </form>
 
@@ -207,16 +209,16 @@ export function AssistantPanel({ api, projectId, assets, onOpenSource }: Assista
             <span>{current.model.model} · {BACKEND_WORD[current.model.backend]}</span>
             <span>{last?.usage ? usageText(last.usage) : usageText({ prompt_tokens: null, completion_tokens: null })}</span>
             <span className="fo-grow" />
-            <button className="fo-link" onClick={() => void act(() => api.end(projectId, current))}>New session</button>
+            <button className="fo-link" onClick={() => void act(() => api.end(projectId, current))}>{t("assistant.newSession")}</button>
             {confirmDelete ? (
               <button className="fo-link fo-danger-link" onClick={() => { setConfirmDelete(false); void act(() => api.remove(projectId, current)); }}>
-                Delete its contents for good
+                {t("assistant.deleteItsContentsForGood")}
               </button>
             ) : (
-              <button className="fo-link" onClick={() => setConfirmDelete(true)}>Delete session…</button>
+              <button className="fo-link" onClick={() => setConfirmDelete(true)}>{t("assistant.deleteSession")}</button>
             )}
           </>
-        ) : <span>No session yet. Asking starts one with the model assigned in Models.</span>}
+        ) : <span>{t("assistant.noSessionYetAskingStarts")}</span>}
       </footer>
     </section>
   );
@@ -241,20 +243,21 @@ function Reply({ msg, onOpenSource, onComment, onConnect, onConceptLinks, sessio
   onComment?: ((indices: number[]) => Promise<string>) | undefined;
   onConnect?: ((index: number) => Promise<string>) | undefined;
 }) {
+  const t = useT();
   const [shown, setShown] = useState<number | null>(null);
   const [connected, setConnected] = useState<Record<number, string>>({});
   const [linked, setLinked] = useState<Record<number, string>>({});
   const { concepts } = useConceptStore();
   const terms = concepts.map((c) => ({ id: c.id, term: c.term }));
-  if (msg.content == null) return <div className="fo-muted">Deleted. The record keeps only that this exchange happened.</div>;
+  if (msg.content == null) return <div className="fo-muted">{t("assistant.deletedTheRecordKeepsOnly")}</div>;
   if (outcomeOf(msg.outcome) === "cancelled") return <><Stopped content={msg.content} /><RetrievalFooter note={msg.retrieval} /></>;
-  if (msg.error) return <div className="fo-assist-problem">The model did not answer: {msg.error}</div>;
+  if (msg.error) return <div className="fo-assist-problem">{t("assistant.theModelDidNotAnswer", { error: msg.error })}</div>;
   const a: CheckedAnswer | null = msg.answer;
   if (!a || a.unreadable) {
     return (
       <div className="fo-answer">
-        <div className="fo-notfound">Folio could not read this answer in the required form, so nothing in it is shown as checked.</div>
-        <details><summary className="fo-muted">What the model wrote</summary><pre className="fo-raw">{msg.content}</pre></details>
+        <div className="fo-notfound">{t("assistant.folioCouldNotReadThis")}</div>
+        <details><summary className="fo-muted">{t("assistant.whatTheModelWrote")}</summary><pre className="fo-raw">{msg.content}</pre></details>
         <RetrievalFooter note={msg.retrieval} />
       </div>
     );
@@ -268,7 +271,7 @@ function Reply({ msg, onOpenSource, onComment, onConnect, onConceptLinks, sessio
         <Findings findings={a.findings ?? []} paper={msg.paper} onShowPassage={toggle} shown={shown} onComment={onComment} />
       ) : (
         <>
-          {a.not_found ? <div className="fo-notfound" role="note">Not found in your sources.</div> : null}
+          {a.not_found ? <div className="fo-notfound" role="note">{t("assistant.notFoundInYourSources")}</div> : null}
           <ul className="fo-statements">
             {a.statements.map((s, i) => (
               <li key={i} className="fo-statement" data-supported={s.supported}>
@@ -276,22 +279,22 @@ function Reply({ msg, onOpenSource, onComment, onConnect, onConceptLinks, sessio
                 {s.quote ? <div className="fo-quote">“{s.quote}”</div> : null}
                 <div className="fo-ev-meta">
                   <span className="fo-tag" data-tone={LABELS[s.label].tone}>{LABELS[s.label].word}</span>
-                  {s.quote_found === true ? <span className="fo-tag" data-tone="ok">Quote found word for word</span> : null}
-                  {s.quote_found === false ? <span className="fo-tag" data-tone="danger">Quote not in the cited passage</span> : null}
-                  {!s.supported ? <span className="fo-tag" data-tone="warn">Not supported by your sources</span> : null}
+                  {s.quote_found === true ? <span className="fo-tag" data-tone="ok">{t("assistant.quoteFoundWordForWord")}</span> : null}
+                  {s.quote_found === false ? <span className="fo-tag" data-tone="danger">{t("assistant.quoteNotInTheCited")}</span> : null}
+                  {!s.supported ? <span className="fo-tag" data-tone="warn">{t("assistant.notSupportedByYourSources")}</span> : null}
                   {s.passages.map((n) => (
-                    <button key={n} className="fo-passref" aria-pressed={shown === n} aria-label={`Passage ${n}`} onClick={() => toggle(n)}>[{n}]</button>
+                    <button key={n} className="fo-passref" aria-pressed={shown === n} aria-label={t("assistant.passage", { n })} onClick={() => toggle(n)}>[{n}]</button>
                   ))}
                 </div>
                 {s.problems.length ? <ul className="fo-gaps">{s.problems.map((p) => <li key={p}>{p}</li>)}</ul> : null}
                 {onConnect && new Set(s.passages.map((n) => msg.context.find((p) => p.n === n)?.asset_id).filter(Boolean)).size >= 2 ? (
                   connected[i] ? <div className="fo-muted" role="status">{connected[i]}</div>
-                    : <button className="fo-link" onClick={() => void onConnect(i).then((t) => setConnected((c) => ({ ...c, [i]: t })))}>Suggest as a connection between these sources</button>
+                    : <button className="fo-link" onClick={() => void onConnect(i).then((tx) => setConnected((c) => ({ ...c, [i]: tx })))}>{t("assistant.suggestAsAConnectionBetween")}</button>
                 ) : null}
                 {onConceptLinks && namedConcepts(s.text, terms).length >= 2 ? (
                   linked[i] ? <div className="fo-muted" role="status">{linked[i]}</div>
-                    : <button className="fo-link" onClick={() => void onConceptLinks(i).then((t) => setLinked((c) => ({ ...c, [i]: t })))}>
-                      Suggest links between your concepts named here ({namedConcepts(s.text, terms).map((id) => concepts.find((c) => c.id === id)?.term).join(", ")})</button>
+                    : <button className="fo-link" onClick={() => void onConceptLinks(i).then((said) => setLinked((c) => ({ ...c, [i]: said })))}>
+                      {t("assistant.suggestConceptLinks", { terms: namedConcepts(s.text, terms).map((id) => concepts.find((c) => c.id === id)?.term).join(", ") })}</button>
                 ) : null}
               </li>
             ))}
@@ -306,28 +309,30 @@ function Reply({ msg, onOpenSource, onComment, onConnect, onConceptLinks, sessio
 }
 
 function PassageCard({ p, onOpenSource }: { p: Passage; onOpenSource?: ((assetId: string) => void) | undefined }) {
+  const t = useT();
   const place = p.locator.page != null ? `page ${p.locator.page}` : p.locator.line_start === p.locator.line_end ? `line ${p.locator.line_start}` : `lines ${p.locator.line_start}–${p.locator.line_end}`;
   return (
-    <figure className="fo-passage" aria-label={`Passage ${p.n}`}>
+    <figure className="fo-passage" aria-label={t("assistant.passage", { n: p.n })}>
       <blockquote>{p.text}</blockquote>
       <figcaption className="fo-muted">
         [{p.n}] {p.asset_name}, {place}
         {p.why ? <> · {whyText(p.why)}</> : null}
-        {onOpenSource ? <> · <button className="fo-link" onClick={() => onOpenSource(p.asset_id)}>Open source</button></> : null}
+        {onOpenSource ? <> · <button className="fo-link" onClick={() => onOpenSource(p.asset_id)}>{t("assistant.openSource")}</button></> : null}
       </figcaption>
     </figure>
   );
 }
 
 const STATE_WORD: Record<SuggestionView["state"], string> = {
-  generated: "New", viewed: "Suggested", accepted: "Accepted", partially_accepted: "Partly accepted",
-  modified: "Accepted, your edit", rejected: "Rejected", incorporated: "In your paper",
+  get generated() { return t("assistant.new"); }, get viewed() { return t("assistant.suggested"); }, get accepted() { return t("assistant.accepted"); }, get partially_accepted() { return t("assistant.partlyAccepted"); },
+  get modified() { return t("assistant.acceptedYourEdit"); }, get rejected() { return t("assistant.rejected"); }, get incorporated() { return t("assistant.inYourPaper"); },
 };
 
 function Suggestion({ s, onStep }: {
   s: SuggestionView;
   onStep: (to: "viewed" | "accepted" | "partially_accepted" | "modified" | "rejected" | "incorporated", extra?: { span?: [number, number]; text?: string }) => Promise<void>;
 }) {
+  const t = useT();
   const box = useRef<HTMLTextAreaElement>(null);
   const [picking, setPicking] = useState(false);
   const marked = useRef(false);
@@ -349,22 +354,22 @@ function Suggestion({ s, onStep }: {
   const decided = s.state !== "generated" && s.state !== "viewed";
   const kept = s.state === "accepted" || s.state === "partially_accepted" || s.state === "modified";
   return (
-    <section className="fo-suggestion" aria-label="Suggestion">
-      <div className="fo-ev-meta"><span className="fo-tag" data-tone="info">Suggestion · {STATE_WORD[s.state]}</span></div>
-      <textarea ref={box} readOnly aria-label="Suggested wording" value={text} rows={Math.min(6, 1 + Math.ceil(text.length / 48))} />
-      {s.accepted_span ? <div className="fo-muted">You kept: “{Array.from(text).slice(s.accepted_span[0], s.accepted_span[1]).join("")}”</div> : null}
+    <section className="fo-suggestion" aria-label={t("assistant.suggestion")}>
+      <div className="fo-ev-meta"><span className="fo-tag" data-tone="info">{t("assistant.suggestion2", { STATEWORDS: STATE_WORD[s.state] })}</span></div>
+      <textarea ref={box} readOnly aria-label={t("assistant.suggestedWording")} value={text} rows={Math.min(6, 1 + Math.ceil(text.length / 48))} />
+      {s.accepted_span ? <div className="fo-muted">{t("assistant.youKept", { ArrayFromText: Array.from(text).slice(s.accepted_span[0], s.accepted_span[1]).join("") })}</div> : null}
       {!decided ? (
         picking ? (
           <div className="fo-composer-row">
-            <span className="fo-muted">Select the words to keep, then</span>
-            <button className="fo-primary" onClick={keepSelected}>Keep the selected part</button>
-            <button className="fo-link" onClick={() => setPicking(false)}>Cancel</button>
+            <span className="fo-muted">{t("assistant.selectTheWordsToKeep")}</span>
+            <button className="fo-primary" onClick={keepSelected}>{t("assistant.keepTheSelectedPart")}</button>
+            <button className="fo-link" onClick={() => setPicking(false)}>{t("assistant.cancel")}</button>
           </div>
         ) : (
           <div className="fo-composer-row">
-            <button className="fo-primary" onClick={() => void onStep("accepted")}>Accept</button>
-            <button className="fo-secondary" onClick={() => { setPicking(true); box.current?.focus(); }}>Accept part</button>
-            <button className="fo-secondary" onClick={() => void onStep("rejected")}>Reject</button>
+            <button className="fo-primary" onClick={() => void onStep("accepted")}>{t("assistant.accept")}</button>
+            <button className="fo-secondary" onClick={() => { setPicking(true); box.current?.focus(); }}>{t("assistant.acceptPart")}</button>
+            <button className="fo-secondary" onClick={() => void onStep("rejected")}>{t("assistant.reject")}</button>
           </div>
         )
       ) : null}
@@ -377,6 +382,7 @@ function Suggestion({ s, onStep }: {
  *  paper declares them as inserted from this suggestion; the core records the suggestion as
  *  incorporated, with the paragraph's id, when that save is accepted. */
 function InsertIntoPaper({ s }: { s: SuggestionView }) {
+  const t = useT();
   const paper = usePaperTarget();
   const [done, setDone] = useState<string | null>(null);
   const words = keptWords(s);
@@ -389,12 +395,12 @@ function InsertIntoPaper({ s }: { s: SuggestionView }) {
           if (!paper) return;
           const ids = paper.insert(words, s.id);
           setDone(ids.length
-            ? `Inserted into “${paper.name}” after the paragraph with your cursor. The paper records where these words came from when it saves.`
-            : "There was nothing to insert.");
+            ? t("assistant.insertedInto", { name: paper.name })
+            : t("assistant.thereWasNothingToInsert"));
         }}>
-        Insert into paper
+        {t("assistant.insertIntoPaper")}
       </button>
-      {!paper ? <span className="fo-muted">Open your paper in the Paper tab to insert these words.</span> : null}
+      {!paper ? <span className="fo-muted">{t("assistant.openYourPaperInThe")}</span> : null}
     </div>
   );
 }

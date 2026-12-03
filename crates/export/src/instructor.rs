@@ -4,6 +4,7 @@
 //! reader can match the printout to the project's record. Every section is written by Folio
 //! from its records; nothing is a verdict on authorship.
 
+use csm::ReportLang;
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -151,46 +152,64 @@ pub fn instructor_pdf(
     facts: &ReportFacts,
     sections: &[Vec<ReportBlock>],
 ) -> Result<Vec<u8>, ExportError> {
+    instructor_pdf_in(body, settings, sources, assets, facts, sections, ReportLang::En)
+}
+
+/// As `instructor_pdf`, with the cover and Folio's headings in a language (ADR-0063). The
+/// sections are given already in that language; the paper is never translated.
+pub fn instructor_pdf_in(
+    body: &Value,
+    settings: &Settings,
+    sources: &[Source],
+    assets: &Assets,
+    facts: &ReportFacts,
+    sections: &[Vec<ReportBlock>],
+    l: ReportLang,
+) -> Result<Vec<u8>, ExportError> {
     let mut doc = model::build(body, settings, sources)?;
     let paper_blocks = std::mem::take(&mut doc.blocks);
     let mut blocks = vec![
-        front("Instructor report", true),
+        front(l.tr("Instructor report"), true),
         front(&facts.paper, false),
         front(&facts.project, false),
-        front(&format!("Made by Folio on {}", facts.made), false),
+        front(&l.fill("Made by Folio on {}", &[&facts.made]), false),
         front("", false),
     ];
     let contents = [
-        "1. The paper, as exported".to_string(),
-        "2. Citation check: every citation's six steps and the references".to_string(),
-        "3. Statement of AI use".to_string(),
-        "4. How this project was made: the process record".to_string(),
+        l.tr("1. The paper, as exported").to_string(),
+        l.tr("2. Citation check: every citation's six steps and the references")
+            .to_string(),
+        l.tr("3. Statement of AI use").to_string(),
+        l.tr("4. How this project was made: the process record")
+            .to_string(),
     ];
     let mut list = 10_000;
     let mut cover = vec![
         ReportBlock::Heading {
             level: 2,
-            text: "Contents".into(),
+            text: l.tr("Contents").into(),
         },
         ReportBlock::Bullets {
             items: contents.to_vec(),
         },
         ReportBlock::Heading {
             level: 2,
-            text: "About this report".into(),
+            text: l.tr("About this report").into(),
         },
         ReportBlock::Paragraph {
-            text: "Every part was written by Folio from what it recorded while the student worked; no model wrote any of it. It shows what was recorded, and says so where something was not. It is not a verdict on who wrote the paper and does not try to detect AI by writing style.".into(),
+            text: l.tr("Every part was written by Folio from what it recorded while the student worked; no model wrote any of it. It shows what was recorded, and says so where something was not. It is not a verdict on who wrote the paper and does not try to detect AI by writing style.").into(),
         },
         ReportBlock::Paragraph {
-            text: format!(
+            text: l.fill(
                 "Record fingerprint: {}. This is the last entry of the project's hash-chained record when the report was made; it is printed at the foot of every page. {}",
-                facts.fingerprint,
-                if facts.record_intact {
-                    "The record's chain checked out when the report was made."
-                } else {
-                    "The record's chain did NOT check out when the report was made: an entry is missing or was changed."
-                }
+                &[
+                    &facts.fingerprint,
+                    l.tr(if facts.record_intact {
+                        "The record's chain checked out when the report was made."
+                    } else {
+                        "The record's chain did NOT check out when the report was made: an entry is missing or was changed."
+                    }),
+                ],
             ),
         },
     ];
@@ -223,11 +242,11 @@ pub fn instructor_pdf(
     }
     let blocks_len = blocks.len();
     doc.blocks = blocks;
-    doc.title = format!("Instructor report: {}", facts.paper);
+    doc.title = l.fill("Instructor report: {}", &[&facts.paper]);
     // One report, numbered throughout; the paper's own title page comes after the cover.
     doc.title_page = false;
     doc.header = None;
-    doc.footer = Some(format!("Folio record fingerprint: {}", facts.fingerprint));
+    doc.footer = Some(l.fill("Folio record fingerprint: {}", &[&facts.fingerprint]));
     let end = blocks_len;
     doc.single_spaced = vec![0..cover_end, single_from..end];
     // Contents lists and page cross-references in the paper get their pages, as in the

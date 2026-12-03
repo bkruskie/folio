@@ -8,6 +8,7 @@ import type { ResearchApi } from "../data/research.ts";
 import type { RecordAnchor, RecordCheck } from "../data/transport.ts";
 import type { IntegrityApi } from "../data/integrity.ts";
 import { SubmittedFileCheck } from "./integrity/SubmittedFileCheck.tsx";
+import { t, useT } from "../i18n/index.ts";
 
 export function ReviewBanner({ research, integrity, onShowCheckpoints, onOpenNormally, onClose }: {
   research?: ResearchApi | null | undefined;
@@ -16,6 +17,7 @@ export function ReviewBanner({ research, integrity, onShowCheckpoints, onOpenNor
   onShowCheckpoints?: () => void;
   onOpenNormally: () => void; onClose: () => void;
 }) {
+  const t = useT();
   const [rec, setRec] = useState<{ events: number; fingerprint: string; broken_at: number | null } | null>(null);
   const [check, setCheck] = useState<RecordCheck | null>(null);
   const [earlier, setEarlier] = useState("");
@@ -34,42 +36,42 @@ export function ReviewBanner({ research, integrity, onShowCheckpoints, onOpenNor
     research.anchorRecord(fp).then((a) => setAnchor({ fp, a }), () => {});
   };
   return (
-    <section className="fo-review" aria-label="Review mode" data-review="">
+    <section className="fo-review" aria-label={t("review.reviewMode")} data-review="">
       <Eye size={16} aria-hidden="true" focusable="false" />
       <div>
-        <strong>Review mode: read-only.</strong> Nothing in this project can be changed, and your reading is not added to its record.
+        <strong>{t("review.reviewModeReadOnly")}</strong>{" "}{t("review.nothingInThisProjectCan")}
         {rec ? (
           <span className="fo-review-record">
-            {" "}Record: {rec.broken_at == null ? `intact (${rec.events} events)` : `altered at event ${rec.broken_at}`}
-            {rec.fingerprint ? <> · fingerprint <code>{rec.fingerprint.slice(0, 16)}</code></> : null}
+            {" "}{t("review.record")}{" "}{rec.broken_at == null ? t("review.intactEvents", { events: rec.events }) : t("review.alteredAtEvent", { broken_at: rec.broken_at })}
+            {rec.fingerprint ? <>{" "}{t("review.fingerprint")}{" "}<code>{rec.fingerprint.slice(0, 16)}</code></> : null}
           </span>
         ) : null}
         {check ? (
           <span className="fo-review-record" role="status">
-            {" "}{check.agrees ? "Project data agrees with the record." : `Project data does not agree with the record in ${check.data.problem_count} place(s): ${check.data.problems[0]?.detail ?? ""}`}
+            {" "}{check.agrees ? t("review.projectDataAgreesWithThe") : t("review.projectDataDoesNotAgree", { problem_count: check.data.problem_count, checkDataProblems: check.data.problems[0]?.detail ?? "" })}
           </span>
         ) : null}
         {research?.anchorRecord ? (
           <form className="fo-review-anchor" onSubmit={(e) => { e.preventDefault(); compare(); }}>
-            <label htmlFor={fieldId}>Earlier fingerprint (from a checkpoint the student handed you)</label>
+            <label htmlFor={fieldId}>{t("review.earlierFingerprintFromACheckpoint")}</label>
             <input id={fieldId} value={earlier} spellCheck={false} autoComplete="off"
-              onChange={(e) => { setEarlier(e.target.value); setAnchor(null); }} placeholder="64 characters" />
-            <button className="fo-link" type="submit" disabled={!wellFormed}>Compare</button>
+              onChange={(e) => { setEarlier(e.target.value); setAnchor(null); }} placeholder={t("review.64Characters")} />
+            <button className="fo-link" type="submit" disabled={!wellFormed}>{t("review.compare")}</button>
             {anchor && anchor.fp === fp ? (
               <span role="status">
                 {anchor.a.found_at != null
-                  ? `Found at event ${anchor.a.found_at} of ${anchor.a.events}: everything up to it is the record you saw then.`
-                  : "Not in this record: it was changed or rebuilt before that point, or the fingerprint is from another project."}
+                  ? t("review.foundAtEventOfEverything", { found_at: anchor.a.found_at, events: anchor.a.events })
+                  : t("review.notInThisRecordIt")}
               </span>
             ) : null}
           </form>
         ) : null}
         {integrity ? <SubmittedFileCheck api={integrity} /> : null}
-        {integrity && onShowCheckpoints ? <button className="fo-link" onClick={onShowCheckpoints}>Checkpoints recorded in this project</button> : null}
+        {integrity && onShowCheckpoints ? <button className="fo-link" onClick={onShowCheckpoints}>{t("review.checkpointsRecordedInThisProject")}</button> : null}
       </div>
       <span className="fo-grow" />
-      <button className="fo-link" onClick={onOpenNormally}>Open normally</button>
-      <button className="fo-link" onClick={onClose}>Close</button>
+      <button className="fo-link" onClick={onOpenNormally}>{t("review.openNormally")}</button>
+      <button className="fo-link" onClick={onClose}>{t("review.close")}</button>
     </section>
   );
 }

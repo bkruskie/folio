@@ -7,13 +7,15 @@ import type { EvidenceView } from "../contracts/EvidenceView";
 import type { OcrCrop } from "../data/vision.ts";
 import { Button, Dialog } from "../components/index.tsx";
 import { Badge } from "../components/guide.tsx";
+import { t, useT } from "../i18n/index.ts";
 import "./glass.css";
 
 export function OcrBadge({ e }: { e: EvidenceView }) {
+  const t = useT();
   if (!e.ocr) return null;
-  if (e.ocr === "matches") return <Badge kind="verified">Read by OCR, checked by you</Badge>;
-  if (e.ocr === "differs") return <Badge kind="notFound">OCR misread it</Badge>;
-  return <Badge kind="ocr">Found in OCR text</Badge>;
+  if (e.ocr === "matches") return <Badge kind="verified">{t("ocr.readByOcrCheckedBy")}</Badge>;
+  if (e.ocr === "differs") return <Badge kind="notFound">{t("ocr.ocrMisreadIt")}</Badge>;
+  return <Badge kind="ocr">{t("ocr.foundInOcrText")}</Badge>;
 }
 
 export function OcrCompare({ e, picture, crop, onAnswer, onClose }: {
@@ -25,41 +27,42 @@ export function OcrCompare({ e, picture, crop, onAnswer, onClose }: {
   onAnswer: (matches: boolean) => Promise<void>;
   onClose: () => void;
 }) {
+  const t = useT();
   const [url, setUrl] = useState<string | null>(null);
   const [cut, setCut] = useState<OcrCrop | null>(null);
   const [whole, setWhole] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
-    picture().then((u) => { if (live) setUrl(u); }, () => { if (live) setProblem("The picture could not be shown."); });
-    crop?.().then((c) => { if (live) setCut(c); }, () => { if (live) setCut({ data_url: null, reason: "The line could not be cut out." }); });
+    picture().then((u) => { if (live) setUrl(u); }, () => { if (live) setProblem(t("ocr.thePictureCouldNotBe")); });
+    crop?.().then((c) => { if (live) setCut(c); }, () => { if (live) setCut({ data_url: null, reason: t("ocr.theLineCouldNotBe") }); });
     return () => { live = false; };
     // The picture is fetched once per piece of evidence.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [e.id]);
   const showCut = !!cut?.data_url && !whole;
-  const answer = (m: boolean) => { void onAnswer(m).then(onClose, () => setProblem("Folio could not record your answer.")); };
+  const answer = (m: boolean) => { void onAnswer(m).then(onClose, () => setProblem(t("ocr.folioCouldNotRecordYour"))); };
   return (
-    <Dialog title="Compare with the picture" isOpen onClose={onClose}
+    <Dialog title={t("ocr.compareWithThePicture")} isOpen onClose={onClose}
       actions={<>
-        <Button onPress={onClose}>Not now</Button>
-        <Button onPress={() => answer(false)}>OCR misread something</Button>
-        <Button variant="primary" onPress={() => answer(true)}>The words match the picture</Button>
+        <Button onPress={onClose}>{t("ocr.notNow")}</Button>
+        <Button onPress={() => answer(false)}>{t("ocr.ocrMisreadSomething")}</Button>
+        <Button variant="primary" onPress={() => answer(true)}>{t("ocr.theWordsMatchThePicture")}</Button>
       </>}>
       <div className="fo-ocrcmp">
         <figure className="fo-ocrcmp-pic">
-          {showCut ? <img className="fo-ocrcmp-line" src={cut!.data_url!} alt={`The line${e.locator?.page ? ` on page ${e.locator.page}` : ""} the words were read from, cut out of the picture`} />
-            : url ? <img src={url} alt={`The picture the words were read from${e.locator?.page ? `, page ${e.locator.page}` : ""}`} /> : <p className="fo-muted">{problem ?? "Loading the picture…"}</p>}
+          {showCut ? <img className="fo-ocrcmp-line" src={cut!.data_url!} alt={(e.locator?.page ? t("ocr.theLineOnPage", { page: e.locator.page }) : t("ocr.theLineTheWordsWere"))} />
+            : url ? <img src={url} alt={(e.locator?.page ? t("ocr.thePictureOnPage", { page: e.locator.page }) : t("ocr.thePictureTheWordsWere"))} /> : <p className="fo-muted">{problem ?? t("ocr.loadingThePicture")}</p>}
           <figcaption className="fo-muted">
-            {showCut ? "Exactly where OCR found these words" : "What the picture shows"}{e.locator?.page ? ` (page ${e.locator.page}, line ${e.locator.line_start + 1})` : ""}
-            {cut?.data_url ? <> · <button type="button" className="fo-link" onClick={() => setWhole((w) => !w)}>{whole ? "Show only the line" : "Show the whole picture"}</button></> : null}
+            {showCut ? t("ocr.exactlyWhereOcrFoundThese") : t("ocr.whatThePictureShows")}{e.locator?.page ? t("ocr.pageLine", { page: e.locator.page, eLocatorLine: e.locator.line_start + 1 }) : ""}
+            {cut?.data_url ? <> · <button type="button" className="fo-link" onClick={() => setWhole((w) => !w)}>{whole ? t("ocr.showOnlyTheLine") : t("ocr.showTheWholePicture")}</button></> : null}
           </figcaption>
           {cut && !cut.data_url && cut.reason ? <p className="fo-muted">{cut.reason}</p> : null}
         </figure>
         <div className="fo-ocrcmp-words">
-          <div className="fo-label">What OCR read</div>
+          <div className="fo-label">{t("ocr.whatOcrRead")}</div>
           <blockquote tabIndex={0}>“{e.text}”</blockquote>
-          <p className="fo-muted">Check every letter, number and punctuation mark. If anything differs, the quotation is not word for word: correct it from the picture.</p>
+          <p className="fo-muted">{t("ocr.checkEveryLetterNumberAnd")}</p>
         </div>
       </div>
       {problem && url ? <p role="alert">{problem}</p> : null}

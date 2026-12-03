@@ -20,13 +20,13 @@
 .fo-wc-filters { display: flex; flex-wrap: wrap; gap: 4px; }
 .fo-wc-filters button { min-height: 26px; border-radius: var(--fo-radius-pill); padding: 2px 10px; font-size: var(--fo-type-body-sm-size); }
 .fo-wc-filters button[aria-pressed="true"] { background: var(--fo-info-bg); color: var(--fo-info); border-color: var(--fo-accent); }
-.fo-wc-swatch { font-family: var(--fo-font-serif); font-size: .85em; margin-right: 4px; color: var(--fo-ink); text-decoration-line: underline; text-decoration-thickness: 2px; text-underline-offset: 2px; }
+.fo-wc-swatch { font-family: var(--fo-font-serif); font-size: .85em; margin-inline-end: 4px; color: var(--fo-ink); text-decoration-line: underline; text-decoration-thickness: 2px; text-underline-offset: 2px; }
 .fo-wc-para { padding: 6px 8px; background: var(--fo-sunken); border-radius: var(--fo-radius-md); }
 .fo-wc-para p { margin: 2px 0 0; }
 .fo-wc-list { list-style: none; margin: 0; padding: 0; }
 .fo-wc-item { border-bottom: 1px solid var(--fo-line-faint); }
 .fo-wc-item[data-open="true"] { background: var(--fo-paper); }
-.fo-wc-summary { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; text-align: left; background: none; border: 0; padding: 8px 4px; color: var(--fo-ink); font: inherit; cursor: pointer; }
+.fo-wc-summary { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; text-align: start; background: none; border: 0; padding: 8px 4px; color: var(--fo-ink); font: inherit; cursor: pointer; }
 .fo-wc-cat { font-size: .8em; font-weight: 600; color: var(--fo-ink-soft); text-transform: uppercase; letter-spacing: .03em; }
 .fo-wc-msg { color: var(--fo-ink); }
 .fo-wc-detail { padding: 0 4px 10px; }
@@ -36,7 +36,7 @@
 /* Fixes, best first, each with the whole sentence it makes. */
 .fo-wc-fixes { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .fo-wc-fixes li { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
-.fo-wc-preview { font-family: var(--fo-font-serif); color: var(--fo-ink); padding: 2px 6px; border-left: 2px solid var(--fo-line); }
+.fo-wc-preview { font-family: var(--fo-font-serif); color: var(--fo-ink); padding: 2px 6px; border-inline-start: 2px solid var(--fo-line); }
 .fo-wc-settings { display: flex; flex-direction: column; gap: 6px; padding: 8px; background: var(--fo-sunken); border-radius: var(--fo-radius-md); }
 .fo-wc-rules { border: 0; margin: 0; padding: 0; max-height: 240px; overflow: auto; }
 .fo-wc-rule { display: flex; gap: 6px; align-items: flex-start; padding: 2px 0; }
@@ -47,6 +47,6 @@
 /* Writing summary in Project insights. */
 .fo-ws { display: flex; flex-direction: column; gap: 8px; }
 .fo-ws table { border-collapse: collapse; width: 100%; }
-.fo-ws th, .fo-ws td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--fo-line-faint); color: var(--fo-ink); }
+.fo-ws th, .fo-ws td { text-align: start; padding: 4px 6px; border-bottom: 1px solid var(--fo-line-faint); color: var(--fo-ink); }
 .fo-ws th { color: var(--fo-ink-soft); font-weight: 600; }
-.fo-ws-bar { display: inline-block; height: 8px; background: var(--fo-accent); border-radius: var(--fo-radius-sm); vertical-align: middle; margin-right: 6px; }
+.fo-ws-bar { display: inline-block; height: 8px; background: var(--fo-accent); border-radius: var(--fo-radius-sm); vertical-align: middle; margin-inline-end: 6px; }

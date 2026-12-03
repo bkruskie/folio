@@ -3,6 +3,7 @@
 // keys. Shortcuts are written once, as "Mod+Shift+K", and shown as Ctrl+Shift+K on Windows and
 // Linux and ⌘⇧K on a Mac, so the same keys work on every platform.
 import type { LucideIcon } from "lucide-react";
+import { t, useT } from "../i18n/index.ts";
 
 export interface Command {
   id: string;
@@ -50,15 +51,18 @@ export function matchesShortcut(e: Pick<KeyboardEvent, "key" | "ctrlKey" | "meta
   });
 }
 
+/** Lower case without accents, so "revision" finds "Revisión" in any language (ADR-0063). */
+const fold = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+
 /** Commands that match what was typed: every word must appear in the label, group or keywords.
  *  Matches at the start of the label come first; otherwise the order given is kept. */
 export function filterCommands(list: Command[], query: string): Command[] {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const words = fold(query).split(/\s+/).filter(Boolean);
   if (!words.length) return list;
   const scored = list.flatMap((c, i) => {
-    const hay = `${c.label} ${c.group} ${c.keywords ?? ""}`.toLowerCase();
+    const hay = fold(`${c.label} ${c.group} ${c.keywords ?? ""}`);
     if (!words.every((w) => hay.includes(w))) return [];
-    const label = c.label.toLowerCase();
+    const label = fold(c.label);
     const score = label.startsWith(words[0]!) ? 0 : label.includes(words[0]!) ? 1 : 2;
     return [{ c, i, score }];
   });
@@ -66,11 +70,11 @@ export function filterCommands(list: Command[], query: string): Command[] {
 }
 
 /** Keys that work everywhere, beyond those of the commands (shown on the shortcut sheet). */
-export const GENERAL_KEYS: [string, string][] = [
-  ["Move to the next part of the window (top bar, project panel, page, side panel)", "F6"],
-  ["Move back to the previous part", "Shift+F6"],
-  ["Move between items in a list or menu", "↑ / ↓"],
-  ["First or last item in a list", "Home / End"],
-  ["Close a dialog, menu or explanation", "Esc"],
-  ["Resize a side panel (on its handle)", "← / →"],
+export const generalKeys = (): [string, string][] => [
+  [t("data.moveToTheNextPart"), "F6"],
+  [t("data.moveBackToThePrevious"), "Shift+F6"],
+  [t("data.moveBetweenItemsInA"), "↑ / ↓"],
+  [t("data.firstOrLastItemIn"), "Home / End"],
+  [t("data.closeADialogMenuOr"), "Esc"],
+  [t("data.resizeASidePanelOn"), "← / →"],
 ];

@@ -5,7 +5,7 @@
 .fo-retrieval { font-size: 11.5px; border-top: 1px solid var(--fo-line-faint); padding-top: 4px; }
 .fo-learning { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--fo-line-faint); padding-top: 6px; }
 .fo-learning .fo-label { padding: 0; }
-.fo-finding { border-left: 3px solid var(--fo-line); padding-left: 8px; }
+.fo-finding { border-inline-start: 3px solid var(--fo-line); padding-inline-start: 8px; }
 .fo-review-input { display: flex; flex-direction: column; gap: 4px; }
 .fo-role-test { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--fo-ink-soft); }
 .fo-role-test dl { display: grid; grid-template-columns: max-content 1fr; gap: 2px 10px; margin: 0; }
@@ -15,7 +15,7 @@
 /* Model readiness (models.doctor). */
 .fo-doctor { margin-bottom: 8px; }
 .fo-doctor-summary { margin: 4px 0; color: var(--fo-ink); font-weight: 600; }
-.fo-doctor ul { margin: 2px 0 6px; padding-left: 18px; }
+.fo-doctor ul { margin: 2px 0 6px; padding-inline-start: 18px; }
 .fo-doctor-checks { margin: 4px 0; }
 .fo-doctor-checks dt { margin-top: 4px; color: var(--fo-ink); }
 .fo-doctor-checks dd { margin: 0 0 0 4px; color: var(--fo-ink-soft); }

@@ -8,6 +8,7 @@ import { conceptAt, conceptKey } from "./conceptTerms.ts";
 import { markConcept, openConcept, originLine, setConceptLayer, useConceptStore } from "../learning/conceptStore.ts";
 import { currentPaper } from "../../data/reference.ts";
 import { MARK_KEYS } from "../learning/ConceptLayer.tsx";
+import { t, useT } from "../../i18n/index.ts";
 
 const TI = { size: 16, "aria-hidden": true } as const;
 
@@ -26,16 +27,17 @@ export function markSelectionInPaper(editor: Editor): void {
 }
 
 export function ConceptTools({ editor }: { editor: Editor }) {
+  const t = useT();
   const { api, layer } = useConceptStore();
   if (!api) return null;
   return <>
-    <button type="button" aria-label={`Mark the selected words as a concept (${MARK_KEYS})`} data-tip={`Mark as a concept (${MARK_KEYS})`}
+    <button type="button" aria-label={t("paper.markTheSelectedWordsAs", { MARK_KEYS })} data-tip={t("paper.markAsAConcept", { MARK_KEYS })}
       onMouseDown={(e) => e.preventDefault()} onClick={() => markSelectionInPaper(editor)}>
-      <TextSelect {...TI} /><span className="fo-tw fo-tw-2">Concept</span>
+      <TextSelect {...TI} /><span className="fo-tw fo-tw-2">{t("paper.concept")}</span>
     </button>
-    <button type="button" aria-label="Show my concepts in the paper" data-tip="Show my concepts in the paper (nothing in the paper changes)" aria-pressed={layer}
+    <button type="button" aria-label={t("paper.showMyConceptsInThe")} data-tip={t("paper.showMyConceptsInThe2")} aria-pressed={layer}
       onMouseDown={(e) => e.preventDefault()} onClick={() => setConceptLayer(!layer)}>
-      <Lightbulb {...TI} /><span className="fo-tw fo-tw-2">Concepts</span>
+      <Lightbulb {...TI} /><span className="fo-tw fo-tw-2">{t("paper.concepts")}</span>
     </button>
   </>;
 }
@@ -43,6 +45,7 @@ export function ConceptTools({ editor }: { editor: Editor }) {
 /** Keeps the editor's concept layer in step with the store, and shows the concept under the
  *  pointer (hover) or the caret (keyboard), with its definition and where it was met. */
 export function ConceptTip({ editor }: { editor: Editor }) {
+  const t = useT();
   const { concepts, layer } = useConceptStore();
   const [hover, setHover] = useState<{ id: string; x: number; y: number } | null>(null);
   const [caret, setCaret] = useState<string | null>(null);
@@ -80,7 +83,7 @@ export function ConceptTip({ editor }: { editor: Editor }) {
     if (!c) return null;
     return <>
       <strong>{c.term}</strong>
-      <span>{c.definition.trim() ? c.definition : "Not defined in your own words yet."}</span>
+      <span>{c.definition.trim() ? c.definition : t("paper.notDefinedInYourOwn")}</span>
       <span className="fo-muted">{originLine(c)}</span>
     </>;
   };
@@ -90,8 +93,8 @@ export function ConceptTip({ editor }: { editor: Editor }) {
     {/* The caret's concept, for keyboard and screen-reader users: polite, never interrupting typing. */}
     <div className="fo-concept-status" role="status" aria-live="polite">
       {caretConcept ? <>
-        <span className="fo-concept-status-words">Concept: {card(caretConcept.id)}</span>
-        <button className="fo-link" onMouseDown={(e) => e.preventDefault()} onClick={() => openConcept(caretConcept.id)}>Open the concept</button>
+        <span className="fo-concept-status-words">{t("paper.concept2")}{" "}{card(caretConcept.id)}</span>
+        <button className="fo-link" onMouseDown={(e) => e.preventDefault()} onClick={() => openConcept(caretConcept.id)}>{t("paper.openTheConcept")}</button>
       </> : null}
     </div>
   </>;

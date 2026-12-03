@@ -3,6 +3,7 @@
 // unchanged); its name says the concept and where it was met, and it opens the concept.
 import type { ConceptView } from "../../contracts/ConceptView";
 import { openConcept } from "./conceptStore.ts";
+import { t, useT } from "../../i18n/index.ts";
 
 /** Concepts first met in this file, with the character where they were marked. */
 export function conceptsMetIn(concepts: ConceptView[], assetId: string): { concept: ConceptView; at: number }[] {
@@ -10,11 +11,12 @@ export function conceptsMetIn(concepts: ConceptView[], assetId: string): { conce
 }
 
 export function ConceptPin({ c }: { c: ConceptView }) {
-  const def = c.definition.trim() ? `Your definition: ${c.definition}` : "Not defined in your own words yet.";
+  const t = useT();
+  const def = c.definition.trim() ? t("learning.yourDefinition", { definition: c.definition }) : t("learning.notDefinedInYourOwn");
   return (
     <button type="button" className="fo-concept-pin" data-concept={c.id}
-      aria-label={`Concept “${c.term}”: you first met it here. Open the concept.`}
-      title={`“${c.term}”: you first met it here. ${def}`}
+      aria-label={t("learning.conceptYouFirstMetIt", { term: c.term })}
+      title={t("learning.youFirstMetItHere", { term: c.term, def })}
       onMouseDown={(e) => e.preventDefault()} onClick={() => openConcept(c.id)} />
   );
 }

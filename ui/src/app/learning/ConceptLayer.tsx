@@ -6,10 +6,12 @@ import { useEffect } from "react";
 import { Lightbulb } from "lucide-react";
 import type { LearningApi } from "../../data/learning.ts";
 import { clearConceptNotice, markPickedNow, openConcept, setConceptStore, setConcepts, setOpenInsights, useConceptStore } from "./conceptStore.ts";
+import { t, useT } from "../../i18n/index.ts";
 
 export const MARK_KEYS = "Ctrl+Shift+K";
 
 export function ConceptLayer({ api, projectId, onOpenInsights }: { api: LearningApi; projectId: string; onOpenInsights: () => void }) {
+  const t = useT();
   useEffect(() => {
     setConceptStore(api, projectId);
     let live = true;
@@ -36,8 +38,8 @@ export function ConceptLayer({ api, projectId, onOpenInsights }: { api: Learning
     <div className="fo-concept-toast" aria-hidden="false">
       <Lightbulb size={16} aria-hidden="true" />
       <span>{notice.text}</span>
-      {notice.id ? <button className="fo-link" onClick={() => { openConcept(notice.id!); clearConceptNotice(); }}>Open the concept</button> : null}
-      <button className="fo-link" aria-label="Close this notice" onClick={clearConceptNotice}>Close</button>
+      {notice.id ? <button className="fo-link" onClick={() => { openConcept(notice.id!); clearConceptNotice(); }}>{t("learning.openTheConcept")}</button> : null}
+      <button className="fo-link" aria-label={t("learning.closeThisNotice")} onClick={clearConceptNotice}>{t("learning.close")}</button>
     </div>
   );
 }

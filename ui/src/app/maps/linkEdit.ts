@@ -15,6 +15,7 @@ import type { ClaimView } from "../../contracts/ClaimView";
 import type { LearningApi } from "../../data/learning.ts";
 import type { ResearchApi } from "../../data/research.ts";
 import { CONCEPT_RELATIONS, RELATION_WORD } from "../learning/relations.ts";
+import { t, useT } from "../../i18n/index.ts";
 
 export type EditTab = "evidence" | "argument" | "knowledge";
 
@@ -47,7 +48,7 @@ export function mapEditFrom(research: ResearchApi | null | undefined, learning: 
 export const CLAIM_RELATIONS: ClaimRelation[] = ["supports", "challenges", "qualifies", "rests_on"];
 /** "A … the claim B". */
 export const CLAIM_REL_WORD: Record<ClaimRelation, string> = {
-  supports: "supports", challenges: "challenges", qualifies: "qualifies (limits)", rests_on: "is a ground for",
+  supports: "supports", challenges: "challenges", qualifies: "qualifies (limits)", get rests_on() { return t("maplinks.isAGroundFor"); },
 };
 
 /** One way to link two things, ready to send. */
@@ -86,23 +87,23 @@ export function linkChoices(tab: EditTab, a: MapNode, b: MapNode): LinkChoice[] 
     return forward.length ? forward : b.kind !== "claim" ? bearer(b, a) : [];
   }
   // Knowledge map: links from concepts and questions.
-  const from = (c: MapNode, t: MapNode): LinkChoice[] => {
-    if (c.kind === "concept" && t.kind === "concept") {
-      return CONCEPT_RELATIONS.map((r) => ({ key: `concept:${r}`, label: `${name(c)} ${RELATION_WORD[r]} ${name(t)}`,
-        make: (api, reason) => api.learningLink(c.id, "concept", t.id, "related", r, reason) }));
+  const from = (c: MapNode, tx: MapNode): LinkChoice[] => {
+    if (c.kind === "concept" && tx.kind === "concept") {
+      return CONCEPT_RELATIONS.map((r) => ({ key: `concept:${r}`, label: `${name(c)} ${RELATION_WORD[r]} ${name(tx)}`,
+        make: (api, reason) => api.learningLink(c.id, "concept", tx.id, "related", r, reason) }));
     }
-    if (c.kind === "concept" && t.kind === "claim") {
-      return [{ key: "related", label: `${name(c)} is related to the claim ${name(t)}`, make: (api, reason) => api.learningLink(c.id, "claim", t.id, "related", undefined, reason) }];
+    if (c.kind === "concept" && tx.kind === "claim") {
+      return [{ key: "related", label: t("maplinks.isRelatedToTheClaim", { nameC: name(c), nameTx: name(tx) }), make: (api, reason) => api.learningLink(c.id, "claim", tx.id, "related", undefined, reason) }];
     }
-    if (c.kind === "concept" && isLinkableSource(t)) {
-      return [{ key: "related", label: `${name(c)} is related to the source ${name(t)}`, make: (api, reason) => api.learningLink(c.id, "source", t.id, "related", undefined, reason) }];
+    if (c.kind === "concept" && isLinkableSource(tx)) {
+      return [{ key: "related", label: t("maplinks.isRelatedToTheSource", { nameC: name(c), nameTx: name(tx) }), make: (api, reason) => api.learningLink(c.id, "source", tx.id, "related", undefined, reason) }];
     }
-    if (c.kind === "concept" && t.kind === "evidence") {
-      return [{ key: "defines", label: `${name(t)} defines ${name(c)}`, make: (api, reason) => api.learningLink(c.id, "evidence", t.id, "defines", undefined, reason) }];
+    if (c.kind === "concept" && tx.kind === "evidence") {
+      return [{ key: "defines", label: t("maplinks.defines", { nameTx: name(tx), nameC: name(c) }), make: (api, reason) => api.learningLink(c.id, "evidence", tx.id, "defines", undefined, reason) }];
     }
-    if (c.kind === "question" && (t.kind === "concept" || t.kind === "claim" || isLinkableSource(t) || t.kind === "question")) {
-      const kind: LearningTargetKind = t.kind === "concept" ? "concept" : t.kind === "claim" ? "claim" : t.kind === "question" ? "question" : "source";
-      return [{ key: "about", label: `${name(c)} is about ${name(t)}`, make: (api, reason) => api.learningLink(c.id, kind, t.id, "about", undefined, reason) }];
+    if (c.kind === "question" && (tx.kind === "concept" || tx.kind === "claim" || isLinkableSource(tx) || tx.kind === "question")) {
+      const kind: LearningTargetKind = tx.kind === "concept" ? "concept" : tx.kind === "claim" ? "claim" : tx.kind === "question" ? "question" : "source";
+      return [{ key: "about", label: t("maplinks.isAbout", { nameC: name(c), nameTx: name(tx) }), make: (api, reason) => api.learningLink(c.id, kind, tx.id, "about", undefined, reason) }];
     }
     return [];
   };
@@ -141,10 +142,10 @@ export function edgeActions(e: MapEdge): EdgeActions | null {
   return {
     relabel: waiting || !now ? [] : CONCEPT_RELATIONS.filter((r) => r !== now).map((r) => ({
       key: r, word: RELATION_WORD[r], reasonRequired: false,
-      run: (api, reason) => (api.learningRelabel ? api.learningRelabel(e.id, r, reason || undefined) : Promise.reject(new Error("Not available here."))),
+      run: (api, reason) => (api.learningRelabel ? api.learningRelabel(e.id, r, reason || undefined) : Promise.reject(new Error(t("maplinks.notAvailableHere")))),
     })),
     remove: waiting ? null : (api, reason) => api.learningRemove(e.id, reason),
-    decide: waiting ? (api, accept, reason) => (api.learningDecide ? api.learningDecide(e.id, accept, reason) : Promise.reject(new Error("Not available here."))) : null,
+    decide: waiting ? (api, accept, reason) => (api.learningDecide ? api.learningDecide(e.id, accept, reason) : Promise.reject(new Error(t("maplinks.notAvailableHere")))) : null,
     rejectNeedsReason: false,
   };
 }

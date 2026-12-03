@@ -56,11 +56,12 @@ import {
   Accessibility, ArrowLeft, Bot, BookA, BookOpenCheck, BookOpenText, ChartColumn, ClipboardList, Command as CommandIcon, Contrast, FileText,
   FileUp, FolderOpen, FolderPlus, HardDrive, Highlighter, Image as ImageIcon, Keyboard, ListChecks, Maximize2, Network, NotebookPen,
   OctagonAlert, PanelLeft, PanelRight, PenLine, Quote, ScanSearch, ShieldAlert, ShieldCheck, Sparkles, SunMoon, TextQuote, CircleCheck, Info, Users,
-  type LucideIcon, Stamp,
+  type LucideIcon, Stamp, Languages,
 } from "lucide-react";
 import { Announcer, Badge, EmptyState, IconButton, PanelHeader, announce, useRovingFocus } from "../components/guide.tsx";
 import { CommandPalette, ShortcutSheet, useGlobalShortcuts } from "./CommandPalette.tsx";
 import { AccessibilitySettings } from "./AccessibilitySettings.tsx";
+import { LANGUAGE_SELECT_ID } from "./LanguageSettings.tsx";
 import { keyLabel, type Command } from "./commands.ts";
 import { NextSteps, SkipLinks, Tour, Welcome, Why, cycleRegion, showWelcomeAgain, startTour, useGuide } from "./Guide.tsx";
 import { highContrastActive, setA11y, useA11y } from "./a11y.ts";
@@ -75,6 +76,7 @@ import { groupCommands } from "./people/wiring.tsx";
 import type { IntegrityApi } from "../data/integrity.ts";
 import { CheckpointDialog } from "./integrity/CheckpointDialog.tsx";
 import { checkpointCommands } from "./integrity/wiring.ts";
+import { t, useT } from "../i18n/index.ts";
 import "./app.css";
 
 export interface AppProps {
@@ -109,9 +111,8 @@ export interface AppProps {
   unavailable?: string;
 }
 
-const KIND_WORD: Record<EvidenceKind, string> = {
-  quote: "Quote", paraphrase: "Paraphrase", statistic: "Statistic", figure: "Figure", observation: "Your observation",
-};
+/** The word for a kind of evidence in the interface language. */
+export function evidenceKindWord(k: EvidenceKind): string { return t("common.evidenceKind", { kind: k }); }
 const KIND_ICON: Record<EvidenceKind, LucideIcon> = {
   quote: Quote, paraphrase: TextQuote, statistic: ChartColumn, figure: ImageIcon, observation: NotebookPen,
 };
@@ -130,6 +131,7 @@ function tabKeys(e: ReactKeyboardEvent<HTMLElement>) {
 }
 
 export function App({ projects, sources, research, provenance, capture, packages, documents, citations, originality, assistant, vision, maps, annotations, writing, learning, people, integrity, unavailable }: AppProps) {
+  const t = useT();
   const [centerTab, setCenterTab] = useState<"paper" | "source">("paper");
   const [rightTab, setRightTab] = useState<"evidence" | "assistant" | "reference">("evidence");
   useEffect(() => onLookup(() => setRightTab("reference")), []);
@@ -168,7 +170,7 @@ export function App({ projects, sources, research, provenance, capture, packages
   const sourceKeys = useRovingFocus(sourceList, ".fo-nav");
   const projectKeys = useRovingFocus(projectList, ".fo-nav");
 
-  const fail = useCallback((e: unknown) => { const t = failureText(e); setProblem(t); announce(t, "assertive"); }, []);
+  const fail = useCallback((e: unknown) => { const msg = failureText(e); setProblem(msg); announce(msg, "assertive"); }, []);
   const open = list.find((p) => p.id === openId) ?? (reviewPkg && reviewPkg.id === openId ? reviewPkg : null);
   useHeartbeat(provenance, openId);
 
@@ -270,61 +272,63 @@ export function App({ projects, sources, research, provenance, capture, packages
     setRightTab("evidence"); setCollapsed("right", false);
     setTimeout(() => document.getElementById("fo-claim-text")?.focus(), 0);
   };
-  const needProject = open ? undefined : "Open a project first.";
+  const needProject = open ? undefined : t("app.openAProjectFirst");
   useAskOpensAssistant(() => { setRightTab("assistant"); setCollapsed("right", false); });
   const openLearning = (focusId: string) => { learningRequests.request({ tab: "learning", focusId }); showView("insights"); };
   const look = appearanceSnapshot();
   const commands: Command[] = [
-    { id: "palette", group: "Help", label: "Command palette", shortcut: "Mod+K / Mod+Shift+K", global: true, icon: CommandIcon, keywords: "actions search", run: () => setPaletteOpen(true) },
-    { id: "keys", group: "Help", label: "Keyboard shortcuts", shortcut: "Mod+/", global: true, icon: Keyboard, keywords: "keys help", run: () => setKeysOpen(true) },
-    { id: "tour", group: "Help", label: "Take the tour", icon: Sparkles, keywords: "help guide introduction", run: startTour },
-    { id: "welcome", group: "Help", label: "Show the welcome again", icon: Sparkles, keywords: "help first run", run: () => { showWelcomeAgain(); if (open) void close(); } },
-    { id: "next-region", group: "Help", label: "Move to the next part of the window", shortcut: "F6", global: true, keywords: "focus landmark region", run: () => cycleRegion(false) },
-    { id: "prev-region", group: "Help", label: "Move to the previous part of the window", shortcut: "Shift+F6", global: true, keywords: "focus landmark region", run: () => cycleRegion(true) },
-    { id: "new-project", group: "Project", label: "New project…", icon: FolderPlus, keywords: "create start", run: () => { if (open) void close().then(focusNewProject); else focusNewProject(); } },
-    { id: "review-file", group: "Project", label: "Review a .folio file (read-only)…", icon: FolderOpen, keywords: "instructor open package check record",
-      unavailable: packages?.reviewPackage ? undefined : "Reviewing a project file needs the desktop app.", run: () => void packages?.reviewPackage?.().catch(fail) },
-    { id: "all-projects", group: "Project", label: "All projects", icon: FolderOpen, keywords: "close switch", unavailable: needProject, run: () => void close() },
-    { id: "import", group: "Project", label: "Import files…", shortcut: "Mod+O", global: true, icon: FileUp, keywords: "add sources pdf word open",
-      unavailable: needProject ?? (importFiles ? undefined : "Importing files needs the desktop app."), run: () => importFiles?.() },
-    { id: "details", group: "Project", label: "Project details…", icon: ClipboardList, keywords: "assignment instructions style",
-      unavailable: needProject ?? (documents ? undefined : "Not available here."), run: () => setDetailsOpen(true) },
-    { id: "paper", group: "Go to", label: "Paper", icon: PenLine, keywords: "write draft document",
-      unavailable: needProject ?? (documents ? undefined : "Not available here."), run: () => goCenter("paper") },
-    { id: "source", group: "Go to", label: "Source you are reading", icon: FileText, keywords: "read", unavailable: needProject, run: () => goCenter("source") },
-    { id: "evidence", group: "Go to", label: "Evidence and claims panel", icon: Highlighter, keywords: "quotes", unavailable: needProject,
+    { id: "palette", group: t("app.help"), label: t("app.commandPalette"), shortcut: "Mod+K / Mod+Shift+K", global: true, icon: CommandIcon, keywords: t("app.actionsSearch"), run: () => setPaletteOpen(true) },
+    { id: "keys", group: t("app.help"), label: t("app.keyboardShortcuts"), shortcut: "Mod+/", global: true, icon: Keyboard, keywords: t("app.keysHelp"), run: () => setKeysOpen(true) },
+    { id: "tour", group: t("app.help"), label: t("app.takeTheTour"), icon: Sparkles, keywords: t("app.helpGuideIntroduction"), run: startTour },
+    { id: "welcome", group: t("app.help"), label: t("app.showTheWelcomeAgain"), icon: Sparkles, keywords: t("app.helpFirstRun"), run: () => { showWelcomeAgain(); if (open) void close(); } },
+    { id: "next-region", group: t("app.help"), label: t("app.moveToTheNextPart"), shortcut: "F6", global: true, keywords: t("app.focusLandmarkRegion"), run: () => cycleRegion(false) },
+    { id: "prev-region", group: t("app.help"), label: t("app.moveToThePreviousPart"), shortcut: "Shift+F6", global: true, keywords: t("app.focusLandmarkRegion"), run: () => cycleRegion(true) },
+    { id: "new-project", group: t("app.project"), label: t("app.newProject"), icon: FolderPlus, keywords: t("app.createStart"), run: () => { if (open) void close().then(focusNewProject); else focusNewProject(); } },
+    { id: "review-file", group: t("app.project"), label: t("app.reviewAFolioFileRead"), icon: FolderOpen, keywords: t("app.instructorOpenPackageCheckRecord"),
+      unavailable: packages?.reviewPackage ? undefined : t("app.reviewingAProjectFileNeeds"), run: () => void packages?.reviewPackage?.().catch(fail) },
+    { id: "all-projects", group: t("app.project"), label: t("app.allProjects"), icon: FolderOpen, keywords: t("app.closeSwitch"), unavailable: needProject, run: () => void close() },
+    { id: "import", group: t("app.project"), label: t("app.importFiles"), shortcut: "Mod+O", global: true, icon: FileUp, keywords: t("app.addSourcesPdfWordOpen"),
+      unavailable: needProject ?? (importFiles ? undefined : t("app.importingFilesNeedsTheDesktop")), run: () => importFiles?.() },
+    { id: "details", group: t("app.project"), label: t("app.projectDetails"), icon: ClipboardList, keywords: t("app.assignmentInstructionsStyle"),
+      unavailable: needProject ?? (documents ? undefined : t("app.notAvailableHere")), run: () => setDetailsOpen(true) },
+    { id: "paper", group: t("app.goTo"), label: t("app.paper"), icon: PenLine, keywords: t("app.writeDraftDocument"),
+      unavailable: needProject ?? (documents ? undefined : t("app.notAvailableHere")), run: () => goCenter("paper") },
+    { id: "source", group: t("app.goTo"), label: t("app.sourceYouAreReading"), icon: FileText, keywords: t("app.kwRead"), unavailable: needProject, run: () => goCenter("source") },
+    { id: "evidence", group: t("app.goTo"), label: t("app.evidenceAndClaimsPanel"), icon: Highlighter, keywords: t("app.kwQuotes"), unavailable: needProject,
       run: () => { setRightTab("evidence"); setCollapsed("right", false); } },
-    { id: "add-claim", group: "Go to", label: "Add a claim", icon: Quote, keywords: "statement argument", unavailable: needProject, run: focusClaim },
-    { id: "assistant", group: "Go to", label: "Assistant", icon: Bot, keywords: "ai model ask",
-      unavailable: needProject ?? (assistant ? undefined : "Not available here."), run: () => { setRightTab("assistant"); setCollapsed("right", false); } },
-    { id: "reference", group: "Go to", label: "Reference: dictionary, thesaurus, encyclopedia", icon: BookA, keywords: "define synonym look up wiktionary wikipedia slang",
-      unavailable: needProject ?? (referenceApi() ? undefined : "Not available here."), run: () => { setRightTab("reference"); setCollapsed("right", false); } },
-    { id: "next-steps", group: "Go to", label: "Next steps", icon: ListChecks, keywords: "checklist progress", unavailable: needProject,
+    { id: "add-claim", group: t("app.goTo"), label: t("app.addAClaim"), icon: Quote, keywords: t("app.statementArgument"), unavailable: needProject, run: focusClaim },
+    { id: "assistant", group: t("app.goTo"), label: t("app.assistant"), icon: Bot, keywords: t("app.aiModelAsk"),
+      unavailable: needProject ?? (assistant ? undefined : t("app.notAvailableHere")), run: () => { setRightTab("assistant"); setCollapsed("right", false); } },
+    { id: "reference", group: t("app.goTo"), label: t("app.referenceDictionaryThesaurusEncyclopedia"), icon: BookA, keywords: t("app.defineSynonymLookUpWiktionary"),
+      unavailable: needProject ?? (referenceApi() ? undefined : t("app.notAvailableHere")), run: () => { setRightTab("reference"); setCollapsed("right", false); } },
+    { id: "next-steps", group: t("app.goTo"), label: t("app.nextSteps"), icon: ListChecks, keywords: t("app.checklistProgress"), unavailable: needProject,
       run: () => { setCollapsed("left", false); setTimeout(() => document.querySelector<HTMLElement>("[data-tour='next-steps'] .fo-next-all > summary")?.focus(), 0); } },
-    { id: "insights", group: "Go to", label: "Project insights", icon: ChartColumn, keywords: "ai statement record timeline",
-      unavailable: needProject ?? (provenance ? undefined : "Not available here."), run: () => showView("insights") },
-    { id: "maps", group: "Go to", label: "Maps", icon: Network, keywords: "evidence argument source timeline",
-      unavailable: needProject ?? (maps ? undefined : "Not available here."), run: () => showView("maps") },
-    { id: "cite", group: "Go to", label: "Citation check", icon: BookOpenCheck, keywords: "references apa mla verify",
-      unavailable: needProject ?? (citations ? undefined : "Not available here."), run: () => showView("cite") },
-    { id: "originality", group: "Go to", label: "Originality check", icon: ScanSearch, keywords: "plagiarism similarity matches",
-      unavailable: needProject ?? (originality ? undefined : "Not available here."), run: () => showView("originality") },
-    { id: "writing", group: "View", label: "Writing mode (hide the side panels)", shortcut: "Mod+Shift+F", global: true, icon: Maximize2, keywords: "focus distraction free",
+    { id: "insights", group: t("app.goTo"), label: t("app.projectInsights"), icon: ChartColumn, keywords: t("app.aiStatementRecordTimeline"),
+      unavailable: needProject ?? (provenance ? undefined : t("app.notAvailableHere")), run: () => showView("insights") },
+    { id: "maps", group: t("app.goTo"), label: t("app.maps"), icon: Network, keywords: t("app.evidenceArgumentSourceTimeline"),
+      unavailable: needProject ?? (maps ? undefined : t("app.notAvailableHere")), run: () => showView("maps") },
+    { id: "cite", group: t("app.goTo"), label: t("app.citationCheck"), icon: BookOpenCheck, keywords: t("app.referencesApaMlaVerify"),
+      unavailable: needProject ?? (citations ? undefined : t("app.notAvailableHere")), run: () => showView("cite") },
+    { id: "originality", group: t("app.goTo"), label: t("app.originalityCheck"), icon: ScanSearch, keywords: t("app.plagiarismSimilarityMatches"),
+      unavailable: needProject ?? (originality ? undefined : t("app.notAvailableHere")), run: () => showView("originality") },
+    { id: "writing", group: t("app.view"), label: t("app.writingModeHideTheSide"), shortcut: "Mod+Shift+F", global: true, icon: Maximize2, keywords: t("app.focusDistractionFree"),
       unavailable: needProject, run: () => setWriting(!layoutSnapshot().writing) },
-    { id: "left", group: "View", label: "Hide or show the project panel", icon: PanelLeft, run: () => setCollapsed("left", !layoutSnapshot().left.collapsed) },
-    { id: "right", group: "View", label: "Hide or show the side panel", icon: PanelRight, unavailable: needProject, run: () => setCollapsed("right", !layoutSnapshot().right.collapsed) },
-    { id: "a11y", group: "View", label: "Accessibility settings…", shortcut: "Mod+,", global: true, icon: Accessibility, keywords: "text size font contrast motion dyslexia zoom settings", run: () => setA11yOpen(true) },
-    { id: "contrast", group: "View", label: highContrastActive(a11y) ? "Turn high contrast off" : "Turn high contrast on", icon: Contrast, keywords: "accessibility",
-      run: () => { const on = !highContrastActive(a11y); setA11y({ contrast: on ? "high" : "standard" }); announce(on ? "High contrast on." : "High contrast off."); } },
-    ...(["light", "dark", "system"] as const).map((t): Command => ({
-      id: `theme-${t}`, group: "View", label: t === "system" ? "Theme: match system" : `Theme: ${t}`, icon: SunMoon, keywords: "appearance colour",
-      unavailable: look.canSave && look.saved ? (look.saved.theme === t ? "This theme is showing." : undefined) : "The theme is saved by the Folio core, which is not connected.",
-      run: () => { void chooseTheme(t); announce(`Theme: ${t === "system" ? "match system" : t}.`); },
+    { id: "left", group: t("app.view"), label: t("app.hideOrShowTheProject"), icon: PanelLeft, run: () => setCollapsed("left", !layoutSnapshot().left.collapsed) },
+    { id: "right", group: t("app.view"), label: t("app.hideOrShowTheSide"), icon: PanelRight, unavailable: needProject, run: () => setCollapsed("right", !layoutSnapshot().right.collapsed) },
+    { id: "a11y", group: t("app.view"), label: t("app.accessibilitySettings"), shortcut: "Mod+,", global: true, icon: Accessibility, keywords: t("app.textSizeFontContrastMotion"), run: () => setA11yOpen(true) },
+    { id: "language", group: t("app.view"), label: t("app.interfaceLanguage"), icon: Languages, keywords: t("app.kwLanguage"),
+      run: () => { setA11yOpen(true); setTimeout(() => document.getElementById(LANGUAGE_SELECT_ID)?.focus(), 50); } },
+    { id: "contrast", group: t("app.view"), label: highContrastActive(a11y) ? t("app.turnHighContrastOff") : t("app.turnHighContrastOn"), icon: Contrast, keywords: t("app.kwAccessibility"),
+      run: () => { const on = !highContrastActive(a11y); setA11y({ contrast: on ? "high" : "standard" }); announce(on ? t("app.highContrastOn") : t("app.highContrastOff")); } },
+    ...(["light", "dark", "system"] as const).map((theme): Command => ({
+      id: `theme-${theme}`, group: t("app.view"), label: t("app.themeChoice", { theme }), icon: SunMoon, keywords: t("app.appearanceColour"),
+      unavailable: look.canSave && look.saved ? (look.saved.theme === theme ? t("app.thisThemeIsShowing") : undefined) : t("app.theThemeIsSavedBy"),
+      run: () => { void chooseTheme(theme); announce(t("app.themeChosen", { theme })); },
     })),
   ];
   commands.push(...checkpointCommands({ integrity, needProject, open: () => setCheckpointOpen(true) }));
   commands.push(...groupCommands({ people, needProject, openGroup: (m) => setGroup(m === "key" ? "key" : m ? "passing" : "open"), onProblem: setProblem }));
-  commands.push(...learningCommands({ learning, needProject, showInsights: () => showView("insights"), showMaps: (t) => { setMapsTab(t); showView("maps"); } }));
+  commands.push(...learningCommands({ learning, needProject, showInsights: () => showView("insights"), showMaps: (tab) => { setMapsTab(tab); showView("maps"); } }));
   useGlobalShortcuts(commands);
   const overlays = (
     <>
@@ -344,7 +348,7 @@ export function App({ projects, sources, research, provenance, capture, packages
       <div className="shell fo-app">
         <SkipLinks hasLeft={false} hasRight={false} />
         <TopBar project={null} {...topTools} />
-        <main className="fo-empty fo-center" id="fo-main"><p>{unavailable ?? "The Folio core is not connected."} Nothing here is invented, so there is nothing to show.</p></main>
+        <main className="fo-empty fo-center" id="fo-main"><p>{t("app.nothingHereIsInventedSo", { why: unavailable ?? t("app.theFolioCoreIsNot") })}</p></main>
         {overlays}
       </div>
     );
@@ -355,8 +359,8 @@ export function App({ projects, sources, research, provenance, capture, packages
       <SkipLinks hasRight={!!open} />
       <FollowPageWhenStacked />
       <TopBar project={open} capture={capture} packages={packages} onImport={importFiles} {...topTools} />
-      {problem ? <div className="fo-banner" role="alert"><OctagonAlert size={16} aria-hidden="true" /><span>{problem}</span> <button className="fo-link" onClick={() => setProblem(null)}>Dismiss</button></div> : null}
-      {notice ? <div className="fo-banner fo-banner--ok" role="status"><CircleCheck size={16} aria-hidden="true" /><span>{notice}</span> <button className="fo-link" onClick={() => setNotice(null)}>Dismiss</button></div> : null}
+      {problem ? <div className="fo-banner" role="alert"><OctagonAlert size={16} aria-hidden="true" /><span>{problem}</span> <button className="fo-link" onClick={() => setProblem(null)}>{t("app.dismiss")}</button></div> : null}
+      {notice ? <div className="fo-banner fo-banner--ok" role="status"><CircleCheck size={16} aria-hidden="true" /><span>{notice}</span> <button className="fo-link" onClick={() => setNotice(null)}>{t("app.dismiss")}</button></div> : null}
       {comparing && vision && research?.confirmOcr && openId ? <OcrCompare e={comparing} onClose={() => setComparing(null)}
         picture={() => { const a = assets.find((x) => x.id === comparing.asset_id); return a?.media_type.startsWith("image/") ? vision.image(a.id) : vision.pageImage(comparing.asset_id ?? "", comparing.locator?.page ?? 1); }}
         {...(vision.ocrCrop ? { crop: () => vision.ocrCrop!(comparing.id) } : {})}
@@ -365,23 +369,23 @@ export function App({ projects, sources, research, provenance, capture, packages
       {integrity && checkpointOpen && open ? <CheckpointDialog api={integrity} projectId={open.id} readOnly={review} onClose={() => setCheckpointOpen(false)} /> : null}
       {review && open ? <ReviewBanner research={research} integrity={integrity} onShowCheckpoints={() => setCheckpointOpen(true)} onOpenNormally={() => void openProject(open.id)} onClose={() => void close()} /> : null}
       <div className="fo-body">
-        <nav className="fo-left" id="fo-left" aria-label="Project">
+        <nav className="fo-left" id="fo-left" aria-label={t("app.project")}>
           {open ? (
             <>
               <div className="fo-project-head">
                 <div className="fo-project-title" title={open.name}>{open.name}</div>
-                <ul className="fo-project-tools" aria-label="Project tools">
-                  <li><button className="fo-tool" onClick={() => void close()}><ArrowLeft size={14} aria-hidden="true" />All projects</button></li>
-                  {provenance ? <li><button className="fo-tool" aria-pressed={insights} onClick={() => toggleView("insights")}><ChartColumn size={14} aria-hidden="true" />Project insights</button></li> : null}
-                  {maps ? <li><button className="fo-tool" aria-pressed={mapsView} onClick={() => toggleView("maps")}><Network size={14} aria-hidden="true" />Maps</button></li> : null}
-                  {citations ? <li><button className="fo-tool" aria-pressed={citeView} onClick={() => toggleView("cite")}><BookOpenCheck size={14} aria-hidden="true" />Citation check</button></li> : null}
-                  {originality ? <li><button className="fo-tool" aria-pressed={origView} onClick={() => toggleView("originality")}><ScanSearch size={14} aria-hidden="true" />Originality</button></li> : null}
-                  {documents ? <li><button className="fo-tool" onClick={() => setDetailsOpen(true)}><ClipboardList size={14} aria-hidden="true" />Project details</button></li> : null}
-                  {people ? <li><button className="fo-tool" onClick={() => setGroup("open")}><Users size={14} aria-hidden="true" />Group</button></li> : null}
-                  {integrity && !review ? <li><button className="fo-tool" onClick={() => setCheckpointOpen(true)}><Stamp size={14} aria-hidden="true" />Checkpoint</button></li> : null}
+                <ul className="fo-project-tools" aria-label={t("app.projectTools")}>
+                  <li><button className="fo-tool" onClick={() => void close()}><ArrowLeft size={14} aria-hidden="true" />{t("app.allProjects")}</button></li>
+                  {provenance ? <li><button className="fo-tool" aria-pressed={insights} onClick={() => toggleView("insights")}><ChartColumn size={14} aria-hidden="true" />{t("app.projectInsights")}</button></li> : null}
+                  {maps ? <li><button className="fo-tool" aria-pressed={mapsView} onClick={() => toggleView("maps")}><Network size={14} aria-hidden="true" />{t("app.maps")}</button></li> : null}
+                  {citations ? <li><button className="fo-tool" aria-pressed={citeView} onClick={() => toggleView("cite")}><BookOpenCheck size={14} aria-hidden="true" />{t("app.citationCheck")}</button></li> : null}
+                  {originality ? <li><button className="fo-tool" aria-pressed={origView} onClick={() => toggleView("originality")}><ScanSearch size={14} aria-hidden="true" />{t("app.originality")}</button></li> : null}
+                  {documents ? <li><button className="fo-tool" onClick={() => setDetailsOpen(true)}><ClipboardList size={14} aria-hidden="true" />{t("app.projectDetails2")}</button></li> : null}
+                  {people ? <li><button className="fo-tool" onClick={() => setGroup("open")}><Users size={14} aria-hidden="true" />{t("app.group")}</button></li> : null}
+                  {integrity && !review ? <li><button className="fo-tool" onClick={() => setCheckpointOpen(true)}><Stamp size={14} aria-hidden="true" />{t("app.checkpoint")}</button></li> : null}
                 </ul>
                 {people && group !== "closed" ? <GroupDialog api={people} projectId={open.id} isOpen onClose={() => setGroup("closed")} startPassing={group === "passing"} startOnKey={group === "key"}
-                  onNotice={(t) => { setNotice(t); void loadProjects(); }} onProblem={setProblem} /> : null}
+                  onNotice={(text) => { setNotice(text); void loadProjects(); }} onProblem={setProblem} /> : null}
                 {documents && detailsOpen ? <ProjectDetailsDialog api={documents} projectId={open.id} onClose={() => setDetailsOpen(false)} /> : null}
               </div>
               <NextSteps projectId={open.id} sources={assets.length} evidence={evidence.filter((e) => e.state === "accepted").length}
@@ -389,18 +393,18 @@ export function App({ projects, sources, research, provenance, capture, packages
                 documents={documents} citations={citations} originality={originality} provenance={provenance} onImport={importFiles}
                 onReadSource={readFirstSource} onClaim={focusClaim} onPaper={() => goCenter("paper")}
                 onCitations={citations ? () => showView("cite") : undefined} onOriginality={originality ? () => showView("originality") : undefined} />
-              <PanelHeader icon={FileText} title="Sources" help={<Why concept="sources" />}>
-                {importFiles && assets.length > 0 ? <IconButton icon={FileUp} label="Import files" shortcut={keyLabel("Mod+O")} onClick={importFiles} /> : null}
+              <PanelHeader icon={FileText} title={t("app.sources")} help={<Why concept="sources" />}>
+                {importFiles && assets.length > 0 ? <IconButton icon={FileUp} label={t("app.importFiles2")} shortcut={keyLabel("Mod+O")} onClick={importFiles} /> : null}
               </PanelHeader>
               {sources ? <ImportProblems api={sources} projectId={open.id} /> : null}
               {assets.length === 0 ? (
-                <EmptyState icon={FileUp} title="No sources yet" action={importFiles ? { label: "Import files", onClick: importFiles, icon: FileUp } : undefined}>
-                  <p>Bring in the files you will read and cite. Folio keeps each one exactly as it is.</p>
+                <EmptyState icon={FileUp} title={t("app.noSourcesYet")} action={importFiles ? { label: t("app.importFiles2"), onClick: importFiles, icon: FileUp } : undefined}>
+                  <p>{t("app.bringInTheFilesYou")}</p>
                   <ImportTypes api={sources} />
                 </EmptyState>
               ) : null}
               {sourceFacts ? <SourceFilter q={sq} onChange={setSq} shown={shownAssets.length} total={assets.length} citedKnown={!!sourceFacts.cited} /> : null}
-              <ul className="fo-list" ref={sourceList} onKeyDown={sourceKeys} aria-label="Sources">
+              <ul className="fo-list" ref={sourceList} onKeyDown={sourceKeys} aria-label={t("app.sources")}>
                 {shownAssets.map((a) => (
                   <li key={a.id} className="fo-source-item">
                     <button className="fo-nav" aria-current={reading?.asset.id === a.id ? "true" : undefined} onClick={() => void read(a)} title={a.name}>
@@ -408,31 +412,31 @@ export function App({ projects, sources, research, provenance, capture, packages
                       <span className="fo-muted">{stateWord(a)}</span>
                     </button>
                     {a.extraction === "failed" && a.extraction_error ? <span className="fo-asset-why">{a.extraction_error}</span> : null}
-                    {research ? <button className="fo-quiet fo-nav-details" aria-label="Source details" aria-describedby={`fo-asset-${a.id}`} aria-pressed={sourceDetails === a.id}
-                      onClick={() => { setSourceDetails(sourceDetails === a.id ? null : a.id); documents?.assignment().then((v) => setProjectStyle(citationStyleOf(v.details.citation_style)), () => {}); if (reading?.asset.id !== a.id || centerTab !== "source") void read(a); }}><Info size={14} aria-hidden="true" />Details</button> : null}
+                    {research ? <button className="fo-quiet fo-nav-details" aria-label={t("app.sourceDetails")} aria-describedby={`fo-asset-${a.id}`} aria-pressed={sourceDetails === a.id}
+                      onClick={() => { setSourceDetails(sourceDetails === a.id ? null : a.id); documents?.assignment().then((v) => setProjectStyle(citationStyleOf(v.details.citation_style)), () => {}); if (reading?.asset.id !== a.id || centerTab !== "source") void read(a); }}><Info size={14} aria-hidden="true" />{t("app.details")}</button> : null}
                   </li>
                 ))}
               </ul>
             </>
           ) : (
             <>
-              <PanelHeader icon={FolderOpen} title="Projects" />
+              <PanelHeader icon={FolderOpen} title={t("app.projects")} />
               {list.filter((p) => p.status === "active").length === 0 ? (
-                <EmptyState icon={FolderPlus} title="No projects yet">
-                  <p>A project is one paper with its own sources, evidence and record. Give it the title of your paper below.</p>
+                <EmptyState icon={FolderPlus} title={t("app.noProjectsYet")}>
+                  <p>{t("app.aProjectIsOnePaper")}</p>
                 </EmptyState>
               ) : null}
-              <ul className="fo-list" ref={projectList} onKeyDown={projectKeys} aria-label="Projects">
+              <ul className="fo-list" ref={projectList} onKeyDown={projectKeys} aria-label={t("app.projects")}>
                 {list.filter((p) => p.status === "active").map((p) => (
                   <li key={p.id} className="fo-project-item"><button className="fo-nav" onClick={() => void openProject(p.id)} title={p.name}><span className="fo-nav-name">{p.name}</span></button>
-                    {projects.review ? <MoreMenu label="Review options" items={[{ label: "Open for review (read-only)", onSelect: () => void reviewProject(p.id) }]} /> : null}</li>
+                    {projects.review ? <MoreMenu label={t("app.reviewOptions")} items={[{ label: t("app.openForReviewReadOnly"), onSelect: () => void reviewProject(p.id) }]} /> : null}</li>
                 ))}
               </ul>
               <form className="fo-new" onSubmit={(e) => { e.preventDefault(); void create(); }}>
-                <label htmlFor="fo-new-name" className="fo-label">New project</label>
-                <input id="fo-new-name" value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Title of your paper" maxLength={200} />
-                <button type="submit" className="fo-primary" disabled={!newName.trim()} aria-describedby={newName.trim() ? undefined : "fo-new-why"}><FolderPlus size={14} aria-hidden="true" />Create</button>
-                {newName.trim() ? null : <span id="fo-new-why" className="fo-muted">Type a title to create the project.</span>}
+                <label htmlFor="fo-new-name" className="fo-label">{t("app.newProject2")}</label>
+                <input id="fo-new-name" value={newName} onChange={(e) => setNewName(e.target.value)} placeholder={t("app.titleOfYourPaper")} maxLength={200} />
+                <button type="submit" className="fo-primary" disabled={!newName.trim()} aria-describedby={newName.trim() ? undefined : "fo-new-why"}><FolderPlus size={14} aria-hidden="true" />{t("app.create")}</button>
+                {newName.trim() ? null : <span id="fo-new-why" className="fo-muted">{t("app.typeATitleToCreate")}</span>}
               </form>
               {packages ? <ProjectActions projects={list} api={packages} onChanged={() => void loadProjects()} onProblem={setProblem} onNotice={setNotice} /> : null}
               {people ? <ReceiveButton api={people} onProblem={setProblem} /> : null}
@@ -444,9 +448,9 @@ export function App({ projects, sources, research, provenance, capture, packages
 
         <main className="fo-center" id="fo-main">
           {open && documents && !(insights && provenance) && !(citeView && citations) && !(mapsView && maps) && !(origView && originality) ? (
-            <div className="fo-center-tabs" role="tablist" aria-label="Workspace" onKeyDown={tabKeys}>
-              <button role="tab" aria-selected={centerTab === "paper"} tabIndex={centerTab === "paper" ? 0 : -1} onClick={() => setCenterTab("paper")}><PenLine size={14} aria-hidden="true" />Paper</button>
-              <button role="tab" aria-selected={centerTab === "source"} tabIndex={centerTab === "source" ? 0 : -1} onClick={() => setCenterTab("source")}><FileText size={14} aria-hidden="true" />Source</button>
+            <div className="fo-center-tabs" role="tablist" aria-label={t("app.workspace")} onKeyDown={tabKeys}>
+              <button role="tab" aria-selected={centerTab === "paper"} tabIndex={centerTab === "paper" ? 0 : -1} onClick={() => setCenterTab("paper")}><PenLine size={14} aria-hidden="true" />{t("app.paper")}</button>
+              <button role="tab" aria-selected={centerTab === "source"} tabIndex={centerTab === "source" ? 0 : -1} onClick={() => setCenterTab("source")}><FileText size={14} aria-hidden="true" />{t("app.source")}</button>
             </div>
           ) : null}
           {open && learning ? <ConceptDialog api={learning} projectId={open.id} onSaved={(id) => openLearning(id)} /> : null}
@@ -470,16 +474,16 @@ export function App({ projects, sources, research, provenance, capture, packages
               onOpenPassage={(assetId, at) => { const a = assets.find((x) => x.id === assetId); if (a) { setInsights(false); void read(a).then(() => scrollToPassage(at)); } }} />
             : !open ? <div className="fo-empty">
                 <Welcome hasProjects={list.some((p) => p.status === "active")} onStart={() => { const first = projectList.current?.querySelector<HTMLElement>(".fo-nav"); if (first) first.focus(); else focusNewProject(); }} />
-                {guide.welcomeDismissed ? <EmptyState icon={FolderOpen} title="Open a project or start a new one" action={{ label: "New project", onClick: focusNewProject, icon: FolderPlus }}>
-                  <p>Each project keeps its own sources, evidence and record.</p>
+                {guide.welcomeDismissed ? <EmptyState icon={FolderOpen} title={t("app.openAProjectOrStart")} action={{ label: t("app.newProject2"), onClick: focusNewProject, icon: FolderPlus }}>
+                  <p>{t("app.eachProjectKeepsItsOwn")}</p>
                 </EmptyState> : null}
               </div>
             : documents && centerTab === "paper" ? <Paper readOnly={review} api={documents} projectId={open.id} evidence={evidence} claims={claims} onProblem={fail} writing={writing}
                 references={citations ? (s) => citations.references(s === "chicago17" ? "chicago17_author_date" : s, true) : undefined} />
             : !reading ? <div className="fo-empty">
-                <EmptyState icon={BookOpenText} title={assets.length ? "Choose a source to read it" : "No sources to read yet"}
-                  action={assets.length ? { label: "Go to the sources", onClick: readFirstSource, icon: FileText } : importFiles ? { label: "Import files", onClick: importFiles, icon: FileUp } : undefined}>
-                  <p>Select a passage to save it as evidence, with its exact place.</p>
+                <EmptyState icon={BookOpenText} title={assets.length ? t("app.chooseASourceToRead") : t("app.noSourcesToReadYet")}
+                  action={assets.length ? { label: t("app.goToTheSources"), onClick: readFirstSource, icon: FileText } : importFiles ? { label: t("app.importFiles2"), onClick: importFiles, icon: FileUp } : undefined}>
+                  <p>{t("app.selectAPassageToSave")}</p>
                 </EmptyState>
               </div>
             : <>
@@ -493,23 +497,23 @@ export function App({ projects, sources, research, provenance, capture, packages
 
         {open ? <PanelHandle side="right" /> : null}
         {open ? (
-          <aside className="fo-right" id="fo-right" aria-label={rightTab === "assistant" ? "Assistant panel" : rightTab === "reference" ? "Reference" : "Evidence"}>
+          <aside className="fo-right" id="fo-right" aria-label={rightTab === "assistant" ? t("app.assistantPanel") : rightTab === "reference" ? t("app.reference") : t("app.evidence")}>
             {assistant || referenceApi() ? (
-              <div role="tablist" aria-label="Right panel" className="fo-right-tabs" onKeyDown={tabKeys}>
-                <button role="tab" aria-selected={rightTab === "evidence"} tabIndex={rightTab === "evidence" ? 0 : -1} onClick={() => setRightTab("evidence")}><Highlighter size={14} aria-hidden="true" />Evidence</button>
-                {assistant ? <button role="tab" aria-selected={rightTab === "assistant"} tabIndex={rightTab === "assistant" ? 0 : -1} onClick={() => setRightTab("assistant")}><Bot size={14} aria-hidden="true" />Assistant</button> : null}
-                {referenceApi() ? <button role="tab" aria-selected={rightTab === "reference"} tabIndex={rightTab === "reference" ? 0 : -1} onClick={() => setRightTab("reference")}><BookA size={14} aria-hidden="true" />Reference</button> : null}
+              <div role="tablist" aria-label={t("app.rightPanel")} className="fo-right-tabs" onKeyDown={tabKeys}>
+                <button role="tab" aria-selected={rightTab === "evidence"} tabIndex={rightTab === "evidence" ? 0 : -1} onClick={() => setRightTab("evidence")}><Highlighter size={14} aria-hidden="true" />{t("app.evidence")}</button>
+                {assistant ? <button role="tab" aria-selected={rightTab === "assistant"} tabIndex={rightTab === "assistant" ? 0 : -1} onClick={() => setRightTab("assistant")}><Bot size={14} aria-hidden="true" />{t("app.assistant")}</button> : null}
+                {referenceApi() ? <button role="tab" aria-selected={rightTab === "reference"} tabIndex={rightTab === "reference" ? 0 : -1} onClick={() => setRightTab("reference")}><BookA size={14} aria-hidden="true" />{t("app.reference")}</button> : null}
               </div>
             ) : null}
             {rightTab === "reference" && referenceApi() ? <ReferencePanel api={referenceApi()!} projectId={openId} />
             : assistant && rightTab === "assistant" && openId ? (
               <AssistantPanel api={assistant} projectId={openId} assets={assets} onOpenSource={(id) => { const a = assets.find((x) => x.id === id); if (a) void read(a); }} />
             ) : <>
-            <PanelHeader icon={Highlighter} title="Evidence" help={<Why concept="evidence" />} />
+            <PanelHeader icon={Highlighter} title={t("app.evidence")} help={<Why concept="evidence" />} />
             {evidence.length === 0 ? (
-              <EmptyState icon={Highlighter} title="No evidence saved yet"
-                action={assets.length ? { label: "Read a source", onClick: readFirstSource, icon: BookOpenText } : importFiles ? { label: "Import files", onClick: importFiles, icon: FileUp } : undefined}>
-                <p>{assets.length ? "Open a source and select a passage: save it as a quote, paraphrase, statistic or figure, with its exact place." : "Add a source first; then select the passages you need."}</p>
+              <EmptyState icon={Highlighter} title={t("app.noEvidenceSavedYet")}
+                action={assets.length ? { label: t("app.readASource"), onClick: readFirstSource, icon: BookOpenText } : importFiles ? { label: t("app.importFiles2"), onClick: importFiles, icon: FileUp } : undefined}>
+                <p>{assets.length ? t("app.openASourceAndSelect") : t("app.addASourceFirstThen")}</p>
               </EmptyState>
             ) : null}
             <ul className="fo-evidence">
@@ -517,15 +521,15 @@ export function App({ projects, sources, research, provenance, capture, packages
                 <li key={e.id} className="fo-ev" data-state={e.state}>
                   <div className="fo-ev-words" data-folio-source={`evidence:${e.id}`}>{e.kind === "observation" ? e.text : `“${e.text}”`}</div>
                   <div className="fo-ev-meta">
-                    <Badge kind="info" icon={KIND_ICON[e.kind]}>{KIND_WORD[e.kind]}</Badge>
-                    {e.quote_check === "found" && !e.ocr ? <Badge kind="found">Found word for word</Badge> : null}
+                    <Badge kind="info" icon={KIND_ICON[e.kind]}>{evidenceKindWord(e.kind)}</Badge>
+                    {e.quote_check === "found" && !e.ocr ? <Badge kind="found">{t("app.foundWordForWord")}</Badge> : null}
                     <OcrBadge e={e} />
-                    {e.quote_check === "not_found" ? <Badge kind="notFound">Not in the source</Badge> : null}
-                    {e.state !== "accepted" ? <Badge kind={e.state === "proposed" ? "waiting" : "rejected"}>{e.state === "proposed" ? "Waiting for you" : "Rejected"}</Badge> : null}
-                    {e.author.type === "assistant" ? <Badge kind="ai">Assistant</Badge> : null}
+                    {e.quote_check === "not_found" ? <Badge kind="notFound">{t("app.notInTheSource")}</Badge> : null}
+                    {e.state !== "accepted" ? <Badge kind={e.state === "proposed" ? "waiting" : "rejected"}>{e.state === "proposed" ? t("app.waitingForYou") : t("app.rejected")}</Badge> : null}
+                    {e.author.type === "assistant" ? <Badge kind="ai">{t("app.assistant")}</Badge> : null}
                   </div>
-                  {e.ocr === "unconfirmed" && vision && research?.confirmOcr && !review ? <button className="fo-link" onClick={() => setComparing(e)}>Compare with the picture</button> : null}
-                  {e.kind !== "observation" ? <div className="fo-muted">{placeOf(e)}{e.author.type === "assistant" ? " · proposed by the assistant" : e.author.type === "capture" ? " · selected in your browser" : ""}</div> : null}
+                  {e.ocr === "unconfirmed" && vision && research?.confirmOcr && !review ? <button className="fo-link" onClick={() => setComparing(e)}>{t("app.compareWithThePicture")}</button> : null}
+                  {e.kind !== "observation" ? <div className="fo-muted">{placeOf(e)}{e.author.type === "assistant" ? t("app.proposedByTheAssistant") : e.author.type === "capture" ? t("app.selectedInYourBrowser") : ""}</div> : null}
                 </li>
               ))}
             </ul>
@@ -538,14 +542,14 @@ export function App({ projects, sources, research, provenance, capture, packages
         ) : null}
       </div>
       <footer className="fo-status">
-        <span>{open ? `${assets.length} sources · ${evidence.length} evidence · ${claims.length} claims` : `${list.length} projects`}</span>
+        <span>{open ? t("app.sourcesEvidenceClaims", { assetsCount: assets.length, evidenceCount: evidence.length, claimsCount: claims.length }) : t("app.projects2", { listCount: list.length })}</span>
         <span className="fo-grow" />
         {record ? <>
-          <span data-testid="record">{record.broken_at == null ? <ShieldCheck size={13} aria-hidden="true" /> : <ShieldAlert size={13} aria-hidden="true" />}{record.broken_at == null ? `Record intact · ${record.events} events` : `Record altered at event ${record.broken_at}`}</span>
-          <Why concept="record" label="What is this?" />
+          <span data-testid="record">{record.broken_at == null ? <ShieldCheck size={13} aria-hidden="true" /> : <ShieldAlert size={13} aria-hidden="true" />}{record.broken_at == null ? t("app.recordIntactEvents", { events: record.events }) : t("app.recordAlteredAtEvent", { broken_at: record.broken_at })}</span>
+          <Why concept="record" label={t("app.whatIsThis")} />
         </> : null}
         {open && provenance ? <RecordingControl api={provenance} projectId={open.id} /> : null}
-        <span><HardDrive size={13} aria-hidden="true" />Saved on this computer</span>
+        <span><HardDrive size={13} aria-hidden="true" />{t("app.savedOnThisComputer")}</span>
       </footer>
       {overlays}
     </div>
@@ -553,12 +557,12 @@ export function App({ projects, sources, research, provenance, capture, packages
 }
 
 function stateWord(a: AssetSummary): string {
-  if (a.retention === "missing") return "Stored copy missing";
+  if (a.retention === "missing") return t("app.storedCopyMissing");
   switch (a.extraction) {
-    case "extracted": return a.segments === 1 ? "1 passage" : `${a.segments} passages`;
-    case "failed": return "Saved · text not read";
-    case "unsupported": return "Saved · no reader yet";
-    default: return "Reading…";
+    case "extracted": return t("app.passages", { count: a.segments });
+    case "failed": return t("app.savedTextNotRead");
+    case "unsupported": return t("app.savedNoReaderYet");
+    default: return t("app.reading");
   }
 }
 
@@ -566,18 +570,19 @@ function TopBar({ project, onImport, capture, packages, onPalette, onKeys, onA11
   project: ProjectSummary | null; onImport?: (() => void) | undefined; capture?: CaptureApi | null | undefined; packages?: PackagesApi | null | undefined;
   onPalette: () => void; onKeys: () => void; onA11y: () => void;
 }) {
+  const t = useT();
   return (
     <header className="fo-top">
-      <h1 className="fo-wordmark">Folio</h1>
-      <span className="fo-muted fo-tagline">Research. Reason. Record.</span>
+      <h1 className="fo-wordmark">{t("app.folio")}</h1>
+      <span className="fo-muted fo-tagline">{t("app.researchReasonRecord")}</span>
       <span className="fo-grow" />
       {project ? <span className="fo-muted fo-top-project" title={project.name}>{project.name}</span> : null}
-      {onImport ? <button className="fo-primary" onClick={onImport} title={`Import files (${keyLabel("Mod+O")})`}><FileUp size={14} aria-hidden="true" />Import files</button> : null}
+      {onImport ? <button className="fo-primary" onClick={onImport} title={t("app.importFiles3", { keyLabelModO: keyLabel("Mod+O") })}><FileUp size={14} aria-hidden="true" />{t("app.importFiles2")}</button> : null}
       {project ? <WritingModeToggle /> : null}
       <span className="fo-top-actions">
-        <span data-tour="palette"><IconButton icon={CommandIcon} label="Actions" showLabel shortcut={keyLabel("Mod+K")} onClick={onPalette} /></span>
-        <IconButton icon={Keyboard} label="Keyboard shortcuts" shortcut={keyLabel("Mod+/")} onClick={onKeys} />
-        <span data-tour="a11y"><IconButton icon={Accessibility} label="Accessibility settings" shortcut={keyLabel("Mod+,")} onClick={onA11y} /></span>
+        <span data-tour="palette"><IconButton icon={CommandIcon} label={t("app.actions")} showLabel shortcut={keyLabel("Mod+K")} onClick={onPalette} /></span>
+        <IconButton icon={Keyboard} label={t("app.keyboardShortcuts")} shortcut={keyLabel("Mod+/")} onClick={onKeys} />
+        <span data-tour="a11y"><IconButton icon={Accessibility} label={t("app.accessibilitySettings2")} shortcut={keyLabel("Mod+,")} onClick={onA11y} /></span>
       </span>
       <AppearanceMenu />
       <OfflineIndicator api={packages} />

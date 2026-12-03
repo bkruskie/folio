@@ -11,6 +11,7 @@ import type { LearningApi } from "../../data/learning.ts";
 import { currentPaper } from "../../data/reference.ts";
 import { failureText } from "../../data/transport.ts";
 import { conceptRequests, lastPicked, notePick, type ConceptRequest } from "./bus.ts";
+import { t, useT } from "../../i18n/index.ts";
 
 /** Keep track of what the student selects (so a command chosen later still knows it). */
 export function useSelectionMemory(): void {
@@ -34,6 +35,7 @@ export function markSelectionAsConcept(): void {
 }
 
 export function ConceptDialog({ api, projectId, onSaved }: { api: LearningApi; projectId: string; onSaved?: (id: string) => void }) {
+  const t = useT();
   const [req, setReq] = useState<ConceptRequest | null>(null);
   const [term, setTerm] = useState("");
   const [definition, setDefinition] = useState("");
@@ -65,43 +67,43 @@ export function ConceptDialog({ api, projectId, onSaved }: { api: LearningApi; p
       : null;
     try {
       const r = await api.addConcept(projectId, { term: term.trim(), definition: definition.trim(), origin, reference });
-      announce(definition.trim() ? `Concept “${term.trim()}” saved in your own words.` : `Concept “${term.trim()}” saved. Write its definition when you are ready.`);
+      announce(definition.trim() ? t("learning.conceptSavedInYourOwn", { termTrim: term.trim() }) : t("learning.conceptSavedDefineLater", { termTrim: term.trim() }));
       close();
       onSaved?.(r.id);
     } catch (e) { setProblem(failureText(e)); }
   };
   const where = req?.origin
-    ? req.origin.type === "source" ? "In a source: Folio keeps the place you selected." : req.origin.type === "paper" ? "In your paper: Folio keeps the passage."
-      : req.origin.type === "assistant" ? "In an answer of the assistant: Folio keeps which answer." : "Where you selected it."
+    ? req.origin.type === "source" ? t("learning.markedInASourceFolio") : req.origin.type === "paper" ? t("learning.markedInYourPaperFolio")
+      : req.origin.type === "assistant" ? t("learning.markedInAnswer") : t("learning.whereYouSelected")
     : null;
   return (
-    <Dialog title="Mark as a concept" isOpen={!!req} onClose={close}
-      actions={<><Button onPress={close}>Cancel</Button><Button variant="primary" onPress={() => void save()}>Save concept</Button></>}>
+    <Dialog title={t("learning.markAsAConcept")} isOpen={!!req} onClose={close}
+      actions={<><Button onPress={close}>{t("learning.cancel")}</Button><Button variant="primary" onPress={() => void save()}>{t("learning.saveConcept")}</Button></>}>
       <div className="fo-learn-dialog">
-        <p className="fo-muted"><Lightbulb size={14} aria-hidden="true" /> A concept is a term you want to understand. Write what it means in your own words; you can revise it later and Folio keeps every earlier definition.</p>
-        <TextField label="Term" value={term} onChange={setTerm} maxLength={200} autoFocus={!req?.term}
-          error={tried && !term.trim() ? "Write the term." : null} />
+        <p className="fo-muted"><Lightbulb size={14} aria-hidden="true" />{" "}{t("learning.aConceptIsATerm")}</p>
+        <TextField label={t("learning.term")} value={term} onChange={setTerm} maxLength={200} autoFocus={!req?.term}
+          error={tried && !term.trim() ? t("learning.writeTheTerm") : null} />
         <div className="fo-field">
-          <label htmlFor="fo-concept-def">Your definition, in your own words</label>
+          <label htmlFor="fo-concept-def">{t("learning.yourDefinitionInYourOwn")}</label>
           <textarea id="fo-concept-def" value={definition} rows={4} maxLength={8000} autoFocus={!!req?.term} onChange={(e) => setDefinition(e.target.value)}
             aria-describedby="fo-concept-def-hint" />
-          <span id="fo-concept-def-hint" className="fo-muted">Not a quotation: a source's definition can be linked as evidence afterwards. You can leave it for later: a first guess is useful too.</span>
+          <span id="fo-concept-def-hint" className="fo-muted">{t("learning.notAQuotationASource")}</span>
         </div>
         <fieldset className="fo-learn-met">
-          <legend>Where did you first meet it?</legend>
+          <legend>{t("learning.whereDidYouFirstMeet")}</legend>
           {req?.origin ? <label><input type="radio" name="fo-concept-met" checked={met === "picked"} onChange={() => setMet("picked")} /> {where}</label>
-            : req?.where ? <p className="fo-muted">Selected in {req.where}. Select within one passage to keep the place.</p> : null}
-          <label><input type="radio" name="fo-concept-met" checked={met === "lecture"} onChange={() => setMet("lecture")} /> In a lecture or class</label>
-          <label><input type="radio" name="fo-concept-met" checked={met === "own"} onChange={() => setMet("own")} /> It is my own idea</label>
-          <label><input type="radio" name="fo-concept-met" checked={met === "none"} onChange={() => setMet("none")} /> I would rather not say</label>
+            : req?.where ? <p className="fo-muted">{t("learning.selectedInSelectWithinOne", { where: req.where })}</p> : null}
+          <label><input type="radio" name="fo-concept-met" checked={met === "lecture"} onChange={() => setMet("lecture")} />{" "}{t("learning.inALectureOrClass")}</label>
+          <label><input type="radio" name="fo-concept-met" checked={met === "own"} onChange={() => setMet("own")} />{" "}{t("learning.itIsMyOwnIdea")}</label>
+          <label><input type="radio" name="fo-concept-met" checked={met === "none"} onChange={() => setMet("none")} />{" "}{t("learning.iWouldRatherNotSay")}</label>
           {met === "lecture" || met === "own" ? (
-            <TextField label={met === "lecture" ? "Which lecture or class" : "A note (optional)"} value={metNote} onChange={setMetNote} maxLength={500}
-              error={tried && met === "lecture" && !metNote.trim() ? "Say which lecture or class, for example “Week 3 lecture”." : null} />
+            <TextField label={met === "lecture" ? t("learning.whichLectureOrClass") : t("learning.aNoteOptional")} value={metNote} onChange={setMetNote} maxLength={500}
+              error={tried && met === "lecture" && !metNote.trim() ? t("learning.sayWhichLectureOrClass") : null} />
           ) : null}
-          <p className="fo-muted">{met === "lecture" || met === "own" ? "Kept as you say it (declared): Folio cannot check it." : met === "picked" ? "Kept as observed: Folio checks the words are there." : "Nothing is recorded about where you met it."}</p>
+          <p className="fo-muted">{met === "lecture" || met === "own" ? t("learning.keptAsYouSayIt") : met === "picked" ? t("learning.keptAsObservedFolioChecks") : t("learning.nothingIsRecordedAboutWhere")}</p>
         </fieldset>
         <label className="fo-field fo-field-inline">
-          <span><input type="checkbox" checked={linkDictionary} onChange={(e) => setLinkDictionary(e.target.checked)} /> Link the Reference entry for “{(req?.reference && "word" in req.reference ? req.reference.word : term.trim()) || "this term"}”</span>
+          <span><input type="checkbox" checked={linkDictionary} onChange={(e) => setLinkDictionary(e.target.checked)} />{" "}{t("learning.linkTheReferenceEntryFor", { term: (req?.reference && "word" in req.reference ? req.reference.word : term.trim()) || t("learning.thisTerm") })}</span>
         </label>
         {problem ? <p className="fo-map-problem" role="alert">{problem}</p> : null}
       </div>

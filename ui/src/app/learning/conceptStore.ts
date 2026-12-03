@@ -10,6 +10,7 @@ import type { LearningApi } from "../../data/learning.ts";
 import { announce } from "../../components/guide.tsx";
 import { failureText } from "../../data/transport.ts";
 import { lastPicked, learningRequests } from "./bus.ts";
+import { t, useT } from "../../i18n/index.ts";
 
 interface Store {
   api: LearningApi | null;
@@ -57,9 +58,9 @@ export function useConceptStore(): Store {
 
 /** Where a concept was met, as one line for a tooltip or a list. */
 export function originLine(c: ConceptView): string {
-  if (!c.origin_words) return "Where you met it is not recorded.";
-  const how = c.origin_basis === "observed" ? "checked by Folio" : "you said so";
-  return `Met in ${c.origin_words} (${how}).`;
+  if (!c.origin_words) return t("learning.whereYouMetItIs");
+  const how = c.origin_basis === "observed" ? t("learning.checkedByFolio") : t("learning.youSaidSo");
+  return t("learning.metIn", { where: c.origin_words, how });
 }
 
 /** Open a concept in Project insights › Learning. */
@@ -79,12 +80,12 @@ export async function markConcept(term: string, origin: ConceptOrigin | null): P
   const { api, projectId, concepts } = store;
   const words = term.replace(/\s+/g, " ").trim();
   if (!api || !projectId) return null;
-  if (!words) { tell("Select a term first, then mark it as a concept."); return null; }
+  if (!words) { tell(t("learning.selectATermFirstThen")); return null; }
   const known = concepts.find((c) => c.term.toLocaleLowerCase() === words.toLocaleLowerCase());
-  if (known) { tell(`“${known.term}” is already one of your concepts.`, known.id); return known.id; }
+  if (known) { tell(t("learning.alreadyAConcept", { term: known.term }), known.id); return known.id; }
   try {
     const r = await api.addConcept(projectId, { term: words, definition: "", origin });
-    tell(`Marked “${words}” as a concept${origin ? ", with where you met it" : ""}. Write what it means in your own words when you are ready.`, r.id);
+    tell(origin ? t("learning.markedAsConceptWhere", { words }) : t("learning.markedAsConcept", { words }), r.id);
     return r.id;
   } catch (e) { tell(failureText(e)); return null; }
 }
@@ -92,6 +93,6 @@ export async function markConcept(term: string, origin: ConceptOrigin | null): P
 /** Mark the last selection (source, paper or assistant answer) in one step. */
 export function markPickedNow(): Promise<string | null> {
   const p = lastPicked();
-  if (!p) { tell("Select a term in a source, your paper or an answer first, then mark it as a concept."); return Promise.resolve(null); }
+  if (!p) { tell(t("learning.selectATermInA")); return Promise.resolve(null); }
   return markConcept(p.term, p.origin);
 }

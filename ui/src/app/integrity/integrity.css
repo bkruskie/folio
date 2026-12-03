@@ -8,7 +8,7 @@
 }
 .fo-checkpoint-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--fo-space-2); }
 .fo-checkpoint-row input { flex: 1 1 16rem; }
-.fo-checkpoint-list { margin: 0; padding-left: var(--fo-space-5); display: flex; flex-direction: column; gap: var(--fo-space-1); font-size: var(--fo-type-body-sm-size); }
+.fo-checkpoint-list { margin: 0; padding-inline-start: var(--fo-space-5); display: flex; flex-direction: column; gap: var(--fo-space-1); font-size: var(--fo-type-body-sm-size); }
 .fo-checkpoint-list code { font-family: var(--fo-font-mono); }
 .fo-submitted { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; }
-.fo-submitted ul { margin: 0; padding-left: var(--fo-space-5); }
+.fo-submitted ul { margin: 0; padding-inline-start: var(--fo-space-5); }

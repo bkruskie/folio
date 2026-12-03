@@ -29,6 +29,7 @@ import { markSelectionAsConcept } from "./ConceptDialog.tsx";
 import { originLine } from "./conceptStore.ts";
 import { CONCEPT_RELATIONS, RELATION_WORD } from "./relations.ts";
 import "./learning.css";
+import { formatDate } from "../../i18n/index.ts";
 
 /** What the panel needs to name and offer link targets (the research client has these). */
 export interface LinkSources {
@@ -48,7 +49,7 @@ export interface LearningPanelProps {
   onOpenClaim?: ((claimId: string) => void) | undefined;
 }
 
-const when = (ms: number) => new Date(ms).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+const when = (ms: number) => formatDate(new Date(ms), { dateStyle: "medium", timeStyle: "short" });
 
 export const ENTRY_WORD: Record<LearningKind, string> = {
   position: "Where I stand now", reflection: "Reflection", misconception: "What I used to think", self_check: "Explain it in my own words",

@@ -12,6 +12,7 @@ import type { FigureView } from "../contracts/FigureView";
 import { failureText } from "../data/transport.ts";
 import { areaFrom, type VisionApi, type VisionStatus } from "../data/vision.ts";
 import "./glass.css";
+import { formatDateTime } from "../i18n/index.ts";
 
 export interface GlassAsset { id: string; name: string; media_type: string }
 
@@ -212,7 +213,7 @@ export function FigurePanel({ api, projectId, figure, status, onChanged }: {
         {r ? (
           <>
             <p className="fo-figure-suggested">{r.text}</p>
-            <p className="fo-muted">By {r.model} · assistant session {r.session_id.slice(-8)} · {new Date(Number(r.at)).toLocaleString()}</p>
+            <p className="fo-muted">By {r.model} · assistant session {r.session_id.slice(-8)} · {formatDateTime(new Date(Number(r.at)))}</p>
           </>
         ) : <p className="fo-figure-none">No model has read this figure.</p>}
         <button className="fo-secondary" disabled={!!askReason || asking} aria-describedby={askReason ? `why-${figure.evidence_id}` : undefined} onClick={() => void ask()}>

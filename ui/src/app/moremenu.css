@@ -2,10 +2,10 @@
 .fo-more { position: relative; display: inline-flex; }
 .fo-more-button { font: inherit; font-size: 14px; line-height: 1; padding: 2px 6px; border: 1px solid transparent; border-radius: var(--fo-radius-sm); background: transparent; color: var(--fo-ink-soft); cursor: pointer; }
 .fo-more-button:hover, .fo-more-button[aria-expanded="true"] { border-color: var(--fo-line); background: var(--fo-panel); color: var(--fo-ink); }
-.fo-more-list { position: absolute; right: 0; top: 100%; z-index: 20; display: flex; flex-direction: column; min-width: 200px; padding: 4px; background: var(--fo-paper); border: 1px solid var(--fo-line); border-radius: var(--fo-radius-md); }
-.fo-more-list-right { right: auto; left: 0; }
-.fo-more-item { font: inherit; font-size: 12.5px; text-align: left; padding: 6px 8px; border: 0; border-radius: var(--fo-radius-sm); background: transparent; color: var(--fo-ink); cursor: pointer; }
+.fo-more-list { position: absolute; inset-inline-end: 0; top: 100%; z-index: 20; display: flex; flex-direction: column; min-width: 200px; padding: 4px; background: var(--fo-paper); border: 1px solid var(--fo-line); border-radius: var(--fo-radius-md); }
+.fo-more-list-right { inset-inline-end: auto; inset-inline-start: 0; }
+.fo-more-item { font: inherit; font-size: 12.5px; text-align: start; padding: 6px 8px; border: 0; border-radius: var(--fo-radius-sm); background: transparent; color: var(--fo-ink); cursor: pointer; }
 .fo-more-item:hover:not(:disabled) { background: var(--fo-panel); }
 .fo-more-item:disabled { color: var(--fo-ink-soft); cursor: default; }
-.fo-history { list-style: none; margin: 4px 0 0; padding: 0 0 0 8px; border-left: 2px solid var(--fo-line); display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--fo-ink-soft); }
+.fo-history { list-style: none; margin: 4px 0 0; padding: 0 0 0 8px; border-inline-start: 2px solid var(--fo-line); display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--fo-ink-soft); }
 .fo-history del { color: var(--fo-ink-soft); }

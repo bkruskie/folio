@@ -12,6 +12,7 @@ import {
   Bot, CircleCheck, CircleDashed, CircleHelp, CircleX, Eye, FileSearch, Hourglass, Keyboard, MessageSquareWarning,
   OctagonAlert, PenLine, ScanText, SearchCheck, SearchX, ShieldCheck, Sparkles, TriangleAlert, Info, X,
 } from "lucide-react";
+import { t, useT } from "../i18n/index.ts";
 import "./guide.css";
 
 /* ------------------------------------------------------------------ Badge */
@@ -137,7 +138,8 @@ export function PanelHeader({ icon: Icon, title, help, children, level = 2, id }
 
 /** A small "Why?" button that opens a plain-language explanation beside it. Not modal: Esc or
  *  the close button closes it and focus goes back to the button. */
-export function HelpPopover({ title, label = "Why?", children }: { title: string; label?: string; children: ReactNode }) {
+export function HelpPopover({ title, label = t("ui.why"), children }: { title: string; label?: string; children: ReactNode }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const id = useId();
   const btn = useRef<HTMLButtonElement>(null);
@@ -146,8 +148,8 @@ export function HelpPopover({ title, label = "Why?", children }: { title: string
   useEffect(() => {
     if (!open) return;
     const away = (e: MouseEvent) => {
-      const t = e.target as Node;
-      if (!box.current?.contains(t) && !btn.current?.contains(t)) setOpen(false);
+      const tx = e.target as Node;
+      if (!box.current?.contains(tx) && !btn.current?.contains(tx)) setOpen(false);
     };
     document.addEventListener("mousedown", away);
     return () => document.removeEventListener("mousedown", away);
@@ -162,7 +164,7 @@ export function HelpPopover({ title, label = "Why?", children }: { title: string
         <div className="fo-help-box" id={id} ref={box} role="note" aria-label={title}>
           <div className="fo-help-head">
             <strong>{title}</strong>
-            <button type="button" className="fo-iconbtn" aria-label="Close the explanation" onClick={() => close(true)}>
+            <button type="button" className="fo-iconbtn" aria-label={t("ui.closeTheExplanation")} onClick={() => close(true)}>
               <X size={14} aria-hidden="true" focusable="false" />
             </button>
           </div>

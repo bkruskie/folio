@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { EventDelivery } from "../contracts/EventDelivery";
 import { subscription, type CoreTransport } from "./transport.ts";
+import { reportLang } from "../i18n/index.ts";
 
 export const CORE_EVENT = "core://event";
 
@@ -19,7 +20,7 @@ export const tauriTransport: CoreTransport = {
   onSubmittedChecked: (cb) => listenTo<import("./integrity.ts").SubmittedResult>("review://submitted-checked", cb),
   onFileIdentified: (cb) => listenTo<{ ok: true; identity: import("../contracts/FileIdentity").FileIdentity } | { ok: false; summary: string }>("intake://identified", cb),
   exportSourceJsonDialog: (assetId) => invoke<void>("export_source_json_dialog", { assetId }),
-  exportDocumentDialog: (documentId, format) => invoke<void>("export_document_dialog", { documentId, format }),
+  exportDocumentDialog: (documentId, format) => invoke<void>("export_document_dialog", { documentId, format, lang: reportLang() }),
   onDocumentExported: (cb) => listenTo<{ ok: true; file_name: string; bytes: number; format: string } | { ok: false; summary: string }>("document://exported", cb),
   onSourceExported: (cb) => listenTo<{ ok: true; file_name: string; bytes: number } | { ok: false; summary: string }>("source://exported", cb),
   exportPackageDialog: (projectId, password) => invoke<void>("export_package_dialog", { projectId, password }),

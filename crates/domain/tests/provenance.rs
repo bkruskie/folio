@@ -572,6 +572,69 @@ fn the_project_report_is_written_from_the_record() {
     assert!(r.record_intact && !r.fingerprint.is_empty());
 }
 
+/// Reports in Spanish (ADR-0063): every heading and table header Folio writes is translated, the
+/// student's words are not, and the HTML says which language it is in.
+#[test]
+fn reports_are_written_in_the_interface_language() {
+    let mut fx = Fx::new();
+    fx.import("lindqvist.txt", ARTICLE);
+    fx.run(
+        &user(),
+        learning::CONCEPT_ADD,
+        json!({ "term": "Threshold", "definition": "The point a system acts on.", "source_ids": [] }),
+        None,
+    )
+    .expect("concept");
+    let es = csm::ReportLang::Es;
+    let now = csm::now_ms();
+    // Every heading and table header of the English reports has a Spanish text.
+    let parts = [
+        provreport::project_report_parts(fx.conn(), "Who Decides?", now).expect("report"),
+        provreport::ai_statement_parts(fx.conn(), "Who Decides?", now).expect("statement"),
+    ];
+    for p in &parts {
+        for b in &p.blocks {
+            match b {
+                provreport::Block::H(_, t) => assert!(!es.untranslated(t), "no Spanish for the heading: {t}"),
+                provreport::Block::Table(h, _) => {
+                    for c in h {
+                        assert!(!es.untranslated(c), "no Spanish for the table header: {c}");
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    let r = provreport::project_report_in(fx.conn(), "Who Decides?", now, es).expect("report");
+    for words in [
+        "# Cómo se hizo este proyecto — Who Decides?",
+        "## Cómo avanzó el trabajo",
+        "## Investigación",
+        "Archivos importados: 1",
+        "## Límites de este registro",
+        "El tiempo es un registro de actividad",
+        // The student's own words stay as written.
+        "Threshold",
+    ] {
+        assert!(r.markdown.contains(words), "missing {words:?} in\n{}", r.markdown);
+    }
+    assert!(r.html.contains("<html lang=\"es\">"));
+    let s = provreport::ai_statement_in(fx.conn(), "Who Decides?", now, es).expect("statement");
+    assert!(
+        s.markdown.contains("# Declaración de uso de IA — Who Decides?"),
+        "{}",
+        s.markdown
+    );
+    assert!(
+        s.markdown.contains("No hay sesiones de IA registradas."),
+        "{}",
+        s.markdown
+    );
+    // English is unchanged by default.
+    let en = provreport::project_report(fx.conn(), "Who Decides?", now).expect("report");
+    assert!(en.markdown.contains("## How the work proceeded") && en.html.contains("<html lang=\"en\">"));
+}
+
 #[test]
 fn learning_is_the_students_and_the_assistant_only_suggests() {
     let mut fx = Fx::new();

@@ -27,13 +27,13 @@
 .fo-ref-entry h4 > .fo-muted, .fo-ref-list h4 > .fo-muted { font: italic 400 var(--fo-type-body-sm-size)/1.3 var(--fo-font-serif); }
 .fo-ref-entry h4 > svg, .fo-ref-list h4 > svg { align-self: center; color: var(--fo-muted); }
 .fo-ref-entry > .fo-muted { margin: 0 0 var(--fo-space-2); }
-.fo-ref-entry ol { margin: var(--fo-space-2) 0; padding-left: 22px; }
+.fo-ref-entry ol { margin: var(--fo-space-2) 0; padding-inline-start: 22px; }
 .fo-ref-entry li { margin: 0 0 var(--fo-space-4); }
 .fo-ref-entry li::marker { color: var(--fo-muted); font: 600 var(--fo-type-body-sm-size) var(--fo-font-ui); }
 .fo-ref-def { font: 14px/1.5 var(--fo-font-serif); color: var(--fo-ink); }
 .fo-ref-ex { display: block; margin-top: var(--fo-space-1); font: italic 13.5px/1.5 var(--fo-font-serif); color: var(--fo-ink-soft); }
 .fo-ref-row { margin-top: var(--fo-space-2); }
-.fo-ref-rowlabel { font-size: var(--fo-type-label-size); font-weight: 600; color: var(--fo-ink-soft); margin-right: var(--fo-space-1); }
+.fo-ref-rowlabel { font-size: var(--fo-type-label-size); font-weight: 600; color: var(--fo-ink-soft); margin-inline-end: var(--fo-space-1); }
 .fo-ref-chip {
   min-height: 24px; padding: 0 var(--fo-space-3); background: var(--fo-paper); color: var(--fo-ink);
   border: 1px solid var(--fo-line); border-radius: var(--fo-radius-pill); font-size: var(--fo-type-body-sm-size); cursor: pointer;
@@ -53,7 +53,7 @@
 .fo-ref-licence { white-space: pre-wrap; font-size: var(--fo-type-body-sm-size); max-height: 200px; overflow: auto; background: var(--fo-sunken); padding: var(--fo-space-3); border-radius: var(--fo-radius-md); }
 
 /* The paper's synonyms panel. */
-.fo-syn { display: flex; flex-direction: column; gap: var(--fo-space-3); width: 300px; padding: var(--fo-space-4); overflow: auto; color: var(--fo-ink); background: var(--fo-panel); border-left: 1px solid var(--fo-line); box-sizing: border-box; }
+.fo-syn { display: flex; flex-direction: column; gap: var(--fo-space-3); width: 300px; padding: var(--fo-space-4); overflow: auto; color: var(--fo-ink); background: var(--fo-panel); border-inline-start: 1px solid var(--fo-line); box-sizing: border-box; }
 .fo-syn-group { display: flex; flex-direction: column; gap: var(--fo-space-2); border-bottom: 1px solid var(--fo-line-faint); padding-bottom: var(--fo-space-3); }
 .fo-syn-group > p { margin: 0; }
 .fo-syn-group[data-fits="false"] { opacity: .85; }

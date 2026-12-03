@@ -17,6 +17,7 @@ import type { Usage } from "../contracts/Usage";
 import { makeCommand } from "./contractCheck.ts";
 import { EventClient } from "./eventClient.ts";
 import { subscription, type CoreTransport, type Subscription } from "./transport.ts";
+import { formatNumber, t } from "../i18n/index.ts";
 
 export interface AskResult { message_id: string; answer: CheckedAnswer | null; suggestion_id: string | null; outcome?: ExchangeOutcome }
 export type Role = "writing" | "reasoning" | "vision" | "embeddings";
@@ -69,23 +70,23 @@ export interface AssistantApi {
   watch(onChanged: () => void): Subscription;
 }
 
-export function assistantFrom(t: CoreTransport): AssistantApi {
+export function assistantFrom(tr: CoreTransport): AssistantApi {
   const run = <T,>(type: string, projectId: string | null, payload: unknown, target: { record_id: string; expected_revision: number | null } | null = null) =>
-    t.execute(makeCommand(type, projectId, payload, target)) as Promise<T>;
+    tr.execute(makeCommand(type, projectId, payload, target)) as Promise<T>;
   return {
-    sessions: () => t.query("ai.sessions"),
-    suggestions: () => t.query("ai.suggestions"),
+    sessions: () => tr.query("ai.sessions"),
+    suggestions: () => tr.query("ai.suggestions"),
     start: (p, mode) => run("assistant.start", p, { mode }),
     ask: async (p, session_id, question, scope, review, onText) => {
       const payload = review ? { session_id, question, scope, ...review } : { session_id, question, scope };
       const cmd = makeCommand("assistant.ask", p, payload, null);
-      if (!t.assistantAsk) return t.execute(cmd) as Promise<AskResult>;
-      const sub = onText && t.onAssistantDelta
-        ? t.onAssistantDelta((d) => { if (d.session_id === session_id) onText(d.text); })
+      if (!tr.assistantAsk) return tr.execute(cmd) as Promise<AskResult>;
+      const sub = onText && tr.onAssistantDelta
+        ? tr.onAssistantDelta((d) => { if (d.session_id === session_id) onText(d.text); })
         : null;
       try {
         if (sub) await sub.ready;
-        return (await t.assistantAsk(cmd)) as AskResult;
+        return (await tr.assistantAsk(cmd)) as AskResult;
       } finally { sub?.(); }
     },
     stop: (p, session_id) => run("assistant.stop", p, { session_id }),
@@ -95,83 +96,82 @@ export function assistantFrom(t: CoreTransport): AssistantApi {
       run("assistant.propose_connections", p, { session_id, message_id, statements }),
     proposeConceptLinks: (p, session_id, message_id, statements) =>
       run("assistant.propose_concept_links", p, { session_id, message_id, statements }),
-    streams: Boolean(t.assistantAsk && t.onAssistantDelta),
+    streams: Boolean(tr.assistantAsk && tr.onAssistantDelta),
     end: (p, s) => run("ai.session.end", p, {}, { record_id: s.id, expected_revision: s.revision }),
     remove: (p, s) => run("ai.session.delete", p, {}, { record_id: s.id, expected_revision: s.revision }),
     step: (p, s, to, extra = {}) =>
       run(`ai.suggestion.${to}`, p, {
         span: extra.span ?? null, text: extra.text ?? null, segment_id: extra.segment_id ?? null, reason: extra.reason ?? null,
       }, { record_id: s.id, expected_revision: s.revision }),
-    roles: () => t.query("models.roles"),
+    roles: () => tr.query("models.roles"),
     setRoles: (roles, revision) => run("settings.model_roles.set", null, roles, { record_id: "model_roles", expected_revision: revision }),
-    test: (backend, address) => t.query("runtime.connections", address ? { backend, address } : { backend }),
-    testRole: (role) => (t.testModelRole ? t.testModelRole(role) : t.query("models.test", { role })),
-    models: () => t.query("models.list"),
-    doctor: (model_id) => t.query("models.doctor", { model_id }),
-    ...(t.addModelDialog ? { addModel: () => t.addModelDialog!() } : {}),
-    ...(t.onModelRefused ? { onModelRefused: (cb: Parameters<NonNullable<CoreTransport["onModelRefused"]>>[0]) => t.onModelRefused!(cb) } : {}),
+    test: (backend, address) => tr.query("runtime.connections", address ? { backend, address } : { backend }),
+    testRole: (role) => (tr.testModelRole ? tr.testModelRole(role) : tr.query("models.test", { role })),
+    models: () => tr.query("models.list"),
+    doctor: (model_id) => tr.query("models.doctor", { model_id }),
+    ...(tr.addModelDialog ? { addModel: () => tr.addModelDialog!() } : {}),
+    ...(tr.onModelRefused ? { onModelRefused: (cb: Parameters<NonNullable<CoreTransport["onModelRefused"]>>[0]) => tr.onModelRefused!(cb) } : {}),
     watch: (onChanged) => {
-      if (!t.subscribe) return subscription(() => {});
+      if (!tr.subscribe) return subscription(() => {});
       const client = new EventClient({
         onEvent: (d) => { if (/^(ai\.|settings\.model_roles|model\.)/.test(d.event.event_type)) onChanged(); },
         onGap: () => onChanged(),
       });
-      return t.subscribe((d) => client.receive(d));
+      return tr.subscribe((d) => client.receive(d));
     },
   };
 }
 
 export const MODES: { mode: AssistMode; label: string; hint: string }[] = [
-  { mode: "research", label: "Research", hint: "What your sources say, and where they disagree" },
-  { mode: "reasoning", label: "Reasoning", hint: "Assumptions, evidence, what follows" },
-  { mode: "writing", label: "Writing", hint: "Feedback on clarity and argument" },
-  { mode: "citation", label: "Citation", hint: "Which passages support a statement" },
-  { mode: "learning", label: "Learning", hint: "Explains and asks you questions; it never writes for you" },
-  { mode: "review", label: "Review", hint: "Reviews your paper against the assignment and evidence; it never rewrites it" },
+  { mode: "research", get label() { return t("data.research"); }, get hint() { return t("data.whatYourSourcesSayAnd"); } },
+  { mode: "reasoning", get label() { return t("data.reasoning"); }, get hint() { return t("data.assumptionsEvidenceWhatFollows"); } },
+  { mode: "writing", get label() { return t("data.writing"); }, get hint() { return t("data.feedbackOnClarityAndArgument"); } },
+  { mode: "citation", get label() { return t("data.citation"); }, get hint() { return t("data.whichPassagesSupportAStatement"); } },
+  { mode: "learning", get label() { return t("data.learning"); }, get hint() { return t("data.explainsAndAsksYouQuestions"); } },
+  { mode: "review", get label() { return t("data.review"); }, get hint() { return t("data.reviewsYourPaperAgainstThe"); } },
 ];
 
 /** Each label in words, and the tone of its tag. Only "documented" reads as sourced. */
 export const LABELS: Record<StatementLabel, { word: string; tone: "ok" | "info" | "warn" }> = {
-  documented: { word: "Documented", tone: "ok" },
-  interpretation: { word: "Interpretation", tone: "info" },
-  synthesis: { word: "Synthesis", tone: "info" },
-  inference: { word: "Inference", tone: "info" },
-  hypothesis: { word: "Hypothesis", tone: "warn" },
-  unverified: { word: "Unverified", tone: "warn" },
+  documented: { get word() { return t("data.documented"); }, tone: "ok" },
+  interpretation: { get word() { return t("data.interpretation"); }, tone: "info" },
+  synthesis: { get word() { return t("data.synthesis"); }, tone: "info" },
+  inference: { get word() { return t("data.inference"); }, tone: "info" },
+  hypothesis: { get word() { return t("data.hypothesis"); }, tone: "warn" },
+  unverified: { get word() { return t("data.unverified"); }, tone: "warn" },
 };
 
 /** Tokens as the runtime reported them; never estimated. */
 export function usageText(u: Pick<Usage, "prompt_tokens" | "completion_tokens">): string {
-  const n = (v: number | null) => (v == null ? "not reported" : v.toLocaleString("en"));
-  return `Tokens in: ${n(u.prompt_tokens)} · out: ${n(u.completion_tokens)}`;
+  const n = (v: number | null) => (v == null ? t("data.notReported") : formatNumber(v));
+  return t("data.tokensInOut", { in: n(u.prompt_tokens), out: n(u.completion_tokens) });
 }
 
-export const BACKEND_WORD: Record<BackendKind, string> = { built_in: "Folio (built-in)", ollama: "Ollama", lm_studio: "LM Studio" };
+export const BACKEND_WORD: Record<BackendKind, string> = { get built_in() { return t("data.folioBuiltIn"); }, ollama: "Ollama", lm_studio: "LM Studio" };
 
 /** Labelled Review findings, in words, and the tone of their tag. */
 export const FINDING_KIND: Record<import("../contracts/ReviewKind").ReviewKind, string> = {
-  requirement: "Assignment", argument: "Argument", evidence: "Evidence", citation: "Citation", organisation: "Organisation", clarity: "Clarity",
+  get requirement() { return t("data.assignment"); }, get argument() { return t("data.argument"); }, get evidence() { return t("data.evidence"); }, get citation() { return t("data.citation"); }, get organisation() { return t("data.organisation"); }, get clarity() { return t("data.clarity"); },
 };
 export const SEVERITY: Record<import("../contracts/ReviewSeverity").ReviewSeverity, { word: string; tone: "ok" | "warn" | "danger" }> = {
-  problem: { word: "Problem", tone: "danger" }, concern: { word: "Concern", tone: "warn" }, strength: { word: "Strength", tone: "ok" },
+  problem: { get word() { return t("data.problem"); }, tone: "danger" }, concern: { get word() { return t("data.concern"); }, tone: "warn" }, strength: { get word() { return t("data.strength"); }, tone: "ok" },
 };
 export const QUESTION_KIND: Record<import("../contracts/QuestionKind").QuestionKind, string> = {
-  check: "Check your understanding", reflect: "Reflect", apply: "Apply it",
+  get check() { return t("data.checkYourUnderstanding"); }, get reflect() { return t("data.reflect"); }, get apply() { return t("data.applyIt"); },
 };
 
 /** How a passage was chosen, in words. */
 export function whyText(w: import("../contracts/PassageWhy").PassageWhy): string {
   const parts: string[] = [];
-  if (w.words_rank != null) parts.push(`word match #${w.words_rank}`);
-  if (w.meaning_rank != null) parts.push(`meaning #${w.meaning_rank}${w.similarity_milli != null ? ` (similarity ${(w.similarity_milli / 1000).toFixed(2)})` : ""}`);
-  const by = w.source === "both" ? "words and meaning" : w.source === "meaning" ? "meaning" : "words";
-  return `Chosen by ${by}: ${parts.join(", ")}`;
+  if (w.words_rank != null) parts.push(t("data.wordMatchRank", { rank: w.words_rank }));
+  if (w.meaning_rank != null) parts.push(w.similarity_milli != null ? t("data.meaningRankSimilarity", { rank: w.meaning_rank, similarity: formatNumber(w.similarity_milli / 1000, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }) : t("data.meaningRank", { rank: w.meaning_rank }));
+  return t("data.chosenBy", { by: w.source, parts: parts.join(", ") });
 }
 
 /** How the passages of an answer were found, for its footer. */
 export function retrievalText(r: import("../contracts/RetrievalNote").RetrievalNote): string {
-  if (r.method === "words") return r.note ?? "Passages chosen by word matching only.";
-  const head = `Passages chosen by words and meaning (${r.embedding_model ?? "embedding model"}).`;
+  if (r.method === "words") return r.note ?? t("data.passagesChosenByWordMatching");
+  const head = t("data.passagesChosenByWordsAndMeaning", { model: r.embedding_model ?? t("data.embeddingModel") });
   return r.note ? `${head} ${r.note}` : head;
 }
 

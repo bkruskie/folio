@@ -18,6 +18,7 @@ pub mod error;
 pub mod fileintel;
 pub mod id;
 pub mod knowledge;
+pub mod lang;
 pub mod layout;
 pub mod maps;
 pub mod model;
@@ -69,6 +70,7 @@ pub use knowledge::{
     LearningLinkView, LearningReview, LearningTargetKind, RelabelLearningLink, ReviewItem, ReviewItemKind,
     ReviewSection, ReviewTopic,
 };
+pub use lang::ReportLang;
 pub use maps::{
     EdgeAuthor, MapEdge, MapFlag, MapGraph, MapLane, MapLinkKind, MapNode, MapNodeKind, MapRelation,
     MapTimeline, MapTimelineItem, OriginCount, TimelinePerson, WritingOrigin,
