@@ -58,3 +58,17 @@ test("the network badge appears only while the receiver listens", async () => {
 test("a transport without Folio Capture offers no control", () => {
   expect(captureFrom({ execute: async () => ({}), query: (async () => null) as CoreTransport["query"] })).toBeNull();
 });
+
+test("Show in Folio from the extension reaches the window only where the shell offers it", () => {
+  const { t } = fake();
+  expect(captureFrom(t)!.onShow).toBeUndefined();
+  let deliver: ((s: { source_id: string; asset_id: string }) => void) | null = null;
+  const stop = Object.assign(() => { deliver = null; }, { ready: Promise.resolve() });
+  const withShow: CoreTransport = { ...t, onCaptureShow: (cb) => { deliver = cb; return stop; } };
+  const seen: string[] = [];
+  const sub = captureFrom(withShow)!.onShow!((s) => seen.push(`${s.source_id} ${s.asset_id}`));
+  deliver!({ source_id: "src_1", asset_id: "ast_1" });
+  expect(seen).toEqual(["src_1 ast_1"]);
+  sub();
+  expect(deliver).toBeNull();
+});

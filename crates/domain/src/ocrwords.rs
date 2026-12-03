@@ -6,7 +6,9 @@
 //! A word is its characters in the source's whole extracted text (`start..end`, the same
 //! counting as every locator) and its box as fractions of the picture or page (origin top
 //! left). Boxes are what Tesseract reported, never estimated; sources read before Folio kept
-//! them have none, and that is said.
+//! them have none, and that is said. A Folio Capture snapshot's lines get their boxes from the
+//! browser's own layout, recorded with the capture (ADR-0029), so a captured quote also points
+//! to its page and region.
 
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};

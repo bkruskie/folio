@@ -87,6 +87,7 @@ fn payload(mode: &str, selection: Option<&str>) -> CapturePayload {
                     // Outside the page: was not visible on this page, so it is left out.
                     item("OFFSCREEN-SECRET", 40.0, 5000.0, 200.0),
                 ],
+                images: vec![],
             },
             WirePage {
                 width: 800.0,
@@ -97,6 +98,7 @@ fn payload(mode: &str, selection: Option<&str>) -> CapturePayload {
                     item("has made the decision ünïcode ✓.", 470.0, 60.0, 300.0),
                     item("Critics will object.", 40.0, 120.0, 220.0),
                 ],
+                images: vec![],
             },
         ],
         selection: selection.map(String::from),
@@ -168,6 +170,106 @@ fn the_snapshot_round_trips_through_the_extractor_with_page_locators() {
     // The original records where it came from.
     let raw = String::from_utf8_lossy(&pdf);
     assert!(raw.contains("/Producer (Folio Capture)"));
+}
+
+#[test]
+fn pictures_the_student_saw_are_found_where_they_were_and_lines_get_their_boxes() {
+    let mut p = payload("page", None);
+    // A picture at (100, 300), 400 x 240 CSS px, on an 800 x 1035 page.
+    p.pages[0].images.push(capture::WireImage {
+        x: 100.0,
+        y: 300.0,
+        w: 400.0,
+        h: 240.0,
+        alt: Some("Bar chart".into()),
+        jpeg_base64: jpeg_b64(),
+    });
+    let pages = p.check().expect("checked");
+    let pdf = snapshot(&p);
+    let x = extractor::extract_full("application/pdf", &pdf, Some(&pdfium())).expect("extracted");
+    assert_eq!(x.pages, Some(2));
+    let small: Vec<_> = x.figures.iter().filter(|f| f.w < 0.9).collect();
+    assert_eq!(small.len(), 1, "{:?}", x.figures);
+    let f = small[0];
+    assert_eq!(f.page, 1);
+    let near = |a: f32, b: f64| (f64::from(a) - b).abs() < 0.01;
+    assert!(
+        near(f.x, 100.0 / 800.0) && near(f.y, 300.0 / 1035.0) && near(f.w, 0.5) && near(f.h, 240.0 / 1035.0),
+        "{f:?}"
+    );
+
+    // Every visible line is found in the extracted text and keeps its on-screen box.
+    let segs: Vec<csm::TextSegment> = x
+        .segments
+        .iter()
+        .enumerate()
+        .map(|(i, s)| csm::TextSegment {
+            seq: i as u32,
+            text: s.text.clone(),
+            locator: csm::TextLocator {
+                line_start: s.locator.line_start,
+                line_end: s.locator.line_end,
+                char_start: s.locator.char_start,
+                char_end: s.locator.char_end,
+                page: s.locator.page,
+            },
+        })
+        .collect();
+    let words = capture::word_positions(&x.text, &segs, &pages);
+    assert_eq!(words.len(), 2);
+    let chars: Vec<char> = x.text.chars().collect();
+    let on2 = &words[1];
+    assert_eq!(on2.page, Some(2));
+    let line = on2
+        .words
+        .iter()
+        .find(|w| {
+            chars[w.start as usize..w.end as usize].iter().collect::<String>() == "Critics will object."
+        })
+        .expect("line found");
+    assert!(near(line.x, 40.0 / 800.0) && near(line.y, 120.0 / 1035.0) && near(line.w, 220.0 / 800.0));
+    // A quote's region is the box of the lines it sits on.
+    let at = research::quote_range(&chars, 0, chars.len(), "The engineer who sets").expect("found");
+    let region = domain::ocrwords::bbox_of_range(&on2.words, at.0 as u32, at.1 as u32).expect("region");
+    assert!(
+        region[1] < 60.0 / 1035.0 && region[1] + region[3] > 80.0 / 1035.0,
+        "{region:?}"
+    );
+
+    // A picture off the page, or one that is not a JPEG, is refused.
+    let mut bad = payload("page", None);
+    bad.pages[0].images.push(capture::WireImage {
+        x: 700.0,
+        y: 0.0,
+        w: 400.0,
+        h: 40.0,
+        alt: None,
+        jpeg_base64: jpeg_b64(),
+    });
+    assert!(bad.check().expect_err("refused").contains("not on the page"));
+    bad.pages[0].images[0].x = 0.0;
+    bad.pages[0].images[0].jpeg_base64 = "aGVsbG8=".into();
+    assert!(bad.check().expect_err("refused").contains("JPEG"));
+}
+
+#[test]
+fn a_quote_is_found_word_for_word_with_any_whitespace_between() {
+    let chars: Vec<char> = "one two\n  three four two three".chars().collect();
+    assert_eq!(
+        research::quote_range(&chars, 0, chars.len(), "two three"),
+        Some((4, 15))
+    );
+    assert_eq!(
+        research::quote_range(&chars, 5, chars.len(), "two three"),
+        Some((21, 30))
+    );
+    assert_eq!(research::quote_range(&chars, 0, chars.len(), "two  four"), None);
+    assert_eq!(
+        research::quote_range(&chars, 0, 10, "three four"),
+        None,
+        "stays inside the range"
+    );
+    assert_eq!(research::quote_range(&chars, 0, chars.len(), "   "), None);
 }
 
 #[test]
@@ -357,6 +459,18 @@ fn a_capture_becomes_a_sealed_source_with_detected_details_and_a_proposed_passag
         )
     );
     assert_eq!(e.locator.and_then(|l| l.page), Some(2));
+    // The locator names the quoted words themselves, not their whole page.
+    let l = e.locator.expect("located");
+    let all = assets::text(conn(&core), asset.id).expect("t").expect("t").text;
+    let quoted: String = all
+        .chars()
+        .skip(l.char_start as usize)
+        .take((l.char_end - l.char_start) as usize)
+        .collect();
+    assert_eq!(
+        quoted.split_whitespace().collect::<Vec<_>>().join(" "),
+        "The engineer who sets the threshold has made the decision"
+    );
 
     // Paste matching: the same page, written a little differently, finds the source.
     let found = capture::source_for_url(

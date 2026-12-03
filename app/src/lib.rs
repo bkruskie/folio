@@ -248,11 +248,21 @@ impl capture_server::Backend for AppBackend {
             .try_state::<CoreHost>()
             .is_some_and(|h| h.capture_authorized(token))
     }
-    fn ingest(&self, body: &[u8]) -> Result<Value, String> {
-        let h = self.0.try_state::<CoreHost>().ok_or("Folio is starting.")?;
+    fn ready(&self) -> Result<(), capture_server::Refusal> {
+        let h = self
+            .0
+            .try_state::<CoreHost>()
+            .ok_or((503, "Folio is starting.".to_string()))?;
+        h.capture_ready().map_err(|e| capture_server::status_for(&e))
+    }
+    fn ingest(&self, body: &[u8]) -> Result<Value, capture_server::Refusal> {
+        let h = self
+            .0
+            .try_state::<CoreHost>()
+            .ok_or((503, "Folio is starting.".to_string()))?;
         let r = h.capture_ingest(body);
         emit_all(&self.0, h.drain());
-        let (v, events) = r.map_err(|e| e.summary)?;
+        let (v, events) = r.map_err(|e| capture_server::status_for(&e))?;
         emit_all(&self.0, events);
         Ok(v)
     }
@@ -262,7 +272,26 @@ impl capture_server::Backend for AppBackend {
             .map(|h| h.capture_status())
             .unwrap_or(Value::Null)
     }
+    fn show(&self, source_id: &str) -> Result<Value, capture_server::Refusal> {
+        let h = self
+            .0
+            .try_state::<CoreHost>()
+            .ok_or((503, "Folio is starting.".to_string()))?;
+        let v = h
+            .capture_show(source_id)
+            .map_err(|e| capture_server::status_for(&e))?;
+        if let Some(w) = self.0.get_webview_window("main") {
+            let _ = w.unminimize();
+            let _ = w.show();
+            let _ = w.set_focus();
+        }
+        let _ = self.0.emit(CAPTURE_SHOW, v.clone());
+        Ok(json!({ "shown": true }))
+    }
 }
+
+/// "Show in Folio" from the extension: the window opens this captured source.
+pub const CAPTURE_SHOW: &str = "capture://show";
 
 /// Open or close the receiver to match the switch.
 fn capture_listen(app: &tauri::AppHandle, on: bool) {

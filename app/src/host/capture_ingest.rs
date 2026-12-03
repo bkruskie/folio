@@ -22,6 +22,10 @@ use super::{internal, no_project, stopped, CoreHost};
 
 /// How long a pairing code stays valid.
 pub const PAIRING_TTL: Duration = Duration::from_secs(5 * 60);
+/// Wrong codes after which the shown code stops working.
+pub const MAX_WRONG_CODES: u32 = 5;
+/// Why a capture is refused when no project is open.
+pub const NO_PROJECT: &str = "Open a project in Folio first; captures go into the open project.";
 /// How long Folio waits for a snapshot to be read before giving up on locating text.
 const EXTRACT_WAIT: Duration = Duration::from_secs(60);
 
@@ -90,6 +94,8 @@ impl CoreHost {
         let code = format!("{:06}", u32::from_le_bytes(b) % 1_000_000);
         let expires = Instant::now() + PAIRING_TTL;
         *self.capture_pairing.lock().map_err(|_| stopped())? = Some((code.clone(), expires));
+        self.capture_wrong_codes
+            .store(0, std::sync::atomic::Ordering::SeqCst);
         Ok(json!({ "code": code, "expires_in_ms": PAIRING_TTL.as_millis() as u64 }))
     }
 
@@ -111,7 +117,26 @@ impl CoreHost {
                     *slot = None;
                     return Err("That code has expired. Show a new one in Folio.".into());
                 }
-                _ => return Err("That code is not the one Folio is showing.".into()),
+                Some(_) => {
+                    // A few wrong tries end the code: guessing six digits gets nowhere.
+                    let tries = self
+                        .capture_wrong_codes
+                        .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+                        + 1;
+                    if tries >= MAX_WRONG_CODES {
+                        *slot = None;
+                        return Err(
+                            "Too many wrong codes, so Folio stopped accepting that one. Show a new code in Folio."
+                                .into(),
+                        );
+                    }
+                    return Err("That code is not the one Folio is showing.".into());
+                }
+                None => {
+                    return Err(
+                        "Folio is not showing a pairing code. Choose Show pairing code in Folio.".into(),
+                    )
+                }
             }
         }
         let token = hex::encode(random_bytes::<32>().map_err(|e| e.summary)?);
@@ -145,7 +170,45 @@ impl CoreHost {
                 .find(|p| p.id == id)
                 .map(|p| p.name)
         });
-        json!({ "project": name, "app": "Folio" })
+        json!({ "project": name, "app": "Folio", "review": self.in_review() })
+    }
+
+    /// Could a capture be kept now? Refused (with the reason the extension shows) when no
+    /// project is open or the open project is open for review.
+    pub fn capture_ready(&self) -> Result<(), ErrorEnvelope> {
+        let open = self.core.lock().map_err(|_| stopped())?.open_project_id();
+        if open.is_none() {
+            return Err(ErrorEnvelope::new(
+                ErrorCode::NotFoundProject,
+                NO_PROJECT,
+                "capture",
+            ));
+        }
+        if self.in_review() {
+            return Err(super::review_refusal());
+        }
+        Ok(())
+    }
+
+    /// "Show in Folio" from the extension: the captured source, if it is in the open project.
+    /// The shell brings the window forward and tells it which source to open.
+    pub fn capture_show(&self, source_id: &str) -> Result<Value, ErrorEnvelope> {
+        let core = self.core.lock().map_err(|_| stopped())?;
+        let db = core
+            .project_db()
+            .ok_or_else(|| ErrorEnvelope::new(ErrorCode::NotFoundProject, NO_PROJECT, "capture"))?;
+        let row = capture::list(db.conn())
+            .map_err(|_| internal("Could not read the captures."))?
+            .into_iter()
+            .find(|c| c.source_id.as_deref() == Some(source_id));
+        let Some(c) = row else {
+            return Err(ErrorEnvelope::new(
+                ErrorCode::NotFoundRecord,
+                "That capture is not in the project open in Folio.",
+                "capture",
+            ));
+        };
+        Ok(json!({ "source_id": source_id, "asset_id": c.asset_id }))
     }
 
     /// Run a command as Folio itself (the system actor), then deliver its events.
@@ -190,15 +253,20 @@ impl CoreHost {
 
     /// Bring one capture into the open project. Returns what was made and the events to emit.
     pub fn capture_ingest(&self, body: &[u8]) -> Result<(Value, Vec<EventDelivery>), ErrorEnvelope> {
-        let p: capture::CapturePayload = serde_json::from_slice(body)
-            .map_err(|_| bad("The capture was not understood. Update the extension and try again."))?;
-        let pages = p.check().map_err(|e| bad(&e))?;
+        // Where it would go is checked first: nothing is decoded or built for a capture that
+        // cannot be kept.
         let project = self
             .core
             .lock()
             .map_err(|_| stopped())?
             .open_project_id()
-            .ok_or_else(|| bad("Open a project in Folio first; captures go into the open project."))?;
+            .ok_or_else(|| ErrorEnvelope::new(ErrorCode::NotFoundProject, NO_PROJECT, "capture"))?;
+        if self.in_review() {
+            return Err(super::review_refusal());
+        }
+        let p: capture::CapturePayload = serde_json::from_slice(body)
+            .map_err(|_| bad("The capture was not understood. Update the extension and try again."))?;
+        let pages = p.check().map_err(|e| bad(&e))?;
         let info = capture::SnapshotInfo {
             url: p.url.clone(),
             title: p.title.clone(),
@@ -216,7 +284,7 @@ impl CoreHost {
         let imported = self.import_paths(vec![file.clone()]);
         let outcome = imported.and_then(|(_, ev)| {
             events.extend(ev);
-            self.finish_capture(&p, &sha, pages.len() as u32, project, &mut events)
+            self.finish_capture(&p, &sha, &pages, project, &mut events)
         });
         let _ = std::fs::remove_file(&file);
         outcome.map(|v| (v, events))
@@ -226,7 +294,7 @@ impl CoreHost {
         &self,
         p: &capture::CapturePayload,
         sha: &str,
-        pages: u32,
+        snapshot: &[capture::SnapshotPage],
         project: csm::Id<csm::kinds::Project>,
         events: &mut Vec<EventDelivery>,
     ) -> Result<Value, ErrorEnvelope> {
@@ -274,9 +342,24 @@ impl CoreHost {
                 .into_iter()
                 .find(|c| c.asset_id == asset.id.to_string())
         };
+        let pages = snapshot.len() as u32;
+        let project_name = self.capture_status()["project"].clone();
         if let Some(c) = existing {
-            return Ok(json!({ "asset_id": asset.id, "source_id": c.source_id, "duplicate": true }));
+            return Ok(
+                json!({ "asset_id": asset.id, "source_id": c.source_id, "duplicate": true,
+                "project": project_name, "pages": c.pages }),
+            );
         }
+        // Where each visible line sits, matched to the snapshot's text (for quote regions).
+        let words = {
+            let core = self.core.lock().map_err(|_| stopped())?;
+            let db = core.project_db().ok_or_else(no_project)?;
+            assets::text(db.conn(), asset.id)
+                .ok()
+                .flatten()
+                .map(|t| capture::word_positions(&t.text, &t.segments, snapshot))
+                .unwrap_or_default()
+        };
 
         let (src, ev) = self.run_project(
             research::SOURCE_CREATE,
@@ -301,13 +384,14 @@ impl CoreHost {
         let (rec, ev) = self.run_project(
             capture::RECORD,
             json!({ "asset_id": asset.id, "source_id": sid, "url": p.url, "title": p.title, "mode": p.mode,
-                "captured_at": p.captured_at, "fingerprint": asset.sha256, "pages": pages }),
+                "captured_at": p.captured_at, "fingerprint": asset.sha256, "pages": pages, "words": words }),
             None,
             true,
         )?;
         events.extend(ev);
 
         let mut evidence = Value::Null;
+        let (mut evidence_page, mut evidence_region) = (Value::Null, Value::Null);
         if let Some(sel) = p.selection.as_deref().filter(|s| !s.trim().is_empty()) {
             if asset.extraction == csm::ExtractionState::Extracted {
                 match self.run_project(
@@ -316,9 +400,26 @@ impl CoreHost {
                     None,
                     true,
                 ) {
+                    // Only a passage Folio found in the snapshot is reported as placed.
                     Ok((e, ev)) => {
                         events.extend(ev);
                         evidence = e["id"].clone();
+                        let at = e["locator"].clone();
+                        if e["quote_check"] == json!("found") {
+                            if let (Some(page), Some(a), Some(b)) = (
+                                at["page"].as_u64(),
+                                at["char_start"].as_u64(),
+                                at["char_end"].as_u64(),
+                            ) {
+                                evidence_page = json!(page);
+                                let on_page = words.iter().find(|w| w.page == Some(page as u32));
+                                if let Some(r) = on_page.and_then(|w| {
+                                    domain::ocrwords::bbox_of_range(&w.words, a as u32, b as u32)
+                                }) {
+                                    evidence_region = json!(r);
+                                }
+                            }
+                        }
                     }
                     Err(e) => tracing::warn!(error = %e.summary, "selection not proposed"),
                 }
@@ -326,7 +427,8 @@ impl CoreHost {
         }
         Ok(
             json!({ "asset_id": asset.id, "source_id": sid, "capture_id": rec["id"], "evidence_id": evidence,
-            "duplicate": false }),
+            "evidence_page": evidence_page, "evidence_region": evidence_region,
+            "duplicate": false, "project": project_name, "pages": pages, "title": p.title }),
         )
     }
 }
@@ -420,7 +522,41 @@ mod tests {
 
         // Without an open project a capture is refused with a reason, and nothing is written.
         let e = h.capture_ingest(b"{\"mode\":\"page\"}").expect_err("bad");
-        assert_eq!(e.code, csm::ErrorCode::ValidationPayload);
+        assert_eq!(e.code, csm::ErrorCode::NotFoundProject);
+        assert_eq!(e.summary, super::NO_PROJECT);
+        assert_eq!(
+            h.capture_ready().expect_err("no project").code,
+            csm::ErrorCode::NotFoundProject
+        );
+        assert!(h.capture_show("src_x").is_err());
+
+        // Five wrong codes end the code being shown, even if the right one comes next.
+        let code = h.capture_pairing_code().expect("code")["code"]
+            .as_str()
+            .expect("code")
+            .to_string();
+        let wrong = if code == "111111" { "222222" } else { "111111" };
+        for _ in 0..super::MAX_WRONG_CODES - 1 {
+            assert!(h
+                .capture_pair(wrong, "Chrome")
+                .expect_err("wrong")
+                .contains("not the one"));
+        }
+        assert!(h
+            .capture_pair(wrong, "Chrome")
+            .expect_err("ended")
+            .contains("Too many wrong codes"));
+        assert!(
+            h.capture_pair(&code, "Chrome").is_err(),
+            "the code no longer works"
+        );
+        // A new code starts the count again.
+        let code = h.capture_pairing_code().expect("code")["code"]
+            .as_str()
+            .expect("code")
+            .to_string();
+        assert!(h.capture_pair(wrong, "Chrome").is_err());
+        assert!(h.capture_pair(&code, "Chrome").is_ok());
     }
 
     #[test]
@@ -467,9 +603,52 @@ mod tests {
             "metadata": { "authors": ["Rivera, Ana"], "issued": "2024-03-05", "doi": "10.1080/0140.2024.1" }
         });
         let bytes = serde_json::to_vec(&body).expect("json");
+        // Open for review (read-only): refused before anything is decoded, and the extension
+        // can say so before the student captures.
+        h.review.store(true, std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(
+            h.capture_ready().expect_err("review").code,
+            csm::ErrorCode::AuthDenied
+        );
+        assert_eq!(
+            h.capture_ingest(&bytes).expect_err("review").code,
+            csm::ErrorCode::AuthDenied
+        );
+        assert_eq!(h.capture_status()["review"], json!(true));
+        h.review.store(false, std::sync::atomic::Ordering::SeqCst);
+        assert!(h
+            .query("captures.list", &Value::Null)
+            .expect("c")
+            .as_array()
+            .expect("l")
+            .is_empty());
+        assert!(h.capture_ready().is_ok());
         let (made, _) = h.capture_ingest(&bytes).expect("ingested");
         assert_eq!(made["duplicate"], json!(false));
         assert!(made["evidence_id"].is_string(), "{made}");
+        // The extension is told where it went and where the quote sits.
+        assert_eq!(
+            (made["project"].clone(), made["pages"].clone()),
+            (json!("Paper"), json!(1))
+        );
+        assert_eq!(made["evidence_page"], json!(1), "{made}");
+        let region = made["evidence_region"].as_array().expect("region");
+        assert_eq!(region.len(), 4);
+        let y = region[1].as_f64().expect("y");
+        assert!(
+            y < 60.0 / 1035.0 && y + region[3].as_f64().expect("h") > 80.0 / 1035.0,
+            "{made}"
+        );
+        // "Show in Folio" names the captured source and its snapshot.
+        let sid = made["source_id"].as_str().expect("sid").to_string();
+        let shown = h.capture_show(&sid).expect("shown");
+        assert_eq!(shown["asset_id"], made["asset_id"]);
+        assert_eq!(
+            h.capture_show("src_00000000000000000000000000000000")
+                .expect_err("unknown")
+                .code,
+            csm::ErrorCode::NotFoundRecord
+        );
 
         let sources = h.query("sources.list", &Value::Null).expect("sources");
         let s = &sources.as_array().expect("list")[0];
@@ -482,6 +661,25 @@ mod tests {
             .expect("evidence");
         assert_eq!(ev[0]["author"], json!({ "type": "capture" }), "{ev}");
         assert_eq!(ev[0]["locator"]["page"], json!(1));
+        // The snapshot keeps where each visible line sat (the quote's region is cut from it in
+        // the extractor child; the end-to-end test does that through the screens bridge).
+        let inside = h
+            .query(
+                "ocr.region_words",
+                &json!({ "asset_id": made["asset_id"], "page": 1, "region": [0.0, 0.0, 1.0, 1.0] }),
+            )
+            .expect("words");
+        assert_eq!(
+            (inside["kept"].clone(), inside["words"].clone()),
+            (json!(true), json!(1)),
+            "{inside}"
+        );
+        assert!(
+            inside["text"]
+                .as_str()
+                .is_some_and(|t| t.contains("sets the threshold")),
+            "{inside}"
+        );
         // No temporary copy is left behind; the stored snapshot is the original.
         assert_eq!(
             std::fs::read_dir(d.path().join("captures")).expect("dir").count(),

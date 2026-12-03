@@ -129,8 +129,22 @@ pub struct TextItem {
     pub h: f64,
 }
 
+/// A picture the student could see on a snapshot page (an `img`, `svg`, `canvas` or `video`),
+/// cut by the extension from that page's own picture, so its pixels are the page's pixels. In
+/// CSS pixels relative to its snapshot page. Glass Screen lists it as a picture on that page.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WireImage {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+    #[serde(default)]
+    pub alt: Option<String>,
+    pub jpeg_base64: String,
+}
+
 /// One snapshot page as the extension sends it: a JPEG of exactly what was on screen for that
-/// slice of the page, and the visible text on it.
+/// slice of the page, the visible text on it, and the pictures on it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WirePage {
     pub width: f64,
@@ -138,7 +152,12 @@ pub struct WirePage {
     pub jpeg_base64: String,
     #[serde(default)]
     pub text: Vec<TextItem>,
+    #[serde(default)]
+    pub images: Vec<WireImage>,
 }
+
+/// Most pictures accepted on one snapshot page.
+pub const MAX_IMAGES_PER_PAGE: usize = 40;
 
 /// What the page declared about itself, as the extension read it. Raw: Folio checks it.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -186,6 +205,16 @@ pub struct CapturePayload {
     pub metadata: DetectedMeta,
 }
 
+/// A checked picture on a snapshot page: where it sits (CSS px) and its JPEG.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SnapshotImage {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+    pub jpeg: Vec<u8>,
+}
+
 /// A checked snapshot page, ready to become PDF.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SnapshotPage {
@@ -193,6 +222,7 @@ pub struct SnapshotPage {
     pub height: f64,
     pub jpeg: Vec<u8>,
     pub text: Vec<TextItem>,
+    pub images: Vec<SnapshotImage>,
 }
 
 impl CapturePayload {
@@ -256,11 +286,41 @@ impl CapturePayload {
                     ..t.clone()
                 })
                 .collect();
+            if p.images.len() > MAX_IMAGES_PER_PAGE {
+                return Err(format!("Page {n} has too many pictures."));
+            }
+            let mut images = Vec::with_capacity(p.images.len());
+            for (k, im) in p.images.iter().enumerate() {
+                let fits = [im.x, im.y, im.w, im.h].iter().all(|v| v.is_finite())
+                    && im.x >= 0.0
+                    && im.y >= 0.0
+                    && im.w >= 1.0
+                    && im.h >= 1.0
+                    && im.x + im.w <= p.width + 0.5
+                    && im.y + im.h <= p.height + 0.5;
+                if !fits {
+                    return Err(format!("Picture {} on page {n} is not on the page.", k + 1));
+                }
+                let jpeg = base64_decode(&im.jpeg_base64)
+                    .filter(|b| b.len() <= MAX_PAGE_IMAGE && jpeg_size(b).is_some())
+                    .ok_or(format!(
+                        "Picture {} on page {n} is not a JPEG Folio can keep.",
+                        k + 1
+                    ))?;
+                images.push(SnapshotImage {
+                    x: im.x,
+                    y: im.y,
+                    w: im.w,
+                    h: im.h,
+                    jpeg,
+                });
+            }
             out.push(SnapshotPage {
                 width: p.width,
                 height: p.height,
                 jpeg,
                 text,
+                images,
             });
         }
         Ok(out)
@@ -413,10 +473,18 @@ pub fn snapshot_pdf(pages: &[SnapshotPage], info: &SnapshotInfo) -> Result<Vec<u
     }
 
     // Objects: 1 catalog, 2 pages, 3 Type0 font, 4 CIDFont, 5 descriptor, 6 ToUnicode, 7 info,
-    // then for each page: page, contents, image.
+    // then for each page: page, contents, image, and one object per picture on the page.
     let mut objs: Vec<Vec<u8>> = Vec::new();
     let n = pages.len();
-    let page_obj = |i: usize| 8 + i * 3;
+    let starts: Vec<usize> = pages
+        .iter()
+        .scan(8usize, |next, p| {
+            let at = *next;
+            *next += 3 + p.images.len();
+            Some(at)
+        })
+        .collect();
+    let page_obj = |i: usize| starts[i];
     objs.push(b"<< /Type /Catalog /Pages 2 0 R >>".to_vec());
     let kids: Vec<String> = (0..n).map(|i| format!("{} 0 R", page_obj(i))).collect();
     objs.push(format!("<< /Type /Pages /Kids [{}] /Count {n} >>", kids.join(" ")).into_bytes());
@@ -463,25 +531,30 @@ pub fn snapshot_pdf(pages: &[SnapshotPage], info: &SnapshotInfo) -> Result<Vec<u
 
     for (i, p) in pages.iter().enumerate() {
         let (w, h) = (p.width * PT, p.height * PT);
-        let (iw, ih) = jpeg_size(&p.jpeg).ok_or("A page picture is not a JPEG.")?;
         let image_obj = page_obj(i) + 2;
+        let pictures: String = (0..p.images.len())
+            .map(|k| format!(" /Im{} {} 0 R", k + 1, image_obj + 1 + k))
+            .collect();
         objs.push(
             format!(
-                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {w:.2} {h:.2}] /Resources << /Font << /F1 3 0 R >> /XObject << /Im0 {image_obj} 0 R >> >> /Contents {} 0 R >>",
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {w:.2} {h:.2}] /Resources << /Font << /F1 3 0 R >> /XObject << /Im0 {image_obj} 0 R{pictures} >> >> /Contents {} 0 R >>",
                 page_obj(i) + 1
             )
             .into_bytes(),
         );
-        let mut c = format!("q {w:.2} 0 0 {h:.2} 0 0 cm /Im0 Do Q\nBT 3 Tr\n");
-        // Top to bottom, then left to right: the reading order PDF text extraction follows.
-        let mut items: Vec<&TextItem> = p.text.iter().collect();
-        items.sort_by(|a, b| {
-            (a.y + a.h * 0.5)
-                .partial_cmp(&(b.y + b.h * 0.5))
-                .unwrap_or(std::cmp::Ordering::Equal)
-                .then_with(|| a.x.partial_cmp(&b.x).unwrap_or(std::cmp::Ordering::Equal))
-        });
-        for t in items {
+        let mut c = format!("q {w:.2} 0 0 {h:.2} 0 0 cm /Im0 Do Q\n");
+        // Each picture the student saw is placed again, exactly over itself, as its own image:
+        // the page looks the same, and PDF readers (and Glass Screen) find it as a picture.
+        for (k, im) in p.images.iter().enumerate() {
+            let (iw, ih) = (im.w * PT, im.h * PT);
+            let (ix, iy) = (im.x * PT, h - (im.y + im.h) * PT);
+            c.push_str(&format!(
+                "q {iw:.2} 0 0 {ih:.2} {ix:.2} {iy:.2} cm /Im{} Do Q\n",
+                k + 1
+            ));
+        }
+        c.push_str("BT 3 Tr\n");
+        for t in reading_order(&p.text) {
             let chars: Vec<char> = t.t.chars().collect();
             if chars.is_empty() {
                 continue;
@@ -501,19 +574,10 @@ pub fn snapshot_pdf(pages: &[SnapshotPage], info: &SnapshotInfo) -> Result<Vec<u
         }
         c.push_str("ET");
         objs.push(format!("<< /Length {} >>\nstream\n{c}\nendstream", c.len()).into_bytes());
-        let cs = if jpeg_components(&p.jpeg) == 1 {
-            "/DeviceGray"
-        } else {
-            "/DeviceRGB"
-        };
-        let mut img = format!(
-            "<< /Type /XObject /Subtype /Image /Width {iw} /Height {ih} /ColorSpace {cs} /BitsPerComponent 8 /Filter /DCTDecode /Length {} >>\nstream\n",
-            p.jpeg.len()
-        )
-        .into_bytes();
-        img.extend_from_slice(&p.jpeg);
-        img.extend_from_slice(b"\nendstream");
-        objs.push(img);
+        objs.push(jpeg_object(&p.jpeg)?);
+        for im in &p.images {
+            objs.push(jpeg_object(&im.jpeg)?);
+        }
     }
 
     let mut out = b"%PDF-1.7\n%\xE2\xE3\xCF\xD3\n".to_vec();
@@ -537,6 +601,24 @@ pub fn snapshot_pdf(pages: &[SnapshotPage], info: &SnapshotInfo) -> Result<Vec<u
         .as_bytes(),
     );
     Ok(out)
+}
+
+/// A JPEG as a PDF image XObject.
+fn jpeg_object(jpeg: &[u8]) -> Result<Vec<u8>, String> {
+    let (iw, ih) = jpeg_size(jpeg).ok_or("A picture is not a JPEG.")?;
+    let cs = if jpeg_components(jpeg) == 1 {
+        "/DeviceGray"
+    } else {
+        "/DeviceRGB"
+    };
+    let mut img = format!(
+        "<< /Type /XObject /Subtype /Image /Width {iw} /Height {ih} /ColorSpace {cs} /BitsPerComponent 8 /Filter /DCTDecode /Length {} >>\nstream\n",
+        jpeg.len()
+    )
+    .into_bytes();
+    img.extend_from_slice(jpeg);
+    img.extend_from_slice(b"\nendstream");
+    Ok(img)
 }
 
 /// `YYYYMMDDHHmmSS` in UTC for a time in ms since the epoch.
@@ -803,6 +885,75 @@ pub fn paired_count(app: &Connection) -> rusqlite::Result<u32> {
     )
 }
 
+/// Is this file a capture's sealed snapshot?
+pub fn is_snapshot(conn: &Connection, asset: Id<kinds::SourceAsset>) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM captures WHERE asset_id = ?1)",
+        [asset.to_string()],
+        |r| r.get(0),
+    )
+}
+
+/// Where each visible line of the snapshot sits, in the snapshot's extracted text: each line the
+/// browser laid out (`pages[i].text`, in the order the snapshot writes them) is found, word for
+/// word, in that page's text (`segments` give each page's characters), and its box becomes a
+/// fraction of the page. Observed, never estimated: a line that cannot be found is left out.
+pub fn word_positions(
+    text: &str,
+    segments: &[csm::TextSegment],
+    pages: &[SnapshotPage],
+) -> Vec<crate::ocrwords::PageWords> {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = Vec::new();
+    for (i, p) in pages.iter().enumerate() {
+        let n = i as u32 + 1;
+        let on_page: Vec<&csm::TextSegment> = segments.iter().filter(|s| s.locator.page == Some(n)).collect();
+        let (Some(from), Some(to)) = (
+            on_page.iter().map(|s| s.locator.char_start as usize).min(),
+            on_page.iter().map(|s| s.locator.char_end as usize).max(),
+        ) else {
+            continue;
+        };
+        let mut cursor = from;
+        let mut words = Vec::new();
+        for t in reading_order(&p.text) {
+            let found = crate::research::quote_range(&chars, cursor, to, &t.t)
+                .or_else(|| crate::research::quote_range(&chars, from, to, &t.t));
+            let Some((a, b)) = found else { continue };
+            if a >= cursor {
+                cursor = b;
+            }
+            let clamp = |v: f64| (v as f32).clamp(0.0, 1.0);
+            let (x, y) = (clamp(t.x / p.width), clamp(t.y / p.height));
+            words.push(crate::ocrwords::OcrWord {
+                start: a as u32,
+                end: b as u32,
+                x,
+                y,
+                w: clamp(t.w / p.width).min(1.0 - x),
+                h: clamp(t.h / p.height).min(1.0 - y),
+            });
+        }
+        if !words.is_empty() {
+            out.push(crate::ocrwords::PageWords { page: Some(n), words });
+        }
+    }
+    out
+}
+
+/// Top to bottom, then left to right: the order the snapshot's text layer is written in, which
+/// is the order PDF text extraction follows.
+fn reading_order(items: &[TextItem]) -> Vec<&TextItem> {
+    let mut v: Vec<&TextItem> = items.iter().collect();
+    v.sort_by(|a, b| {
+        (a.y + a.h * 0.5)
+            .partial_cmp(&(b.y + b.h * 0.5))
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| a.x.partial_cmp(&b.x).unwrap_or(std::cmp::Ordering::Equal))
+    });
+    v
+}
+
 // ---------------------------------------------------------------------------------------------
 // Handlers
 
@@ -831,6 +982,10 @@ struct RecordPayload {
     captured_at: i64,
     fingerprint: String,
     pages: u32,
+    /// Where each visible line sat on its snapshot page, as the browser laid it out, matched to
+    /// the snapshot's text (see [`word_positions`]). Kept with the source's word positions.
+    #[serde(default)]
+    words: Vec<crate::ocrwords::PageWords>,
 }
 
 fn record(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvelope> {
@@ -848,6 +1003,35 @@ fn record(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvel
     }
     if !matches!(p.mode.as_str(), "page" | "selection" | "snip") || p.pages == 0 {
         return Err(bad(ctx, "Unknown capture mode."));
+    }
+    if !p.words.is_empty() {
+        let len = ctx
+            .tx()
+            .query_row(
+                "SELECT length(text) FROM assets WHERE id = ?1",
+                [&p.asset_id],
+                |r| r.get::<_, Option<i64>>(0),
+            )
+            .map_err(|e| io(ctx, e))?
+            .unwrap_or(0);
+        let fraction = |v: f32| v.is_finite() && (0.0..=1.0).contains(&v);
+        let sound = p.words.iter().all(|pw| {
+            pw.page.is_some_and(|n| n >= 1 && n <= p.pages)
+                && pw.words.iter().all(|w| {
+                    w.start < w.end
+                        && i64::from(w.end) <= len
+                        && fraction(w.x)
+                        && fraction(w.y)
+                        && fraction(w.w)
+                        && fraction(w.h)
+                        && w.x + w.w <= 1.001
+                        && w.y + w.h <= 1.001
+                })
+        });
+        if !sound {
+            return Err(bad(ctx, "The capture's word positions do not fit its snapshot."));
+        }
+        crate::ocrwords::store(ctx.tx(), asset, &p.words).map_err(|e| io(ctx, e))?;
     }
     let id: Id<kinds::Capture> = Id::new();
     ctx.tx()

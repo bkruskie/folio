@@ -23,8 +23,9 @@ a scenario stops or finds an unexpected problem (including a performance budget 
 limitations are reported, not failed. Needs Chrome, `python3` with reportlab and Pillow, and qpdf.
 
 What the runs cannot show: the native dialogs (the bridge saves and opens files where the student
-would have picked them), the Folio Capture browser extension, a real language model, Lean, and
-Windows or macOS file systems. Numbers come from a **debug** build on a 2-core Linux machine.
+would have picked them), a real language model, Lean, and Windows or macOS file systems. The
+Folio Capture browser extension has its own end-to-end run, `ui/e2e/capture/extension.mjs`
+(ADR-0056; CI job `capture`), which scenario 6's student would use. Numbers come from a **debug** build on a 2-core Linux machine.
 
 ---
 
@@ -86,7 +87,8 @@ a Word file someone renamed `.pdf`, a 300 MB scan, a 300-page book.
 |---|---|
 | Offline by default; nothing leaves the computer | Strict isolation is on by default; 0 outbound requests; code runs follow it. |
 | Read a page's own citation details (title, author, date, canonical address) | Found from the page's citation tags and canonical link. |
-| Cite a social post the way APA/MLA want (handle, first words as title) | No social-post kind: a post is a web page — see R6. Capture's browser extension is not exercised by these runs. |
+| Cite a social post the way APA/MLA want (handle, first words as title) | No social-post kind: a post is a web page — see R6. |
+| Capture a page from the browser as it looked | Exercised by `ui/e2e/capture/extension.mjs` (ADR-0056): the real extension in headless Chromium, paired with the real receiver; sealed paginated PDF, visible text with page and region, detected details with URL and retrieval date, the quote as proposed evidence, pictures for Glass Screen, the record; hostile pages and refusals. |
 
 ## 7. Sam, linguistics: slang from user-written definitions (`07-slang-contested-sources`)
 

@@ -154,6 +154,8 @@ crates/
   domain/     Trusted core: command pipeline, authorization, audit (hash chain), projects,
               import, search, models, settings, tasks, research store (sources, evidence)
 app/          Desktop shell (Tauri 2): hosts the UI and the core in-process
+extension/    Folio Capture browser extension (MV3, no dependencies): sends a web page to Folio
+              on this computer only (ADR-0029, ADR-0056)
 ui/           React UI: Folio workspace, data clients, components, motion, generated contracts
 docs/adr/     Architecture decision records
 tools/        Pinned PDFium fetch, pinned llama-server build, tiny test model
@@ -185,6 +187,27 @@ real text + PDF import through the real window; exits 0 on success).
 
 Interface only, in a browser: `npm run dev` in `ui/`. The core is not connected there, and the
 window says so rather than showing anything invented.
+
+Folio Capture, end to end (the real extension in headless Chromium, paired with the real core's
+receiver through the screens bridge; ADR-0056):
+
+```
+cargo build -p folio --example screens_bridge
+cd extension && npm test                # the extension's own unit tests
+cd ../ui && npm run build
+npx playwright install chromium         # branded Chrome ignores --load-extension
+node e2e/capture/extension.mjs          # report and popup screenshots in $OUT
+```
+
+## Downloads
+
+Every green build of `main` replaces the **Latest build** pre-release on GitHub with: the Windows
+installer (`.exe`), Linux packages (`.AppImage`, `.deb`), macOS disk images (`.dmg`, Apple
+silicon and Intel) and the Folio Capture extension (`.zip`). They are published only when every
+platform's job and the extension's end-to-end test pass. None is signed yet: Windows warns
+(*More info → Run anyway*), macOS needs right-click → *Open* (or
+`xattr -dr com.apple.quarantine /Applications/Folio.app`). What signing would take is in
+[ADR-0056](docs/adr/0056-capture-end-to-end-receiver-hardening-release-artifacts.md).
 
 ## Principles enforced in code
 

@@ -644,7 +644,11 @@ fn store_text(
         )?;
         crate::vision::store_visual(conn, id, x.text_origin, x.image.as_ref(), &x.figures, x.pages)?;
         crate::annotations::store_ocr_pages(conn, id, &x.ocr_pages)?;
-        crate::ocrwords::store(conn, id, &x.ocr_words)?;
+        // A capture's snapshot keeps the word positions recorded with the capture (the
+        // browser's layout, ADR-0029): reading its text layer again gives the same text.
+        if !x.ocr_words.is_empty() || !crate::capture::is_snapshot(conn, id)? {
+            crate::ocrwords::store(conn, id, &x.ocr_words)?;
+        }
         crate::sourcedetails::store_doc_meta(conn, id, x.doc_meta.as_ref())?;
         match (&x.details, &x.doc_meta) {
             (Some(d), _) => crate::sourcedetails::store_details(conn, id, d)?,

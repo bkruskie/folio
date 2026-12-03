@@ -24,10 +24,13 @@
     return { display: s.display, visibility: s.visibility, opacity, color: s.color };
   };
 
-  /** Visible text runs with their boxes in page coordinates (one per rendered line fragment). */
-  async function visibleText(page) {
+  /**
+   * Visible text runs with their boxes in page coordinates (one per rendered line fragment),
+   * keeping only runs whose middle lies in `band` (the rows the current screenshot shows).
+   */
+  async function visibleText(page, band) {
     // The visibility rule lives in lib/stitch.js, where it is tested.
-    const { isVisible } = await import(chrome.runtime.getURL("lib/stitch.js"));
+    const { isVisible, inBand } = await import(chrome.runtime.getURL("lib/stitch.js"));
     const out = [];
     const walker = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_TEXT, {
       acceptNode: (n) => {
@@ -40,12 +43,19 @@
     const range = document.createRange();
     const sx = window.scrollX;
     const sy = window.scrollY;
+    // A cheap first look: text whose element is more than a screen away from the band is skipped.
+    const margin = window.innerHeight;
     for (let n = walker.nextNode(); n && out.length < 20000; n = walker.nextNode()) {
+      const box = n.parentElement.getBoundingClientRect();
+      if (box.bottom + sy < band[0] - margin || box.top + sy > band[1] + margin) continue;
       const style = visibleStyle(n.parentElement);
       const text = n.nodeValue;
       // Split the node into words so each rendered line gets its own box and text.
       const words = [...text.matchAll(/\S+/g)];
       let line = null;
+      const keep = (l) => {
+        if (l && inBand(l, band) && isVisible(style, l, page)) out.push(l);
+      };
       for (const w of words) {
         range.setStart(n, w.index);
         range.setEnd(n, w.index + w[0].length);
@@ -57,11 +67,29 @@
           line.w = r.x + r.w - line.x;
           line.h = Math.max(line.h, r.h);
         } else {
-          if (line && isVisible(style, line, page)) out.push(line);
+          keep(line);
           line = { t: w[0], ...r };
         }
       }
-      if (line && isVisible(style, line, page)) out.push(line);
+      keep(line);
+    }
+    return out;
+  }
+
+  /** Pictures the student can see (img, svg, canvas, video), in page coordinates, in `band`. */
+  async function visibleImages(page, band) {
+    const { isVisible, inBand } = await import(chrome.runtime.getURL("lib/stitch.js"));
+    const out = [];
+    for (const el of document.querySelectorAll("img, svg, canvas, video")) {
+      if (out.length >= 200) break;
+      if (el.tagName.toLowerCase() === "svg" && el.parentElement && el.parentElement.closest("svg")) continue;
+      const rect = el.getBoundingClientRect();
+      const r = { x: rect.left + scrollX, y: rect.top + scrollY, w: rect.width, h: rect.height };
+      if (r.w < 24 || r.h < 24 || !inBand(r, band)) continue;
+      const { color: _ignored, ...style } = visibleStyle(el);
+      if (!isVisible(style, r, page)) continue;
+      const alt = (el.getAttribute("alt") || el.getAttribute("aria-label") || el.getAttribute("title") || "").trim().slice(0, 300);
+      out.push({ ...r, alt });
     }
     return out;
   }
@@ -157,8 +185,10 @@
             scroll: { x: scrollX, y: scrollY },
           };
         }
-        case "text":
-          return await visibleText({ width: msg.width, height: msg.height });
+        case "visible": {
+          const page = { width: msg.width, height: msg.height };
+          return { text: await visibleText(page, msg.band), images: await visibleImages(page, msg.band) };
+        }
         case "scrollTo":
           window.scrollTo(0, msg.y);
           await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));

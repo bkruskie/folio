@@ -295,6 +295,8 @@ export interface CoreTransport {
   captureSetEnabled?(enabled: boolean): Promise<unknown>;
   /** A fresh one-time code to pair a browser extension (desktop only). */
   capturePairingCode?(): Promise<import("./capture.ts").PairingCode>;
+  /** "Show in Folio" from the browser extension: open this captured source (desktop). */
+  onCaptureShow?(cb: (s: import("./capture.ts").CaptureShow) => void): Subscription;
   /** Save a whole project as one `.folio` file in the system's save dialog (desktop only). The
    *  window never names a folder. An optional password seals it. */
   exportPackageDialog?(projectId: string, password: string | null): Promise<void>;

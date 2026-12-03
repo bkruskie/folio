@@ -2,28 +2,74 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <meta name="color-scheme" content="light dark" />
     <title>Folio Capture</title>
     <link rel="stylesheet" href="popup.css" />
   </head>
-  <body>
-    <header><strong>Folio</strong> Capture</header>
-    <section id="pairing" hidden>
-      <p>In Folio, turn on <em>Folio Capture</em> and choose <em>Show pairing code</em>. Enter the code here.</p>
-      <form id="pair-form">
-        <label for="code">Pairing code</label>
-        <input id="code" inputmode="numeric" autocomplete="off" pattern="[0-9]{6}" maxlength="6" required />
-        <button type="submit">Pair</button>
-      </form>
-    </section>
-    <section id="actions" hidden>
-      <p id="project"></p>
-      <button data-mode="page">Send page to Folio</button>
-      <button data-mode="selection">Send selection</button>
-      <button data-mode="snip">Snip a region</button>
-      <button id="unpair" class="quiet">Unpair this browser</button>
-    </section>
-    <p id="message" role="status" aria-live="polite"></p>
-    <footer>Sends only to Folio on this computer.</footer>
+  <body data-state="checking">
+    <header>
+      <span class="mark" aria-hidden="true">F</span>
+      <h1><span class="brand">Folio</span> Capture</h1>
+      <span id="link" class="pill" data-testid="link-state">Checking…</span>
+    </header>
+
+    <main>
+      <!-- Folio is not listening: closed, or Capture turned off. -->
+      <section id="off" data-for="off" hidden aria-labelledby="off-title">
+        <h2 id="off-title">Folio is not listening</h2>
+        <p>Open Folio and turn on <strong>Folio Capture</strong> (the <em>Capture</em> switch in the
+          top bar). Folio Capture only talks to Folio on this computer.</p>
+        <button id="retry" type="button" class="secondary">Try again</button>
+      </section>
+
+      <!-- Not paired yet. -->
+      <section id="pairing" data-for="unpaired" hidden aria-labelledby="pair-title">
+        <h2 id="pair-title">Pair with Folio</h2>
+        <ol class="steps">
+          <li>In Folio, open <em>Capture</em> and choose <strong>Show pairing code</strong>.</li>
+          <li>Type the six digits here. The code works once, for five minutes.</li>
+        </ol>
+        <form id="pair-form" novalidate>
+          <label for="code">Pairing code</label>
+          <div class="row">
+            <input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}"
+              maxlength="6" required aria-describedby="code-help" spellcheck="false" />
+            <button id="pair-btn" type="submit">Pair</button>
+          </div>
+          <p id="code-help" class="hint">Six digits, shown in Folio.</p>
+        </form>
+      </section>
+
+      <!-- Paired: where captures go, and what to capture. -->
+      <section id="actions" data-for="ready noproject review capturing captured refused" hidden aria-labelledby="dest">
+        <p id="dest" class="dest">
+          <span class="label">Captures go to</span>
+          <strong id="project-name" data-testid="project-name">—</strong>
+        </p>
+        <p id="page" class="page"><span class="label">This page</span> <span id="page-title">—</span></p>
+        <div class="buttons" role="group" aria-label="Capture">
+          <button type="button" data-mode="page" aria-describedby="page-help">Send page</button>
+          <button type="button" data-mode="selection" aria-describedby="selection-help">Send selection as a quote</button>
+          <button type="button" data-mode="snip" class="secondary" aria-describedby="snip-help">Snip a region</button>
+        </div>
+        <p id="page-help" class="hint">The whole page as it looks, paginated like a printed copy.</p>
+        <p id="selection-help" class="hint" hidden>The page, and the words you selected proposed as a quote.</p>
+        <p id="snip-help" class="hint" hidden>Draw a box on the page; Esc cancels.</p>
+      </section>
+
+      <!-- What happened. -->
+      <div id="progress" class="progress" role="status" aria-live="polite" data-testid="progress"></div>
+      <div id="alert" class="alert" role="alert" data-testid="alert" hidden></div>
+      <div id="result" class="result" data-testid="result" hidden>
+        <p id="result-text"></p>
+        <button id="show" type="button" class="secondary">Show in Folio</button>
+      </div>
+    </main>
+
+    <footer>
+      <span>Sends only to Folio on this computer.</span>
+      <button id="unpair" type="button" class="link" hidden>Unpair</button>
+    </footer>
     <script src="popup.js"></script>
   </body>
 </html>

@@ -133,6 +133,37 @@ fn squash(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// Where `quote` first appears in `chars[from..to]`, by the rule of [`quote_found`] (runs of
+/// whitespace match any run of whitespace; nothing else is forgiven), as a character range of
+/// `chars`. None when it is not there.
+pub fn quote_range(chars: &[char], from: usize, to: usize, quote: &str) -> Option<(usize, usize)> {
+    let tokens: Vec<Vec<char>> = quote.split_whitespace().map(|t| t.chars().collect()).collect();
+    let to = to.min(chars.len());
+    if tokens.is_empty() || from >= to {
+        return None;
+    }
+    'start: for s in from..to {
+        let mut i = s;
+        for (k, t) in tokens.iter().enumerate() {
+            if k > 0 {
+                let ws = i;
+                while i < to && chars[i].is_whitespace() {
+                    i += 1;
+                }
+                if i == ws {
+                    continue 'start;
+                }
+            }
+            if i + t.len() > to || chars[i..i + t.len()] != t[..] {
+                continue 'start;
+            }
+            i += t.len();
+        }
+        return Some((s, i));
+    }
+    None
+}
+
 /// Is `quote` in `text`, character for character? Runs of whitespace (line breaks, double
 /// spaces) count as one space on both sides; nothing else is forgiven: not case, not
 /// punctuation, not ellipses.
@@ -1326,9 +1357,31 @@ fn evidence_propose(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, 
     if words.is_empty() || words.chars().count() > MAX_EVIDENCE {
         return Err(invalid(ctx, "The proposed words are empty or too long."));
     }
-    let (_, segments) = asset_text(ctx, p.asset_id)?;
+    let (text, segments) = asset_text(ctx, p.asset_id)?;
     // Folio looks for the words itself; the assistant's idea of where they are is not trusted.
-    let place = segments.iter().find(|s| quote_found(&s.text, &words));
+    // The place is narrowed from the segment to the words themselves (first occurrence), so the
+    // locator names exactly what was quoted.
+    let chars: Vec<char> = text.chars().collect();
+    let place: Option<TextLocator> = segments.iter().find(|s| quote_found(&s.text, &words)).map(|s| {
+        let l = s.locator;
+        match quote_range(&chars, l.char_start as usize, l.char_end as usize, &words) {
+            Some((a, b)) => {
+                let before = chars[l.char_start as usize..a]
+                    .iter()
+                    .filter(|c| **c == '\n')
+                    .count() as u32;
+                let inside = chars[a..b].iter().filter(|c| **c == '\n').count() as u32;
+                TextLocator {
+                    line_start: l.line_start + before,
+                    line_end: l.line_start + before + inside,
+                    char_start: a as u32,
+                    char_end: b as u32,
+                    page: l.page,
+                }
+            }
+            None => l,
+        }
+    });
     let note = note_ok(ctx, &p.note)?;
     insert_evidence(
         ctx,
@@ -1336,7 +1389,7 @@ fn evidence_propose(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, 
             kind: p.kind,
             text: words,
             asset_id: Some(p.asset_id),
-            locator: place.map(|s| s.locator),
+            locator: place,
             check: Some(if place.is_some() {
                 QuoteCheck::Found
             } else {

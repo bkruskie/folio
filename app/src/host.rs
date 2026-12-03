@@ -35,7 +35,7 @@ mod glass;
 mod originality;
 mod reference;
 pub use assist::{ASSIST_STOP, MODELS_TEST};
-pub use capture_ingest::PAIRING_TTL;
+pub use capture_ingest::{MAX_WRONG_CODES, NO_PROJECT, PAIRING_TTL};
 pub use compute::{Interpreter, CODE_RUN, CODE_STOP};
 pub use glass::{set_child, set_pdfium, READ_FIGURE};
 pub use originality::{CHECK as ORIGINALITY_CHECK, MEANING as ORIGINALITY_MEANING};
@@ -149,6 +149,8 @@ pub struct CoreHost {
     capture_pairing: Mutex<Option<(String, std::time::Instant)>>,
     /// The port the capture receiver listens on, 0 when it is not listening (set by the shell).
     capture_listening: std::sync::atomic::AtomicU32,
+    /// Wrong pairing codes tried against the code being shown.
+    capture_wrong_codes: std::sync::atomic::AtomicU32,
     /// Dropping this stops the automatic backup thread.
     backup_stop: Mutex<Option<std::sync::mpsc::Sender<()>>>,
     /// A fixed assistant backend (tests and demos); `None` uses the assigned models.
@@ -299,6 +301,7 @@ impl CoreHost {
             models: Arc::new(ModelRuntime::new(None, None, dirs.logs.clone())),
             capture_pairing: Mutex::new(None),
             capture_listening: std::sync::atomic::AtomicU32::new(0),
+            capture_wrong_codes: std::sync::atomic::AtomicU32::new(0),
             backup_stop: Mutex::new(None),
             assist_backend: Mutex::new(None),
             asking: Mutex::new(std::collections::HashMap::new()),

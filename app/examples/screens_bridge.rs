@@ -4,7 +4,9 @@
 //! runtime the desktop app runs) and serves the built UI on 127.0.0.1, so the real UI and core
 //! can be driven in a plain browser on machines without WebView2. The page talks to it through
 //! `ui/e2e/tauri-shim.js`, which stands in for the Tauri IPC: `POST /invoke` for the four calls the
-//! app's commands make, `GET /events?after=n` for the events the app would emit.
+//! app's commands make, `GET /events?after=n` for the events the app would emit. Folio Capture's
+//! switch starts the same loopback receiver the app starts, so the real browser extension can be
+//! tested against it (`ui/e2e/capture/extension.mjs`).
 //!
 //! The glue below mirrors `app/src/lib.rs` line for line where it matters (execute, query,
 //! fixture import).
@@ -18,7 +20,7 @@ use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::Duration;
 
 use folio_app::host::{CoreHost, DataDirs};
-use folio_app::{extract, fixture_paths, models, CORE_EVENT};
+use folio_app::{capture_server, extract, fixture_paths, models, CORE_EVENT};
 use serde_json::{json, Value};
 
 struct Events {
@@ -432,8 +434,17 @@ fn invoke(cmd: &str, args: &Value, root: &Path) -> Result<Value, Value> {
             emit(folio_app::BACKUP_DONE, said.clone());
             Ok(said)
         }
-        // Folio Capture's loopback receiver is not started by the bridge.
-        "capture_set_enabled" => Err(json!("Folio Capture is not available in the screens bridge.")),
+        // Folio Capture (ADR-0029): the same switch and the same loopback receiver as the app's
+        // commands, so the real browser extension can be paired and send captures here.
+        // `FOLIO_CAPTURE_PORT` moves it off the fixed port (the extension test does not).
+        "capture_set_enabled" => {
+            let on = args["enabled"].as_bool().unwrap_or(false);
+            let (result, evs) = host.capture_set_enabled(on).map_err(env)?;
+            emit_all(evs);
+            capture_listen(host, on);
+            Ok(result)
+        }
+        "capture_pairing_code" => host.capture_pairing_code().map_err(env),
         // Native dialogs and the file manager: nothing to drive in a script.
         "import_dialog"
         | "export_source_json_dialog"
@@ -442,6 +453,65 @@ fn invoke(cmd: &str, args: &Value, root: &Path) -> Result<Value, Value> {
         | "pick_label_image" => Ok(Value::Null),
         other => Err(json!(format!("the screens bridge has no command {other}"))),
     }
+}
+
+/// Folio Capture's receiver while the switch is on (as the app's `CAPTURE`).
+static CAPTURE: Mutex<Option<capture_server::Server>> = Mutex::new(None);
+
+/// What the receiver asks of Folio, answered by the host (as the app's `AppBackend`).
+struct BridgeCapture;
+impl capture_server::Backend for BridgeCapture {
+    fn pair(&self, code: &str, label: &str) -> Result<String, String> {
+        let h = HOST.get().ok_or("Folio is starting.")?;
+        let (token, evs) = h.capture_pair(code, label)?;
+        emit_all(evs);
+        Ok(token)
+    }
+    fn authorized(&self, token: &str) -> bool {
+        HOST.get().is_some_and(|h| h.capture_authorized(token))
+    }
+    fn ready(&self) -> Result<(), capture_server::Refusal> {
+        let h = HOST.get().ok_or((503, "Folio is starting.".to_string()))?;
+        h.capture_ready().map_err(|e| capture_server::status_for(&e))
+    }
+    fn ingest(&self, body: &[u8]) -> Result<Value, capture_server::Refusal> {
+        let h = HOST.get().ok_or((503, "Folio is starting.".to_string()))?;
+        let r = h.capture_ingest(body);
+        emit_all(h.drain());
+        let (v, evs) = r.map_err(|e| capture_server::status_for(&e))?;
+        emit_all(evs);
+        Ok(v)
+    }
+    fn status(&self) -> Value {
+        HOST.get().map(|h| h.capture_status()).unwrap_or(Value::Null)
+    }
+    fn show(&self, source_id: &str) -> Result<Value, capture_server::Refusal> {
+        let h = HOST.get().ok_or((503, "Folio is starting.".to_string()))?;
+        let v = h
+            .capture_show(source_id)
+            .map_err(|e| capture_server::status_for(&e))?;
+        emit(folio_app::CAPTURE_SHOW, v);
+        Ok(json!({ "shown": true }))
+    }
+}
+
+fn capture_listen(host: &CoreHost, on: bool) {
+    let Ok(mut slot) = CAPTURE.lock() else { return };
+    if on && slot.is_none() {
+        let port = std::env::var("FOLIO_CAPTURE_PORT")
+            .ok()
+            .and_then(|p| p.parse().ok())
+            .unwrap_or(capture_server::PORT);
+        match capture_server::start(port, Arc::new(BridgeCapture)) {
+            Ok(s) => *slot = Some(s),
+            Err(e) => eprintln!("Folio Capture could not listen on 127.0.0.1:{port}: {e}"),
+        }
+    } else if !on {
+        if let Some(s) = slot.take() {
+            s.stop();
+        }
+    }
+    host.set_capture_listening(slot.as_ref().map(|s| s.port()));
 }
 
 /// A project name made safe as a file name (as the app's save dialog suggests it).

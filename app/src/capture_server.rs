@@ -2,23 +2,32 @@
 //!
 //! * Bound to 127.0.0.1 only, and every request's peer address is checked again.
 //! * Off unless the student turns it on; turning it off closes the socket.
-//! * DNS-rebinding and cross-site defence: the `Host` header must name 127.0.0.1 or localhost on
-//!   this port, and any `Origin` must be a browser extension (`chrome-extension://`,
+//! * DNS-rebinding and cross-site defence: exactly one `Host` header, naming 127.0.0.1 or
+//!   localhost on this port, and any `Origin` must be a browser extension (`chrome-extension://`,
 //!   `moz-extension://`, `safari-web-extension://`). A web page that tries to post here is refused
 //!   before anything is read. No CORS headers are ever sent, so a page cannot read an answer.
 //! * Pairing: the student starts pairing in Folio, which shows a one-time code (5 minutes). The
 //!   extension posts the code once and receives a random token; only the token's SHA-256 is
-//!   stored. Every other request needs `Authorization: Bearer <token>`.
-//! * Size limits: headers 16 KB, pairing 4 KB, a capture 48 MB; larger is refused unread.
+//!   stored. Every other request needs `Authorization: Bearer <token>` (64 hex digits).
+//! * Size limits: request line and headers 16 KB together, pairing and "show" 4 KB, a capture
+//!   48 MB; larger is refused unread. Chunked bodies and repeated lengths are refused.
+//! * Rate limits: at most 8 requests at once, 10 pairing attempts and 60 refused (unpaired)
+//!   requests a minute, 30 captures a minute, one capture saved at a time.
+//! * A capture is refused before its body is read when Folio cannot keep it (no project open,
+//!   or the open project is open for review).
+//! * Strict isolation (ADR-0030) does not turn the receiver off: it governs what Folio sends
+//!   out, and a capture is an inbound, loopback-only action the student starts in their own
+//!   browser after pairing it. The receiver has its own switch, off by default (ADR-0056 §6).
 //!
 //! Kept free of Tauri types; the shell supplies a [`Backend`].
 
+use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
@@ -26,8 +35,16 @@ use serde_json::{json, Value};
 pub const PORT: u16 = 47615;
 /// Largest capture accepted.
 pub const MAX_BODY: usize = 48 << 20;
-const MAX_PAIR_BODY: usize = 4 << 10;
+const MAX_SMALL_BODY: usize = 4 << 10;
 const MAX_HEADERS: usize = 16 << 10;
+/// Requests served at once; more are answered "busy" and closed.
+pub const MAX_CONNECTIONS: usize = 8;
+const PAIR_PER_MINUTE: usize = 10;
+const REFUSED_PER_MINUTE: usize = 60;
+const CAPTURES_PER_MINUTE: usize = 30;
+
+/// A refusal from Folio: the HTTP status and the reason shown to the student.
+pub type Refusal = (u16, String);
 
 /// What the receiver asks of Folio.
 pub trait Backend: Send + Sync + 'static {
@@ -35,10 +52,75 @@ pub trait Backend: Send + Sync + 'static {
     fn pair(&self, code: &str, label: &str) -> Result<String, String>;
     /// Is this a paired, unrevoked token (and is capture on)?
     fn authorized(&self, token: &str) -> bool;
+    /// Could a capture be kept right now (a project open, not in review)? Asked before a
+    /// capture's body is read.
+    fn ready(&self) -> Result<(), Refusal>;
     /// Bring a capture into the open project. The answer goes back to the extension.
-    fn ingest(&self, body: &[u8]) -> Result<Value, String>;
-    /// What the extension may know: whether a project is open, and its name.
+    fn ingest(&self, body: &[u8]) -> Result<Value, Refusal>;
+    /// What the extension may know: whether a project is open, its name, whether it is
+    /// open for review.
     fn status(&self) -> Value;
+    /// The student asked to see a captured source in Folio ("Show in Folio").
+    fn show(&self, source_id: &str) -> Result<Value, Refusal>;
+}
+
+/// The HTTP status for a refusal from the core: no project or a read-only project is a
+/// conflict with Folio's state (409 / 423), anything malformed is 422, a fault is 500.
+pub fn status_for(e: &csm::ErrorEnvelope) -> Refusal {
+    let code = match e.code {
+        csm::ErrorCode::NotFoundProject => 409,
+        csm::ErrorCode::AuthDenied => 423,
+        csm::ErrorCode::NotFoundRecord => 404,
+        csm::ErrorCode::ValidationPayload
+        | csm::ErrorCode::ValidationContractVersion
+        | csm::ErrorCode::ValidationUnknownCommand => 422,
+        csm::ErrorCode::ConflictStaleRevision | csm::ErrorCode::ConflictIdempotency => 409,
+        _ => 500,
+    };
+    (code, e.summary.clone())
+}
+
+/// A sliding one-minute window of events.
+struct Window {
+    max: usize,
+    hits: Mutex<VecDeque<Instant>>,
+}
+
+impl Window {
+    fn new(max: usize) -> Self {
+        Self {
+            max,
+            hits: Mutex::new(VecDeque::new()),
+        }
+    }
+    /// Count one more; false when the window is already full.
+    fn allow(&self) -> bool {
+        let Ok(mut h) = self.hits.lock() else {
+            return false;
+        };
+        let now = Instant::now();
+        while h
+            .front()
+            .is_some_and(|t| now.duration_since(*t) > Duration::from_secs(60))
+        {
+            h.pop_front();
+        }
+        if h.len() >= self.max {
+            return false;
+        }
+        h.push_back(now);
+        true
+    }
+}
+
+struct Shared {
+    backend: Arc<dyn Backend>,
+    port: u16,
+    active: AtomicUsize,
+    pairing: Window,
+    refused: Window,
+    captures: Window,
+    saving: Mutex<()>,
 }
 
 /// A running receiver. Dropping or [`Server::stop`] closes it.
@@ -76,17 +158,32 @@ pub fn start(port: u16, backend: Arc<dyn Backend>) -> std::io::Result<Server> {
     let port = listener.local_addr()?.port();
     let stop = Arc::new(AtomicBool::new(false));
     let flag = stop.clone();
+    let shared = Arc::new(Shared {
+        backend,
+        port,
+        active: AtomicUsize::new(0),
+        pairing: Window::new(PAIR_PER_MINUTE),
+        refused: Window::new(REFUSED_PER_MINUTE),
+        captures: Window::new(CAPTURES_PER_MINUTE),
+        saving: Mutex::new(()),
+    });
     let thread = std::thread::Builder::new()
         .name("folio-capture".into())
         .spawn(move || {
             while !flag.load(Ordering::SeqCst) {
                 match listener.accept() {
                     Ok((stream, peer)) => {
-                        let backend = backend.clone();
+                        if shared.active.fetch_add(1, Ordering::SeqCst) >= MAX_CONNECTIONS {
+                            shared.active.fetch_sub(1, Ordering::SeqCst);
+                            let _ = busy(stream);
+                            continue;
+                        }
+                        let shared = shared.clone();
                         std::thread::spawn(move || {
-                            if let Err(e) = serve(stream, peer, port, backend.as_ref()) {
+                            if let Err(e) = serve(stream, peer, &shared) {
                                 tracing::debug!(error = %e, "capture request ended early");
                             }
+                            shared.active.fetch_sub(1, Ordering::SeqCst);
                         });
                     }
                     Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
@@ -104,6 +201,18 @@ pub fn start(port: u16, backend: Arc<dyn Backend>) -> std::io::Result<Server> {
         port,
         thread: Some(thread),
     })
+}
+
+/// Too many requests at once: answered without reading anything.
+fn busy(stream: TcpStream) -> std::io::Result<()> {
+    stream.set_nonblocking(false)?;
+    stream.set_write_timeout(Some(Duration::from_secs(2)))?;
+    let mut w = stream;
+    reply(
+        &mut w,
+        503,
+        &json!({ "error": "Folio is busy with other requests. Try again in a moment." }),
+    )
 }
 
 /// The checks made before anything else is read: loopback peer, our own Host, extension Origin.
@@ -139,6 +248,17 @@ pub fn check_request(
     Ok(())
 }
 
+/// A bearer token as the extension holds it: 64 hex digits. Anything else is not looked up.
+pub fn bearer(header: &str) -> Option<String> {
+    let (scheme, token) = header.trim().split_once(' ')?;
+    let token = token.trim();
+    (scheme.eq_ignore_ascii_case("bearer")
+        && token.len() == 64
+        && token.bytes().all(|b| b.is_ascii_hexdigit()))
+    .then(|| token.to_ascii_lowercase())
+}
+
+#[derive(Default)]
 struct Request {
     method: String,
     path: String,
@@ -146,41 +266,58 @@ struct Request {
     origin: Option<String>,
     token: Option<String>,
     length: Option<usize>,
+    /// Something about the head that is refused outright (repeated or chunked framing).
+    malformed: bool,
 }
 
-fn read_head(r: &mut BufReader<TcpStream>) -> std::io::Result<Option<Request>> {
+/// Read the request line and headers, at most [`MAX_HEADERS`] bytes in all (a line with no end
+/// cannot make the receiver read without limit).
+fn read_head(r: &mut impl BufRead) -> std::io::Result<Option<Request>> {
+    let mut limited = r.take(MAX_HEADERS as u64);
     let mut line = String::new();
-    let mut total = r.read_line(&mut line)?;
+    if limited.read_line(&mut line)? == 0 || !line.ends_with('\n') {
+        return Ok(None);
+    }
     let mut parts = line.split_whitespace();
-    let (method, path) = match (parts.next(), parts.next()) {
-        (Some(m), Some(p)) => (m.to_string(), p.to_string()),
+    let (method, path) = match (parts.next(), parts.next(), parts.next()) {
+        (Some(m), Some(p), Some(v)) if v.starts_with("HTTP/1.") => (m.to_string(), p.to_string()),
         _ => return Ok(None),
     };
     let mut req = Request {
         method,
         path,
-        host: None,
-        origin: None,
-        token: None,
-        length: None,
+        ..Request::default()
     };
     loop {
         let mut h = String::new();
-        let n = r.read_line(&mut h)?;
-        total += n;
-        if total > MAX_HEADERS {
+        let n = limited.read_line(&mut h)?;
+        if n == 0 || !h.ends_with('\n') {
+            // The headers did not end within the limit, or the connection closed mid-head.
             return Ok(None);
         }
-        if n == 0 || h.trim().is_empty() {
+        if h.trim().is_empty() {
             break;
         }
         if let Some((k, v)) = h.split_once(':') {
             let v = v.trim().to_string();
             match k.trim().to_ascii_lowercase().as_str() {
-                "host" => req.host = Some(v),
-                "origin" => req.origin = Some(v),
-                "authorization" => req.token = v.strip_prefix("Bearer ").map(|t| t.trim().to_string()),
-                "content-length" => req.length = v.parse().ok(),
+                "host" => {
+                    req.malformed |= req.host.is_some();
+                    req.host = Some(v);
+                }
+                "origin" => {
+                    req.malformed |= req.origin.is_some();
+                    req.origin = Some(v);
+                }
+                "authorization" => req.token = bearer(&v),
+                "content-length" => {
+                    req.malformed |= req.length.is_some();
+                    match v.parse() {
+                        Ok(n) => req.length = Some(n),
+                        Err(_) => req.malformed = true,
+                    }
+                }
+                "transfer-encoding" => req.malformed = true,
                 _ => {}
             }
         }
@@ -188,30 +325,56 @@ fn read_head(r: &mut BufReader<TcpStream>) -> std::io::Result<Option<Request>> {
     Ok(Some(req))
 }
 
-fn serve(stream: TcpStream, peer: SocketAddr, port: u16, backend: &dyn Backend) -> std::io::Result<()> {
+fn serve(stream: TcpStream, peer: SocketAddr, shared: &Shared) -> std::io::Result<()> {
     stream.set_nonblocking(false)?;
     stream.set_read_timeout(Some(Duration::from_secs(30)))?;
     stream.set_write_timeout(Some(Duration::from_secs(30)))?;
+    let mut drain = stream.try_clone()?;
+    let answered = answer(stream, peer, shared);
+    // A refusal can come before the caller finished sending (a body refused from its header).
+    // Close gently: stop writing, then read and drop what is still coming for a moment, so the
+    // caller receives the answer instead of a reset connection.
+    let _ = drain.shutdown(std::net::Shutdown::Write);
+    let _ = drain.set_read_timeout(Some(Duration::from_millis(500)));
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let mut sink = [0u8; 16 << 10];
+    while Instant::now() < deadline {
+        match drain.read(&mut sink) {
+            Ok(0) | Err(_) => break,
+            Ok(_) => {}
+        }
+    }
+    answered
+}
+
+fn answer(stream: TcpStream, peer: SocketAddr, shared: &Shared) -> std::io::Result<()> {
     let mut w = stream.try_clone()?;
+    let refuse = |w: &mut TcpStream, code: u16, why: &str| reply(w, code, &json!({ "error": why }));
     // Refuse a peer that is not this computer before reading a byte of what it sends.
     if !peer.ip().is_loopback() {
-        return reply(
+        return refuse(
             &mut w,
             403,
-            &json!({ "error": "Folio Capture only accepts requests from this computer." }),
+            "Folio Capture only accepts requests from this computer.",
         );
     }
     let mut r = BufReader::new(stream);
     let Some(req) = read_head(&mut r)? else {
-        return reply(&mut w, 400, &json!({ "error": "Bad request." }));
+        return refuse(&mut w, 400, "Bad request.");
     };
-    if let Err((code, why)) = check_request(peer.ip(), req.host.as_deref(), req.origin.as_deref(), port) {
-        return reply(&mut w, code, &json!({ "error": why }));
+    if req.malformed {
+        return refuse(&mut w, 400, "Bad request.");
+    }
+    if let Err((code, why)) =
+        check_request(peer.ip(), req.host.as_deref(), req.origin.as_deref(), shared.port)
+    {
+        return refuse(&mut w, code, why);
     }
     if req.method == "OPTIONS" {
         return reply(&mut w, 204, &Value::Null);
     }
-    let authorized = || req.token.as_deref().is_some_and(|t| backend.authorized(t));
+    let backend = shared.backend.as_ref();
+    let authorized = req.token.as_deref().is_some_and(|t| backend.authorized(t));
     let mut body = |limit: usize| -> Result<Vec<u8>, (u16, &'static str)> {
         let n = req.length.ok_or((411, "A length is required."))?;
         if n > limit {
@@ -222,11 +385,33 @@ fn serve(stream: TcpStream, peer: SocketAddr, port: u16, backend: &dyn Backend) 
             .map_err(|_| (400, "The request was cut short."))?;
         Ok(b)
     };
-    match (req.method.as_str(), req.path.as_str()) {
+    let route = (req.method.as_str(), req.path.as_str());
+    let known = matches!(
+        route,
+        ("POST", "/pair") | ("GET", "/status") | ("POST", "/capture") | ("POST", "/show")
+    );
+    if !known {
+        return refuse(&mut w, 404, "Not found.");
+    }
+    if route != ("POST", "/pair") && !authorized {
+        // Unpaired callers are refused before any body is read, and only so often.
+        if !shared.refused.allow() {
+            return refuse(&mut w, 429, "Too many requests. Wait a minute and try again.");
+        }
+        return refuse(&mut w, 401, "Pair this extension with Folio first.");
+    }
+    match route {
         ("POST", "/pair") => {
-            let b = match body(MAX_PAIR_BODY) {
+            if !shared.pairing.allow() {
+                return refuse(
+                    &mut w,
+                    429,
+                    "Too many pairing attempts. Wait a minute, then show a new code in Folio.",
+                );
+            }
+            let b = match body(MAX_SMALL_BODY) {
                 Ok(b) => b,
-                Err((c, why)) => return reply(&mut w, c, &json!({ "error": why })),
+                Err((c, why)) => return refuse(&mut w, c, why),
             };
             let v: Value = serde_json::from_slice(&b).unwrap_or(Value::Null);
             let (code, label) = (
@@ -235,38 +420,50 @@ fn serve(stream: TcpStream, peer: SocketAddr, port: u16, backend: &dyn Backend) 
             );
             match backend.pair(code, label) {
                 Ok(token) => reply(&mut w, 200, &json!({ "token": token })),
-                Err(why) => reply(&mut w, 403, &json!({ "error": why })),
+                Err(why) => refuse(&mut w, 403, &why),
             }
         }
-        ("GET", "/status") => {
-            if !authorized() {
-                return reply(
-                    &mut w,
-                    401,
-                    &json!({ "error": "Pair this extension with Folio first." }),
-                );
+        ("GET", "/status") => reply(&mut w, 200, &backend.status()),
+        ("POST", "/show") => {
+            let b = match body(MAX_SMALL_BODY) {
+                Ok(b) => b,
+                Err((c, why)) => return refuse(&mut w, c, why),
+            };
+            let v: Value = serde_json::from_slice(&b).unwrap_or(Value::Null);
+            match backend.show(v["source_id"].as_str().unwrap_or("")) {
+                Ok(v) => reply(&mut w, 200, &v),
+                Err((c, why)) => refuse(&mut w, c, &why),
             }
-            reply(&mut w, 200, &backend.status())
         }
-        ("POST", "/capture") => {
-            // Authenticated before the body is read: an unpaired caller never gets to send 48 MB.
-            if !authorized() {
-                return reply(
+        _ => {
+            // A capture: refused unread when Folio cannot keep it, when too many came this
+            // minute, or while the previous one is still being saved.
+            if let Err((c, why)) = backend.ready() {
+                return refuse(&mut w, c, &why);
+            }
+            if !shared.captures.allow() {
+                return refuse(
                     &mut w,
-                    401,
-                    &json!({ "error": "Pair this extension with Folio first." }),
+                    429,
+                    "Too many captures this minute. Wait a moment and try again.",
                 );
             }
+            let Ok(_saving) = shared.saving.try_lock() else {
+                return refuse(
+                    &mut w,
+                    429,
+                    "Folio is still saving the previous capture. Try again in a moment.",
+                );
+            };
             let b = match body(MAX_BODY) {
                 Ok(b) => b,
-                Err((c, why)) => return reply(&mut w, c, &json!({ "error": why })),
+                Err((c, why)) => return refuse(&mut w, c, why),
             };
             match backend.ingest(&b) {
                 Ok(v) => reply(&mut w, 200, &v),
-                Err(why) => reply(&mut w, 422, &json!({ "error": why })),
+                Err((c, why)) => refuse(&mut w, c, &why),
             }
         }
-        _ => reply(&mut w, 404, &json!({ "error": "Not found." })),
     }
 }
 
@@ -278,8 +475,13 @@ fn reply(w: &mut TcpStream, code: u16, body: &Value) -> std::io::Result<()> {
         401 => "Unauthorized",
         403 => "Forbidden",
         404 => "Not Found",
+        409 => "Conflict",
         411 => "Length Required",
         413 => "Payload Too Large",
+        423 => "Locked",
+        429 => "Too Many Requests",
+        500 => "Internal Server Error",
+        503 => "Service Unavailable",
         _ => "Unprocessable Entity",
     };
     let b = if code == 204 {
@@ -289,7 +491,7 @@ fn reply(w: &mut TcpStream, code: u16, body: &Value) -> std::io::Result<()> {
     };
     write!(
         w,
-        "HTTP/1.1 {code} {text}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{b}",
+        "HTTP/1.1 {code} {text}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n{b}",
         b.len()
     )?;
     w.flush()
@@ -298,34 +500,66 @@ fn reply(w: &mut TcpStream, code: u16, body: &Value) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Mutex;
+
+    fn tok() -> String {
+        "ab".repeat(32)
+    }
 
     struct Fake {
         ingested: Mutex<Vec<usize>>,
+        ready: Mutex<Result<(), Refusal>>,
+        shown: Mutex<Vec<String>>,
+    }
+    impl Fake {
+        fn new() -> Arc<Self> {
+            Arc::new(Fake {
+                ingested: Mutex::new(Vec::new()),
+                ready: Mutex::new(Ok(())),
+                shown: Mutex::new(Vec::new()),
+            })
+        }
     }
     impl Backend for Fake {
         fn pair(&self, code: &str, _label: &str) -> Result<String, String> {
             if code == "123456" {
-                Ok("t".repeat(64))
+                Ok(tok())
             } else {
                 Err("That code is not valid.".into())
             }
         }
         fn authorized(&self, token: &str) -> bool {
-            token == "t".repeat(64)
+            token == tok()
         }
-        fn ingest(&self, body: &[u8]) -> Result<Value, String> {
+        fn ready(&self) -> Result<(), Refusal> {
+            self.ready.lock().expect("lock").clone()
+        }
+        fn ingest(&self, body: &[u8]) -> Result<Value, Refusal> {
             self.ingested.lock().expect("lock").push(body.len());
-            Ok(json!({ "ok": true }))
+            if body.starts_with(b"{") {
+                Ok(json!({ "ok": true }))
+            } else {
+                Err((422, "The capture was not understood.".into()))
+            }
         }
         fn status(&self) -> Value {
             json!({ "project": "Paper" })
+        }
+        fn show(&self, source_id: &str) -> Result<Value, Refusal> {
+            if source_id.starts_with("src_") {
+                self.shown.lock().expect("lock").push(source_id.into());
+                Ok(json!({ "shown": true }))
+            } else {
+                Err((404, "That source is not in the open project.".into()))
+            }
         }
     }
 
     fn send(port: u16, raw: &[u8]) -> (u16, String) {
         let mut s = TcpStream::connect(("127.0.0.1", port)).expect("connect");
+        s.set_read_timeout(Some(Duration::from_secs(10)))
+            .expect("timeout");
         let _ = s.write_all(raw);
+        let _ = s.shutdown(std::net::Shutdown::Write);
         let mut out = String::new();
         let _ = s.read_to_string(&mut out);
         let code = out
@@ -347,6 +581,10 @@ mod tests {
         )
     }
 
+    fn auth() -> String {
+        format!("Authorization: Bearer {}\r\n", tok())
+    }
+
     #[test]
     fn only_this_computer_and_only_the_extension_are_accepted() {
         let lo: IpAddr = "127.0.0.1".parse().expect("ip");
@@ -361,21 +599,55 @@ mod tests {
         );
         // A web page posting to the loopback port, or a rebinding domain, is refused.
         assert!(check_request(lo, Some("127.0.0.1:47615"), Some("https://evil.example"), 47615).is_err());
+        assert!(check_request(lo, Some("127.0.0.1:47615"), Some("null"), 47615).is_err());
         assert!(check_request(lo, Some("evil.example:47615"), None, 47615).is_err());
+        assert!(check_request(lo, Some("127.0.0.1:80"), None, 47615).is_err());
         assert!(check_request(lo, None, None, 47615).is_err());
     }
 
     #[test]
+    fn a_token_is_sixty_four_hex_digits_after_bearer_in_any_case() {
+        let t = tok();
+        assert_eq!(bearer(&format!("Bearer {t}")), Some(t.clone()));
+        assert_eq!(bearer(&format!("bearer {}", t.to_uppercase())), Some(t.clone()));
+        assert_eq!(bearer(&format!("Basic {t}")), None);
+        assert_eq!(bearer("Bearer short"), None);
+        assert_eq!(bearer(&format!("Bearer {}zz", &t[..62])), None);
+        assert_eq!(bearer(""), None);
+    }
+
+    #[test]
+    fn refusals_from_the_core_get_the_status_that_says_why() {
+        let e = |c, s: &str| csm::ErrorEnvelope::new(c, s, "t");
+        assert_eq!(
+            status_for(&e(csm::ErrorCode::NotFoundProject, "Open a project")).0,
+            409
+        );
+        assert_eq!(status_for(&e(csm::ErrorCode::AuthDenied, "review")).0, 423);
+        assert_eq!(status_for(&e(csm::ErrorCode::ValidationPayload, "bad")).0, 422);
+        assert_eq!(status_for(&e(csm::ErrorCode::InternalInvariant, "oops")).0, 500);
+        assert_eq!(status_for(&e(csm::ErrorCode::ValidationPayload, "bad")).1, "bad");
+    }
+
+    #[test]
     fn unpaired_web_and_oversize_requests_are_refused_and_nothing_is_ingested() {
-        let fake = Arc::new(Fake {
-            ingested: Mutex::new(Vec::new()),
-        });
+        let fake = Fake::new();
         let server = start(0, fake.clone()).expect("start");
         let port = server.port();
 
         // No token.
         assert_eq!(post(port, "/capture", "", "{}").0, 401);
-        // Wrong token.
+        // Wrong token, and a token that is not a token.
+        assert_eq!(
+            post(
+                port,
+                "/capture",
+                &format!("Authorization: Bearer {}\r\n", "cd".repeat(32)),
+                "{}"
+            )
+            .0,
+            401
+        );
         assert_eq!(
             post(port, "/capture", "Authorization: Bearer nope\r\n", "{}").0,
             401
@@ -383,17 +655,33 @@ mod tests {
         // A web page's origin.
         let (code, _) = send(
             port,
-            format!("POST /capture HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: https://evil.example\r\nAuthorization: Bearer {}\r\nContent-Length: 2\r\n\r\n{{}}", "t".repeat(64)).as_bytes(),
+            format!("POST /capture HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: https://evil.example\r\n{}Content-Length: 2\r\n\r\n{{}}", auth()).as_bytes(),
         );
         assert_eq!(code, 403);
         // Too large: refused from the header, before the body is read.
         let (code, _) = send(
             port,
-            format!("POST /capture HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: Bearer {}\r\nContent-Length: {}\r\n\r\n", "t".repeat(64), MAX_BODY + 1).as_bytes(),
+            format!(
+                "POST /capture HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{}Content-Length: {}\r\n\r\n",
+                auth(),
+                MAX_BODY + 1
+            )
+            .as_bytes(),
         );
         assert_eq!(code, 413);
         // Wrong pairing code.
         assert_eq!(post(port, "/pair", "", r#"{"code":"000000"}"#).0, 403);
+        // Unknown paths and methods.
+        assert_eq!(post(port, "/admin", &auth(), "{}").0, 404);
+        let (code, _) = send(
+            port,
+            format!(
+                "DELETE /capture HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{}\r\n",
+                auth()
+            )
+            .as_bytes(),
+        );
+        assert_eq!(code, 404);
         assert!(
             fake.ingested.lock().expect("lock").is_empty(),
             "nothing got through"
@@ -402,16 +690,139 @@ mod tests {
         // The right code pairs; the token then works.
         let (code, body) = post(port, "/pair", "", r#"{"code":"123456","label":"Chrome"}"#);
         assert_eq!(code, 200, "{body}");
-        let (code, body) = post(
-            port,
-            "/capture",
-            &format!("Authorization: Bearer {}\r\n", "t".repeat(64)),
-            r#"{"x":1}"#,
-        );
+        let (code, body) = post(port, "/capture", &auth(), r#"{"x":1}"#);
         assert_eq!(code, 200, "{body}");
+        assert!(body.contains("X-Content-Type-Options: nosniff"));
+        assert!(
+            !body.to_ascii_lowercase().contains("access-control-allow"),
+            "no CORS, ever"
+        );
         assert_eq!(*fake.ingested.lock().expect("lock"), vec![7]);
+        // A malformed capture is refused with the core's reason.
+        let (code, body) = post(port, "/capture", &auth(), "not json");
+        assert_eq!(code, 422, "{body}");
+        assert!(body.contains("not understood"));
         server.stop();
         // Off means off: nothing listens any more.
         assert!(TcpStream::connect(("127.0.0.1", port)).is_err());
+    }
+
+    #[test]
+    fn malformed_heads_are_refused_without_reading_without_limit() {
+        let fake = Fake::new();
+        let server = start(0, fake.clone()).expect("start");
+        let port = server.port();
+        // A request line that never ends.
+        let (code, _) = send(port, &vec![b'A'; MAX_HEADERS + 10]);
+        assert_eq!(code, 400);
+        // Headers past the limit.
+        let big = format!(
+            "GET /status HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Pad: {}\r\n\r\n",
+            "a".repeat(MAX_HEADERS)
+        );
+        assert_eq!(send(port, big.as_bytes()).0, 400);
+        // Two lengths, a chunked body, two hosts, a bad length, no HTTP version.
+        for extra in [
+            "Content-Length: 2\r\nContent-Length: 50\r\n",
+            "Transfer-Encoding: chunked\r\n",
+            "Host: evil.example\r\n",
+            "Content-Length: -1\r\n",
+        ] {
+            let raw = format!(
+                "POST /capture HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{}{extra}\r\n{{}}",
+                auth()
+            );
+            assert_eq!(send(port, raw.as_bytes()).0, 400, "{extra}");
+        }
+        assert_eq!(send(port, b"GET /status\r\n\r\n").0, 400);
+        // No length at all.
+        let raw = format!(
+            "POST /capture HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{}\r\n",
+            auth()
+        );
+        assert_eq!(send(port, raw.as_bytes()).0, 411);
+        assert!(fake.ingested.lock().expect("lock").is_empty());
+    }
+
+    #[test]
+    fn a_capture_folio_cannot_keep_is_refused_before_its_body_is_read() {
+        let fake = Fake::new();
+        let server = start(0, fake.clone()).expect("start");
+        let port = server.port();
+        *fake.ready.lock().expect("lock") = Err((409, "Open a project in Folio first.".into()));
+        // A huge declared body that never comes: answered at once, from the header.
+        let t = Instant::now();
+        let (code, body) = send(
+            port,
+            format!(
+                "POST /capture HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{}Content-Length: 40000000\r\n\r\n",
+                auth()
+            )
+            .as_bytes(),
+        );
+        assert_eq!(code, 409, "{body}");
+        assert!(body.contains("Open a project"));
+        assert!(t.elapsed() < Duration::from_secs(5));
+        *fake.ready.lock().expect("lock") = Err((423, "This project is open for review.".into()));
+        assert_eq!(post(port, "/capture", &auth(), "{}").0, 423);
+        assert!(fake.ingested.lock().expect("lock").is_empty());
+        // Status and Show in Folio still answer.
+        let (code, body) = send(
+            port,
+            format!("GET /status HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{}\r\n", auth()).as_bytes(),
+        );
+        assert_eq!(code, 200, "{body}");
+        assert_eq!(post(port, "/show", &auth(), r#"{"source_id":"src_1"}"#).0, 200);
+        assert_eq!(post(port, "/show", &auth(), r#"{"source_id":"nope"}"#).0, 404);
+        assert_eq!(post(port, "/show", "", r#"{"source_id":"src_1"}"#).0, 401);
+        assert_eq!(*fake.shown.lock().expect("lock"), vec!["src_1".to_string()]);
+    }
+
+    #[test]
+    fn pairing_guesses_and_unpaired_requests_are_rate_limited() {
+        let fake = Fake::new();
+        let server = start(0, fake.clone()).expect("start");
+        let port = server.port();
+        let codes: Vec<u16> = (0..PAIR_PER_MINUTE + 2)
+            .map(|_| post(port, "/pair", "", r#"{"code":"000000"}"#).0)
+            .collect();
+        assert!(codes[..PAIR_PER_MINUTE].iter().all(|c| *c == 403), "{codes:?}");
+        assert_eq!(codes[PAIR_PER_MINUTE..], [429, 429]);
+        // Even the right code waits now: guessing cannot be sped up.
+        assert_eq!(post(port, "/pair", "", r#"{"code":"123456"}"#).0, 429);
+        let refused: Vec<u16> = (0..REFUSED_PER_MINUTE + 1)
+            .map(|_| post(port, "/capture", "", "{}").0)
+            .collect();
+        assert_eq!(refused[REFUSED_PER_MINUTE], 429);
+        // A paired extension is not held up by others' refusals.
+        assert_eq!(post(port, "/capture", &auth(), "{}").0, 200);
+    }
+
+    #[test]
+    fn too_many_requests_at_once_are_turned_away() {
+        let fake = Fake::new();
+        let server = start(0, fake.clone()).expect("start");
+        let port = server.port();
+        // Hold MAX_CONNECTIONS connections open with half a request each.
+        let held: Vec<TcpStream> = (0..MAX_CONNECTIONS)
+            .map(|_| {
+                let mut s = TcpStream::connect(("127.0.0.1", port)).expect("connect");
+                s.write_all(b"GET /status HTTP/1.1\r\n").expect("write");
+                s
+            })
+            .collect();
+        std::thread::sleep(Duration::from_millis(300));
+        let (code, _) = send(
+            port,
+            format!("GET /status HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n").as_bytes(),
+        );
+        assert_eq!(code, 503);
+        drop(held);
+        std::thread::sleep(Duration::from_millis(300));
+        let (code, _) = send(
+            port,
+            format!("GET /status HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{}\r\n", auth()).as_bytes(),
+        );
+        assert_eq!(code, 200);
     }
 }

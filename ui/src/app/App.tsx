@@ -171,6 +171,8 @@ export function App({ projects, sources, research, provenance, capture, packages
   }, [sources, research, openId, fail]);
 
   useEffect(() => { void loadProjects(); }, [loadProjects]);
+  // "Show in Folio" from the browser extension: open the captured source and its details.
+  useEffect(() => capture?.onShow?.((c) => { void loadProject(); void read({ id: c.asset_id } as AssetSummary); setSourceDetails(c.asset_id); }), [capture, loadProject]);
   useEffect(() => {
     if (!openId) { setAssets([]); setEvidence([]); setClaims([]); setReading(null); setRecord(null); return; }
     void loadProject();

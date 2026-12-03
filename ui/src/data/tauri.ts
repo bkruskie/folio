@@ -39,6 +39,7 @@ export const tauriTransport: CoreTransport = {
   onModelCopy: (cb) => listenTo<import("./transport.ts").ModelCopy>("model://copy", cb),
   captureSetEnabled: (enabled) => invoke("capture_set_enabled", { enabled }),
   capturePairingCode: () => invoke<import("./capture.ts").PairingCode>("capture_pairing_code"),
+  onCaptureShow: (cb) => listenTo<import("./capture.ts").CaptureShow>("capture://show", cb),
   assistantAsk: (command) => invoke("assistant_ask", { command }),
   codeRun: (command) => invoke("code_run", { command }),
   chooseLakeProject: (clear) => invoke<void>("choose_lake_project", { clear }),

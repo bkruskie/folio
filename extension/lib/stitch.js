@@ -143,3 +143,48 @@ export function slicePieces(slice, plan, viewport) {
   }
   return pieces;
 }
+
+/**
+ * The rows of the page (CSS px, page coordinates) that shot `i` contributes to the snapshot:
+ * from where the shot before it ended to the bottom of this screenful. The text and pictures
+ * whose middle lies in this band are read while this shot is on screen.
+ * @param {{y:number,cropTop:number}[]} plan
+ * @returns {[number, number]}
+ */
+export function shotBand(plan, i, viewport, covered = Infinity) {
+  const p = plan[i];
+  if (!p) return [0, 0];
+  return [p.y + p.cropTop, Math.min(p.y + viewport, covered)];
+}
+
+/** Is the middle of a box inside a band of rows? */
+export function inBand(rect, band) {
+  const mid = rect.y + rect.h / 2;
+  return mid >= band[0] && mid < band[1];
+}
+
+/** Most pictures sent for one snapshot page (Glass Screen lists them). */
+export const MAX_IMAGES_PER_PAGE = 40;
+
+/**
+ * Put each picture on the snapshot page where its middle falls, clipped to that page, in that
+ * page's coordinates. Pictures too small to read (under 24 px a side once clipped) are left out.
+ * @param {{x:number,y:number,w:number,h:number,alt?:string}[]} images page coordinates
+ * @param {{top:number,height:number}[]} slices
+ */
+export function assignImages(images, slices, width) {
+  const pages = slices.map(() => []);
+  for (const im of images) {
+    const mid = im.y + im.h / 2;
+    const i = slices.findIndex((s) => mid >= s.top && mid < s.top + s.height);
+    if (i < 0 || pages[i].length >= MAX_IMAGES_PER_PAGE) continue;
+    const s = slices[i];
+    const x = Math.max(0, im.x);
+    const y = Math.max(0, im.y - s.top);
+    const w = Math.min(im.x + im.w, width) - x;
+    const h = Math.min(im.y + im.h - s.top, s.height) - y;
+    if (!(w >= 24) || !(h >= 24)) continue;
+    pages[i].push({ x, y, w, h, alt: im.alt || null });
+  }
+  return pages;
+}

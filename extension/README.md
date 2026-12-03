@@ -10,8 +10,12 @@ account, nothing sent online: the only address it can reach is Folio's local rec
 | Action | What Folio receives |
 | --- | --- |
 | **Send page to Folio** | The whole page as rendered, photographed screen by screen and cut into printed-paper-shaped pages; the text that was visible, with where it sat on each page; the URL, title and capture time; the citation details the page declares. |
-| **Send selection** | The same snapshot, plus the words you selected. Folio proposes them as a passage located in the snapshot; you accept or reject it. |
+| **Send selection** | The same snapshot, plus the words you selected. Folio proposes them as a quote located in the snapshot (page and region); you accept or reject it. |
 | **Snip a region** | Only the box you draw, with the visible text inside it. |
+
+Each screenful's text is read right after it is photographed, so the snapshot's text is what its
+picture shows. The pictures you could see (images, SVG, canvas, video) are cut from the page's
+own picture and sent with their place, so Folio's Glass Screen lists them as figures.
 
 Folio seals the snapshot as a PDF (the pictures, with the visible text as an invisible layer) and
 keeps it as the source's original: if the page changes or disappears, the snapshot is what you
@@ -30,6 +34,15 @@ detected and unverified. Nothing is guessed; what a page does not state stays un
 
 Captures go into the project open in Folio.
 
+## The popup
+
+It always says where you stand: **Not connected** (Folio closed, or Capture off), **Not paired**,
+**Paired** (and the project captures go to), **No project open** or **Read-only** (why nothing can
+be captured now), **Capturing** (screen by screen), **Saved** (where it went, and **Show in
+Folio**), or **Refused** (Folio's reason). Keyboard: `Alt+Shift+F` opens it (change it in the
+browser's extension shortcuts, where *Send this page to Folio* can also get a key); every control
+is reachable with Tab, and status changes are announced to screen readers.
+
 ## Install for development
 
 * Chrome / Edge: `chrome://extensions` → Developer mode → *Load unpacked* → this folder.
@@ -43,3 +56,7 @@ plain ES modules tested with node's built-in runner, no dependencies:
 ```
 npm test        # node --test test/*.test.mjs
 ```
+
+The whole path — this extension, unpacked in headless Chromium, paired with the real Folio core's
+receiver, capturing test pages that are read back from the project — is tested by
+`ui/e2e/capture/extension.mjs` (see the repository README).
