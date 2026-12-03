@@ -156,6 +156,7 @@ export interface Queries extends ComputeQueries {
   "reference.pack.lookup": import("../contracts/PackLookup").PackLookup;
   "reference.article.search": import("../contracts/ArticleSearch").ArticleSearch;
   "reference.article": import("../contracts/ArticleView").ArticleView;
+  "reference.article.fulltext": import("../contracts/ArticleTextSearch").ArticleTextSearch;
   // ADR-0053: the draft journal, importable types, review mode.
   /** Words typed before Folio closed that the saved paper lacks, offered back; null when none. */
   "draft.pending": import("../contracts/DraftOffer").DraftOffer | null;
@@ -231,6 +232,7 @@ export interface QueryArgs {
   "reference.pack.lookup": { pack_id: string; word: string };
   "reference.article.search": { pack_id: string; query: string };
   "reference.article": { pack_id: string; path: string };
+  "reference.article.fulltext": { pack_id: string; query: string };
   "source.history": { source_id: string };
   "originality.report": { document_id: string };
   "originality.export": { document_id: string };

@@ -24,6 +24,7 @@ pub mod online;
 pub mod pack;
 pub mod wordnet;
 pub mod zim;
+pub mod zimindex;
 
 pub use lookup::{define, thesaurus};
 

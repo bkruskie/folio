@@ -9,8 +9,9 @@
 //! * [`Supervisor`]: keeps a long-lived child running, restarting it with exponential backoff and
 //!   giving up after repeated failures (used for `llama-server` in M4).
 //!
-//! On Linux the timeout and output cap apply and children die with Folio; memory and CPU limits
-//! are Windows-only. On macOS the timeout, output cap and a kernel CPU-time limit apply; there is
+//! On Linux the timeout and output cap apply, children die with Folio, and [`run_limited`]
+//! children get a data-segment limit (`RLIMIT_DATA`, the heap) of `memory_bytes`; CPU limits are
+//! Windows-only. On macOS the timeout, output cap and a kernel CPU-time limit apply; there is
 //! no enforced memory limit and no parent-death signal (see `macos.rs`, ADR-0030).
 
 use std::io::{Read, Write};
@@ -77,9 +78,40 @@ pub fn run_limited(
     input: &[u8],
     limits: &Limits,
 ) -> Result<Vec<u8>, RunError> {
+    run_with(program, args, Input::Bytes(input), limits)
+}
+
+/// Run `program args…` with an already opened `file` as its stdin (read where it is, never
+/// copied: a multi-gigabyte encyclopedia file stays on disk). The child cannot open the file's
+/// path itself; it only reads (and seeks) the handle it was given. Same limits as
+/// [`run_limited`].
+pub fn run_limited_file(
+    program: &PathBuf,
+    args: &[String],
+    file: std::fs::File,
+    limits: &Limits,
+) -> Result<Vec<u8>, RunError> {
+    run_with(program, args, Input::File(file), limits)
+}
+
+enum Input<'a> {
+    Bytes(&'a [u8]),
+    File(std::fs::File),
+}
+
+fn run_with(
+    program: &PathBuf,
+    args: &[String],
+    input: Input<'_>,
+    limits: &Limits,
+) -> Result<Vec<u8>, RunError> {
     let mut cmd = Command::new(program);
+    let (stdin, bytes) = match input {
+        Input::Bytes(b) => (Stdio::piped(), Some(b)),
+        Input::File(f) => (Stdio::from(f), None),
+    };
     cmd.args(args)
-        .stdin(Stdio::piped())
+        .stdin(stdin)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     #[cfg(windows)]
@@ -89,7 +121,7 @@ pub fn run_limited(
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
     #[cfg(target_os = "linux")]
-    pdeath::die_with_parent(&mut cmd);
+    pdeath::die_with_parent(&mut cmd, Some(limits.memory_bytes));
     #[cfg(target_os = "macos")]
     macos::limit(&mut cmd, Some(limits.cpu_time));
     let mut child = cmd.spawn().map_err(|e| RunError::Spawn(e.to_string()))?;
@@ -107,7 +139,7 @@ pub fn run_limited(
     };
 
     let stdin = child.stdin.take();
-    let input = input.to_vec();
+    let input = bytes.map(<[u8]>::to_vec).unwrap_or_default();
     let writer = std::thread::spawn(move || {
         if let Some(mut s) = stdin {
             let _ = s.write_all(&input); // a child that exits early closes the pipe; that is fine
@@ -403,7 +435,7 @@ fn supervise(
             cmd.creation_flags(CREATE_NO_WINDOW);
         }
         #[cfg(target_os = "linux")]
-        pdeath::die_with_parent(&mut cmd);
+        pdeath::die_with_parent(&mut cmd, None);
         // A long-lived server legitimately uses a lot of CPU time: no CPU limit here.
         #[cfg(target_os = "macos")]
         macos::limit(&mut cmd, None);

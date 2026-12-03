@@ -2414,11 +2414,17 @@ dependencies = [
  "base64 0.22.1",
  "csm",
  "image",
+ "lzma-rs",
+ "md-5",
  "miniz_oxide 0.8.9",
  "pdfium-render",
  "runtime",
+ "rusqlite",
+ "ruzstd",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
 ]
 
 [[package]]
@@ -5749,10 +5755,8 @@ dependencies = [
  "extractor",
  "hex",
  "lzma-rs",
- "md-5",
  "prose",
  "rusqlite",
- "ruzstd",
  "serde",
  "serde_json",
  "sha2 0.10.9",

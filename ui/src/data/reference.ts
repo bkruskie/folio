@@ -2,6 +2,7 @@
 // (dictionaries, encyclopedias), online look-ups opened in the student's own browser (recorded,
 // refused under strict isolation by the core) and entries kept as citable sources.
 import type { ArticleSearch } from "../contracts/ArticleSearch";
+import type { ArticleTextSearch } from "../contracts/ArticleTextSearch";
 import type { ArticleView } from "../contracts/ArticleView";
 import type { CiteEntry } from "../contracts/CiteEntry";
 import type { DictionaryLookup } from "../contracts/DictionaryLookup";
@@ -24,6 +25,8 @@ export interface ReferenceApi {
   lookupInPack(packId: string, word: string): Promise<PackLookup>;
   searchArticles(packId: string, query: string): Promise<ArticleSearch>;
   article(packId: string, path: string): Promise<ArticleView>;
+  /** Articles whose words match, from Folio's own index of the encyclopedia (ADR-0054). */
+  searchArticleText?: (packId: string, query: string) => Promise<ArticleTextSearch>;
   /** Open a word (or a pack's download page) in the student's browser; returns the address. */
   openOnline(service: string, term: string): Promise<{ url: string }>;
   removePack(packId: string): Promise<unknown>;
@@ -44,6 +47,7 @@ export function referenceFrom(t: CoreTransport): ReferenceApi {
     lookupInPack: (pack_id, word) => t.query("reference.pack.lookup", { pack_id, word }),
     searchArticles: (pack_id, query) => t.query("reference.article.search", { pack_id, query }),
     article: (pack_id, path) => t.query("reference.article", { pack_id, path }),
+    searchArticleText: (pack_id, query) => t.query("reference.article.fulltext", { pack_id, query }),
     openOnline: async (service, term) => (await t.execute(makeCommand("reference.online.open", null, { service, term }))) as { url: string },
     removePack: (id) => t.execute(makeCommand("reference.pack.remove", null, {}, { record_id: id, expected_revision: null })),
     setSpelling: (p, d, pack_id, on) => t.execute(makeCommand("reference.pack.spelling", p, { pack_id, on }, { record_id: d, expected_revision: null })),

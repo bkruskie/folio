@@ -16,11 +16,9 @@ serde_json.workspace = true
 sha2.workspace = true
 hex.workspace = true
 rusqlite.workspace = true
-# Pure-Rust decompressors (MIT): the built-in WordNet data (xz) and ZIM clusters (xz, zstd).
+# Pure-Rust xz decoder (MIT) for the built-in WordNet data. ZIM files and packs are read in the
+# extractor child (ADR-0054).
 lzma-rs = "0.3"
-ruzstd = "0.9"
-# A ZIM file's own checksum is MD5 (RustCrypto, MIT/Apache-2.0).
-md-5 = "0.10"
 
 [dev-dependencies]
 tempfile.workspace = true

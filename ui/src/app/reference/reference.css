@@ -37,3 +37,7 @@
 .fo-syn-option { display: flex; flex-direction: column; gap: 2px; }
 .fo-syn-option small { color: var(--fo-ink-soft); }
 .fo-syn-title { margin: 0; display: flex; align-items: center; gap: 6px; font-size: var(--fo-type-heading-size); }
+.fo-ref-inlink { display: inline; padding: 0; border: 0; background: none; color: var(--fo-accent); text-decoration: underline; cursor: pointer; font-family: inherit; }
+.fo-ref-inlink:focus-visible { outline: 2px solid var(--fo-focus); outline-offset: 1px; }
+.fo-ref-snippet { margin: 2px 0 0; font-family: var(--fo-font-serif); font-size: var(--fo-type-body-sm-size); color: var(--fo-ink-soft); }
+.fo-ref-hit { background: var(--fo-mark-gold); color: var(--fo-ink); }

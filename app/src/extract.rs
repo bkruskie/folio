@@ -153,9 +153,7 @@ impl Child {
                 .decode(png)
                 .map_err(|_| "The extractor returned an unreadable picture.".to_string()),
             extractor::Response::Refused { reason, .. } => Err(reason),
-            extractor::Response::Extracted { .. }
-            | extractor::Response::Detected { .. }
-            | extractor::Response::Picture { .. } => Err("The extractor answered the wrong question.".into()),
+            _ => Err("The extractor answered the wrong question.".into()),
         }
     }
 
@@ -187,6 +185,87 @@ impl Child {
                 export::Picture::new(width, height, rgba)
                     .ok_or_else(|| "The extractor returned a picture of the wrong size.".to_string())
             }
+            extractor::Response::Refused { reason, .. } => Err(reason),
+            _ => Err("The extractor answered the wrong question.".into()),
+        }
+    }
+}
+
+impl Child {
+    /// Run a file-handle request: the opened `file` is the child's stdin (read where it is, not
+    /// copied); the request goes as an argument (ADR-0054).
+    fn ask_file(
+        &self,
+        file: std::fs::File,
+        request: &str,
+        limits: &Limits,
+    ) -> Result<extractor::Response, String> {
+        let mut args = self.args.clone();
+        args.push(extractor::FILE_ARG.to_string());
+        args.push(request.to_string());
+        let out = runtime::run_limited_file(&self.exe, &args, file, limits).map_err(|e| match e {
+            RunError::TimedOut(_) => "Reading the file took too long and was stopped.".to_string(),
+            RunError::OutputTooLarge(_) => "The file holds more than Folio reads, and reading it was stopped.".to_string(),
+            RunError::Failed { .. } => {
+                "The file reader stopped unexpectedly (it may have reached its memory limit). Nothing was installed."
+                    .to_string()
+            }
+            RunError::Spawn(_) | RunError::Limits(_) => "The file reader could not be started.".to_string(),
+        })?;
+        extractor::parse_response(&out)
+    }
+
+    /// Read a ZIM file for Folio's own index, in the child (with its checksum when `check`).
+    /// The time allowed grows with the file's size.
+    pub fn zim_index(&self, file: std::fs::File, check: bool) -> Result<extractor::zim::ZimIndex, String> {
+        let len = file.metadata().map(|m| m.len()).unwrap_or(0);
+        let limits = Limits {
+            memory_bytes: 2048 * 1024 * 1024,
+            cpu_time: Duration::from_secs(120 + len / (10 * 1024 * 1024)),
+            wall_time: Duration::from_secs(120 + len / (10 * 1024 * 1024)),
+            max_output_bytes: 512 * 1024 * 1024,
+        };
+        match self.ask_file(file, &extractor::file_request("zim_index", None, check), &limits)? {
+            extractor::Response::ZimIndexed { index, .. } => Ok(index),
+            extractor::Response::Refused { reason, .. } => Err(reason),
+            _ => Err("The extractor answered the wrong question.".into()),
+        }
+    }
+
+    /// One article of a ZIM file as text, read in the child.
+    pub fn zim_article(&self, file: std::fs::File, path: &str) -> Result<extractor::zim::ZimArticle, String> {
+        let limits = Limits {
+            memory_bytes: 1024 * 1024 * 1024,
+            cpu_time: Duration::from_secs(30),
+            wall_time: Duration::from_secs(45),
+            max_output_bytes: 16 * 1024 * 1024,
+        };
+        match self.ask_file(
+            file,
+            &extractor::file_request("zim_article", Some(path), false),
+            &limits,
+        )? {
+            extractor::Response::ZimArticle { article, .. } => Ok(article),
+            extractor::Response::Refused { reason, .. } => Err(reason),
+            _ => Err("The extractor answered the wrong question.".into()),
+        }
+    }
+
+    /// Verify a dictionary pack in the child; returns its manifest and every entry.
+    pub fn pack_verify(&self, file: std::fs::File) -> Result<extractor::pack::VerifiedPack, String> {
+        let len = file.metadata().map(|m| m.len()).unwrap_or(0);
+        let limits = Limits {
+            memory_bytes: (len as usize).saturating_mul(4).max(256 * 1024 * 1024),
+            cpu_time: Duration::from_secs(60 + len / (5 * 1024 * 1024)),
+            wall_time: Duration::from_secs(60 + len / (5 * 1024 * 1024)),
+            max_output_bytes: (len as usize).saturating_mul(3).max(16 * 1024 * 1024),
+        };
+        match self.ask_file(
+            file,
+            &extractor::file_request("pack_verify", None, false),
+            &limits,
+        )? {
+            extractor::Response::Pack { pack, .. } => Ok(pack),
             extractor::Response::Refused { reason, .. } => Err(reason),
             _ => Err("The extractor answered the wrong question.".into()),
         }
@@ -368,9 +447,7 @@ pub fn extractor_with(
                 x.details = Some(found);
                 Ok(x)
             }
-            extractor::Response::Rendered { .. }
-            | extractor::Response::Detected { .. }
-            | extractor::Response::Picture { .. } => Err("The extractor answered the wrong question.".into()),
+            _ => Err("The extractor answered the wrong question.".into()),
         }
     })
 }

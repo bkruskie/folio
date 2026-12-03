@@ -538,7 +538,7 @@ mod linux {
 
     pub fn prepare(cmd: &mut Command, spec: &SandboxSpec) -> Result<Report, SandboxError> {
         unix_limits(cmd, &spec.limits);
-        crate::pdeath::die_with_parent(cmd);
+        crate::pdeath::die_with_parent(cmd, None);
         let mut fds = [0 as libc::c_int; 2];
         // SAFETY: fds is a valid array of two ints for pipe2 to fill.
         if unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) } != 0 {

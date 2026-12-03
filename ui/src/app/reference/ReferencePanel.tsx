@@ -6,6 +6,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, ArrowLeft, BookOpen, ExternalLink, Globe, Library, Package, Quote, Search } from "lucide-react";
 import type { ArticleSearch } from "../../contracts/ArticleSearch";
+import type { ArticleSection } from "../../contracts/ArticleSection";
+import type { ArticleTextSearch } from "../../contracts/ArticleTextSearch";
 import type { ArticleView } from "../../contracts/ArticleView";
 import type { CiteEntry } from "../../contracts/CiteEntry";
 import type { DictionaryLookup } from "../../contracts/DictionaryLookup";
@@ -32,6 +34,7 @@ type Results = {
   dictionary: DictionaryLookup;
   packs: PackLookup[];
   articles: ArticleSearch[];
+  texts: ArticleTextSearch[];
   problems: string[];
 };
 
@@ -39,7 +42,10 @@ export function ReferencePanel({ api, projectId, documentId, initial }: Referenc
   const [term, setTerm] = useState(initial ?? "");
   const [results, setResults] = useState<Results | null>(null);
   const [overview, setOverview] = useState<PacksOverview | null>(null);
-  const [article, setArticle] = useState<ArticleView | null>(null);
+  // The article shown, and the ones it was reached from by following links (Back returns).
+  const [trail, setTrail] = useState<ArticleView[]>([]);
+  const article = trail.length ? trail[trail.length - 1]! : null;
+  const setArticle = (a: ArticleView | null) => setTrail(a ? [a] : []);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -64,12 +70,15 @@ export function ReferencePanel({ api, projectId, documentId, initial }: Referenc
       const usable = o.installed.filter((p) => !p.problem);
       const problems: string[] = [];
       const settle = async <T,>(p: Promise<T>): Promise<T | null> => { try { return await p; } catch (e) { problems.push(failureText(e)); return null; } };
-      const [dictionary, packs, articles] = await Promise.all([
+      const encyclopedias = usable.filter((p) => p.kind === "encyclopedia");
+      const [dictionary, packs, articles, texts] = await Promise.all([
         api.define(q),
         Promise.all(usable.filter((p) => p.kind === "dictionary").map((p) => settle(api.lookupInPack(p.id, q)))),
-        Promise.all(usable.filter((p) => p.kind === "encyclopedia").map((p) => settle(api.searchArticles(p.id, q)))),
+        Promise.all(encyclopedias.map((p) => settle(api.searchArticles(p.id, q)))),
+        api.searchArticleText ? Promise.all(encyclopedias.map((p) => settle(api.searchArticleText!(p.id, q)))) : Promise.resolve([]),
       ]);
-      setResults({ term: q, dictionary, packs: packs.filter((x): x is PackLookup => !!x), articles: articles.filter((x): x is ArticleSearch => !!x), problems });
+      setResults({ term: q, dictionary, packs: packs.filter((x): x is PackLookup => !!x), articles: articles.filter((x): x is ArticleSearch => !!x),
+        texts: texts.filter((x): x is ArticleTextSearch => !!x), problems });
     } catch (e) { setProblem(failureText(e)); } finally { setBusy(false); }
   }, [api, documentId, overview]);
 
@@ -97,6 +106,11 @@ export function ReferencePanel({ api, projectId, documentId, initial }: Referenc
   const openArticle = async (packId: string, path: string) => {
     try { setArticle(await api.article(packId, path)); } catch (e) { setProblem(failureText(e)); }
   };
+  // A link inside an article opens the linked article; Back returns to the one before.
+  const followLink = async (packId: string, path: string) => {
+    setProblem(null);
+    try { const next = await api.article(packId, path); setTrail((t) => [...t, next]); } catch (e) { setProblem(failureText(e)); }
+  };
   const canKeep = !!api.keep && !!projectId;
 
   return (
@@ -114,25 +128,46 @@ export function ReferencePanel({ api, projectId, documentId, initial }: Referenc
         {notice ? <p className="fo-ref-notice" role="status">{notice}</p> : null}
       </div>
       {problem ? <p className="fo-ref-problem" role="alert">{problem}</p> : null}
-      {article ? <Article view={article} onBack={() => setArticle(null)}
+      {article ? <Article view={article} from={trail.length > 1 ? trail[trail.length - 2]!.title : null}
+          onBack={() => setTrail((t) => t.slice(0, -1))} onLink={(path) => void followLink(article.pack.id, path)}
           onKeep={canKeep ? () => void keep({ type: "article", pack_id: article.pack.id, path: article.path }, `“${article.title}”`) : undefined} />
         : results ? <>
           <Dictionary d={results.dictionary} onLook={(w) => void lookUp(w)}
             onKeep={canKeep && results.dictionary.entries.length ? () => void keep({ type: "dictionary", word: results.term }, `The WordNet entry for “${results.term}”`) : undefined} />
           {results.packs.map((p) => <PackResult key={p.pack.id} r={p}
             onKeep={canKeep && p.entries.length ? () => void keep({ type: "pack_entry", pack_id: p.pack.id, word: results.term }, `The ${p.pack.name} entry for “${results.term}”`) : undefined} />)}
-          {results.articles.map((a) => (
-            <section key={a.pack.id} className="fo-ref-section" aria-labelledby={`fo-ref-enc-${a.pack.id}`}>
-              <h3 id={`fo-ref-enc-${a.pack.id}`}><Library size={15} aria-hidden="true" /> {a.pack.name}</h3>
-              {a.hits.length === 0 ? <p className="fo-muted">No article titles start with “{a.query}”. (Folio searches titles, not full text.)</p> : (
-                <ul className="fo-ref-list">
-                  {a.hits.map((h) => <li key={h.path}><button type="button" className="fo-link" onClick={() => void openArticle(a.pack.id, h.path)}>{h.title}</button></li>)}
-                </ul>
-              )}
-              {a.more ? <p className="fo-muted">More titles start this way; type more of the title.</p> : null}
-              <Attribution licence={a.pack.licence} attribution={a.pack.attribution} />
-            </section>
-          ))}
+          {results.articles.map((a) => {
+            const words = results.texts.find((x) => x.pack.id === a.pack.id);
+            const extra = words?.hits.filter((h) => !a.hits.some((t) => t.path === h.path)) ?? [];
+            return (
+              <section key={a.pack.id} className="fo-ref-section" aria-labelledby={`fo-ref-enc-${a.pack.id}`}>
+                <h3 id={`fo-ref-enc-${a.pack.id}`}><Library size={15} aria-hidden="true" /> {a.pack.name}</h3>
+                <h4>Titles</h4>
+                {a.hits.length === 0 ? <p className="fo-muted">No article titles start with “{a.query}”.</p> : (
+                  <ul className="fo-ref-list">
+                    {a.hits.map((h) => <li key={h.path}><button type="button" className="fo-link" onClick={() => void openArticle(a.pack.id, h.path)}>{h.title}</button></li>)}
+                  </ul>
+                )}
+                {a.more ? <p className="fo-muted">More titles start this way; type more of the title.</p> : null}
+                {words ? <>
+                  <h4>Articles that use these words</h4>
+                  {extra.length === 0 ? <p className="fo-muted">{words.hits.length ? "Only the articles above." : `No article uses “${words.query}”.`}</p> : (
+                    <ul className="fo-ref-list">
+                      {extra.map((h) => (
+                        <li key={h.path}>
+                          <button type="button" className="fo-link" onClick={() => void openArticle(a.pack.id, h.path)}>{h.title}</button>
+                          <p className="fo-ref-snippet"><Snippet text={h.snippet} /></p>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {words.more ? <p className="fo-muted">More articles use these words; add a word to narrow them.</p> : null}
+                  <p className="fo-ref-attr">Searched on this computer in Folio's own index. {words.coverage}</p>
+                </> : null}
+                <Attribution licence={a.pack.licence} attribution={a.pack.attribution} />
+              </section>
+            );
+          })}
           {results.problems.map((p) => <p key={p} className="fo-ref-problem" role="alert">{p}</p>)}
         </> : <p className="fo-muted">Look up a word for its meanings, synonyms and forms, or a topic in an installed encyclopedia. Select a word in your paper and choose Synonyms to replace it.</p>}
       {overview && (results || article) ? <Online overview={overview} term={results?.term ?? term} onOpen={openOnline} /> : null}
@@ -220,17 +255,42 @@ function PackResult({ r, onKeep }: { r: PackLookup; onKeep?: (() => void) | unde
   );
 }
 
-function Article({ view, onBack, onKeep }: { view: ArticleView; onBack: () => void; onKeep?: (() => void) | undefined }) {
+/** Words around a full-text match: the matched words (between U+0002 and U+0003) marked. */
+export function Snippet({ text }: { text: string }) {
+  const parts = text.split(/(\u0002[^\u0003]*\u0003)/u);
+  return <>{parts.map((p, i) => p.startsWith("\u0002") ? <mark key={i} className="fo-ref-hit">{p.slice(1, -1)}</mark> : <span key={i}>{p}</span>)}</>;
+}
+
+/** A paragraph with its links to other articles of the same file as buttons. */
+export function LinkedParagraph({ text, links, onLink }: { text: string; links: ArticleSection["links"]; onLink: (path: string) => void }) {
+  const chars = Array.from(text);
+  const sorted = [...links].sort((a, b) => a.start - b.start);
+  const out: React.ReactNode[] = [];
+  let at = 0;
+  sorted.forEach((l, i) => {
+    if (l.start < at || l.end > chars.length || l.end <= l.start) return;
+    if (l.start > at) out.push(chars.slice(at, l.start).join(""));
+    const words = chars.slice(l.start, l.end).join("");
+    out.push(<button key={i} type="button" className="fo-ref-inlink" onClick={() => onLink(l.path)}
+      aria-label={`${words}: open this article`}>{words}</button>);
+    at = l.end;
+  });
+  if (at < chars.length) out.push(chars.slice(at).join(""));
+  return <p>{out}</p>;
+}
+
+function Article({ view, from, onBack, onLink, onKeep }: { view: ArticleView; from: string | null; onBack: () => void;
+  onLink: (path: string) => void; onKeep?: (() => void) | undefined }) {
   return (
     <article className="fo-ref-section fo-ref-article" aria-labelledby="fo-ref-article-title">
-      <button type="button" className="fo-ref-btn" onClick={onBack}><ArrowLeft size={14} aria-hidden="true" /> Back to results</button>
+      <button type="button" className="fo-ref-btn" onClick={onBack}><ArrowLeft size={14} aria-hidden="true" /> {from ? `Back to “${from}”` : "Back to results"}</button>
       <h3 id="fo-ref-article-title"><Library size={15} aria-hidden="true" /> {view.title}</h3>
       {view.redirected_from ? <p className="fo-muted">Reached from “{view.redirected_from}”.</p> : null}
       <p className="fo-muted">{view.pack.name} · snapshot {view.snapshot_date ?? "date not stated"} · revision {view.revision ?? "not recorded in the file"}</p>
       {view.sections.map((s, i) => (
         <div key={i}>
           {s.heading ? <h4>{s.heading}</h4> : null}
-          {s.paragraphs.map((p, k) => <p key={k}>{p}</p>)}
+          {s.paragraphs.map((p, k) => <LinkedParagraph key={k} text={p} links={(s.links ?? []).filter((l) => l.paragraph === k)} onLink={onLink} />)}
         </div>
       ))}
       {view.truncated ? <p className="fo-muted">The article is longer; Folio shows its first part.</p> : null}

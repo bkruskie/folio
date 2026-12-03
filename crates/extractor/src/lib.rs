@@ -18,6 +18,10 @@
 //! PDFium library is loaded only from the path the parent passes in the request (the verified copy
 //! bundled with Folio), never from a search path.
 //!
+//! Encyclopedia files (Kiwix ZIM) and dictionary packs (`.folio-dict`) are read here too, from a
+//! file handle the parent hands over as stdin (`--file <request>`, see [`serve_file`]): the
+//! parent receives only Folio's index, articles as text, and verified pack entries (ADR-0054).
+//!
 //! Extracted text has line endings normalised to `\n` and a leading BOM removed. Segments are
 //! paragraphs (Markdown headings stand alone; long paragraphs are split at line boundaries).
 //! Every locator's `char_start..char_end` slices the extracted text to exactly the segment.
@@ -27,7 +31,9 @@ use std::io::{Read, Write};
 pub mod details;
 pub mod html;
 pub mod office;
+pub mod pack;
 pub mod xml;
+pub mod zim;
 pub mod zip;
 
 pub use details::FileDetails;
@@ -61,6 +67,12 @@ pub struct Request {
     /// For `render_region`: `[x, y, w, h]` as fractions of the picture or page, origin top left.
     #[serde(default)]
     pub region: Option<[f32; 4]>,
+    /// For `zim_article`: the article's path in the file.
+    #[serde(default)]
+    pub path: Option<String>,
+    /// For `zim_index`: check the file's own checksum first (on install).
+    #[serde(default)]
+    pub check: Option<bool>,
 }
 
 /// Largest image accepted, in pixels per side and in total (decompression-bomb guard).
@@ -201,6 +213,12 @@ pub enum Response {
         width: u32,
         height: u32,
     },
+    /// What Folio's own index of a ZIM file needs (`mode: "zim_index"`, file handle).
+    ZimIndexed { version: u32, index: zim::ZimIndex },
+    /// One encyclopedia article as text (`mode: "zim_article"`, file handle).
+    ZimArticle { version: u32, article: zim::ZimArticle },
+    /// A dictionary pack that checked out, with every entry (`mode: "pack_verify"`, file handle).
+    Pack { version: u32, pack: pack::VerifiedPack },
 }
 
 /// Extract text in-process from text formats (no PDFium needed).
@@ -905,6 +923,105 @@ pub fn serve(mut input: impl Read, mut output: impl Write) -> i32 {
     }
 }
 
+/// The argument after [`serve`]'s own that says the file is the child's stdin and the request
+/// is the next argument (`--file <json>`): for files too large to copy through a pipe
+/// (encyclopedias) or that must be read as a whole (dictionary packs).
+pub const FILE_ARG: &str = "--file";
+
+/// The child's stdin as a file it can seek (the parent opened the file and handed it over; the
+/// child never opens a path).
+pub fn stdin_file() -> std::io::Result<std::fs::File> {
+    #[cfg(unix)]
+    {
+        use std::os::fd::AsFd;
+        std::io::stdin()
+            .as_fd()
+            .try_clone_to_owned()
+            .map(std::fs::File::from)
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::AsHandle;
+        std::io::stdin()
+            .as_handle()
+            .try_clone_to_owned()
+            .map(std::fs::File::from)
+    }
+}
+
+/// The request argument for a file-handle mode: `zim_index` (with `check`), `zim_article`
+/// (with `path`) or `pack_verify`.
+pub fn file_request(mode: &str, path: Option<&str>, check: bool) -> String {
+    serde_json::to_string(&Request {
+        version: PROTOCOL_VERSION,
+        media_type: String::new(),
+        pdfium: None,
+        mode: Some(mode.into()),
+        page: None,
+        max_px: None,
+        region: None,
+        path: path.map(str::to_string),
+        check: Some(check),
+    })
+    .unwrap_or_default()
+}
+
+/// The child's entry point for a file handed over as stdin (see [`FILE_ARG`]).
+pub fn serve_file(header: &str, file: std::fs::File, mut output: impl Write) -> i32 {
+    if header.len() > 4096 {
+        return fail(&mut output, "request header too long");
+    }
+    let req: Request = match serde_json::from_str(header) {
+        Ok(r) => r,
+        Err(_) => return fail(&mut output, "malformed request header"),
+    };
+    if req.version != PROTOCOL_VERSION {
+        return fail(&mut output, "unsupported protocol version");
+    }
+    let refused = |reason: String| Response::Refused {
+        version: PROTOCOL_VERSION,
+        reason,
+        code: None,
+        pages: None,
+    };
+    let response = match req.mode.as_deref() {
+        Some("zim_index") => match zim::Zim::from_file(file).and_then(|z| z.index(req.check.unwrap_or(true)))
+        {
+            Ok(index) => Response::ZimIndexed {
+                version: PROTOCOL_VERSION,
+                index,
+            },
+            Err(why) => refused(why),
+        },
+        Some("zim_article") => {
+            let path = req.path.unwrap_or_default();
+            if path.is_empty() || path.len() > 2_000 {
+                refused("Which article?".into())
+            } else {
+                match zim::Zim::from_file(file).and_then(|z| z.article_answer(&path)) {
+                    Ok(article) => Response::ZimArticle {
+                        version: PROTOCOL_VERSION,
+                        article,
+                    },
+                    Err(why) => refused(why),
+                }
+            }
+        }
+        Some("pack_verify") => match pack::verify_file(file) {
+            Ok(pack) => Response::Pack {
+                version: PROTOCOL_VERSION,
+                pack,
+            },
+            Err(why) => refused(why),
+        },
+        _ => return fail(&mut output, "unknown file request"),
+    };
+    match serde_json::to_writer(&mut output, &response) {
+        Ok(()) => 0,
+        Err(_) => 1,
+    }
+}
+
 fn fail(output: &mut impl Write, msg: &str) -> i32 {
     let _ = writeln!(
         output,
@@ -930,6 +1047,8 @@ pub fn request_bytes_with(media_type: &str, file: &[u8], pdfium: Option<&std::pa
             page: None,
             max_px: None,
             region: None,
+            path: None,
+            check: None,
         },
         file,
     )
@@ -946,6 +1065,8 @@ pub fn detect_request_bytes(media_type: &str, file: &[u8], pdfium: Option<&std::
             page: None,
             max_px: None,
             region: None,
+            path: None,
+            check: None,
         },
         file,
     )
@@ -962,6 +1083,8 @@ pub fn render_request_bytes(file: &[u8], pdfium: &std::path::Path, page: u32, ma
             page: Some(page),
             max_px: Some(max_px),
             region: None,
+            path: None,
+            check: None,
         },
         file,
     )
@@ -985,6 +1108,8 @@ pub fn region_request_bytes(
             page,
             max_px: Some(max_px),
             region: Some(region),
+            path: None,
+            check: None,
         },
         file,
     )
@@ -1009,6 +1134,8 @@ pub fn picture_request_bytes(
             page,
             max_px: Some(max_px),
             region,
+            path: None,
+            check: None,
         },
         file,
     )
@@ -1032,7 +1159,10 @@ pub fn parse_response(stdout: &[u8]) -> Result<Response, String> {
         | Response::Refused { version, .. }
         | Response::Rendered { version, .. }
         | Response::Detected { version, .. }
-        | Response::Picture { version, .. } => *version,
+        | Response::Picture { version, .. }
+        | Response::ZimIndexed { version, .. }
+        | Response::ZimArticle { version, .. }
+        | Response::Pack { version, .. } => *version,
     };
     if version != PROTOCOL_VERSION {
         return Err("The extractor speaks a different protocol version.".into());
