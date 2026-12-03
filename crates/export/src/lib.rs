@@ -43,12 +43,14 @@ mod report;
 mod text;
 mod zip;
 
-pub use instructor::{instructor_pdf, ReportBlock, ReportFacts};
+pub use instructor::{instructor_pdf, instructor_pdf_in, ReportBlock, ReportFacts};
 pub use model::{
     find_links, Block, Borders, Cell, Code, Doc, ListMark, PKind, Para, ParaFmt, Run, Section, Start, Style,
     Table, Toc, TocEntry, Vert,
 };
-pub use report::{citation_report, citation_report_blocks, ReportFormat};
+pub use report::{
+    citation_report, citation_report_blocks, citation_report_blocks_in, citation_report_in, ReportFormat,
+};
 /// Read back a DOCX written by Folio (stored ZIP), checking every checksum: name → bytes.
 pub use zip::read_stored;
 

@@ -672,6 +672,28 @@ fn citation_report_lists_steps_findings_and_references() {
     assert!(md.contains("Lindqvist, A. (2024). *Book* *(missing: publisher)*"));
     let html = citation_report("Essay", &check, &refs, ReportFormat::Html);
     assert!(html.contains("<em>Book</em>") && html.contains("class=\"problem\""));
+    assert!(html.contains("<html lang=\"en\">"));
+
+    // In Spanish (ADR-0062): Folio's headings and phrases; the claim, the citation, the
+    // reference and the check's own finding are values and stay as they are.
+    let es = csm::ReportLang::Es;
+    let md = citation_report_in("Essay", &check, &refs, ReportFormat::Markdown, es);
+    for words in [
+        "# Revisión de citas: Essay",
+        "1 citas revisadas en APA 7. 1 con los seis pasos hechos",
+        "## Qué corregir",
+        "**Problema:** A quotation has no page. *Corrección:* Add the page.",
+        "| Afirmación o cita | Citada como |",
+        "| Design decides blame. | (Lindqvist, 2024, p. 3) |",
+        "## Referencias",
+        "Lindqvist, A. (2024). *Book* *(falta: publisher)*",
+    ] {
+        assert!(md.contains(words), "missing {words:?} in\n{md}");
+    }
+    let html = citation_report_in("Essay", &check, &refs, ReportFormat::Html, es);
+    assert!(html.contains("<html lang=\"es\">") && html.contains("<h1>Revisión de citas: Essay</h1>"));
+    let blocks = citation_report_blocks_in("Essay", &check, &refs, es);
+    assert!(matches!(&blocks[0], ReportBlock::Heading { text, .. } if text == "Revisión de citas: Essay"));
 }
 
 // ---------------------------------------------------------------------------------------------

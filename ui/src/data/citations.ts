@@ -9,7 +9,7 @@ import type { Relevance } from "../contracts/Relevance";
 import type { StepStatus } from "../contracts/StepStatus";
 import { makeCommand } from "./contractCheck.ts";
 import type { CoreTransport, ExportFormat, Subscription } from "./transport.ts";
-import { t, useT } from "../i18n/index.ts";
+import { reportLang, t, useT } from "../i18n/index.ts";
 
 /** What the desktop app says after a paper export: the file name chosen, or why it failed. */
 export type ExportOutcome = { ok: true; file_name: string; bytes: number; format: string } | { ok: false; summary: string };
@@ -60,7 +60,7 @@ export function citationsFrom(tr: CoreTransport): CitationsApi {
   return {
     check: (style) => tr.query("citations.check", { style }),
     references: (style, citedOnly = false) => tr.query("references.list", { style, cited_only: citedOnly }),
-    report: async (style, format, title) => (await tr.query("citations.report", title ? { style, format, title } : { style, format })).text,
+    report: async (style, format, title) => (await tr.query("citations.report", title ? { style, format, title, lang: reportLang() } : { style, format, lang: reportLang() })).text,
     decide: (projectId, claim_id, evidence_id, relevance, note) =>
       tr.execute(makeCommand("citation.relevance.decide", projectId, note ? { claim_id, evidence_id, relevance, note } : { claim_id, evidence_id, relevance })),
     exportDocument: tr.exportDocumentDialog ? (id, f) => tr.exportDocumentDialog!(id, f) : undefined,

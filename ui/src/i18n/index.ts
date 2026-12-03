@@ -129,6 +129,9 @@ export function useLocale(): LocaleDef {
   return useSyncExternalStore(subscribeLocale, () => current, () => current);
 }
 
+/** The language for reports Folio writes (the core knows English and Spanish; others get English). */
+export function reportLang(): string { return current.testing ? "en" : current.intl; }
+
 // Dates, numbers and lists in the interface language.
 export function formatNumber(n: number, opts?: Intl.NumberFormatOptions): string { return opts ? new Intl.NumberFormat(current.intl, opts).format(n) : numberFormat(current.intl).format(n); }
 export function formatDate(ms: number | Date, opts: Intl.DateTimeFormatOptions = { dateStyle: "medium" }): string {
