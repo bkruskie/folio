@@ -440,8 +440,15 @@ async function main() {
     env.proc.kill("SIGKILL");
     server.close();
     await bridge.stop();
-    if (!process.env.KEEP) rmSync(root, { recursive: true, force: true });
-    else console.log(`kept ${root}`);
+    // Chromium's helpers can still be writing the profile for a moment after the kill;
+    // cleaning up the temporary folder must not fail a run whose checks all passed.
+    if (!process.env.KEEP) {
+      try {
+        rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+      } catch (e) {
+        console.log(`could not remove ${root}: ${e.code ?? e}`);
+      }
+    } else console.log(`kept ${root}`);
   }
 }
 
