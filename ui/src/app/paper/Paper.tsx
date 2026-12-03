@@ -778,6 +778,9 @@ export function originWords(o: ChangeOrigin): string {
     case "restored": return o.draft_at != null
       ? `Recovered: typed before Folio closed (kept at ${new Date(o.draft_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}), on top of version ${o.from_revision}`
       : `Restored from version ${o.from_revision}`;
+    case "combined": return o.side === "theirs"
+      ? "Taken from a group member's copy when two copies were combined"
+      : o.side === "edited" ? "Written while combining two copies (your words)" : "Kept from your copy when two copies were combined";
   }
 }
 

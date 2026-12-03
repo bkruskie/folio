@@ -59,6 +59,59 @@ pub struct MemberView {
     pub is_you: bool,
     /// The last hand-off this member sent or received, if any.
     pub last_handoff: Option<HandoffView>,
+    /// Every change of this member's key, oldest first (ADR-0060): a new key signed with the old
+    /// one, or a key replaced without the old one (this member's or the one this member continues).
+    pub key_changes: Vec<KeyChangeView>,
+    /// When the owner recorded that this member left or was removed (their earlier work stays theirs).
+    pub departed: Option<DepartureView>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum KeyChangeKind {
+    /// A new key, signed with the old one (the old key was still on their computer).
+    Rotated,
+    /// A new key without the old one (lost with a computer): recorded by the person with the new
+    /// key, and to be confirmed by another member who compared the fingerprint with them in person.
+    Replaced,
+}
+
+/// A change of a member's key, as the record gives it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct KeyChangeView {
+    pub id: String,
+    pub kind: KeyChangeKind,
+    /// The member whose key changed.
+    #[ts(type = "string")]
+    pub person_id: crate::Id<crate::kinds::Person>,
+    pub name: String,
+    /// For a replaced key: the person (on the new computer) who now holds the new key.
+    #[ts(type = "string | null")]
+    pub new_person_id: Option<crate::Id<crate::kinds::Person>>,
+    pub old_fingerprint: String,
+    pub new_fingerprint: String,
+    #[ts(type = "number")]
+    pub at: TimestampMs,
+    /// True when the old key signed the change.
+    pub signed_by_old_key: bool,
+    /// For a replaced key: who confirmed it after comparing fingerprints in person, and when.
+    pub confirmed_by: Option<String>,
+    #[ts(type = "number | null")]
+    pub confirmed_at: Option<TimestampMs>,
+}
+
+/// A member who left or was removed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct DepartureView {
+    /// `left` or `removed`.
+    pub how: String,
+    #[ts(type = "number")]
+    pub at: TimestampMs,
+    pub by_name: String,
+    pub note: String,
 }
 
 /// One hand-off, as recorded in the project's record.
@@ -216,7 +269,8 @@ pub enum Continuity {
     Continues,
     /// The receiver already has everything in it.
     AlreadyHave,
-    /// Both copies were changed after they parted: refused (merging comes later).
+    /// Both copies were changed after they parted: never taken as it is; they can be combined
+    /// passage by passage with the student's decisions (ADR-0060) or opened as a separate copy.
     Concurrent,
 }
 
@@ -256,6 +310,134 @@ pub struct HandoffInspection {
     pub passages: Vec<PassageChange>,
     /// True when the receiver may continue from it (new or continuing, signature verified).
     pub can_continue: bool,
+    /// Key changes recorded in the new part (or new to this computer), to show clearly.
+    pub key_changes: Vec<KeyChangeView>,
+    /// True when both copies changed and Folio can combine them with the student's decisions.
+    pub can_merge: bool,
+    /// Why the two copies cannot be combined (when they changed on both sides), in plain words.
+    pub merge_refusal: Option<String>,
+}
+
+/// What a passage of the paper does when two copies are combined.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum MergeOutcome {
+    /// Changed only in this copy: kept.
+    Ours,
+    /// Changed only in the other copy: taken from it.
+    Theirs,
+    /// Written only in this copy: kept.
+    AddedOurs,
+    /// Written only in the other copy: taken in.
+    AddedTheirs,
+    /// Deleted in this copy, untouched in the other: stays deleted.
+    DeletedOurs,
+    /// Deleted in the other copy, untouched here: deleted.
+    DeletedTheirs,
+    /// Changed in both copies differently (or changed in one and deleted in the other): the
+    /// student chooses.
+    Conflict,
+}
+
+/// One passage (a top-level block of the paper) in a combination.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct MergePassage {
+    /// The decision key (`p:<document>:<segment>`).
+    pub key: String,
+    pub segment_id: String,
+    pub outcome: MergeOutcome,
+    /// Words when the copies parted, in this copy, and in the other (absent: not there).
+    pub base: Option<String>,
+    pub ours: Option<String>,
+    pub theirs: Option<String>,
+    /// Who changed it on each side since the copies parted (names as recorded).
+    pub ours_by: Vec<String>,
+    pub theirs_by: Vec<String>,
+    /// True when the student may write their own version (a paragraph or heading without
+    /// citations or notes; otherwise they choose one of the two).
+    pub editable: bool,
+}
+
+/// One paper in a combination.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct MergeDocument {
+    pub document_id: String,
+    pub title: String,
+    /// The paper exists only in the other copy: taken in whole.
+    pub new_from_theirs: bool,
+    /// Passages that differ between the copies, in the order of the combined paper.
+    pub passages: Vec<MergePassage>,
+}
+
+/// Items (sources, evidence, claims, comments…) taken in or changed when combining.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct MergeItemCount {
+    pub kind: String,
+    /// Only in the other copy: added.
+    pub added: u32,
+    /// Changed only in the other copy: taken from it.
+    pub taken: u32,
+}
+
+/// An item changed differently in both copies: the student chooses.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct MergeItemConflict {
+    /// The decision key (`i:<table>:<id>` or `name:<document>` / `settings:<document>`).
+    pub key: String,
+    pub kind: String,
+    pub label: String,
+    pub ours: String,
+    pub theirs: String,
+}
+
+/// What combining a received copy with this one would do, before anything is changed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct MergePlan {
+    pub token: String,
+    pub project_name: String,
+    pub from_name: String,
+    /// Events both copies share, and the events each added since.
+    #[ts(type = "number")]
+    pub base_events: u64,
+    #[ts(type = "number")]
+    pub ours_new: u64,
+    #[ts(type = "number")]
+    pub theirs_new: u64,
+    pub documents: Vec<MergeDocument>,
+    pub items: Vec<MergeItemCount>,
+    pub item_conflicts: Vec<MergeItemConflict>,
+    /// Decisions needed before combining (passages and items changed on both sides).
+    pub decisions_needed: u32,
+    /// Plain explanation of what combining keeps and what it asks.
+    pub explanation: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum MergeChoice {
+    Ours,
+    Theirs,
+    /// The student's own words (passages only).
+    Edited,
+}
+
+/// The student's decision for one passage or item changed on both sides.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct MergeDecision {
+    pub key: String,
+    pub choice: MergeChoice,
+    /// The student's words, for `edited`.
+    #[serde(default)]
+    pub text: Option<String>,
 }
 
 /// `handoff.pass` result for the window.

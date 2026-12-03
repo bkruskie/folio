@@ -768,6 +768,7 @@ fn origin_of(o: &ChangeOrigin) -> WritingOrigin {
         ChangeOrigin::WritingCheck { .. } => WritingOrigin::WritingCheck,
         ChangeOrigin::Thesaurus { .. } => WritingOrigin::Thesaurus,
         ChangeOrigin::Restored { .. } => WritingOrigin::Restored,
+        ChangeOrigin::Combined { .. } => WritingOrigin::Combined,
     }
 }
 

@@ -366,6 +366,14 @@ export interface CoreTransport {
   handoffDecide?(token: string, separate: boolean): Promise<void>;
   handoffCancel?(): Promise<void>;
   onHandoffReceived?(cb: (r: HandoffReceived) => void): Subscription;
+  /** Make a new key for this computer's person (ADR-0060; signed into each project with the old one). */
+  personNewKey?(): Promise<import("../contracts/LocalPerson").LocalPerson>;
+  /** Record that this computer's person continues a member whose key was lost (to be confirmed in person). */
+  memberReplaceKey?(personId: string): Promise<{ replacement_id: string; confirmed: boolean }>;
+  /** What combining the inspected file with this copy would do (nothing changes yet). */
+  handoffMergePlan?(token: string): Promise<import("../contracts/MergePlan").MergePlan>;
+  /** Combine them, with a decision for every passage and item changed in both. */
+  handoffMerge?(token: string, decisions: import("../contracts/MergeDecision").MergeDecision[]): Promise<{ project_id: string; merge: { merge_id: string; papers: number; decisions: number } }>;
   /** Core events (at-least-once, per-stream sequence). Call the result to unsubscribe. */
   subscribe?(onDelivery: (d: EventDelivery) => void): Subscription;
 }

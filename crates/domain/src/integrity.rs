@@ -278,6 +278,30 @@ impl Events {
             any_for.insert(id.clone());
             by_type.entry((ty, id)).or_default().push((rev, payload));
         }
+        // Another copy's events kept whole when two copies were combined (ADR-0060) made the rows
+        // that came with it; their papers and passages are this copy's combined version instead.
+        let merged: bool = conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'merged_events')",
+            [],
+            |r| r.get(0),
+        )?;
+        if merged {
+            let mut st = conn.prepare(
+                "SELECT event_type, record_id, revision, payload FROM merged_events
+                 WHERE event_type NOT LIKE 'segment.%' AND event_type NOT LIKE 'document.%' ORDER BY merge_id, n",
+            )?;
+            let mut rows = st.query([])?;
+            while let Some(r) = rows.next()? {
+                let ty: String = r.get(0)?;
+                let Some(id) = r.get::<_, Option<String>>(1)? else {
+                    continue;
+                };
+                let rev: Option<i64> = r.get(2)?;
+                let payload: Value = serde_json::from_str(&r.get::<_, String>(3)?).unwrap_or(Value::Null);
+                any_for.insert(id.clone());
+                by_type.entry((ty, id)).or_default().push((rev, payload));
+            }
+        }
         Ok(Self {
             by_type,
             any_for,

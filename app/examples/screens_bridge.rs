@@ -488,6 +488,34 @@ fn invoke(cmd: &str, args: &Value, root: &Path) -> Result<Value, Value> {
             host.cancel_handoff();
             Ok(Value::Null)
         }
+        // Group keys and combining copies (ADR-0060), as the app's commands.
+        "person_new_key" => {
+            let (me, evs) = host.new_key().map_err(env)?;
+            emit_all(evs);
+            Ok(serde_json::to_value(me).unwrap_or(Value::Null))
+        }
+        "member_replace_key" => {
+            let member = args["personId"]
+                .as_str()
+                .and_then(|s| s.parse().ok())
+                .ok_or_else(|| json!("Which member?"))?;
+            let (r, evs) = host.replace_lost_key(member).map_err(env)?;
+            emit_all(evs);
+            Ok(r)
+        }
+        "handoff_merge_plan" => host
+            .merge_plan(args["token"].as_str().unwrap_or(""))
+            .map(|p| serde_json::to_value(p).unwrap_or(Value::Null))
+            .map_err(env),
+        "handoff_merge" => {
+            let decisions: Vec<csm::MergeDecision> =
+                serde_json::from_value(args["decisions"].clone()).map_err(|e| json!(e.to_string()))?;
+            let (r, evs) = host
+                .merge_decide(args["token"].as_str().unwrap_or(""), decisions)
+                .map_err(env)?;
+            emit_all(evs);
+            Ok(r)
+        }
         // Backups (ADR-0030), as the app's commands (which answer with `backup://done`).
         "back_up_now" | "restore_backup" => {
             let id: csm::Id<csm::kinds::Project> = args["projectId"]

@@ -143,6 +143,78 @@ fn row_hash(prev: &str, r: &RowContent<'_>) -> String {
     hex::encode(h.finalize())
 }
 
+/// One audit row as stored, for records carried whole from another copy (ADR-0060).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct StoredRow {
+    pub seq: i64,
+    pub at: i64,
+    pub actor: String,
+    pub command_type: String,
+    pub event_type: String,
+    pub record_id: Option<String>,
+    pub revision: Option<i64>,
+    pub correlation_id: String,
+    pub payload: String,
+    pub prev_hash: String,
+    pub hash: String,
+}
+
+impl StoredRow {
+    /// The hash this row's content gives after `prev` (as the chain computes it).
+    pub fn expected_hash(&self, prev: &str) -> String {
+        row_hash(
+            prev,
+            &RowContent {
+                at: self.at,
+                actor: &self.actor,
+                command_type: &self.command_type,
+                event_type: &self.event_type,
+                record_id: self.record_id.as_deref(),
+                revision: self.revision,
+                correlation_id: &self.correlation_id,
+                payload: &self.payload,
+            },
+        )
+    }
+}
+
+/// The audit rows after the first `skip`, in order.
+pub fn rows_after(conn: &Connection, skip: u64) -> rusqlite::Result<Vec<StoredRow>> {
+    let mut st = conn.prepare(
+        "SELECT seq, at, actor, command_type, event_type, record_id, revision, correlation_id, payload, prev_hash, hash
+         FROM audit ORDER BY seq LIMIT -1 OFFSET ?1",
+    )?;
+    let rows = st.query_map([skip as i64], |r| {
+        Ok(StoredRow {
+            seq: r.get(0)?,
+            at: r.get(1)?,
+            actor: r.get(2)?,
+            command_type: r.get(3)?,
+            event_type: r.get(4)?,
+            record_id: r.get(5)?,
+            revision: r.get(6)?,
+            correlation_id: r.get(7)?,
+            payload: r.get(8)?,
+            prev_hash: r.get(9)?,
+            hash: r.get(10)?,
+        })
+    })?;
+    rows.collect()
+}
+
+/// True when `rows` link one after another from `from` (each `prev_hash` is the hash before it
+/// and each `hash` is what its content gives): the last row's hash is then the chain's head.
+pub fn rows_link(from: &str, rows: &[StoredRow]) -> bool {
+    let mut prev = from.to_string();
+    for r in rows {
+        if r.prev_hash != prev || r.expected_hash(&prev) != r.hash {
+            return false;
+        }
+        prev = r.hash.clone();
+    }
+    true
+}
+
 /// Where the chain is intact, and the first row where it is not.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChainCheck {

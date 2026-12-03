@@ -52,6 +52,10 @@ fn main() {
             "handoff_receive_unlock",
             "handoff_decide",
             "handoff_cancel",
+            "person_new_key",
+            "member_replace_key",
+            "handoff_merge_plan",
+            "handoff_merge",
         ]),
     ))
     .expect("tauri build script");

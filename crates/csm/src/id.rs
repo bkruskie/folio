@@ -167,7 +167,7 @@ kinds! {
     Segment = "seg", Comment = "cmt",
     Highlight = "hlt",
     CodeRun = "crn",
-    Person = "psn", Handoff = "hof",
+    Person = "psn", Handoff = "hof", Merge = "mrg", KeyChange = "kch",
 }
 
 #[cfg(test)]

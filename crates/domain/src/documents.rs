@@ -1185,6 +1185,38 @@ fn write_version(
     serde_json::to_value(&view).map_err(|_| ctx.error(ErrorCode::InternalInvariant, "encode"))
 }
 
+/// Write a document version made by combining two copies of a group project (ADR-0060), in the
+/// combining command's transaction: a new document (`previous` None, revision 1) or the next
+/// revision of an existing one. The body is validated as any save; `origins` are the core's.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn write_combined(
+    ctx: &mut HandlerCtx<'_>,
+    id: Id<kinds::Document>,
+    revision: u64,
+    body: &Value,
+    previous: Option<&Value>,
+    origins: &HashMap<String, Vec<ChangeOrigin>>,
+    name: Option<&str>,
+    settings: Option<&DocumentSettings>,
+) -> Result<Value, ErrorEnvelope> {
+    body_ok(ctx, body)?;
+    write_version(
+        ctx,
+        id,
+        revision,
+        NewVersion {
+            kind: "combined",
+            body,
+            previous,
+            origins,
+            restored_from: None,
+            name,
+            settings,
+            status: None,
+        },
+    )
+}
+
 /// A thesaurus change names the word, its replacement (letters, spaces, ' and -) and the
 /// dictionary meaning it was offered for (`wn31:<n>`).
 fn thesaurus_ok(word: &str, replacement: &str, sense: &str) -> bool {
@@ -1216,6 +1248,12 @@ fn origins_of(
     for r in reports {
         match &r.origin {
             ChangeOrigin::Restored { .. } => return Err(invalid(ctx, "Only Folio records a restore.")),
+            ChangeOrigin::Combined { .. } => {
+                return Err(invalid(
+                    ctx,
+                    "Only Folio records passages combined from two copies.",
+                ))
+            }
             ChangeOrigin::PastedExternal { url: Some(u), .. }
                 if u.len() > 2_000 || !(u.starts_with("https://") || u.starts_with("http://")) =>
             {

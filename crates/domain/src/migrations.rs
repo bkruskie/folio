@@ -47,6 +47,7 @@ pub const APP: &[Migration] = &[
     crate::vision::PROJECTORS_V1,
     crate::reference::PACKS_APP_V1,
     crate::people::PEOPLE_APP_V1,
+    crate::group::GROUP_APP_V2,
 ];
 
 /// Every project database.
@@ -83,6 +84,7 @@ pub const PROJECT: &[Migration] = &[
     crate::ocrwords::OCR_WORDS_V1,
     crate::learning::LEARNING_V2,
     crate::people::PEOPLE_PROJECT_V1,
+    crate::group::GROUP_PROJECT_V2,
 ];
 
 /// Schema version of a fully migrated app database.

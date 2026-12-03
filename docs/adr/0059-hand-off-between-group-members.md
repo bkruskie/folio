@@ -95,6 +95,6 @@ at the keyboard.
   `handoff_decide`, `handoff_cancel`; queries `people.me`, `people.members`,
   `people.contributions`, `handoff.list`, `handoff.state`, `handoff.pending`,
   `learning.review.person`.
-- Not yet: merging two changed copies and real-time collaboration (step 2); capture from the
+- Not yet (merging, key loss, removing a member and capture attribution: see ADR-0060): merging two changed copies and real-time collaboration (step 2); capture from the
   browser extension is attributed to Folio, not the person; key rotation or a lost key (a new
   install is a new person); removing a member.

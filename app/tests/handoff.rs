@@ -586,7 +586,7 @@ fn a_tampered_handoff_file_is_refused() {
     let s3 = scratch.path().join("three");
     let forged_key = forge(&file, &s3, |c| {
         c.execute_batch(
-            "DROP TRIGGER IF EXISTS audit_no_update; DROP TRIGGER IF EXISTS members_key_fixed;
+            "DROP TRIGGER IF EXISTS audit_no_update; DROP TRIGGER IF EXISTS members_key_fixed; DROP TRIGGER IF EXISTS members_key_rotated;
              DROP TRIGGER IF EXISTS handoffs_no_update;",
         )
         .expect("d");

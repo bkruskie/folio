@@ -5,6 +5,8 @@ import type { HandoffView } from "../contracts/HandoffView";
 import type { LearningReview } from "../contracts/LearningReview";
 import type { LocalPerson } from "../contracts/LocalPerson";
 import type { MemberView } from "../contracts/MemberView";
+import type { MergeDecision } from "../contracts/MergeDecision";
+import type { MergePlan } from "../contracts/MergePlan";
 import type { PersonContribution } from "../contracts/PersonContribution";
 import { makeCommand } from "./contractCheck.ts";
 import { EventClient } from "./eventClient.ts";
@@ -30,6 +32,18 @@ export interface PeopleApi {
   unlock(token: string, password: string): Promise<void>;
   decide(token: string, separate: boolean): Promise<void>;
   cancel(): Promise<void>;
+  /** Make a new key for this computer's person (ADR-0060). */
+  newKey(): Promise<LocalPerson>;
+  /** This computer's person continues `member`, whose key was lost (shown unconfirmed until another member confirms). */
+  replaceLostKey(member: string): Promise<void>;
+  /** Confirm a replaced key after comparing its fingerprint with the person, in person. */
+  confirmKey(projectId: string, replacementId: string): Promise<void>;
+  /** The owner records that a member left or was removed. */
+  depart(projectId: string, personId: string, how: "left" | "removed", note: string): Promise<void>;
+  /** What combining the inspected file with this copy would do. */
+  mergePlan(token: string): Promise<MergePlan>;
+  /** Combine them with the student's decisions. */
+  merge(token: string, decisions: MergeDecision[]): Promise<void>;
   onPassed(cb: (r: HandoffPassedEvent) => void): Subscription;
   onInspected(cb: (r: HandoffInspected) => void): Subscription;
   onReceived(cb: (r: HandoffReceived) => void): Subscription;
@@ -55,6 +69,12 @@ export function peopleFrom(t: CoreTransport): PeopleApi {
     unlock: (token, pw) => t.handoffReceiveUnlock ? t.handoffReceiveUnlock(token, pw) : desktopOnly(),
     decide: (token, separate) => t.handoffDecide ? t.handoffDecide(token, separate) : desktopOnly(),
     cancel: () => t.handoffCancel ? t.handoffCancel() : Promise.resolve(),
+    newKey: () => t.personNewKey ? t.personNewKey() : desktopOnly(),
+    replaceLostKey: async (member) => { if (!t.memberReplaceKey) return desktopOnly(); await t.memberReplaceKey(member); },
+    confirmKey: async (projectId, replacementId) => { await t.execute(makeCommand("member.key_confirm", projectId, { replacement_id: replacementId })); },
+    depart: async (projectId, personId, how, note) => { await t.execute(makeCommand("member.depart", projectId, { person_id: personId, how, note })); },
+    mergePlan: (token) => t.handoffMergePlan ? t.handoffMergePlan(token) : desktopOnly(),
+    merge: async (token, decisions) => { if (!t.handoffMerge) return desktopOnly(); await t.handoffMerge(token, decisions); },
     onPassed: (cb) => t.onHandoffPassed?.(cb) ?? none(),
     onInspected: (cb) => t.onHandoffInspected?.(cb) ?? none(),
     onReceived: (cb) => t.onHandoffReceived?.(cb) ?? none(),

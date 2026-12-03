@@ -142,7 +142,7 @@ export function App({ projects, sources, research, provenance, capture, packages
   const [mapsTab, setMapsTab] = useState<MapTab | undefined>(undefined);
   const [origView, setOrigView] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
-  const [group, setGroup] = useState<"closed" | "open" | "passing">("closed");
+  const [group, setGroup] = useState<"closed" | "open" | "passing" | "key">("closed");
   const [sourceDetails, setSourceDetails] = useState<string | null>(null);
   const [projectStyle, setProjectStyle] = useState<CitationStyle | undefined>(undefined);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -314,7 +314,7 @@ export function App({ projects, sources, research, provenance, capture, packages
       run: () => { void chooseTheme(t); announce(`Theme: ${t === "system" ? "match system" : t}.`); },
     })),
   ];
-  commands.push(...groupCommands({ people, needProject, openGroup: (passing) => setGroup(passing ? "passing" : "open"), onProblem: setProblem }));
+  commands.push(...groupCommands({ people, needProject, openGroup: (m) => setGroup(m === "key" ? "key" : m ? "passing" : "open"), onProblem: setProblem }));
   commands.push(...learningCommands({ learning, needProject, showInsights: () => showView("insights"), showMaps: (t) => { setMapsTab(t); showView("maps"); } }));
   useGlobalShortcuts(commands);
   const overlays = (
@@ -369,7 +369,7 @@ export function App({ projects, sources, research, provenance, capture, packages
                   {documents ? <li><button className="fo-tool" onClick={() => setDetailsOpen(true)}><ClipboardList size={14} aria-hidden="true" />Project details</button></li> : null}
                   {people ? <li><button className="fo-tool" onClick={() => setGroup("open")}><Users size={14} aria-hidden="true" />Group</button></li> : null}
                 </ul>
-                {people && group !== "closed" ? <GroupDialog api={people} projectId={open.id} isOpen onClose={() => setGroup("closed")} startPassing={group === "passing"}
+                {people && group !== "closed" ? <GroupDialog api={people} projectId={open.id} isOpen onClose={() => setGroup("closed")} startPassing={group === "passing"} startOnKey={group === "key"}
                   onNotice={(t) => { setNotice(t); void loadProjects(); }} onProblem={setProblem} /> : null}
                 {documents && detailsOpen ? <ProjectDetailsDialog api={documents} projectId={open.id} onClose={() => setDetailsOpen(false)} /> : null}
               </div>
