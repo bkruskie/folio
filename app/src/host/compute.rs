@@ -521,7 +521,9 @@ impl CoreHost {
                 "limits": {
                     "time_s": limits.time_limit_s, "memory_mb": memory_mb,
                     "output_bytes": 1024 * 1024, "file_bytes": 64 * 1024 * 1024,
-                    "strict_isolation": strict
+                    "strict_isolation": strict,
+                    // Whether the run could write only inside its own folder (Landlock, Linux).
+                    "files_confined": o.files_confined
                 },
                 "stdout": stdout,
                 "stderr": stderr,
@@ -545,6 +547,11 @@ impl CoreHost {
     /// native folder dialog; `None` clears it. Folio only reads it: Lean is run there with
     /// `lake env lean`, which builds nothing.
     pub fn set_lake_project(&self, dir: Option<&Path>) -> Result<(Value, Vec<EventDelivery>), ErrorEnvelope> {
+        // `compute.lake.set` is host-only, so it never passes `execute`'s review check: a project
+        // open for review must refuse it here, or choosing a folder would write to its record.
+        if self.in_review() {
+            return Err(super::review_refusal());
+        }
         if let Some(d) = dir {
             if !(d.join("lakefile.lean").is_file() || d.join("lakefile.toml").is_file()) {
                 return Err(refuse("That folder is not a Lake project (it has no lakefile.lean or lakefile.toml). Nothing was changed."));
@@ -683,6 +690,12 @@ mod tests {
             "the record says how the run was isolated"
         );
         assert_eq!(r["limits"]["strict_isolation"], true);
+        // Writing was confined to the run's folder wherever the kernel has Landlock, and the
+        // record says which (audit 2026-12).
+        assert_eq!(
+            r["limits"]["files_confined"],
+            runtime::sandbox::files_confinement_supported()
+        );
         assert!(r["stdout"].as_str().expect("out").starts_with("print('hi')\n"));
         assert!(
             r["stderr"].as_str().expect("err").contains("/scratch/crn_"),
@@ -711,6 +724,9 @@ mod tests {
             .query("code.output", &json!({ "run_id": r2["id"], "idx": 2 }))
             .expect("out");
         assert_eq!(out["text"], "a,b\n1,2\n");
+        // The runs, the paper and their record agree (audit 2026-12).
+        let check = h.query("record.check", &Value::Null).expect("check");
+        assert_eq!(check["agrees"], true, "{check}");
     }
 
     #[test]

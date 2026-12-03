@@ -185,6 +185,22 @@ impl Core {
         self
     }
 
+    /// Every registered command with the actor classes it is granted to, sorted by name. For
+    /// audits and tests: the window acts as the user, so this is what it can reach.
+    pub fn command_grants(&self) -> Vec<(&'static str, Vec<crate::authz::ActorClass>)> {
+        let mut v: Vec<_> = self
+            .commands
+            .keys()
+            .map(|k| (*k, self.policy.granted(k)))
+            .collect();
+        v.sort_by_key(|(k, _)| *k);
+        v
+    }
+
+    pub fn policy(&self) -> &Policy {
+        &self.policy
+    }
+
     /// Open a project database. Called by trusted code (the `project` module in M2).
     pub fn attach_project(
         &mut self,

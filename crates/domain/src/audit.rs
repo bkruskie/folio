@@ -199,6 +199,49 @@ pub fn verify_chain(conn: &Connection) -> rusqlite::Result<ChainCheck> {
     })
 }
 
+/// Where an earlier fingerprint lies in today's record.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct Anchor {
+    /// The fingerprint is the hash of this event (1-based count), and the chain verifies up to
+    /// and including it: everything up to it is exactly the record that had that fingerprint.
+    pub found_at: Option<u64>,
+    /// Events in the record today.
+    pub events: u64,
+    /// The first altered row, if the chain breaks (before or after the anchor).
+    pub broken_at: Option<i64>,
+}
+
+/// Does today's record contain an earlier fingerprint (a hash written down outside the student's
+/// computer: a checkpoint handed in, an instructor's note)? A record rebuilt from scratch, or
+/// changed anywhere before that point, cannot contain it, because every hash covers every row
+/// before it. Rows after it may be new; they are checked by the chain as usual.
+pub fn find_anchor(conn: &Connection, fingerprint: &str) -> rusqlite::Result<Anchor> {
+    let want = fingerprint.trim().to_ascii_lowercase();
+    let check = verify_chain(conn)?;
+    let mut found_at = None;
+    if want.len() == 64 && want.bytes().all(|b| b.is_ascii_hexdigit()) {
+        let mut st = conn.prepare("SELECT seq, hash FROM audit ORDER BY seq")?;
+        let mut rows = st.query([])?;
+        let mut n = 0u64;
+        while let Some(r) = rows.next()? {
+            n += 1;
+            let seq: i64 = r.get(0)?;
+            if check.broken_at.is_some_and(|b| seq >= b) {
+                break;
+            }
+            if r.get::<_, String>(1)? == want {
+                found_at = Some(n);
+                break;
+            }
+        }
+    }
+    Ok(Anchor {
+        found_at,
+        events: check.rows,
+        broken_at: check.broken_at,
+    })
+}
+
 /// Entries after log position `seq` (exclusive), oldest first, at most `limit`.
 pub fn after_seq(conn: &Connection, seq: i64, limit: u32) -> Result<Vec<ActivityEntry>, ErrorEnvelope> {
     query(conn, "seq > ?1", seq, limit)

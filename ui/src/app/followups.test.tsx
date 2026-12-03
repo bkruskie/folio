@@ -165,6 +165,26 @@ describe("review mode, OCR words, cautions and dialogs", () => {
     expect(await screen.findByText(/intact \(42 events\)/)).toBeInTheDocument();
   });
 
+  test("review mode compares the data with the record and checks an earlier fingerprint", async () => {
+    const fp = "ab".repeat(32);
+    const anchorRecord = vi.fn(async () => ({ found_at: 40, events: 42, broken_at: null }));
+    const research = {
+      verifyRecord: async () => ({ events: 42, fingerprint: "abcdef0123456789abcdef", broken_at: null }),
+      checkRecord: async () => ({ events: 42, fingerprint: fp, broken_at: null, agrees: false, summary: "",
+        data: { compared: 9, problem_count: 1, papers_not_covered: 0, problems: [{ area: "ai_sessions", record_id: "ais_1", detail: "AI session ais_1 is in the record but its row was removed from the project." }] } }),
+      anchorRecord,
+    };
+    render(<ReviewBanner research={research as never} onOpenNormally={() => {}} onClose={() => {}} />);
+    expect(await screen.findByText(/does not agree with the record in 1 place\(s\): AI session ais_1/)).toBeInTheDocument();
+    const field = screen.getByLabelText(/Earlier fingerprint/);
+    const compare = screen.getByRole("button", { name: "Compare" });
+    expect(compare).toBeDisabled();
+    await userEvent.type(field, fp.toUpperCase());
+    await userEvent.click(compare);
+    expect(anchorRecord).toHaveBeenCalledWith(fp);
+    expect(await screen.findByText(/Found at event 40 of 42/)).toBeInTheDocument();
+  });
+
   test("words read by OCR are not 'word for word' until compared with the picture", async () => {
     const e = { id: "evd_1", text: "the old harbour wall", ocr: "unconfirmed", locator: { page: 1, line_start: 0, line_end: 0, char_start: 0, char_end: 5 }, revision: 1 } as unknown as EvidenceView;
     const { unmount } = render(<OcrBadge e={e} />);

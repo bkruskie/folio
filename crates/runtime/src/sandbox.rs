@@ -147,6 +147,10 @@ pub struct SandboxOutcome {
     pub stderr: Vec<u8>,
     pub ended: Ended,
     pub isolation: Isolation,
+    /// Linux: the run could write only inside its working directory (and `/dev/null`,
+    /// `/dev/shm`), enforced by Landlock; reading and running programs are unaffected. False
+    /// where the kernel has no Landlock (before 5.13, or turned off) and on other systems.
+    pub files_confined: bool,
     pub wall: Duration,
 }
 
@@ -157,6 +161,27 @@ pub enum SandboxError {
     /// Strict isolation is on and this computer would not let Folio cut the run off the network.
     #[error("network isolation could not be put in place: {0}")]
     NoIsolation(String),
+}
+
+/// Whether runs on this computer can be confined to writing inside their own folder (Linux with
+/// Landlock, 5.13 or later). Elsewhere a run may write wherever the student can.
+pub fn files_confinement_supported() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        // SAFETY: the version query passes no pointer the kernel reads.
+        unsafe {
+            libc::syscall(
+                libc::SYS_landlock_create_ruleset,
+                std::ptr::null::<u8>(),
+                0usize,
+                1u32,
+            ) >= 1
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        false
+    }
 }
 
 /// Whether this computer will actually isolate a run from the network. On Linux this is found
@@ -283,7 +308,9 @@ pub fn run_sandboxed(spec: &SandboxSpec, cancel: &AtomicBool) -> Result<SandboxO
 
     let spawned = cmd.spawn();
     #[cfg(target_os = "linux")]
-    let isolated = report.read_after_spawn();
+    let (isolated, files_confined) = report.read_after_spawn();
+    #[cfg(not(target_os = "linux"))]
+    let files_confined = false;
     let mut child = match spawned {
         Ok(c) => c,
         Err(e) => {
@@ -382,6 +409,7 @@ pub fn run_sandboxed(spec: &SandboxSpec, cancel: &AtomicBool) -> Result<SandboxO
         stderr,
         ended,
         isolation,
+        files_confined,
         wall: started.elapsed(),
     })
 }
@@ -510,29 +538,42 @@ mod linux {
     use std::ffi::CString;
     use std::os::unix::process::CommandExt;
 
-    /// The child tells the parent, over a close-on-exec pipe, what was put in place: '1' its own
-    /// network namespace, '2' the system-call filter, '0' nothing.
+    /// The child tells the parent, over a close-on-exec pipe, what was put in place: first '1'
+    /// its own network namespace, '2' the system-call filter, '0' nothing; then 'f' when its
+    /// writes were confined to its working directory (Landlock), '-' when not.
     pub struct Report {
         read_fd: libc::c_int,
         write_fd: libc::c_int,
     }
 
     impl Report {
-        pub fn read_after_spawn(&self) -> Isolation {
+        pub fn read_after_spawn(&self) -> (Isolation, bool) {
             // SAFETY: both fds are ours (pipe2 below). The write end is closed in this process so
             // the read sees end-of-file once the child has exec'd or exited.
             let (n, b) = unsafe {
                 libc::close(self.write_fd);
-                let mut b = [0u8; 1];
-                let n = libc::read(self.read_fd, b.as_mut_ptr().cast(), 1);
+                let mut b = [0u8; 2];
+                let mut n = 0isize;
+                while (n as usize) < b.len() {
+                    let r = libc::read(
+                        self.read_fd,
+                        b.as_mut_ptr().add(n as usize).cast(),
+                        b.len() - n as usize,
+                    );
+                    if r <= 0 {
+                        break;
+                    }
+                    n += r;
+                }
                 libc::close(self.read_fd);
-                (n, b[0])
+                (n, b)
             };
-            match (n, b) {
-                (1, b'1') => Isolation::NetworkNamespace,
-                (1, b'2') => Isolation::SyscallFilter,
+            let isolation = match (n >= 1, b[0]) {
+                (true, b'1') => Isolation::NetworkNamespace,
+                (true, b'2') => Isolation::SyscallFilter,
                 _ => Isolation::None,
-            }
+            };
+            (isolation, n == 2 && b[1] == b'f')
         }
     }
 
@@ -558,6 +599,13 @@ mod linux {
             CString::new("/proc/self/gid_map").unwrap_or_default(),
         );
         let program = if try_filter { filter::program() } else { None };
+        // Where the run may write (Landlock): its own working directory, and the two device
+        // paths interpreters write to (/dev/null; /dev/shm for Python's multiprocessing).
+        let writable = (
+            CString::new(spec.cwd.as_os_str().as_encoded_bytes()).ok(),
+            CString::new("/dev/null").unwrap_or_default(),
+            CString::new("/dev/shm").unwrap_or_default(),
+        );
         // SAFETY: the closure runs in the child between fork and exec. It calls only
         // async-signal-safe functions (unshare, open, write, close, prctl) on buffers allocated
         // before the fork, and allocates nothing itself.
@@ -593,8 +641,15 @@ mod linux {
                         }
                     }
                 }
-                let b: [u8; 1] = [put];
-                libc::write(write_fd, b.as_ptr().cast(), 1);
+                // Last, after the namespace's own /proc writes: confine writing to the run's
+                // folder, so code cannot leave something behind (a shell start-up file, an
+                // autostart entry) that would run later outside the sandbox, with the network.
+                let confined = writable
+                    .0
+                    .as_ref()
+                    .is_some_and(|dir| landlock::confine(dir, &writable.1, &writable.2));
+                let b: [u8; 2] = [put, if confined { b'f' } else { b'-' }];
+                libc::write(write_fd, b.as_ptr().cast(), 2);
                 if put == b'0' && required {
                     return Err(std::io::Error::from_raw_os_error(NO_ISOLATION_ERRNO));
                 }
@@ -602,6 +657,106 @@ mod linux {
             });
         }
         Ok(Report { read_fd, write_fd })
+    }
+
+    /// Landlock (Linux 5.13+), written by hand like the filter: the run may write only beneath
+    /// its working directory. Reading and executing are not restricted (interpreters and their
+    /// libraries live everywhere). Unprivileged; inherited by everything the run starts; cannot
+    /// be lifted. Called between fork and exec: no allocation, only system calls.
+    pub mod landlock {
+        use std::ffi::CStr;
+
+        const CREATE_RULESET_VERSION: u32 = 1;
+        const RULE_PATH_BENEATH: libc::c_int = 1;
+        const WRITE_FILE: u64 = 1 << 1;
+        // ABI 1: everything that writes or makes (remove dir/file, make char/dir/reg/sock/fifo/
+        // block/sym); ABI 2 adds REFER (linking or renaming across folders), ABI 3 TRUNCATE.
+        const WRITES_V1: u64 = WRITE_FILE | (0b1_1111_1111 << 4);
+        const REFER: u64 = 1 << 13;
+        const TRUNCATE: u64 = 1 << 14;
+
+        #[repr(C)]
+        struct RulesetAttr {
+            handled_access_fs: u64,
+        }
+
+        #[repr(C, packed)]
+        struct PathBeneath {
+            allowed_access: u64,
+            parent_fd: i32,
+        }
+
+        /// Confine writing to beneath `dir` (and the `/dev/null` file and `/dev/shm` folder).
+        /// False, with nothing changed, when the kernel has no Landlock.
+        pub fn confine(dir: &CStr, dev_null: &CStr, dev_shm: &CStr) -> bool {
+            // SAFETY: plain system calls on stack structures; every fd opened here is closed.
+            unsafe {
+                let abi = libc::syscall(
+                    libc::SYS_landlock_create_ruleset,
+                    std::ptr::null::<RulesetAttr>(),
+                    0usize,
+                    CREATE_RULESET_VERSION,
+                );
+                if abi < 1 {
+                    return false;
+                }
+                let mut handled = WRITES_V1;
+                if abi >= 2 {
+                    handled |= REFER;
+                }
+                let file_rights = if abi >= 3 {
+                    WRITE_FILE | TRUNCATE
+                } else {
+                    WRITE_FILE
+                };
+                if abi >= 3 {
+                    handled |= TRUNCATE;
+                }
+                let attr = RulesetAttr {
+                    handled_access_fs: handled,
+                };
+                let rs = libc::syscall(
+                    libc::SYS_landlock_create_ruleset,
+                    &attr as *const RulesetAttr,
+                    std::mem::size_of::<RulesetAttr>(),
+                    0u32,
+                ) as libc::c_int;
+                if rs < 0 {
+                    return false;
+                }
+                let add = |path: &CStr, access: u64| -> bool {
+                    let fd = libc::open(path.as_ptr(), libc::O_PATH | libc::O_CLOEXEC);
+                    if fd < 0 {
+                        return false;
+                    }
+                    let rule = PathBeneath {
+                        allowed_access: access,
+                        parent_fd: fd,
+                    };
+                    let r = libc::syscall(
+                        libc::SYS_landlock_add_rule,
+                        rs,
+                        RULE_PATH_BENEATH,
+                        &rule as *const PathBeneath,
+                        0u32,
+                    );
+                    libc::close(fd);
+                    r == 0
+                };
+                // The run's own folder must be writable, or the run could not work: no
+                // confinement then. The device paths are best effort.
+                let ok = add(dir, handled);
+                if ok {
+                    let _ = add(dev_null, file_rights);
+                    let _ = add(dev_shm, handled);
+                }
+                let done = ok
+                    && libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) == 0
+                    && libc::syscall(libc::SYS_landlock_restrict_self, rs, 0u32) == 0;
+                libc::close(rs);
+                done
+            }
+        }
     }
 
     /// The seccomp-BPF filter: written by hand (no dependency), for the ABI Folio was built for.

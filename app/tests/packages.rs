@@ -303,6 +303,13 @@ fn a_package_is_reviewed_without_being_brought_in() {
     let v = teacher.query("record.verify", &Value::Null).expect("verify");
     assert_eq!(v["broken_at"], Value::Null);
     assert_eq!(v["fingerprint"].as_str(), Some(fingerprint.as_str()), "{v}");
+    // The reviewer can also check the data against the record, and an earlier fingerprint.
+    let c = teacher.query("record.check", &Value::Null).expect("check");
+    assert_eq!(c["agrees"], true, "{c}");
+    let a = teacher
+        .query("record.anchor", &json!({ "fingerprint": fingerprint }))
+        .expect("anchor");
+    assert_eq!(a["found_at"], v["events"], "{a}");
     assert_eq!(
         teacher
             .query("assets.list", &Value::Null)

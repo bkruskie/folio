@@ -93,6 +93,8 @@ const HOST_ONLY: &[&str] = &[
 ];
 
 mod packages;
+#[cfg(test)]
+mod policy_audit;
 
 /// Open an assistant session (a session action: the host fills in the model it will really use
 /// and records `ai.session.start`). Payload: `StartAssist`.
@@ -1893,6 +1895,34 @@ impl CoreHost {
                     .map_err(|_| internal("Could not read the record."))?;
                 Ok(json!({ "events": c.rows, "fingerprint": c.head, "broken_at": c.broken_at }))
             }
+            // The chain and whether the project's tables agree with it (audit 2026-12). Slower
+            // than `record.verify`: asked for on demand (review banner, reports), not per event.
+            "record.check" => {
+                let db = core.project_db().ok_or_else(no_project)?;
+                let c = domain::audit::verify_chain(db.conn())
+                    .map_err(|_| internal("Could not read the record."))?;
+                let data = domain::integrity::check(db.conn(), domain::migrations::PROJECT)
+                    .map_err(|_| internal("Could not compare the project with its record."))?;
+                Ok(json!({
+                    "events": c.rows, "fingerprint": c.head, "broken_at": c.broken_at,
+                    "agrees": data.agrees(), "summary": data.sentence(), "data": data,
+                }))
+            }
+            // Does today's record contain an earlier fingerprint (kept outside this computer)?
+            "record.anchor" => {
+                let db = core.project_db().ok_or_else(no_project)?;
+                let fp = args["fingerprint"].as_str().unwrap_or_default();
+                if fp.len() > 200 {
+                    return Err(ErrorEnvelope::new(
+                        ErrorCode::ValidationPayload,
+                        "A fingerprint is 64 hexadecimal characters.",
+                        "record",
+                    ));
+                }
+                let a = domain::audit::find_anchor(db.conn(), fp)
+                    .map_err(|_| internal("Could not read the record."))?;
+                encode(a)
+            }
             "asset.json" => {
                 let db = core.project_db().ok_or_else(no_project)?;
                 let id: Id<kinds::SourceAsset> = args["asset_id"]
@@ -2533,6 +2563,14 @@ mod tests {
             ))
             .is_err());
         assert!(h.import_paths(vec![out.clone()]).is_err());
+        // Host-only paths the window reaches through a dialog are refused too (audit 2026-12:
+        // the Lake folder dialog wrote `compute.lake.set` into a project open for review).
+        let lake = d.path().join("lake");
+        std::fs::create_dir_all(&lake).expect("lake");
+        std::fs::write(lake.join("lakefile.toml"), "name = \"x\"\n").expect("lakefile");
+        let e = h.set_lake_project(Some(&lake)).expect_err("read-only");
+        assert!(e.summary.contains("open for review"), "{}", e.summary);
+        assert!(h.set_lake_project(None).is_err());
         h.export_document_to(&did, export::Format::Text, &d.path().join("Review.txt"))
             .expect("reviewer export");
         assert_eq!(
