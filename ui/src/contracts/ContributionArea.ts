@@ -3,4 +3,4 @@
 /**
  * Where a person's contributions are counted. Every count is of recorded events.
  */
-export type ContributionArea = "paper" | "sources" | "evidence" | "claims" | "comments" | "ai" | "code_runs" | "learning" | "reading" | "group" | "other";
+export type ContributionArea = "paper" | "sources" | "evidence" | "claims" | "comments" | "ai" | "code_runs" | "learning" | "reading" | "work" | "group" | "other";

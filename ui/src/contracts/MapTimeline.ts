@@ -21,6 +21,6 @@ active_ms: number,
  */
 truncated: boolean, notes: Array<string>, 
 /**
- * Everyone the items belong to (empty when the project has no members).
+ * Everyone the items belong to (absent when the project has no members).
  */
-people: Array<TimelinePerson>, };
+people?: Array<TimelinePerson>, };

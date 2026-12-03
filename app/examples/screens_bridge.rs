@@ -441,8 +441,8 @@ fn invoke(cmd: &str, args: &Value, root: &Path) -> Result<Value, Value> {
                 }
                 Err(e) => json!({ "ok": false, "summary": e.summary }),
             };
-            emit(folio_app::HANDOFF_PASSED, said);
-            Ok(Value::Null)
+            emit(folio_app::HANDOFF_PASSED, said.clone());
+            Ok(said)
         }
         "handoff_receive_dialog" | "handoff_receive_unlock" => {
             let newest = std::fs::read_dir(root.join("fixtures"))
@@ -469,8 +469,8 @@ fn invoke(cmd: &str, args: &Value, root: &Path) -> Result<Value, Value> {
                     v
                 }
             };
-            emit(folio_app::HANDOFF_INSPECTED, said);
-            Ok(Value::Null)
+            emit(folio_app::HANDOFF_INSPECTED, said.clone());
+            Ok(said)
         }
         "handoff_decide" => {
             let separate = args["separate"].as_bool().unwrap_or(false);
@@ -481,8 +481,8 @@ fn invoke(cmd: &str, args: &Value, root: &Path) -> Result<Value, Value> {
                 }
                 Err(e) => json!({ "ok": false, "summary": e.summary }),
             };
-            emit(folio_app::HANDOFF_RECEIVED, said);
-            Ok(Value::Null)
+            emit(folio_app::HANDOFF_RECEIVED, said.clone());
+            Ok(said)
         }
         "handoff_cancel" => {
             host.cancel_handoff();

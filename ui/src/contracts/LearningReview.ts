@@ -13,6 +13,6 @@ reflections: Array<LearningEntryView>, shared_in_reports: boolean,
  */
 person?: TimelinePerson, 
 /**
- * The people whose learning can be reviewed one by one (empty without members).
+ * The people whose learning can be reviewed one by one (absent without members).
  */
-people: Array<TimelinePerson>, };
+people?: Array<TimelinePerson>, };

@@ -13,6 +13,9 @@ import type { RenderedReport } from "../contracts/RenderedReport";
 import type { SourceUse } from "../contracts/SourceUse";
 import type { Strand } from "../contracts/Strand";
 import type { Timeline } from "../contracts/Timeline";
+import type { TimelineEntry } from "../contracts/TimelineEntry";
+import type { MemberView } from "../contracts/MemberView";
+import { nameOf, peopleApi } from "../data/people.ts";
 import type { Trace } from "../contracts/Trace";
 import type { WorkSummary } from "../contracts/WorkSummary";
 import {
@@ -164,8 +167,16 @@ function TimelineTab({ timeline, milestones, onMark, onTrace }: {
   const [strand, setStrand] = useState<Strand | "all">("all");
   const [kind, setKind] = useState<MilestoneKind>("research_started");
   const [note, setNote] = useState("");
+  // In a group project: whose actions to show (ADR-0058). An event with no person is the owner's.
+  const [members, setMembers] = useState<MemberView[]>([]);
+  const [who, setWho] = useState("");
+  useEffect(() => { peopleApi()?.members().then(setMembers, () => setMembers([])); }, [timeline]);
   if (!timeline) return <p className="fo-muted">Reading the record…</p>;
-  const shown = [...timeline.entries].reverse().filter((e) => strand === "all" || e.strand === strand);
+  const owner = members.find((m) => m.role === "owner")?.person_id;
+  const personOf = (a: TimelineEntry["entry"]["actor"]): string | null => a.type === "user" ? (a.person ?? owner ?? "owner") : null;
+  const shown = [...timeline.entries].reverse()
+    .filter((e) => strand === "all" || e.strand === strand)
+    .filter((e) => !who || personOf(e.entry.actor) === who);
   return (
     <div className="fo-ins-cols">
       <div>
@@ -174,6 +185,13 @@ function TimelineTab({ timeline, milestones, onMark, onTrace }: {
           <option value="all">Everything</option>
           {(Object.keys(STRAND_WORD) as Strand[]).map((s) => <option key={s} value={s}>{STRAND_WORD[s]}</option>)}
         </select>
+        {members.length > 1 ? (<>
+          {" "}<label className="fo-muted" htmlFor="fo-who">by</label>{" "}
+          <select id="fo-who" value={who} onChange={(e) => setWho(e.target.value)}>
+            <option value="">Everyone</option>
+            {members.map((m) => <option key={m.person_id} value={m.person_id}>{m.display_name || `Unnamed member (${m.fingerprint})`}</option>)}
+          </select>
+        </>) : null}
         {shown.length === 0 ? <p className="fo-muted">Nothing recorded here yet.</p> : null}
         <ol className="fo-tl">
           {shown.map((e) => (
@@ -182,6 +200,7 @@ function TimelineTab({ timeline, milestones, onMark, onTrace }: {
               <span className="fo-tag">{STRAND_WORD[e.strand]}</span>
               <span>{eventWords(e.entry.event_type, e.entry.payload)}</span>
               {e.entry.actor.type === "assistant" ? <span className="fo-tag" data-tone="warn">Assistant</span> : null}
+              {members.length > 1 && personOf(e.entry.actor) ? <span className="fo-muted">{nameOf(members, personOf(e.entry.actor))}</span> : null}
               {e.entry.record_id && /^(evd|clm|ast|src|seg)_/.test(e.entry.record_id)
                 ? <button className="fo-link" onClick={() => onTrace(e.entry.record_id!)}>Trace</button> : null}
             </li>

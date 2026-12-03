@@ -53,7 +53,7 @@ import type { CitationStyle } from "../contracts/CitationStyle";
 import {
   Accessibility, ArrowLeft, Bot, BookA, BookOpenCheck, BookOpenText, ChartColumn, ClipboardList, Command as CommandIcon, Contrast, FileText,
   FileUp, FolderOpen, FolderPlus, HardDrive, Highlighter, Image as ImageIcon, Keyboard, ListChecks, Maximize2, Network, NotebookPen,
-  OctagonAlert, PanelLeft, PanelRight, PenLine, Quote, ScanSearch, ShieldAlert, ShieldCheck, Sparkles, SunMoon, TextQuote, CircleCheck, Info,
+  OctagonAlert, PanelLeft, PanelRight, PenLine, Quote, ScanSearch, ShieldAlert, ShieldCheck, Sparkles, SunMoon, TextQuote, CircleCheck, Info, Users,
   type LucideIcon,
 } from "lucide-react";
 import { Announcer, Badge, EmptyState, IconButton, PanelHeader, announce, useRovingFocus } from "../components/guide.tsx";
@@ -66,6 +66,10 @@ import { appearanceSnapshot, chooseTheme } from "./appearance.ts";
 import { layoutSnapshot, setCollapsed, setWriting } from "./layout.ts";
 import { ReferencePanel } from "./reference/ReferencePanel.tsx";
 import { onLookup, referenceApi } from "../data/reference.ts";
+import type { PeopleApi } from "../data/people.ts";
+import { GroupDialog } from "./people/GroupDialog.tsx";
+import { ReceiveButton, ReceiveHandoff } from "./people/ReceiveHandoff.tsx";
+import { groupCommands } from "./people/wiring.tsx";
 import "./app.css";
 
 export interface AppProps {
@@ -92,6 +96,8 @@ export interface AppProps {
   writing?: WritingApi | null | undefined;
   /** Concepts, questions, connections and the learning review. */
   learning?: LearningApi | null | undefined;
+  /** Group members and hand-offs (ADR-0058). */
+  people?: PeopleApi | null | undefined;
   /** Why there is no core (browser preview). */
   unavailable?: string;
 }
@@ -116,7 +122,7 @@ function tabKeys(e: ReactKeyboardEvent<HTMLElement>) {
   tabs[next]!.click();
 }
 
-export function App({ projects, sources, research, provenance, capture, packages, documents, citations, originality, assistant, vision, maps, annotations, writing, learning, unavailable }: AppProps) {
+export function App({ projects, sources, research, provenance, capture, packages, documents, citations, originality, assistant, vision, maps, annotations, writing, learning, people, unavailable }: AppProps) {
   const [centerTab, setCenterTab] = useState<"paper" | "source">("paper");
   const [rightTab, setRightTab] = useState<"evidence" | "assistant" | "reference">("evidence");
   useEffect(() => onLookup(() => setRightTab("reference")), []);
@@ -136,6 +142,7 @@ export function App({ projects, sources, research, provenance, capture, packages
   const [mapsTab, setMapsTab] = useState<MapTab | undefined>(undefined);
   const [origView, setOrigView] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [group, setGroup] = useState<"closed" | "open" | "passing">("closed");
   const [sourceDetails, setSourceDetails] = useState<string | null>(null);
   const [projectStyle, setProjectStyle] = useState<CitationStyle | undefined>(undefined);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -307,6 +314,7 @@ export function App({ projects, sources, research, provenance, capture, packages
       run: () => { void chooseTheme(t); announce(`Theme: ${t === "system" ? "match system" : t}.`); },
     })),
   ];
+  commands.push(...groupCommands({ people, needProject, openGroup: (passing) => setGroup(passing ? "passing" : "open"), onProblem: setProblem }));
   commands.push(...learningCommands({ learning, needProject, showInsights: () => showView("insights"), showMaps: (t) => { setMapsTab(t); showView("maps"); } }));
   useGlobalShortcuts(commands);
   const overlays = (
@@ -344,6 +352,7 @@ export function App({ projects, sources, research, provenance, capture, packages
         picture={() => { const a = assets.find((x) => x.id === comparing.asset_id); return a?.media_type.startsWith("image/") ? vision.image(a.id) : vision.pageImage(comparing.asset_id ?? "", comparing.locator?.page ?? 1); }}
         {...(vision.ocrCrop ? { crop: () => vision.ocrCrop!(comparing.id) } : {})}
         onAnswer={async (m) => { await research.confirmOcr!(openId, comparing, m); await loadProject(); }} /> : null}
+      {people ? <ReceiveHandoff api={people} onChanged={() => void loadProjects()} onNotice={setNotice} onProblem={setProblem} /> : null}
       {review && open ? <ReviewBanner research={research} onOpenNormally={() => void openProject(open.id)} onClose={() => void close()} /> : null}
       <div className="fo-body">
         <nav className="fo-left" id="fo-left" aria-label="Project">
@@ -358,7 +367,10 @@ export function App({ projects, sources, research, provenance, capture, packages
                   {citations ? <li><button className="fo-tool" aria-pressed={citeView} onClick={() => toggleView("cite")}><BookOpenCheck size={14} aria-hidden="true" />Citation check</button></li> : null}
                   {originality ? <li><button className="fo-tool" aria-pressed={origView} onClick={() => toggleView("originality")}><ScanSearch size={14} aria-hidden="true" />Originality</button></li> : null}
                   {documents ? <li><button className="fo-tool" onClick={() => setDetailsOpen(true)}><ClipboardList size={14} aria-hidden="true" />Project details</button></li> : null}
+                  {people ? <li><button className="fo-tool" onClick={() => setGroup("open")}><Users size={14} aria-hidden="true" />Group</button></li> : null}
                 </ul>
+                {people && group !== "closed" ? <GroupDialog api={people} projectId={open.id} isOpen onClose={() => setGroup("closed")} startPassing={group === "passing"}
+                  onNotice={(t) => { setNotice(t); void loadProjects(); }} onProblem={setProblem} /> : null}
                 {documents && detailsOpen ? <ProjectDetailsDialog api={documents} projectId={open.id} onClose={() => setDetailsOpen(false)} /> : null}
               </div>
               <NextSteps projectId={open.id} sources={assets.length} evidence={evidence.filter((e) => e.state === "accepted").length}
@@ -412,6 +424,7 @@ export function App({ projects, sources, research, provenance, capture, packages
                 {newName.trim() ? null : <span id="fo-new-why" className="fo-muted">Type a title to create the project.</span>}
               </form>
               {packages ? <ProjectActions projects={list} api={packages} onChanged={() => void loadProjects()} onProblem={setProblem} onNotice={setNotice} /> : null}
+              {people ? <ReceiveButton api={people} onProblem={setProblem} /> : null}
             </>
           )}
           {capture ? <CaptureControl api={capture} /> : null}

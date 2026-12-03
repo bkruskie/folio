@@ -467,6 +467,14 @@ impl CoreHost {
                     }
                 }
             })(),
+            "learning.review.person" => (|| {
+                let core = self.core.lock().map_err(|_| stopped())?;
+                let db = core.project_db().ok_or_else(no_project)?;
+                encode(
+                    people::learning_review(db.conn(), args["person"].as_str())
+                        .map_err(|_| internal("Could not read the learning review."))?,
+                )
+            })(),
             "handoff.pending" => {
                 let p = self
                     .pending_handoff

@@ -272,7 +272,8 @@ pub struct MapTimeline {
     /// True when older writing changes were left out to keep the map readable (`notes` says how many).
     pub truncated: bool,
     pub notes: Vec<String>,
-    /// Everyone the items belong to (empty when the project has no members).
-    #[serde(default)]
+    /// Everyone the items belong to (absent when the project has no members).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<TimelinePerson>>", optional)]
     pub people: Vec<TimelinePerson>,
 }

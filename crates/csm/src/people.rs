@@ -109,6 +109,8 @@ pub enum ContributionArea {
     CodeRuns,
     Learning,
     Reading,
+    /// Work sessions (recorded activity) and pauses of the recording.
+    Work,
     Group,
     Other,
 }
@@ -125,6 +127,7 @@ impl ContributionArea {
             ContributionArea::CodeRuns => "Code runs and checks",
             ContributionArea::Learning => "Learning record",
             ContributionArea::Reading => "Reading (highlights and notes)",
+            ContributionArea::Work => "Work sessions",
             ContributionArea::Group => "Members and hand-offs",
             ContributionArea::Other => "Other",
         }

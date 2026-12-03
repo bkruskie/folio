@@ -941,7 +941,7 @@ pub fn closing_handoff(conn: &Connection, project_id: &str) -> Result<(HandoffVi
 pub fn area_of(event_type: &str) -> ContributionArea {
     let head = event_type.split('.').next().unwrap_or("");
     match head {
-        "segment" | "document" => ContributionArea::Paper,
+        "segment" | "document" | "writing" => ContributionArea::Paper,
         "source" | "asset" => ContributionArea::Sources,
         "evidence" | "figure" => ContributionArea::Evidence,
         "claim" | "citation" => ContributionArea::Claims,
@@ -950,6 +950,7 @@ pub fn area_of(event_type: &str) -> ContributionArea {
         "code" | "proof" | "compute" => ContributionArea::CodeRuns,
         "learning" | "milestone" => ContributionArea::Learning,
         "research" | "highlight" => ContributionArea::Reading,
+        "work" | "recording" => ContributionArea::Work,
         "member" | "handoff" => ContributionArea::Group,
         _ => ContributionArea::Other,
     }

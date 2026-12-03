@@ -801,7 +801,7 @@ function PassageHistory({ api, documentId, segment, revision }: { api: Documents
           <ol className="fo-hist">
             {[...h.versions].reverse().map((v) => (
               <li key={`${v.revision}:${v.change}`}>
-                <div className="fo-hist-head"><strong>{CHANGE_WORD[v.change]}</strong><span className="fo-muted">v{v.revision} · {when(v.at)}</span></div>
+                <div className="fo-hist-head"><strong>{CHANGE_WORD[v.change]}</strong><span className="fo-muted">v{v.revision} · {when(v.at)}{v.by ? ` · by ${v.by}` : ""}</span></div>
                 <div className="fo-hist-text">{v.text || <span className="fo-muted">(empty)</span>}</div>
                 <div className="fo-ev-meta">
                   {v.change === "deleted" || v.change === "merged" ? null

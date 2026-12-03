@@ -1,0 +1,23 @@
+/* Group work (ADR-0058): members, hand-offs and contributions per person. Tokens only. */
+.fo-people { display: flex; flex-direction: column; gap: var(--fo-space-4); max-width: 46rem; }
+.fo-people section { display: flex; flex-direction: column; gap: var(--fo-space-2); }
+.fo-people h3 { display: flex; align-items: center; gap: var(--fo-space-2); margin: 0; }
+.fo-people-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--fo-space-2); }
+.fo-people-row input { flex: 1 1 14rem; }
+.fo-people-fp { font-family: var(--fo-font-mono); color: var(--fo-ink); }
+.fo-people-key { white-space: nowrap; }
+.fo-people-list { margin: 0; padding-left: var(--fo-space-5); display: flex; flex-direction: column; gap: var(--fo-space-2); }
+.fo-people-list li > .fo-tag { margin-left: var(--fo-space-2); }
+.fo-people-note { margin: 0; padding: var(--fo-space-3) var(--fo-space-4); border-left: 3px solid var(--fo-accent); background: var(--fo-info-bg); color: var(--fo-ink); }
+.fo-people-ok { color: var(--fo-ok); margin: 0; display: flex; align-items: center; gap: var(--fo-space-2); }
+.fo-people-table { border-collapse: collapse; width: 100%; font-size: var(--fo-type-body-sm-size); }
+.fo-people-table caption { text-align: left; padding-bottom: var(--fo-space-2); }
+.fo-people-table th, .fo-people-table td { text-align: left; vertical-align: top; padding: var(--fo-space-2) var(--fo-space-3); border-bottom: 1px solid var(--fo-line); }
+.fo-people-table thead th { color: var(--fo-ink-soft); font-weight: 600; }
+.fo-people-passages { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--fo-space-3); }
+.fo-people-passages li { padding: var(--fo-space-2) 0; border-bottom: 1px solid var(--fo-line-faint); display: flex; flex-direction: column; gap: var(--fo-space-1); }
+.fo-people-before { color: var(--fo-ink-soft); text-decoration: line-through; text-decoration-color: var(--fo-line-strong); }
+.fo-people-receive { display: inline-flex; align-items: center; gap: var(--fo-space-2); margin-top: var(--fo-space-2); }
+.fo-people-pass textarea { width: 100%; }
+.fo-tl-person { flex-direction: row; flex-wrap: wrap; align-items: center; gap: var(--fo-space-2); margin-bottom: var(--fo-space-2); }
+.fo-hist-by { color: var(--fo-ink-soft); }

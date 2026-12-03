@@ -316,7 +316,8 @@ pub struct LearningReview {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub person: Option<crate::TimelinePerson>,
-    /// The people whose learning can be reviewed one by one (empty without members).
-    #[serde(default)]
+    /// The people whose learning can be reviewed one by one (absent without members).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<crate::TimelinePerson>>", optional)]
     pub people: Vec<crate::TimelinePerson>,
 }

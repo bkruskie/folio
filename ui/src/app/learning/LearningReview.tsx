@@ -12,6 +12,7 @@ import type { LearningApi } from "../../data/learning.ts";
 import type { ProvenanceApi } from "../../data/provenance.ts";
 import { claimLabel } from "../../data/research.ts";
 import { failureText } from "../../data/transport.ts";
+import { peopleApi } from "../../data/people.ts";
 import { Why } from "../Guide.tsx";
 import "./learning.css";
 
@@ -34,9 +35,12 @@ export function LearningReviewPanel({ learning, provenance, projectId, onOpenLea
   const [text, setText] = useState("");
   /** The choice as clicked, until the core's answer arrives (so the box follows the click). */
   const [choosing, setChoosing] = useState<boolean | null>(null);
+  /** In a group project: whose learning to review (null: everyone's; ADR-0058). */
+  const [person, setPerson] = useState<string | null>(null);
   const load = useCallback(async () => {
-    try { setR(await learning.review()); } catch (e) { setProblem(failureText(e)); }
-  }, [learning]);
+    const people = peopleApi();
+    try { setR(person && people ? await people.review(person) : await learning.review()); } catch (e) { setProblem(failureText(e)); }
+  }, [learning, person]);
   useEffect(() => { void load(); }, [load]);
   useEffect(() => { const stop = learning.watch(() => void load()); return () => stop(); }, [learning, load]);
 
@@ -68,6 +72,16 @@ export function LearningReviewPanel({ learning, provenance, projectId, onOpenLea
       <PanelHeader icon={ClipboardCheck} title="Learning review" level={3} help={<Why concept="learningReview" />} />
       <p className="fo-muted">Answered from your own records and links, with the rule for each. A learning aid: Folio never scores or grades what you have learned.</p>
       {problem ? <p className="fo-map-problem" role="alert">{problem}</p> : null}
+      {(r.people ?? []).length > 1 && peopleApi() ? (
+        <div className="fo-field fo-tl-person">
+          <label htmlFor="fo-learn-person" className="fo-label">Whose learning</label>
+          <select id="fo-learn-person" value={person ?? ""} onChange={(e) => setPerson(e.target.value || null)}>
+            <option value="">Everyone in the group</option>
+            {(r.people ?? []).map((x) => <option key={x.key} value={x.key}>{x.name}</option>)}
+          </select>
+          <span className="fo-muted">Each person's part is what their own Folio recorded. Not a comparison and not a grade.</span>
+        </div>
+      ) : null}
       <div className="fo-learn-share">
         <label><input type="checkbox" checked={choosing ?? r.shared_in_reports} aria-describedby="fo-learn-share-hint" onChange={(e) => void share(e.target.checked)} /> Include this review in my provenance and instructor reports</label>
         <p className="fo-muted" id="fo-learn-share-hint">{(choosing ?? r.shared_in_reports) ? "Included. Your reflections are included too." : "Left out unless you choose. The choice is kept in the record."}</p>
