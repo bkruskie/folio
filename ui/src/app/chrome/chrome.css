@@ -90,12 +90,19 @@
 }
 .fo-ribbon .fo-rb-row:has(.fo-rb-pop) { overflow: visible; }
 
-/* KeyTips: a small letter badge on each tab, then each tool. */
+/* KeyTips (Ribbon.tsx): light chips under each tab's word, then under each tool, as Word's. While
+   they show, the rows open up a little so no chip covers a word or an icon. */
 .fo-keytip {
-  position: absolute; left: 50%; bottom: -6px; translate: -50% 0; z-index: 45; min-width: 14px; padding: 1px 4px; border-radius: var(--fo-radius-sm);
-  background: var(--fo-inverse-bg); color: var(--fo-inverse-ink); font: 600 10.5px/1.2 var(--fo-font-ui); text-align: center; pointer-events: none;
+  position: absolute; left: 50%; top: calc(100% + 1px); translate: -50% 0; z-index: 45; min-width: 18px; box-sizing: border-box; padding: 0 4px;
+  border: 1px solid var(--fo-line-strong); border-radius: var(--fo-radius-sm); background: var(--fo-paper); color: var(--fo-ink);
+  box-shadow: var(--fo-elev-popover); font: 600 11px/14px var(--fo-font-ui); text-align: center; pointer-events: none; white-space: nowrap;
 }
-.fo-rb-tabrow .fo-keytip { bottom: -4px; }
+.fo-ribbon[data-keytips="tabs"] .fo-rb-tabrow { padding-bottom: 16px; }
+.fo-ribbon[data-keytips="tabs"] .fo-rb-tabrow :is([role="tab"], .fo-rb-file) > .fo-keytip { top: calc(100% - 2px); }
+.fo-ribbon[data-keytips="items"] .fo-rb-items { row-gap: 18px; padding-bottom: 18px; }
+.fo-ribbon[data-keytips="items"] .fo-rb-item:is([data-size="big"], [data-size="tall"]) > .fo-keytip { top: 100%; }
+.fo-ribbon[data-keytips="items"] .fo-rb-launchwrap > .fo-keytip { top: auto; bottom: 100%; left: auto; right: 0; translate: none; }
+.fo-ribbon[data-keytips="tabs"] .fo-rb-assistant > .fo-keytip { top: calc(100% + 2px); }
 
 /* The File page. */
 .fo-backstage { position: fixed; inset: 0; z-index: 70; display: grid; grid-template-columns: 220px 1fr; background: var(--fo-panel); color: var(--fo-ink); }
@@ -291,3 +298,42 @@
 .fo-status-proof[data-issues] { color: var(--fo-warn); }
 .fo-status-proof[data-issues]::before { content: ""; position: absolute; top: 2px; right: 2px; width: 6px; height: 6px; border-radius: 3px; background: var(--fo-warn); }
 .fo-status-paper .fo-paper-status { gap: 12px; }
+/* Shrinking steps (Ribbon.tsx): 1, small tools lose their words; 2, big tools become small too. */
+.fo-rb-group:is([data-level="1"], [data-level="2"]) .fo-rb-btn[data-size="row"] > .fo-rb-word { display: none; }
+.fo-rb-group:is([data-level="1"], [data-level="2"]) .fo-rb-btn[data-size="row"] { padding: 0 5px; }
+.fo-rb-group[data-level="2"] .fo-rb-item[data-size="big"] { grid-row: span 1; align-self: center; }
+.fo-rb-group[data-level="2"] .fo-rb-btn[data-size="big"] { flex-direction: row; min-height: 0; min-width: 27px; height: 27px; padding: 0 5px; }
+.fo-rb-group[data-level="2"] .fo-rb-btn[data-size="big"] > svg { width: 16px; height: 16px; }
+.fo-rb-group[data-level="2"] .fo-rb-btn[data-size="big"] > .fo-rb-word { display: none; }
+.fo-rb-group[data-level="2"] .fo-rb-custom[data-size="big"] > .fo-swatches > button { flex-direction: row; min-height: 0; height: 27px; }
+.fo-keypaths { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; max-height: 60vh; overflow: auto; }
+.fo-keypaths table { border-collapse: collapse; font-size: var(--fo-type-body-sm-size); }
+.fo-keypaths caption { text-align: left; font-weight: 600; padding: 4px 0; }
+.fo-keypaths th { text-align: left; font-weight: 400; padding: 2px 8px 2px 0; color: var(--fo-ink-soft); }
+.fo-keypaths kbd { font: 600 11px/1.3 var(--fo-font-ui); }
+/* Quick Access Toolbar, in the title row. */
+.fo-qat { display: inline-flex; align-items: center; gap: 1px; padding-left: 6px; margin-left: 2px; border-left: 1px solid var(--fo-line); }
+.fo-qat-item { position: relative; display: inline-flex; }
+.fo-qat .fo-rb-menuwrap { height: auto; }
+.fo-qat .fo-rb-menuwrap > .fo-rb-btn { min-width: 18px; padding: 0 2px; height: 26px; }
+.fo-qat-tip { display: none; }
+:root[data-keytips="tabs"] .fo-qat-tip { display: block; }
+:root[data-keytips="tabs"] .fo-head > .fo-top { padding-bottom: 14px; }
+.fo-rb-ctx { position: fixed; z-index: 96; }
+.fo-rb-display { display: inline-flex; margin-bottom: 2px; }
+.fo-rb-display .fo-rb-menuwrap > .fo-rb-btn { min-width: 26px; }
+.fo-rb-display .fo-rb-menu { left: auto; right: 0; }
+/* A folded ribbon keeps a line under its tabs, so the page is anchored. */
+.fo-ribbon[data-collapsed]:not([data-peek]) .fo-rb-tabrow { border-bottom: 1px solid var(--fo-line); }
+/* Full-screen writing. */
+.fo-head[data-fullscreen] { position: fixed; top: 0; left: 0; right: 0; z-index: 60; visibility: hidden; box-shadow: var(--fo-elev-popover); }
+.fo-fullscreen-zone { position: fixed; top: 0; left: 0; right: 0; height: 8px; z-index: 61; }
+.fo-fullscreen-zone:hover + .fo-head[data-fullscreen], .fo-head[data-fullscreen]:is(:hover, :focus-within) { visibility: visible; }
+
+.fo-rb-pop-more { flex-direction: column; align-items: stretch; right: 0; left: auto; max-height: 60vh; overflow: auto; }
+.fo-rb-popgroup { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 4px 0; border-bottom: 1px solid var(--fo-line-faint); }
+.fo-rb-popgroup:last-child { border-bottom: 0; }
+.fo-rb-poplabel { flex-basis: 100%; font: 600 10.5px/1.3 var(--fo-font-ui); color: var(--fo-muted); text-transform: uppercase; letter-spacing: .05em; }
+.fo-rb-pop .fo-rb-item[data-size] { grid-row: auto; }
+.fo-rb-pop .fo-rb-btn[data-size="big"] { flex-direction: row; min-height: 0; height: 28px; }
+.fo-rb-pop .fo-rb-btn[data-size="big"] > svg { width: 16px; height: 16px; }

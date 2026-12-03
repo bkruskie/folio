@@ -21,9 +21,11 @@ export interface TitleRowProps {
   onRecord?: (() => void) | undefined;
   /** The offline badge, Capture's badge and the writing-mode switch, drawn by the window. */
   end?: ReactNode;
+  /** The Quick Access Toolbar. */
+  qat?: ReactNode;
 }
 
-export function TitleRow({ project, onRename, review, record, commands, onPalette, onA11y, onRecord, end }: TitleRowProps) {
+export function TitleRow({ project, onRename, review, record, commands, onPalette, onA11y, onRecord, end, qat }: TitleRowProps) {
   const paper = usePaperChrome();
   const papers = usePaperList();
   const [renaming, setRenaming] = useState(false);
@@ -41,6 +43,7 @@ export function TitleRow({ project, onRename, review, record, commands, onPalett
   return (
     <>
       <h1 className="fo-wordmark">Folio</h1>
+      {qat}
       {project ? (
         <span className="fo-title-doc">
           {renaming && onRename ? (

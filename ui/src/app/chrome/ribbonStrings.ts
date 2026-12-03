@@ -28,6 +28,7 @@ export const RS = {
   pin: "Keep the ribbon open",
   searchActions: "Search actions",
   more: (group: string) => `${group}: more tools`,
+  moreGroups: "More tools (no room in the window)", moreShort: "More",
 
   // Groups.
   groups: {
@@ -158,10 +159,22 @@ export const RS = {
     empty: "Headings you add to the paper appear here.",
   },
 
+  qat: {
+    label: "Quick Access Toolbar", customise: "Customise the Quick Access Toolbar", hide: "Hide the Quick Access Toolbar",
+    add: "Add to Quick Access Toolbar", remove: "Remove from Quick Access Toolbar",
+    added: (n: string) => `${n} added to the Quick Access Toolbar.`, removed: (n: string) => `${n} removed from the Quick Access Toolbar.`,
+  },
+  display: {
+    label: "Ribbon display options", fullScreen: "Full-screen writing (the mouse at the top shows the ribbon)", tabsOnly: "Show tabs only",
+    always: "Always show the ribbon", showQat: "Show the Quick Access Toolbar", hideQat: "Hide the Quick Access Toolbar", leave: "Leave full-screen writing",
+  },
+
   // KeyTips.
   keytips: {
     on: "KeyTips on: press a letter for a tab, then for a tool. Esc goes back.",
     off: "KeyTips off.",
+    title: "KeyTips: the ribbon by keyboard", close: "Close",
+    how: "Press and release Alt (or F10), then the letters shown; or hold Alt and press a tab's letter. On a Mac, Option works the same way. Esc goes back one level.",
   },
 
   // The ⓘ notes (InfoTip): one or two sentences; the guide says the rest.

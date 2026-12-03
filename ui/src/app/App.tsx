@@ -55,7 +55,7 @@ import {
   Accessibility, ArrowLeft, Bot, BookA, BookOpenCheck, BookOpenText, ChartColumn, ClipboardList, Command as CommandIcon, Contrast, FileText,
   FileUp, FolderOpen, FolderPlus, HardDrive, Highlighter, Image as ImageIcon, Keyboard, ListChecks, Maximize2, Network, NotebookPen,
   OctagonAlert, PanelLeft, PanelRight, PenLine, Quote, ScanSearch, ShieldAlert, ShieldCheck, Sparkles, SunMoon, TextQuote, CircleCheck, Info, Users,
-  type LucideIcon, Stamp, Library, FileOutput, ListTree, Columns2, ZoomIn, BookOpen, ScrollText, Globe, Workflow, Share2, GanttChart, FileClock, BotMessageSquare, Languages,
+  type LucideIcon, Stamp, Library, FileOutput, ListTree, Columns2, ZoomIn, BookOpen, ScrollText, Globe, Workflow, Share2, GanttChart, FileClock, BotMessageSquare, Languages, KeySquare,
 } from "lucide-react";
 import { Announcer, Badge, EmptyState, IconButton, PanelHeader, announce, useRovingFocus } from "../components/guide.tsx";
 import { CommandPalette, ShortcutSheet, useGlobalShortcuts } from "./CommandPalette.tsx";
@@ -74,7 +74,8 @@ import { groupCommands } from "./people/wiring.tsx";
 import type { IntegrityApi } from "../data/integrity.ts";
 import { CheckpointDialog } from "./integrity/CheckpointDialog.tsx";
 import { checkpointCommands } from "./integrity/wiring.ts";
-import { Ribbon } from "./chrome/Ribbon.tsx";
+import { Ribbon, allKeyPaths, visibleTabs } from "./chrome/Ribbon.tsx";
+import { KeyPathsDialog } from "./chrome/KeyPaths.tsx";
 import { ribbonTabs, type ResearchMenus } from "./chrome/ribbonTabs.tsx";
 import { useInTable } from "./chrome/PaperTools.tsx";
 import { paperCommands } from "./chrome/paperCommands.ts";
@@ -87,6 +88,7 @@ import { closeUnpinnedPanels, donePanel, openPanel, setPinned, usePins } from ".
 import { GUIDE_EVENT, InfoTip } from "./chrome/InfoTip.tsx";
 import { RS } from "./chrome/ribbonStrings.ts";
 import { TipLayer } from "./chrome/TipLayer.tsx";
+import { QuickAccess } from "./chrome/QuickAccess.tsx";
 import { InfoPage } from "./chrome/InfoPage.tsx";
 import { requestInsightsTab } from "./chrome/insightsBus.ts";
 import type { WritingDialect } from "../contracts/WritingDialect";
@@ -195,6 +197,18 @@ export function App({ projects, sources, research, provenance, capture, packages
   const [fileOpen, setFileOpen] = useState(false);
   // View › Split: the paper and the source being read side by side.
   const [split, setSplit] = useState(false);
+  const [keyPathsOpen, setKeyPathsOpen] = useState(false);
+  // Ribbon display options › Full-screen writing: the title row and ribbon show when the mouse
+  // reaches the top (or focus enters them); Esc leaves.
+  const [fullScreen, setFullScreen] = useState(false);
+  useEffect(() => {
+    if (!fullScreen) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.defaultPrevented) setFullScreen(false); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [fullScreen]);
+  useEffect(() => { if (!openId) setFullScreen(false); }, [openId]);
+  const shownTabsRef = useRef<ReturnType<typeof ribbonTabs>>([]);
   // The paper's language for Review › Language (the writing check's dictionary).
   const [dialect, setDialect] = useState<WritingDialect | null>(null);
   const paperDoc = paper?.documentId ?? null;
@@ -375,6 +389,7 @@ export function App({ projects, sources, research, provenance, capture, packages
     { id: "bibliography", group: "Go to", label: "Bibliography: the reference list as the style writes it", icon: ScrollText, keywords: "references works cited list",
       unavailable: needProject ?? (citations ? undefined : "Not available here."), run: () => showView("cite") },
     { id: "zoom", group: "View", label: "Zoom…", icon: ZoomIn, keywords: "size magnify percent", unavailable: needProject ?? (paper ? undefined : RS.paper.notOpen), run: openZoomMenu },
+    { id: "keytips-list", group: "Help", label: "KeyTips: every tab and tool by keyboard", icon: KeySquare, keywords: "alt keys keyboard ribbon letters", run: () => setKeyPathsOpen(true) },
     { id: "guide", group: "Help", label: "Guide: how Folio works", icon: BookOpen, keywords: "help manual documentation", run: () => showFile("help") },
     { id: "outline", group: "View", label: "Outline of the paper", icon: ListTree, keywords: "headings navigation", pressed: outlineShown,
       unavailable: needProject ?? (documents ? undefined : "Not available here."), run: () => { goCenter("paper"); setOutlineOpen(!outlineShown); } },
@@ -409,6 +424,7 @@ export function App({ projects, sources, research, provenance, capture, packages
     <>
       <Announcer />
       <TipLayer />
+      {keyPathsOpen ? <KeyPathsDialog open onClose={() => setKeyPathsOpen(false)} paths={allKeyPaths(visibleTabs(shownTabsRef.current, commands, review), commands)} /> : null}
       <Backstage open={fileOpen} onClose={() => setFileOpen(false)} initial={fileSection} project={open} projects={list}
         onOpenProject={(id) => void openProject(id)} onAllProjects={() => void close()}
         onReviewFile={packages?.reviewPackage ? () => void packages.reviewPackage!().catch(fail) : undefined}
@@ -462,6 +478,7 @@ export function App({ projects, sources, research, provenance, capture, packages
   const tabs = ribbonTabs({ inTable: !!open && inTable, paper, research: researchMenus });
   // With no project open, the ribbon offers only what needs none (help).
   const shownTabs = open ? tabs : tabs.filter((t) => t.id === "help");
+  shownTabsRef.current = shownTabs;
   const paperEl = open && documents ? <Paper readOnly={review} api={documents} projectId={open.id} evidence={evidence} claims={claims} onProblem={fail} writing={writing}
     references={citations ? (s) => citations.references(s === "chicago17" ? "chicago17_author_date" : s, true) : undefined} /> : null;
   const sourceEl = open && reading ? <>
@@ -472,14 +489,16 @@ export function App({ projects, sources, research, provenance, capture, packages
         provenance={provenance} annotations={annotations} vision={vision} onNotice={setNotice} onProblem={fail} onSaved={() => void loadProject()} /> : null}
     </> : null;
   const head = (
-    <header className="fo-head">
+    <header className="fo-head" data-fullscreen={fullScreen || undefined}>
       <div className="fo-top">
         <TitleRow project={open} review={review} record={record} commands={commands} onPalette={topTools.onPalette} onA11y={topTools.onA11y}
           onRename={projects && open && !reviewPkg ? (name) => void projects.rename(open, name).then(() => loadProjects(), fail) : undefined}
           onRecord={open && provenance ? () => showView("insights") : undefined}
+          qat={open ? <QuickAccess commands={commands} /> : null}
           end={<>{open && layout.writing ? <WritingModeToggle /> : null}<OfflineIndicator api={packages} />{capture ? <CaptureBadge api={capture} /> : null}</>} />
       </div>
       {projects && !unavailable ? <Ribbon tabs={shownTabs} commands={commands} review={review} onFile={() => showFile()} fileOpen={fileOpen}
+        onFullScreen={open ? () => { setFullScreen(true); announce(RS.display.fullScreen); } : undefined}
         assistant={open && assistant ? { run: openAssistant, pressed: !layout.right.collapsed && rightTab === "assistant" } : undefined} /> : null}
     </header>
   );
@@ -501,6 +520,7 @@ export function App({ projects, sources, research, provenance, capture, packages
     <div className="shell fo-app">
       <SkipLinks hasLeft={!open || !layout.left.collapsed} hasRight={!!open && !layout.right.collapsed} />
       <FollowPageWhenStacked />
+      {fullScreen ? <div className="fo-fullscreen-zone" aria-hidden="true" /> : null}
       {head}
       {problem ? <div className="fo-banner" role="alert"><OctagonAlert size={16} aria-hidden="true" /><span>{problem}</span> <button className="fo-link" onClick={() => setProblem(null)}>Dismiss</button></div> : null}
       {notice ? <div className="fo-banner fo-banner--ok" role="status"><CircleCheck size={16} aria-hidden="true" /><span>{notice}</span> <button className="fo-link" onClick={() => setNotice(null)}>Dismiss</button></div> : null}

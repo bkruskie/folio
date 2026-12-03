@@ -73,6 +73,28 @@ async function ribbonControls(label) {
   });
   for (const f of found) problems.push(`${label}: ${f}`);
 }
+/** No KeyTip chip covers a word or an icon of the ribbon (tabs, tools, labels). */
+async function keytipsClear(label) {
+  const found = await page.evaluate(() => {
+    const boxes = [];
+    const add = (r, what) => { if (r.width && r.height) boxes.push({ r, what }); };
+    for (const el of document.querySelectorAll(".fo-head svg, .fo-rb-word, .fo-rb-glabel, .fo-head select, .fo-head input")) add(el.getBoundingClientRect(), el.textContent?.trim() || el.getAttribute("aria-label") || el.tagName);
+    for (const t of document.querySelectorAll(".fo-rb-tabs [role=tab], .fo-rb-file, .fo-rb-assistant")) {
+      const n = [...t.childNodes].find((x) => x.nodeType === 3 && x.textContent.trim());
+      if (n) { const r = document.createRange(); r.selectNodeContents(n); add(r.getBoundingClientRect(), n.textContent.trim()); }
+    }
+    const out = [];
+    for (const k of document.querySelectorAll(".fo-keytip")) {
+      const a = k.getBoundingClientRect();
+      if (!a.width || getComputedStyle(k).display === "none") continue;
+      for (const { r, what } of boxes) {
+        if (a.left < r.right - 0.5 && a.right > r.left + 0.5 && a.top < r.bottom - 0.5 && a.bottom > r.top + 0.5) { out.push(`KeyTip ${k.textContent} covers ${what}`); break; }
+      }
+    }
+    return out;
+  });
+  for (const f of found) problems.push(`${label}: ${f}`);
+}
 const tab = (name) => page.getByRole("tab", { name, exact: true }).click();
 
 try {
@@ -139,22 +161,44 @@ try {
   await page.locator(".fo-prose p").first().click();
   await page.keyboard.down("Alt"); await page.keyboard.up("Alt");
   await shot("09-keytips-tabs");
+  await keytipsClear("KeyTips on the tabs");
   await page.keyboard.press("h");
   await shot("10-keytips-home");
+  await keytipsClear("KeyTips on Home");
   await page.keyboard.press("Escape"); await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: "Collapse the ribbon" }).click();
+  await page.getByRole("button", { name: /^Ribbon display options/ }).click();
+  await page.getByRole("menuitemradio", { name: "Show tabs only" }).click();
   await shot("11-collapsed");
+  await page.getByRole("button", { name: /^Customise the Quick Access Toolbar/ }).click();
+  await shot("19-quick-access-menu");
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: /^Ribbon display options/ }).click();
+  await shot("20-ribbon-display-options");
+  await page.keyboard.press("Escape");
   await tab("Insert");
   await shot("12-collapsed-peek");
   await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: "Show the whole ribbon" }).click();
+  await page.getByRole("button", { name: /^Ribbon display options/ }).click();
+  await page.getByRole("menuitemradio", { name: "Always show the ribbon" }).click();
   for (const w of [1280, 1100, 900]) {
     await page.setViewportSize({ width: w, height: 800 });
     await rulerOnPage(`${w} px wide`);
   }
+  // The ribbon shrinks step by step as the window narrows, on every tab.
+  for (const w of [1920, 1440, 1280, 1100, 900, 700, 500]) {
+    await page.setViewportSize({ width: w, height: 800 });
+    for (const t of ["Home", "Insert", "Layout", "References", "Research", "Review", "View"]) {
+      await tab(t);
+      await sleep(150);
+      await ribbonControls(`${t} at ${w} px`);
+      const over = await page.evaluate(() => { const r = document.querySelector(".fo-rb-row"); return r ? r.scrollWidth - r.clientWidth : 0; });
+      if (over > 1) problems.push(`${t} at ${w} px: the ribbon row overflows by ${over}px`);
+    }
+    if ([1440, 1100, 900, 700].includes(w)) { await tab("Home"); await sleep(200); await page.screenshot({ path: `${out}/13-home-${w}.png` }); console.log(`${out}/13-home-${w}.png`); }
+  }
+  await page.setViewportSize({ width: 900, height: 800 });
   await tab("Home");
   await shot("13-narrow-900");
-  await ribbonControls("Home at 900 px");
   await page.setViewportSize({ width: 1440, height: 900 });
   const theme = async (t) => {
     await page.getByRole("button", { name: "File", exact: true }).click();

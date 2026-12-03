@@ -9,7 +9,8 @@
 // on each tab, then on each tool. Every tool has a name, a tooltip with its shortcut, and is also
 // in the command palette.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
-import { Bot, ChevronDown, ChevronUp, Pin, Square, SquareArrowOutDownRight, SquareCheck, type LucideIcon } from "lucide-react";
+import { Bot, Ellipsis, ChevronDown, ChevronUp, Maximize, PanelTop, PanelTopClose, Pin, Rows2, Square, SquareArrowOutDownRight, SquareCheck, type LucideIcon } from "lucide-react";
+import { inQat, setQatShown, toggleQat, useQat } from "./QuickAccess.tsx";
 import { announce } from "../../components/guide.tsx";
 import { keyLabel, type Command } from "../commands.ts";
 import { assignKeyTips, keyTipChar, matchKeyTip } from "./keytips.ts";
@@ -38,6 +39,8 @@ export interface RibbonProps {
   fileOpen?: boolean | undefined;
   /** The Assistant: always there, never pushy. Absent when there is no assistant here. */
   assistant?: { run: () => void; unavailable?: string | undefined; pressed?: boolean | undefined } | undefined;
+  /** Ribbon display options › Full-screen writing. */
+  onFullScreen?: (() => void) | undefined;
 }
 
 const STORE = "folio.ribbon.v1";
@@ -59,7 +62,8 @@ export function visibleTabs(tabs: RibbonTab[], commands: Command[], review: bool
     .filter((t) => t.groups.length);
 }
 
-export function Ribbon({ tabs: allTabs, commands, review, onFile, fileOpen, assistant }: RibbonProps) {
+export function Ribbon({ tabs: allTabs, commands, review, onFile, fileOpen, assistant, onFullScreen }: RibbonProps) {
+  const qat = useQat();
   const tabs = useMemo(() => visibleTabs(allTabs, commands, review), [allTabs, commands, review]);
   const byId = useMemo(() => new Map(commands.map((c) => [c.id, c])), [commands]);
   const [chosen, setChosen] = useState<string>("home");
@@ -92,14 +96,16 @@ export function Ribbon({ tabs: allTabs, commands, review, onFile, fileOpen, assi
     return () => document.removeEventListener("mousedown", away);
   }, [peek]);
 
-  // --- folding groups into buttons when the row has no room ------------------------------------
+  // --- shrinking as Word does when the row has no room -----------------------------------------
+  // One reduction step at a time, least important groups (the last) first: small tools lose their
+  // words, then big tools become small, then the group becomes one button that opens it.
   const [folded, setFolded] = useState(0);
   const groups = active?.groups ?? [];
   useEffect(() => { setFolded(0); }, [active?.id, groups.length]);
   const foldCheck = useCallback(() => {
     const el = row.current;
     if (!el || !el.clientWidth) return;
-    if (el.scrollWidth > el.clientWidth + 1) setFolded((f) => Math.min(f + 1, groupCount.current));
+    if (el.scrollWidth > el.clientWidth + 1) setFolded((f) => Math.min(f + 1, groupCount.current * 4));
   }, []);
   const groupCount = useRef(0);
   groupCount.current = groups.length;
@@ -118,6 +124,10 @@ export function Ribbon({ tabs: allTabs, commands, review, onFile, fileOpen, assi
     return () => ro.disconnect();
   });
   useLayoutEffect(() => { foldCheck(); });
+  /** 0 full, 1 small tools without words, 2 big tools small too, 3 one button. */
+  const levelOf = (gi: number) => { const n = groups.length, r = n - 1 - gi; return (folded > r ? 1 : 0) + (folded > n + r ? 1 : 0) + (folded > 2 * n + r ? 1 : 0) + (folded > 3 * n + r ? 1 : 0); };
+  /** Level 4: no room even for the group's button; it goes under "More" at the row's end. */
+  const hidden = groups.filter((_, i) => levelOf(i) === 4);
   const [openGroup, setOpenGroup] = useState<string | null>(null);
   useEffect(() => { setOpenGroup(null); }, [active?.id, folded]);
 
@@ -136,12 +146,14 @@ export function Ribbon({ tabs: allTabs, commands, review, onFile, fileOpen, assi
     m.set(RS.tabs.file.tip, "file");
     for (const t of tabs) m.set(t.tip, t.id);
     if (assistant) m.set(RS.assistantTip, "assistant");
+    // The Quick Access Toolbar's tools: 1, 2, 3…
+    if (qat.shown) qat.ids.slice(0, 9).forEach((_, i) => m.set(String(i + 1), `qat:${i + 1}`));
     return m;
-  }, [tabs, assistant]);
+  }, [tabs, assistant, qat]);
   // Codes for the chosen tab's tools (a folded group is one code).
-  const units = useMemo(() => groups.flatMap((g, i) => (i >= groups.length - folded ? [{ key: `g:${g.id}`, label: g.label }]
+  const units = useMemo(() => [...groups.flatMap((g, i) => (levelOf(i) === 4 ? [] : levelOf(i) === 3 ? [{ key: `g:${g.id}`, label: g.label }]
     : [...g.items.map((it) => ({ key: itemKey(it), label: "cmd" in it ? it.short ?? byId.get(it.cmd)?.label ?? it.cmd : "menu" in it ? it.short ?? it.label : it.label })),
-      ...(g.launcher && byId.get(g.launcher.cmd) ? [{ key: `l:${g.id}`, label: `${g.label} more` }] : [])])),
+      ...(g.launcher && byId.get(g.launcher.cmd) ? [{ key: `l:${g.id}`, label: `${g.label} more` }] : [])])), ...(groups.some((_, i) => levelOf(i) === 4) ? [{ key: "g:__more", label: "More" }] : [])],
   [groups, folded, byId]);
   const unitTips = useMemo(() => {
     const codes = assignKeyTips(units.map((u) => u.label));
@@ -164,6 +176,7 @@ export function Ribbon({ tabs: allTabs, commands, review, onFile, fileOpen, assi
     const enterTab = (id: string) => {
       if (id === "file") { exitTips(false); onFile(); return; }
       if (id === "assistant") { exitTips(true); assistant?.run(); return; }
+      if (id.startsWith("qat:")) { exitTips(true); document.querySelector<HTMLElement>(`.fo-qat [data-qat="${id.slice(4)}"]`)?.click(); return; }
       chooseTab(id);
       setMode({ level: "items", tab: id, buffer: "" });
     };
@@ -223,6 +236,32 @@ export function Ribbon({ tabs: allTabs, commands, review, onFile, fileOpen, assi
     return () => { window.removeEventListener("keydown", down, true); window.removeEventListener("keyup", up, true); document.removeEventListener("mousedown", click); };
   }, [tabTips, unitTips, chooseTab, exitTips, setMode, onFile, assistant]);
 
+  // The Quick Access Toolbar (in the title row) shows its KeyTips with the tabs'.
+  useEffect(() => {
+    const root = document.documentElement;
+    if (mode) root.setAttribute("data-keytips", mode.level); else root.removeAttribute("data-keytips");
+    return () => root.removeAttribute("data-keytips");
+  }, [mode]);
+  // Right-click (or Shift+F10) on a tool: add it to the Quick Access Toolbar, or take it off.
+  const [ctx, setCtx] = useState<{ id: string; label: string; x: number; y: number } | null>(null);
+  useEffect(() => {
+    if (!ctx) return;
+    const away = (e: MouseEvent) => { if (!(e.target as HTMLElement).closest?.(".fo-rb-ctx")) setCtx(null); };
+    document.addEventListener("mousedown", away);
+    setTimeout(() => document.querySelector<HTMLElement>(".fo-rb-ctx button")?.focus(), 0);
+    return () => document.removeEventListener("mousedown", away);
+  }, [ctx]);
+  const onContext = (e: React.MouseEvent) => {
+    const b = (e.target as HTMLElement).closest<HTMLElement>(".fo-rb-btn[data-id]");
+    const id = b?.dataset.id;
+    if (!b || !id || id.startsWith("m:")) return;
+    const c = byId.get(id);
+    if (!c) return;
+    e.preventDefault();
+    const r = b.getBoundingClientRect();
+    setCtx({ id, label: c.label, x: e.clientX || r.left, y: e.clientY || r.bottom });
+  };
+
   // --- keyboard: tabs and the toolbar's roving Tab stop --------------------------------------
   const tabKeys = (e: ReactKeyboardEvent<HTMLElement>) => {
     const list = [...e.currentTarget.querySelectorAll<HTMLButtonElement>("[role=tab]")];
@@ -265,14 +304,15 @@ export function Ribbon({ tabs: allTabs, commands, review, onFile, fileOpen, assi
     const Icon = c.icon;
     const shown = it.short ?? c.label;
     const shortcut = c.shortcut ? keyLabel(c.shortcut) : undefined;
-    const hint = `${c.label}${shortcut ? ` (${shortcut})` : ""}${c.unavailable ? ` — ${c.unavailable}` : it.about ? ` — ${it.about}` : ""}`;
+    const kp = active && unitTips.get(key) ? ` · ${keyPath(active.tip, unitTips.get(key)!)}` : "";
+    const hint = `${c.label}${shortcut ? ` (${shortcut})` : ""}${kp}${c.unavailable ? ` — ${c.unavailable}` : it.about ? ` — ${it.about}` : ""}`;
     const word = it.big || it.row || it.check || !Icon;
     const size = it.big ? "big" : it.row || it.check ? "row" : "small";
     return (
       <span key={key} className="fo-rb-item" data-size={size} data-kt={inPop ? undefined : unitTips.get(key)}>
         <button type="button" className="fo-rb-btn" data-size={size} data-id={c.id}
           {...(it.check ? { role: "checkbox", "aria-checked": !!c.pressed } : {})}
-          aria-label={word && shown === c.label ? undefined : c.label} data-tip={hint}
+          aria-label={c.label} data-tip={hint}
           {...(c.pressed !== undefined && !it.check ? { "aria-pressed": c.pressed } : {})}
           {...(c.unavailable ? { "aria-disabled": true } : {})}
           {...(c.shortcut ? { "aria-keyshortcuts": keyLabel(c.shortcut, false).split(" / ")[0]!.replace(/Ctrl/g, "Control") } : {})}
@@ -293,7 +333,7 @@ export function Ribbon({ tabs: allTabs, commands, review, onFile, fileOpen, assi
     <div className="fo-ribbon fo-chrome" ref={root} data-collapsed={collapsed || undefined} data-peek={peek || undefined} data-keytips={mode ? mode.level : undefined}>
       <div className="fo-rb-tabrow">
         <span className="fo-rb-tabwrap">
-          <button type="button" className="fo-rb-file" aria-haspopup="dialog" aria-expanded={!!fileOpen} aria-keyshortcuts="Alt+F" onClick={onFile}>
+          <button type="button" className="fo-rb-file" aria-haspopup="dialog" aria-expanded={!!fileOpen} aria-keyshortcuts="Alt+F" data-tip={`${RS.tabs.file.label} · ${keyPath(RS.tabs.file.tip)}`} onClick={onFile}>
             {RS.tabs.file.label}{tabTip(RS.tabs.file.tip)}
           </button>
         </span>
@@ -301,7 +341,7 @@ export function Ribbon({ tabs: allTabs, commands, review, onFile, fileOpen, assi
           {tabs.map((t) => (
             <button key={t.id} id={`fo-rb-tab-${t.id}`} role="tab" type="button" data-tab={t.id} data-contextual={t.contextual || undefined}
               aria-selected={t.id === active?.id} aria-controls={showRow ? "fo-rb-panel" : undefined} tabIndex={t.id === active?.id ? 0 : -1}
-              aria-keyshortcuts={`Alt+${t.tip}`} title={t.contextual ? RS.contextual : undefined}
+              aria-keyshortcuts={`Alt+${t.tip}`} data-tip={`${t.contextual ? RS.contextual : t.label} · ${keyPath(t.tip)}`}
               onClick={() => { if (collapsed && peek && t.id === active?.id) setPeek(false); else chooseTab(t.id); }}
               onDoubleClick={() => setCollapsed(!collapsed)}>
               {t.label}{tabTip(t.tip)}
@@ -319,21 +359,28 @@ export function Ribbon({ tabs: allTabs, commands, review, onFile, fileOpen, assi
             </button>
           </span>
         ) : null}
-        <button type="button" className="fo-iconbtn fo-rb-collapse" aria-label={collapsed ? RS.expand : RS.collapse} data-tip={`${collapsed ? RS.expand : RS.collapse} (${RS.collapseKey})`}
-          aria-expanded={!collapsed} aria-controls={showRow ? "fo-rb-panel" : undefined} aria-keyshortcuts="Control+F1" onClick={toggleCollapsed}>
-          <CollapseIcon size={15} aria-hidden="true" focusable="false" />
-        </button>
+<span className="fo-rb-display">
+          <RibbonMenu onUsed={() => {}} item={{ menu: "display", label: `${RS.display.label} (${RS.collapseKey})`, short: "", icon: collapsed ? ChevronDown : ChevronUp, entries: () => [
+            ...(onFullScreen ? [{ label: RS.display.fullScreen, icon: Maximize, run: onFullScreen }] : []),
+            { label: RS.display.tabsOnly, icon: PanelTopClose, checked: collapsed, run: () => setCollapsed(true) },
+            { label: RS.display.always, icon: PanelTop, checked: !collapsed, run: () => setCollapsed(false) },
+            { sep: true, label: "", run: () => {} },
+            { label: qat.shown ? RS.display.hideQat : RS.display.showQat, icon: Rows2, run: () => setQatShown(!qat.shown) },
+          ] }} />
+        </span>
       </div>
       {showRow && active ? (
         <div role="tabpanel" id="fo-rb-panel" aria-labelledby={`fo-rb-tab-${active.id}`} className="fo-rb-panel"
           onKeyDown={(e) => { if (e.key === "Escape" && peek) { e.preventDefault(); setPeek(false); root.current?.querySelector<HTMLElement>(`#fo-rb-tab-${active.id}`)?.focus(); } }}>
-          <div role="toolbar" aria-label={RS.toolbarLabel(active.label)} className="fo-rb-row" ref={row} data-roving=""
+          <div role="toolbar" aria-label={RS.toolbarLabel(active.label)} className="fo-rb-row" ref={row} data-roving="" onContextMenu={onContext}
             onKeyDown={(e) => rovingKeys(e)} onFocus={(e) => markCurrent(e.currentTarget, e.target as HTMLElement)}>
             {groups.map((g, gi) => {
-              const fold = gi >= groups.length - folded;
+              const level = levelOf(gi);
+              if (level === 4) return null;
+              const fold = level === 3;
               const GIcon = g.icon;
               return (
-                <div key={g.id} className="fo-rb-group" role="group" aria-label={g.label} data-folded={fold || undefined}>
+                <div key={g.id} className="fo-rb-group" role="group" aria-label={g.label} data-folded={fold || undefined} data-level={level}>
                   {fold ? (
                     <span className="fo-rb-item" data-size="big" data-kt={unitTips.get(`g:${g.id}`)}>
                       <button type="button" className="fo-rb-btn fo-rb-foldbtn" data-size="big" aria-expanded={openGroup === g.id} aria-haspopup="true"
@@ -373,6 +420,33 @@ export function Ribbon({ tabs: allTabs, commands, review, onFile, fileOpen, assi
                 </div>
               );
             })}
+            {hidden.length ? (
+              <div className="fo-rb-group" role="group" aria-label={RS.moreGroups} data-folded="">
+                <span className="fo-rb-item" data-size="big" data-kt={unitTips.get("g:__more")}>
+                  <button type="button" className="fo-rb-btn fo-rb-foldbtn" data-size="big" aria-expanded={openGroup === "__more"} aria-haspopup="true"
+                    aria-label={RS.moreGroups} data-tip={RS.moreGroups} onClick={() => setOpenGroup(openGroup === "__more" ? null : "__more")}>
+                    <Ellipsis size={22} aria-hidden="true" focusable="false" />
+                    <span className="fo-rb-word">{RS.moreShort}<ChevronDown size={11} aria-hidden="true" focusable="false" /></span>
+                  </button>
+                  {mode?.level === "items" && unitTips.get("g:__more") ? <span className="fo-keytip" aria-hidden="true">{unitTips.get("g:__more")}</span> : null}
+                  {openGroup === "__more" ? (
+                    <div className="fo-rb-pop fo-rb-pop-more" role="group" aria-label={RS.moreGroups} data-roving=""
+                      onKeyDown={(e) => {
+                        e.stopPropagation();
+                        if (e.key === "Escape") { e.preventDefault(); setOpenGroup(null); (e.currentTarget.previousElementSibling as HTMLElement | null)?.focus(); return; }
+                        rovingKeys(e, true);
+                      }}>
+                      {hidden.map((g) => (
+                        <div key={g.id} className="fo-rb-popgroup" role="group" aria-label={g.label}>
+                          <span className="fo-rb-poplabel" aria-hidden="true">{g.label}</span>
+                          {g.items.map((it) => renderItem(it, true))}
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
+                </span>
+              </div>
+            ) : null}
             {collapsed ? (
               <button type="button" className="fo-iconbtn fo-rb-pin" aria-label={RS.pin} data-tip={RS.pin} onClick={() => setCollapsed(false)}>
                 <Pin size={14} aria-hidden="true" focusable="false" />
@@ -380,6 +454,14 @@ export function Ribbon({ tabs: allTabs, commands, review, onFile, fileOpen, assi
             ) : null}
           </div>
           <RovingSync row={row} deps={[active.id, folded, groups]} />
+        </div>
+      ) : null}
+      {ctx ? (
+        <div className="fo-rb-ctx fo-rb-menu" role="menu" aria-label={ctx.label} ref={(el) => { if (el) { el.style.left = `${Math.min(ctx.x, window.innerWidth - 260)}px`; el.style.top = `${ctx.y}px`; } }}
+          onKeyDown={(e) => { if (e.key === "Escape" || e.key === "Tab") { e.preventDefault(); setCtx(null); } }}>
+          <button type="button" role="menuitem" onClick={() => { toggleQat(ctx.id, ctx.label); setCtx(null); }}>
+            <Rows2 size={15} aria-hidden="true" focusable="false" /><span>{inQat(ctx.id) ? RS.qat.remove : RS.qat.add}</span>
+          </button>
         </div>
       ) : null}
     </div>
@@ -460,7 +542,7 @@ export function RibbonMenu({ item, onUsed }: { item: Extract<RibbonItem, { menu:
   return (
     <span className="fo-rb-menuwrap" ref={root}>
       <button type="button" className="fo-rb-btn" data-size={item.big ? "big" : "row"} data-id={`m:${item.menu}`} aria-haspopup="menu" aria-expanded={open}
-        aria-label={item.short !== undefined && item.short !== item.label ? item.label : undefined} data-tip={item.unavailable ? `${item.label} — ${item.unavailable}` : item.label}
+        aria-label={item.label} data-tip={item.unavailable ? `${item.label} — ${item.unavailable}` : item.label}
         {...(item.unavailable ? { "aria-disabled": true } : {})}
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => { if (item.unavailable) { announce(item.unavailable); return; } setOpen(!open); }}>
@@ -491,4 +573,22 @@ export function RibbonMenu({ item, onUsed }: { item: Extract<RibbonItem, { menu:
       ) : null}
     </span>
   );
+}
+
+/** How a KeyTip is typed, as shown in tooltips: "Alt, N" or "Alt, N, T". */
+export function keyPath(tab: string, tool?: string): string {
+  return ["Alt", tab, ...(tool ? [tool.split("").join(", ")] : [])].join(", ");
+}
+
+/** Every tab's and tool's KeyTips at full width, for the Help tab's list. */
+export function allKeyPaths(tabs: RibbonTab[], commands: Command[]): { tab: string; tip: string; tools: { label: string; path: string }[] }[] {
+  const byId = new Map(commands.map((c) => [c.id, c]));
+  return tabs.map((t) => {
+    // The same words the ribbon assigns its codes from (Ribbon's `units`), so the codes agree.
+    const units = t.groups.flatMap((g) => [
+      ...g.items.map((it) => ({ name: "cmd" in it ? byId.get(it.cmd)?.label ?? it.cmd : it.label, key: "cmd" in it ? it.short ?? byId.get(it.cmd)?.label ?? it.cmd : "menu" in it ? it.short ?? it.label : it.label })),
+      ...(g.launcher && byId.get(g.launcher.cmd) ? [{ name: g.launcher.label, key: `${g.label} more` }] : [])]);
+    const codes = assignKeyTips(units.map((u) => u.key));
+    return { tab: t.label, tip: t.tip, tools: units.map((u, i) => ({ label: u.name, path: keyPath(t.tip, codes[i]) })) };
+  });
 }

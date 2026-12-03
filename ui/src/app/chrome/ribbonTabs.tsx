@@ -85,7 +85,7 @@ export function ribbonTabs({ inTable, paper, research }: { inTable: boolean; pap
       { id: "window", label: G.window, icon: Columns2, items: [{ cmd: "split", short: "Split", big: true }, { cmd: "sources-panel", short: "Sources panel", row: true }, { cmd: "right", short: "Side panel", row: true }] },
     ] },
     { id: "help", label: T.help.label, tip: T.help.tip, groups: [
-      { id: "help", label: G.help, icon: HelpCircle, items: [{ cmd: "guide", short: "Guide", big: true }, { cmd: "palette", short: "Actions", big: true }, { cmd: "keys", short: "Shortcuts", big: true }, { cmd: "tour", short: "Tour", big: true }] },
+      { id: "help", label: G.help, icon: HelpCircle, items: [{ cmd: "guide", short: "Guide", big: true }, { cmd: "palette", short: "Actions", big: true }, { cmd: "keys", short: "Shortcuts", big: true }, { cmd: "tour", short: "Tour", big: true }, { cmd: "keytips-list", short: "KeyTips", big: true }] },
     ] },
   ];
   if (inTable) {
