@@ -54,11 +54,12 @@ import {
   Accessibility, ArrowLeft, Bot, BookA, BookOpenCheck, BookOpenText, ChartColumn, ClipboardList, Command as CommandIcon, Contrast, FileText,
   FileUp, FolderOpen, FolderPlus, HardDrive, Highlighter, Image as ImageIcon, Keyboard, ListChecks, Maximize2, Network, NotebookPen,
   OctagonAlert, PanelLeft, PanelRight, PenLine, Quote, ScanSearch, ShieldAlert, ShieldCheck, Sparkles, SunMoon, TextQuote, CircleCheck, Info, Users,
-  type LucideIcon, Stamp,
+  type LucideIcon, Stamp, Languages,
 } from "lucide-react";
 import { Announcer, Badge, EmptyState, IconButton, PanelHeader, announce, useRovingFocus } from "../components/guide.tsx";
 import { CommandPalette, ShortcutSheet, useGlobalShortcuts } from "./CommandPalette.tsx";
 import { AccessibilitySettings } from "./AccessibilitySettings.tsx";
+import { LANGUAGE_SELECT_ID } from "./LanguageSettings.tsx";
 import { keyLabel, type Command } from "./commands.ts";
 import { NextSteps, SkipLinks, Tour, Welcome, Why, cycleRegion, showWelcomeAgain, startTour, useGuide } from "./Guide.tsx";
 import { highContrastActive, setA11y, useA11y } from "./a11y.ts";
@@ -313,6 +314,8 @@ export function App({ projects, sources, research, provenance, capture, packages
     { id: "left", group: t("app.view"), label: t("app.hideOrShowTheProject"), icon: PanelLeft, run: () => setCollapsed("left", !layoutSnapshot().left.collapsed) },
     { id: "right", group: t("app.view"), label: t("app.hideOrShowTheSide"), icon: PanelRight, unavailable: needProject, run: () => setCollapsed("right", !layoutSnapshot().right.collapsed) },
     { id: "a11y", group: t("app.view"), label: t("app.accessibilitySettings"), shortcut: "Mod+,", global: true, icon: Accessibility, keywords: t("app.textSizeFontContrastMotion"), run: () => setA11yOpen(true) },
+    { id: "language", group: t("app.view"), label: t("app.interfaceLanguage"), icon: Languages, keywords: t("app.kwLanguage"),
+      run: () => { setA11yOpen(true); setTimeout(() => document.getElementById(LANGUAGE_SELECT_ID)?.focus(), 50); } },
     { id: "contrast", group: t("app.view"), label: highContrastActive(a11y) ? t("app.turnHighContrastOff") : t("app.turnHighContrastOn"), icon: Contrast, keywords: t("app.kwAccessibility"),
       run: () => { const on = !highContrastActive(a11y); setA11y({ contrast: on ? "high" : "standard" }); announce(on ? t("app.highContrastOn") : t("app.highContrastOff")); } },
     ...(["light", "dark", "system"] as const).map((theme): Command => ({
@@ -343,7 +346,7 @@ export function App({ projects, sources, research, provenance, capture, packages
       <div className="shell fo-app">
         <SkipLinks hasLeft={false} hasRight={false} />
         <TopBar project={null} {...topTools} />
-        <main className="fo-empty fo-center" id="fo-main"><p>{t("app.nothingHereIsInventedSo", { unavailableTheFolio: unavailable ?? "The Folio core is not connected." })}</p></main>
+        <main className="fo-empty fo-center" id="fo-main"><p>{t("app.nothingHereIsInventedSo", { why: unavailable ?? t("app.theFolioCoreIsNot") })}</p></main>
         {overlays}
       </div>
     );

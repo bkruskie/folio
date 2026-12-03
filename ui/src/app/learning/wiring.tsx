@@ -15,7 +15,7 @@ export function learningCommands({ learning, needProject, showInsights, showMaps
   showInsights: () => void;
   showMaps: (tab: MapTab) => void;
 }): Command[] {
-  const unavailable = needProject ?? (learning ? undefined : "Not available here.");
+  const unavailable = needProject ?? (learning ? undefined : t("learning.notAvailableHere"));
   const go = (tab: "learning" | "review", then?: () => void) => () => {
     learningRequests.request({ tab });
     showInsights();

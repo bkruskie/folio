@@ -4,12 +4,12 @@
 // recorded.
 import { History } from "lucide-react";
 import type { DraftOffer } from "../../contracts/DraftOffer";
-import { t, useT } from "../../i18n/index.ts";
+import { formatDate, t, useT } from "../../i18n/index.ts";
 
 export function draftHeadline(o: DraftOffer): string {
-  const when = new Date(o.journaled_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  if (o.words_added > 0) return `Recover ${o.words_added} ${o.words_added === 1 ? "word" : "words"} typed before Folio closed (at ${when})`;
-  return `Recover changes to ${o.passages} ${o.passages === 1 ? "passage" : "passages"} made before Folio closed (at ${when})`;
+  const when = formatDate(o.journaled_at, { hour: "2-digit", minute: "2-digit" });
+  if (o.words_added > 0) return t("paper.recoverWords", { count: o.words_added, when });
+  return t("paper.recoverPassages", { count: o.passages, when });
 }
 
 export function DraftRecovery({ offer, onRecover, onDiscard }: { offer: DraftOffer; onRecover: () => void; onDiscard: () => void }) {
@@ -20,7 +20,7 @@ export function DraftRecovery({ offer, onRecover, onDiscard }: { offer: DraftOff
         <History size={14} aria-hidden="true" focusable="false" /> <strong>{draftHeadline(offer)}</strong>
       </p>
       <p className="fo-muted">
-        {t("paper.folioKeptThemInA")}{" "}{offer.words_removed ? t("paper.theyAlsoTakeOutThe", { words_removed: offer.words_removed, offerWordsRemoved: offer.words_removed === 1 ? "word" : "words" }) : ""}
+        {t("paper.folioKeptThemInA")}{" "}{offer.words_removed ? t("paper.theyAlsoTakeOutThe", { words_removed: offer.words_removed }) : ""}
         {t("paper.recoveringSavesThemAsA")}
       </p>
       {offer.preview ? <blockquote className="fo-draft-preview">{offer.preview}</blockquote> : null}

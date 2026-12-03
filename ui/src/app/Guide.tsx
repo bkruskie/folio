@@ -21,7 +21,7 @@ import { keyLabel } from "./commands.ts";
 import { citationStyleOf } from "./SourceDetails.tsx";
 import { concept as conceptText, type ConceptId } from "./concepts.ts";
 import { HelpPopover } from "../components/guide.tsx";
-import { t, useT } from "../i18n/index.ts";
+import { formatNumber, t, useT } from "../i18n/index.ts";
 import "./guide.css";
 
 /* ------------------------------------------------------------ Remembered */
@@ -69,11 +69,11 @@ export function Welcome({ onStart, hasProjects }: { onStart: () => void; hasProj
   const g = useGuide();
   if (g.welcomeDismissed) return null;
   const steps: [LucideIcon, string, string][] = [
-    [FileText, "Bring in your sources", "PDFs, Word files, web pages, pictures. They stay on this computer, exactly as they are."],
-    [Highlighter, "Save the evidence you need", "Select a passage to keep it with its page, word for word."],
-    [MessageSquareQuote, "Say what you claim", "Each claim names its kind and the evidence it rests on."],
-    [PenLine, "Write, and cite from your evidence", "Every citation points to the exact passage."],
-    [ShieldCheck, "Check, then export", "Citations, originality, and a record of how the paper was made."],
+    [FileText, t("guide.bringInYourSources"), t("guide.pdfsWordFilesWebPages")],
+    [Highlighter, t("guide.saveTheEvidenceYouNeed"), t("guide.selectAPassageToKeep")],
+    [MessageSquareQuote, t("guide.sayWhatYouClaim"), t("guide.eachClaimNamesItsKind")],
+    [PenLine, t("guide.writeAndCiteFromYour"), t("guide.everyCitationPointsToThe")],
+    [ShieldCheck, t("guide.checkThenExport"), t("guide.citationsOriginalityAndARecord")],
   ];
   return (
     <section className="fo-welcome" aria-labelledby="fo-welcome-title">
@@ -209,22 +209,22 @@ export function NextSteps(p: NextStepsProps) {
   type Row = { id: string; icon: LucideIcon; label: string; done: boolean | null; detail: string; action?: { label: string; run: () => void } | undefined };
   const rows: Row[] = [
     { id: "sources", icon: FileText, label: t("guide.addSources"), done: p.sources > 0,
-      detail: p.sources ? `${p.sources} ${p.sources === 1 ? "file" : "files"}` : t("guide.noFilesYet"),
+      detail: p.sources ? t("guide.files", { count: p.sources }) : t("guide.noFilesYet"),
       action: p.onImport ? { label: t("guide.importFiles"), run: p.onImport } : undefined },
     { id: "evidence", icon: Highlighter, label: t("guide.saveEvidence"), done: p.evidence > 0,
       detail: p.evidence ? t("guide.saved", { evidence: p.evidence }) : p.sources ? t("guide.selectAPassageInA") : t("guide.addASourceFirst"),
       action: p.sources ? { label: t("guide.readASource"), run: p.onReadSource } : undefined },
     { id: "claims", icon: MessageSquareQuote, label: t("guide.stateYourClaims"), done: p.claims > 0,
-      detail: p.claims ? `${p.claims} ${p.claims === 1 ? "claim" : "claims"}` : p.evidence ? t("guide.sayWhatYourEvidenceSupports") : t("guide.saveEvidenceFirst"),
+      detail: p.claims ? t("guide.claims", { count: p.claims }) : p.evidence ? t("guide.sayWhatYourEvidenceSupports") : t("guide.saveEvidenceFirst"),
       action: { label: t("guide.addAClaim"), run: p.onClaim } },
     { id: "draft", icon: PenLine, label: t("guide.writeTheDraft"), done: c.words == null ? null : c.words > 0,
-      detail: c.words == null ? t("guide.notKnown") : c.words ? t("guide.words", { cWordsToLocaleString: c.words.toLocaleString() }) : t("guide.nothingWrittenYet"),
+      detail: c.words == null ? t("guide.notKnown") : c.words ? t("guide.words", { cWordsToLocaleString: formatNumber(c.words) }) : t("guide.nothingWrittenYet"),
       action: { label: t("guide.openThePaper"), run: p.onPaper } },
     // Done when the check finds no problem to fix and no citation waits for the student's own
     // relevance decision (step 5 is theirs alone).
     { id: "cite", icon: BookOpenText, label: t("guide.checkCitations"), done: c.citeProblems == null ? null : c.citeUnits! > 0 && c.citeProblems === 0 && !c.citeWaiting,
       detail: c.citeProblems == null ? (citations ? t("guide.checking") : t("guide.notAvailableHere")) : c.citeUnits === 0 ? t("guide.nothingCitedYet")
-        : c.citeProblems ? t("guide.toFix", { citeProblems: c.citeProblems, cCiteProblemsProblem: c.citeProblems === 1 ? "problem" : "problems" })
+        : c.citeProblems ? t("guide.toFix", { citeProblems: c.citeProblems })
         : c.citeWaiting ? t("guide.waitingForYourDecision", { citeWaiting: c.citeWaiting }) : t("guide.noProblemsFound"),
       action: p.onCitations ? { label: t("guide.openTheCheck"), run: p.onCitations } : undefined },
     { id: "originality", icon: ScanSearch, label: t("guide.checkOriginality"), done: c.originality == null ? null : c.originality === "current",

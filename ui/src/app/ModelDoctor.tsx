@@ -7,7 +7,7 @@ import type { AssistantApi } from "../data/assistant.ts";
 import { failureText, type DoctorReport } from "../data/transport.ts";
 import { t, useT } from "../i18n/index.ts";
 
-const WORD = { ok: "Fine", warn: "Worth knowing", fail: "Needs fixing", unknown: "Not stated" } as const;
+const WORD = { get ok() { return t("assistant.fine"); }, get warn() { return t("assistant.worthKnowing"); }, get fail() { return t("assistant.needsFixing"); }, get unknown() { return t("assistant.notStated"); } } as const;
 const TONE = { ok: "ok", warn: "warn", fail: "danger", unknown: "info" } as const;
 
 export function ModelDoctor({ api, models }: { api: AssistantApi; models: ModelListing[] }) {

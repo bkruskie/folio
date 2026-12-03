@@ -163,9 +163,9 @@ export function WritingPanel({ editor, api, check, projectId, documentId, segmen
         <button className="fo-link" aria-expanded={settingsOpen} onClick={() => setSettingsOpen((o) => !o)}>{t("writing.settings")}</button>
       </div>
       <p className="fo-muted fo-wc-note" role="status" aria-live="polite">
-        {check.status === "failed" ? t("writing.couldNotCheck", { checkErrorUnknown: check.error ?? "unknown reason" })
+        {check.status === "failed" ? t("writing.couldNotCheck", { why: check.error ?? t("writing.unknownReason") })
           : check.status === "checking" && !report ? t("writing.checkingOnThisComputer")
-          : report ? t("writing.toLookAt", { issuesLengthThing: issues.length === 1 ? "1 thing" : `${issues.length} things`, maybeCountMaybeCountOnly: maybeCount ? ` (${maybeCount} only worth a look)` : "", reportHiddenReport: report.hidden ? ` (${report.hidden} hidden by your choices)` : "", reportDeepGrammar: report.deep ? "Grammar checked in depth." : "Checking grammar in depth…" }) : ""}
+          : report ? [t("writing.toLookAt", { count: issues.length }), maybeCount ? t("writing.onlyWorthALook", { count: maybeCount }) : "", report.hidden ? t("writing.hiddenByChoices", { count: report.hidden }) : "", ". ", report.deep ? t("writing.grammarCheckedInDepth") : t("writing.checkingGrammarInDepth")].join("") : ""}
       </p>
       <p className="fo-muted fo-wc-note">{t("writing.folioSOwnRulesOn")}</p>
       {notice ? <p className="fo-wc-notice" role="status">{notice} <button className="fo-link" onClick={() => setNotice(null)}>{t("writing.close")}</button></p> : null}
@@ -219,10 +219,10 @@ export function WritingPanel({ editor, api, check, projectId, documentId, segmen
                   ) : null}
                   <div className="fo-wc-actions">
                     {!i.suggestions.length && i.category === "evidence" ? <span className="fo-muted">{t("writing.useCiteInTheToolbar")}</span> : null}
-                    <button onClick={() => void act(() => api.ignore(projectId, documentId, i), "Ignored here. It comes back if these words change.")}>{t("writing.ignoreOnce")}</button>
-                    <button onClick={() => void act(() => api.setRule(projectId, documentId, i.rule, false), `“${r?.title ?? i.rule}” is off for this paper. Turn it back on in Settings.`)}>{t("writing.turnOffThisRule")}</button>
+                    <button onClick={() => void act(() => api.ignore(projectId, documentId, i), t("writing.ignoredHereItComesBack"))}>{t("writing.ignoreOnce")}</button>
+                    <button onClick={() => void act(() => api.setRule(projectId, documentId, i.rule, false), t("writing.ruleOff", { rule: r?.title ?? i.rule }))}>{t("writing.turnOffThisRule")}</button>
                     {i.rule === "spelling" ? (
-                      <button onClick={() => void act(() => api.addWord(projectId, i.flagged), `“${i.flagged}” added to this project's dictionary.`)}>{t("writing.addToDictionary")}</button>
+                      <button onClick={() => void act(() => api.addWord(projectId, i.flagged), t("writing.wordAdded", { word: i.flagged }))}>{t("writing.addToDictionary")}</button>
                     ) : null}
                   </div>
                 </div>

@@ -18,11 +18,11 @@ import "./merge.css";
 export function outcomeWords(o: MergeOutcome, from: string): string {
   switch (o) {
     case "ours": return t("people.changedInYourCopyOnly");
-    case "theirs": return `Changed in ${from}'s copy only: taken from it`;
+    case "theirs": return t("people.mergeTheirs", { from });
     case "added_ours": return t("people.writtenInYourCopyOnly");
-    case "added_theirs": return `Written in ${from}'s copy only: taken in`;
+    case "added_theirs": return t("people.mergeAddedTheirs", { from });
     case "deleted_ours": return t("people.deletedInYourCopyUnchanged");
-    case "deleted_theirs": return `Deleted in ${from}'s copy, unchanged in yours: deleted`;
+    case "deleted_theirs": return t("people.mergeDeletedTheirs", { from });
     case "conflict": return t("people.changedInBothCopiesYour");
   }
 }
@@ -98,7 +98,7 @@ export function MergeView({ plan, isOpen, busy, onCombine, onCancel }: {
       actions={<>
         <Button onPress={onCancel}>{t("people.notNow")}</Button>
         <Button variant="primary" onPress={combine} isPending={busy}
-          disabledReason={left > 0 ? t("people.chooseForMorePassageOr", { left, leftS: left === 1 ? "" : "s" }) : undefined}>
+          disabledReason={left > 0 ? t("people.chooseForMorePassageOr", { left }) : undefined}>
           <GitMerge size={14} aria-hidden="true" />{" "}{t("people.combineTheCopies2")}
         </Button>
       </>}>
@@ -106,7 +106,7 @@ export function MergeView({ plan, isOpen, busy, onCombine, onCancel }: {
         <p>{plan.explanation}</p>
         <p className="fo-muted">{t("people.youShareTheFirstRecorded", { base_events: plan.base_events, ours_new: plan.ours_new, from, theirs_new: plan.theirs_new })}</p>
         <p role="status" aria-live="polite" className={left ? "fo-warn" : "fo-people-ok"}>
-          {needed.length === 0 ? t("people.nothingWasChangedInBoth") : t("people.ofDecisionMade", { done, neededCount: needed.length, neededLengthS: needed.length === 1 ? "" : "s" })}
+          {needed.length === 0 ? t("people.nothingWasChangedInBoth") : t("people.ofDecisionMade", { done, neededCount: needed.length })}
         </p>
 
         {plan.documents.map((d) => {

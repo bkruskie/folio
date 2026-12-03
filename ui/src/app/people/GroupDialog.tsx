@@ -13,23 +13,23 @@ import { failureText } from "../../data/transport.ts";
 import { Button, Dialog } from "../../components/index.tsx";
 import { announce } from "../../components/guide.tsx";
 import { KeySection, MemberExtras } from "./GroupKeys.tsx";
-import { t, useT } from "../../i18n/index.ts";
+import { formatDate, t, useT } from "../../i18n/index.ts";
 import "./people.css";
 
 export const AREA_WORD: Record<ContributionArea, string> = {
-  paper: "Paper", sources: "Sources and files", evidence: "Evidence", claims: "Claims", comments: "Comments",
-  ai: "AI sessions and decisions", code_runs: "Code runs", learning: "Learning record", reading: "Reading", work: "Work sessions",
-  get group() { return t("people.membersAndHandOffs"); }, other: "Other",
+  get paper() { return t("people.paper"); }, get sources() { return t("people.sourcesAndFiles"); }, get evidence() { return t("people.evidence"); }, get claims() { return t("people.claims"); }, get comments() { return t("people.comments"); },
+  get ai() { return t("people.aiSessionsAndDecisions"); }, get code_runs() { return t("people.codeRuns"); }, get learning() { return t("people.learningRecord"); }, get reading() { return t("people.reading"); }, get work() { return t("people.workSessions"); },
+  get group() { return t("people.membersAndHandOffs"); }, get other() { return t("people.other"); },
 };
 
 export function when(tx: number | null | undefined): string {
-  return tx == null ? "—" : new Date(tx).toLocaleString(undefined, { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  return tx == null ? "—" : formatDate(new Date(tx), { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 }
 
 export function handoffWords(h: HandoffView): string {
   const from = h.from_name || "A member";
-  const to = h.received.length ? h.received.map((r) => r.name || "a member").join(", ") : h.to_name || "a group member";
-  return `${from} passed it to ${to}, ${when(h.at)}${h.received.length ? "" : " (not received yet)"}`;
+  const to = h.received.length ? h.received.map((r) => r.name || t("people.aMemberLower")).join(", ") : h.to_name || t("people.aGroupMember");
+  return t("people.passedItTo", { from, to, when: when(h.at) }) + (h.received.length ? "" : t("people.notReceivedYet"));
 }
 
 /** Contributions per person, as counts of recorded actions. */
@@ -83,7 +83,7 @@ export function GroupDialog({ api, projectId, isOpen, onClose, onNotice, onProbl
     const stop = api.onPassed((r) => {
       setBusy(false);
       if (r.ok) {
-        const tx = `Passed on as ${r.passed.file_name}, signed with your key. Your copy is read-only until it comes back.`;
+        const tx = t("people.passedOnAs", { file: r.passed.file_name });
         onNotice(tx); announce(tx); setPassing(false); onClose();
       } else onProblem(r.summary);
     });

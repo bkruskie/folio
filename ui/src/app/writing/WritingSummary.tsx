@@ -6,13 +6,13 @@ import type { WritingCategory } from "../../contracts/WritingCategory";
 import type { WritingCategoryCount } from "../../contracts/WritingCategoryCount";
 import type { WritingSummary } from "../../contracts/WritingSummary";
 import { CATEGORY_WORDS, type WritingApi } from "../../data/writing.ts";
-import { t, useT } from "../../i18n/index.ts";
+import { formatDate, t, useT } from "../../i18n/index.ts";
 import "./writing.css";
 
 const ORDER: WritingCategory[] = ["spelling", "grammar", "punctuation", "evidence", "style", "consistency", "readability"];
 const n = (list: WritingCategoryCount[], c: WritingCategory) => list.find((x) => x.category === c)?.count ?? 0;
 const total = (list: WritingCategoryCount[]) => list.reduce((a, x) => a + x.count, 0);
-const when = (ms: number) => new Date(ms).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+const when = (ms: number) => formatDate(new Date(ms), { dateStyle: "medium", timeStyle: "short" });
 
 export function WritingSummaryView({ api, onProblem }: { api: WritingApi; onProblem: (e: unknown) => void }) {
   const t = useT();

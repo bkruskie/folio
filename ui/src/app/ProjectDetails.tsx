@@ -66,8 +66,8 @@ export function ProjectDetailsDialog({ api, projectId, onClose, onProblem }: {
             <textarea value={d.instructions} maxLength={8000} rows={5} autoFocus
               onChange={(e) => setD({ ...d, instructions: e.target.value })} />
           </label>
-          {text("research_question", "Research question")}
-          {text("discipline", "Discipline")}
+          {text("research_question", t("details.researchQuestion"))}
+          {text("discipline", t("details.discipline"))}
           <label className="fo-field">
             <span>{t("details.requiredCitationStyle")}</span>
             <select value={d.citation_style ?? ""} onChange={(e) => setD({ ...d, citation_style: (e.target.value || null) as DocumentStyle | null })}>

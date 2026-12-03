@@ -32,14 +32,14 @@ export function ProjectActions({ projects, api, onChanged, onProblem, onNotice }
   useEffect(() => {
     const a = api.onExported((r) => {
       setBusy(null);
-      if (r.ok) onNotice(t("library.savedFilesRecordIntact", { file_name: r.file_name, rPackageEncrypted: r.package.encrypted ? ", sealed with your password" : "", entries: r.package.entries, rPackageRecord: r.package.record_intact ? "yes" : "no" }));
+      if (r.ok) onNotice(t("library.savedFilesRecordIntact", { file_name: r.file_name, sealed: r.package.encrypted ? "yes" : "no", entries: r.package.entries, intact: r.package.record_intact ? "yes" : "no" }));
       else onProblem(r.summary);
     });
     const b = api.onImported((r) => {
       setBusy(null);
       if (r.ok && r.review) { setLocked(null); onNotice(t("library.reviewingReadOnlyNothingWas", { file_name: r.file_name, name: r.project.name })); onChanged(); return; }
       if (r.ok) { setLocked(null); onNotice(t("library.openedAs", { file_name: r.file_name, name: r.project.name })); onChanged(); return; }
-      if (r.password && r.token) { setLocked({ token: r.token, fileName: r.file_name ?? "This file", wrong: r.password === "wrong" }); return; }
+      if (r.password && r.token) { setLocked({ token: r.token, fileName: r.file_name ?? t("library.thisFile"), wrong: r.password === "wrong" }); return; }
       setLocked(null);
       onProblem(r.summary);
     });

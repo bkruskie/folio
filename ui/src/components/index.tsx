@@ -125,7 +125,7 @@ export function ToastStack({ toasts, onDismiss }: { toasts: ToastItem[]; onDismi
   );
 }
 
-const TOAST_WORD: Record<ToastKind, string> = { confirmation: "Done", outcome: "Result", failure: "Problem" };
+const TOAST_WORD: Record<ToastKind, string> = { get confirmation() { return t("ui.done"); }, get outcome() { return t("ui.result"); }, get failure() { return t("ui.problem"); } };
 
 /** A short word on a tinted tag. The word carries the meaning; the tint only repeats it. */
 export function Tag({ tone = "neutral", children, className }: { tone?: "ok" | "warn" | "danger" | "info" | "neutral"; children: ReactNode; className?: string }) {

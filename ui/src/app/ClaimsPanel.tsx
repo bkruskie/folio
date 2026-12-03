@@ -35,11 +35,11 @@ export const RELATIONS: { relation: ClaimRelation; label: string }[] = [
 export function nameOf(tx: LinkTarget, claims: ClaimView[], evidence: EvidenceView[]): string {
   if (tx.type === "claim") {
     const c = claims.find((x) => x.id === tx.id);
-    return c ? `“${clip(c.text)}”` : "a claim no longer listed";
+    return c ? `“${clip(c.text)}”` : t("claims.aClaimNoLongerListed");
   }
   const e = evidence.find((x) => x.id === tx.id);
-  if (!e) return "evidence no longer listed";
-  if (e.kind === "observation") return `your observation “${clip(e.text, 60)}”`;
+  if (!e) return t("claims.evidenceNoLongerListed");
+  if (e.kind === "observation") return t("claims.yourObservationQuoted", { text: clip(e.text, 60) });
   return `“${clip(e.text, 60)}” (${placeOf(e)})`;
 }
 
@@ -48,10 +48,10 @@ export function linkSentence(on: ClaimView, relation: ClaimRelation, target: Lin
   const x = `“${clip(on.text)}”`;
   const y = nameOf(target, claims, evidence);
   switch (relation) {
-    case "supports": return `${y} supports ${x}`;
-    case "challenges": return `${y} challenges ${x}`;
-    case "qualifies": return `${y} qualifies ${x}`;
-    case "rests_on": return `${x} rests on ${y}`;
+    case "supports": return t("claims.linkSupports", { x, y });
+    case "challenges": return t("claims.linkChallenges", { x, y });
+    case "qualifies": return t("claims.linkQualifies", { x, y });
+    case "rests_on": return t("claims.linkRestsOn", { x, y });
   }
 }
 
@@ -142,7 +142,7 @@ function ClaimItem({ c, claims, evidence, act }: { c: ClaimView; claims: ClaimVi
         {c.standing.tentative ? <Badge kind="warn">{t("claims.tentative")}</Badge> : null}
       </div>
       <div className="fo-muted">
-        {c.standing.evidence === 0 ? t("claims.restsOnNoEvidence") : t("claims.restsOnEvidenceFrom", { evidence: c.standing.evidence, sources: c.standing.sources, cStandingSources: c.standing.sources === 1 ? "source" : "sources" })}
+        {c.standing.evidence === 0 ? t("claims.restsOnNoEvidence") : t("claims.restsOnEvidenceFrom", { evidence: c.standing.evidence, sources: c.standing.sources })}
       </div>
       {c.standing.gaps.length ? (
         <ul className="fo-gaps">{c.standing.gaps.map((g) => <li key={g}>{g}</li>)}</ul>

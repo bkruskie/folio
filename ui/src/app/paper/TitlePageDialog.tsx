@@ -56,11 +56,11 @@ export function TitlePageDialog({ settings, onSave, onClose }: {
             {(Object.keys(STYLE_NAMES) as DocumentStyle[]).map((k) => <option key={k} value={k}>{STYLE_NAMES[k]}</option>)}
           </select>
         </label>
-        {field("title", "Title")}
-        {field("author", "Author")}
-        {field("course", "Course")}
-        {field("instructor", "Instructor")}
-        {field("date", "Date", "As it should be printed, e.g. December 1, 2026.")}
+        {field("title", t("paper.title"))}
+        {field("author", t("paper.author"))}
+        {field("course", t("paper.course"))}
+        {field("instructor", t("paper.instructor"))}
+        {field("date", t("paper.date"), t("paper.asItShouldBePrinted"))}
         <label className="fo-field">
           <span>{t("paper.runningHeadOptional")}</span>
           <input value={s.running_head ?? ""} maxLength={100} onChange={(e) => setS({ ...s, running_head: e.target.value })} />

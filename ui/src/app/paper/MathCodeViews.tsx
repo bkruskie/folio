@@ -15,7 +15,7 @@ import { failureText } from "../../data/transport.ts";
 import { UNREPORTED_META } from "./extensions.ts";
 import { CODE_LANGUAGES, SYMBOLS, insertBlockAtCaret, mathStorage, renderTex } from "./mathcode.ts";
 import { Braces, Radical, SquareFunction } from "lucide-react";
-import { t, useT } from "../../i18n/index.ts";
+import { formatDate, t, useT } from "../../i18n/index.ts";
 
 function useNumbering(editor: Editor) {
   const s = mathStorage(editor);
@@ -49,7 +49,7 @@ export function MathBlockView({ node, editor, getPos, selected }: NodeViewProps)
     <NodeViewWrapper className={`fo-math-block${selected ? " is-selected" : ""}`} data-math-block="">
       {/* Focusable, so a wide equation can be scrolled and edited from the keyboard (Enter). */}
       <div className="fo-math-body" onDoubleClick={edit} title={r.error ? t("paper.cannotBeDrawn", { error: r.error }) : t("paper.doubleClickOrPressEnter")}
-        tabIndex={0} role="group" aria-label={t("paper.equationPressEnterToEdit", { numberNumber: number ? ` ${number}` : "" })}
+        tabIndex={0} role="group" aria-label={(number ? t("paper.equationNPressEnter", { number }) : t("paper.equationPressEnterToEdit"))}
         onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); edit(); } }}
         dangerouslySetInnerHTML={{ __html: r.html }} />
       <span className="fo-math-number" aria-label={number ? t("paper.equation", { number }) : t("paper.unnumberedEquation")}>{number ?? ""}</span>
@@ -172,9 +172,9 @@ export function MathCodeTools({ editor }: { editor: Editor }) {
     <button type="button" aria-label={label} data-tip={label} onMouseDown={(e) => e.preventDefault()} onClick={run}>{text}</button>
   );
   return <>
-    {btn("Insert an equation", () => setDraft({ d: { latex: "", display: true, label: "", numbered: true }, pos: null }), <><Radical size={16} aria-hidden="true" /><span className="fo-tw">{t("paper.equation2")}</span></>)}
-    {btn("Refer to a numbered equation", () => setReferencing((r) => !r), <><SquareFunction size={16} aria-hidden="true" /><span className="fo-tw">{t("paper.eqRef")}</span></>)}
-    {btn("Insert a code block", () => editor.chain().focus().insertContent({ type: "codeBlock", attrs: { language: "python", lineNumbers: true } }).run(), <><Braces size={16} aria-hidden="true" /><span className="fo-tw">{t("paper.code")}</span></>)}
+    {btn(t("paper.insertAnEquation"), () => setDraft({ d: { latex: "", display: true, label: "", numbered: true }, pos: null }), <><Radical size={16} aria-hidden="true" /><span className="fo-tw">{t("paper.equation2")}</span></>)}
+    {btn(t("paper.referToANumberedEquation"), () => setReferencing((r) => !r), <><SquareFunction size={16} aria-hidden="true" /><span className="fo-tw">{t("paper.eqRef")}</span></>)}
+    {btn(t("paper.insertACodeBlock"), () => editor.chain().focus().insertContent({ type: "codeBlock", attrs: { language: "python", lineNumbers: true } }).run(), <><Braces size={16} aria-hidden="true" /><span className="fo-tw">{t("paper.code")}</span></>)}
     {referencing ? (
       <span className="fo-eqref-pick" role="group" aria-label={t("paper.equationToReferTo")}>
         {labels.length ? labels.map(([l, n]) => (
@@ -195,7 +195,7 @@ async function sha256(text: string): Promise<string> {
 }
 
 function when(ms: number) {
-  return new Date(ms).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  return formatDate(new Date(ms), { dateStyle: "medium", timeStyle: "short" });
 }
 
 export function CodeBlockView({ node, editor, getPos, updateAttributes }: NodeViewProps) {

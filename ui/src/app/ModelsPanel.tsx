@@ -68,7 +68,7 @@ export function ModelsPanel({ api, onClose }: { api: AssistantApi; onClose: () =
           <div key={b} className="fo-conn">
             <span>{BACKEND_WORD[b]}</span>
             <span className="fo-grow" />
-            {c ? <span className="fo-tag" data-tone={c.reachable ? "ok" : "warn"}>{c.reachable ? t("assistant.onPort", { modelsCount: c.models.length, cModelsLength: c.models.length === 1 ? "model" : "models", port: c.port }) : t("assistant.notReachableOnPort", { port: c.port })}</span> : null}
+            {c ? <span className="fo-tag" data-tone={c.reachable ? "ok" : "warn"}>{c.reachable ? t("assistant.onPort", { count: c.models.length, port: c.port }) : t("assistant.notReachableOnPort", { port: c.port })}</span> : null}
             <button className="fo-secondary" onClick={() => void test(b)}>{t("assistant.testConnection")}</button>
           </div>
         );

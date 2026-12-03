@@ -80,7 +80,7 @@ test("a submitted file is matched to its recorded export, or said not to match",
   const said = await screen.findByRole("status");
   expect(said).toHaveTextContent(/Essay\.docx is exactly an export this project recorded/);
   expect(said).toHaveTextContent(/“Who Decides\?”, Word \(\.docx\)/);
-  expect(said).toHaveTextContent(/version 12, 2100 words/);
+  expect(said).toHaveTextContent(/version 12, 2,100 words/);
   deliver({ ok: true, check: { file_name: "Essay (2).docx", bytes: 9, sha256: "cd".repeat(32), exports_recorded: 3, matches: [] } });
   await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent(/does not match any of the 3 exports/));
 });

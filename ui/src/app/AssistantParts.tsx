@@ -64,10 +64,10 @@ export function LearningQuestions({ questions }: { questions: LearningQuestion[]
 
 /** What the review was read against, in words. */
 export function reviewedAgainst(paper: PaperContext): string {
-  if (!paper.instructions) return ", with no assignment instructions (add them under Project details)";
-  if (paper.instructions_from === "question") return " against the instructions you typed for this question";
-  if (paper.instructions_from === "project") return " against your project's assignment details";
-  return " against your assignment instructions";
+  if (!paper.instructions) return t("assistant.withNoAssignmentInstructionsAdd");
+  if (paper.instructions_from === "question") return t("assistant.againstTheInstructionsYouTyped");
+  if (paper.instructions_from === "project") return t("assistant.againstYourProjectSAssignment");
+  return t("assistant.againstYourAssignmentInstructions");
 }
 
 /** Review mode: labelled findings about the paper as it was read. Nothing in the paper changes.

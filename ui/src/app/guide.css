@@ -134,7 +134,11 @@ p.fo-next-now { background: none; }
 .fo-a11y-set { margin: 0; border: 1px solid var(--fo-line); border-radius: var(--fo-radius-md); padding: 6px 10px 8px; display: flex; flex-direction: column; gap: 4px; }
 .fo-a11y-set legend { font-weight: 600; padding: 0 4px; }
 .fo-a11y-radio, .fo-a11y-check { display: flex; gap: 8px; align-items: flex-start; }
-.fo-a11y-radio input, .fo-a11y-check input { margin-top: 3px; }
+.fo-a11y-radio input, .fo-a11y-check input { margin-block-start: 3px; }
+/* Section titles inside the settings dialog, and the language section (ADR-0062). */
+.fo-a11y-head { margin: 4px 0 0; font-family: var(--fo-font-serif); font-size: 15px; font-weight: 600; }
+.fo-a11y-lang { display: flex; flex-direction: column; gap: 6px; padding-block-end: 10px; border-block-end: 1px solid var(--fo-line); }
+.fo-a11y-lang > p { margin: 0; }
 
 /* The empty page with an empty state inside. */
 .fo-empty .fo-emptystate-text { color: var(--fo-ink-soft); }

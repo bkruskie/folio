@@ -20,6 +20,7 @@ import { duration } from "../data/provenance.ts";
 import { failureText } from "../data/transport.ts";
 import { NODE_H, NODE_W, PAD_TOP, edgePath, layoutColumns, step, timeScale, wrap, type Box, type Layout } from "./mapLayout.ts";
 import "./maps.css";
+import { formatDate } from "../i18n/index.ts";
 
 export type MapTab = "evidence" | "argument" | "sources" | "knowledge" | "timeline";
 
@@ -415,7 +416,7 @@ function originOf(i: MapTimelineItem): WritingOrigin | "mixed" {
 }
 
 function when(t: number): string {
-  return new Date(t).toLocaleString(undefined, { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  return formatDate(new Date(t), { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 }
 
 function itemName(i: MapTimelineItem, names?: Map<string, string>): string {
@@ -492,7 +493,7 @@ function TimelineView({ t: full, p }: { t: MapTimeline; p: MapsProps }) {
           <g aria-hidden="true">
             {ticks.map((tk, k) => (
               <text key={k} x={x(tk)} y={LANES.length * LANE_H + 20} className="fo-map-meta" textAnchor={k === 0 ? "start" : k === ticks.length - 1 ? "end" : "middle"}>
-                {new Date(tk).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
+                {formatDate(new Date(tk), { month: "short", day: "numeric" })}
               </text>
             ))}
           </g>

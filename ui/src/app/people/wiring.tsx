@@ -13,8 +13,8 @@ export function groupCommands({ people, needProject, openGroup, onProblem }: {
   openGroup: (mode: boolean | "key") => void;
   onProblem: (tx: string) => void;
 }): Command[] {
-  const here = people ? undefined : "Not available here.";
-  const files = people?.canUseFiles ? undefined : "Hand-offs need the Folio desktop app.";
+  const here = people ? undefined : t("people.notAvailableHere");
+  const files = people?.canUseFiles ? undefined : t("people.handOffsNeedTheFolio");
   return [
     { id: "group", group: t("people.project"), label: t("people.groupMembersAndHandOffs"), icon: Users, keywords: t("people.teamMembersCollaboratePartnerFingerprint"),
       unavailable: needProject ?? here, run: () => openGroup(false) },

@@ -74,7 +74,7 @@ export function AssistantPanel({ api, projectId, assets, onOpenSource }: Assista
 
   const review = mode === "review";
   const ask = async () => {
-    const q = question.trim() || (review ? "Review my paper against the assignment and my evidence." : "");
+    const q = question.trim() || (review ? t("assistant.reviewMyPaperAgainstThe") : "");
     if (!q || busy) return;
     setBusy(true);
     setProblem(null);
@@ -102,7 +102,7 @@ export function AssistantPanel({ api, projectId, assets, onOpenSource }: Assista
     try {
       const r = await api.reviewComments(projectId, sessionId, messageId, ix);
       const n = r.proposed.length;
-      const head = n ? `${n === 1 ? "1 comment" : `${n} comments`} suggested on your paper. Keep or dismiss ${n === 1 ? "it" : "them"} in the paper's Comments panel.` : "No comment was suggested.";
+      const head = t("assistant.commentsSuggested", { n });
       return r.refused.length ? `${head} ${r.refused.map((x) => x.reason).join(" ")}` : head;
     } catch (e) { return failureText(e); }
   };
@@ -301,8 +301,8 @@ function PassageCard({ p, onOpenSource }: { p: Passage; onOpenSource?: ((assetId
 }
 
 const STATE_WORD: Record<SuggestionView["state"], string> = {
-  generated: "New", viewed: "Suggested", accepted: "Accepted", partially_accepted: "Partly accepted",
-  modified: "Accepted, your edit", rejected: "Rejected", incorporated: "In your paper",
+  get generated() { return t("assistant.new"); }, get viewed() { return t("assistant.suggested"); }, get accepted() { return t("assistant.accepted"); }, get partially_accepted() { return t("assistant.partlyAccepted"); },
+  get modified() { return t("assistant.acceptedYourEdit"); }, get rejected() { return t("assistant.rejected"); }, get incorporated() { return t("assistant.inYourPaper"); },
 };
 
 function Suggestion({ s, onStep }: {
@@ -372,8 +372,8 @@ function InsertIntoPaper({ s }: { s: SuggestionView }) {
           if (!paper) return;
           const ids = paper.insert(words, s.id);
           setDone(ids.length
-            ? `Inserted into “${paper.name}” after the paragraph with your cursor. The paper records where these words came from when it saves.`
-            : "There was nothing to insert.");
+            ? t("assistant.insertedInto", { name: paper.name })
+            : t("assistant.thereWasNothingToInsert"));
         }}>
         {t("assistant.insertIntoPaper")}
       </button>

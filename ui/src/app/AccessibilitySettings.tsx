@@ -1,4 +1,4 @@
-// Settings › Accessibility: text size (interface and paper view), contrast, theme, motion, an
+// Settings: the interface language (LanguageSettings.tsx), then accessibility: text size (interface and paper view), contrast, theme, motion, an
 // easier-to-read typeface, underlined links and larger click targets. Each change applies at once
 // and is announced; nothing here changes a paper or an export. Theme and motion are saved by the
 // core (appearance.ts); the rest is this window's presentation (a11y.ts).
@@ -7,7 +7,8 @@ import { Dialog as AriaDialog, Heading, Modal, ModalOverlay } from "react-aria-c
 import { A11Y_DEFAULTS, PAPER_SCALES, UI_SCALES, resetA11y, setA11y, useA11y, type A11yPrefs } from "./a11y.ts";
 import { appearanceSnapshot, chooseMotion, chooseTheme, subscribeAppearance, type MotionPreference, type ThemePreference } from "./appearance.ts";
 import { announce } from "../components/guide.tsx";
-import { t, useT } from "../i18n/index.ts";
+import { useT } from "../i18n/index.ts";
+import { LanguageSettings } from "./LanguageSettings.tsx";
 import "./guide.css";
 // The easier-to-read typeface ships with Folio (OFL-1.1); the browser loads a file only when the
 // typeface is chosen.
@@ -27,33 +28,35 @@ export function AccessibilitySettings({ open, onClose }: { open: boolean; onClos
         <AriaDialog className="bp-dialog fo-a11y">
           <div className="bp-dialog-plate"><Heading slot="title">{t("settings.accessibility")}</Heading></div>
           <div className="bp-dialog-body fo-a11y-body">
+            <LanguageSettings />
+            <h3 className="fo-a11y-head">{t("settings.lookAndFeel")}</h3>
             <p className="fo-muted">{t("settings.theseChangeHowFolioLooks")}</p>
 
             <Choice legend={t("settings.interfaceTextSize")} value={String(p.uiScale)}
-              options={UI_SCALES.map((v) => [String(v), v === 1 ? "100% (as designed)" : pct(v)])}
-              onChange={(v) => change({ uiScale: Number(v) }, `Interface text size ${pct(Number(v))}.`)} />
+              options={UI_SCALES.map((v) => [String(v), v === 1 ? t("settings.asDesigned") : pct(v)])}
+              onChange={(v) => change({ uiScale: Number(v) }, t("settings.saidInterfaceSize", { size: pct(Number(v)) }))} />
             <Choice legend={t("settings.paperAndSourcePageText")} value={String(p.paperScale)}
-              options={PAPER_SCALES.map((v) => [String(v), v === 1 ? "100%" : pct(v)])}
-              onChange={(v) => change({ paperScale: Number(v) }, `Page text size ${pct(Number(v))}.`)} />
+              options={PAPER_SCALES.map((v) => [String(v), pct(v)])}
+              onChange={(v) => change({ paperScale: Number(v) }, t("settings.saidPageSize", { size: pct(Number(v)) }))} />
 
-            <Radios legend="Contrast" value={p.contrast} onChange={(v) => change({ contrast: v as A11yPrefs["contrast"] }, v === "high" ? "High contrast on." : v === "standard" ? "Standard contrast." : "Contrast follows your system.")}
-              options={[["system", "Match system", "High contrast when your system asks for more contrast"], ["standard", "Standard", ""], ["high", "High contrast", "Black on white (or white on black in the dark theme); all text at 7:1 or more"]]} />
+            <Radios legend={t("settings.contrast")} value={p.contrast} onChange={(v) => change({ contrast: v as A11yPrefs["contrast"] }, t("settings.saidContrast", { contrast: v }))}
+              options={[["system", t("settings.matchSystem"), t("settings.contrastSystemHint")], ["standard", t("settings.standard"), ""], ["high", t("settings.highContrast"), t("settings.highContrastHint")]]} />
 
             {look.canSave && look.saved ? <>
-              <Radios legend="Theme" value={look.saved.theme} onChange={(v) => { void chooseTheme(v as ThemePreference); announce(t("settings.theme", { vSystemMatch: v === "system" ? "match system" : v })); }}
-                options={[["system", "Match system", ""], ["light", "Light", ""], ["dark", "Dark", ""]]} />
-              <Radios legend="Motion" value={look.saved.motion} onChange={(v) => { void chooseMotion(v as MotionPreference); announce(t("settings.motion", { v })); }}
-                options={[["system", "Match system", "Reduced when your system asks for less motion"], ["full", "Full", ""], ["reduced", "Reduced", "Only small changes of state"], ["off", "Off", "Nothing moves"]]} />
+              <Radios legend={t("settings.themeLegend")} value={look.saved.theme} onChange={(v) => { void chooseTheme(v as ThemePreference); announce(t("settings.theme", { theme: v })); }}
+                options={[["system", t("settings.matchSystem"), ""], ["light", t("settings.light"), ""], ["dark", t("settings.dark"), ""]]} />
+              <Radios legend={t("settings.motionLegend")} value={look.saved.motion} onChange={(v) => { void chooseMotion(v as MotionPreference); announce(t("settings.motion", { motion: v })); }}
+                options={[["system", t("settings.matchSystem"), t("settings.motionSystemHint")], ["full", t("settings.motionFull"), ""], ["reduced", t("settings.motionReduced"), t("settings.motionReducedHint")], ["off", t("settings.motionOff"), t("settings.motionOffHint")]]} />
               {look.problem ? <p role="alert" className="fo-appearance-problem">{look.problem}</p> : null}
             </> : <p className="fo-muted">{t("settings.themeAndMotionFollowYour")}</p>}
 
-            <Radios legend="Typeface" value={p.font} onChange={(v) => change({ font: v as A11yPrefs["font"] }, v === "hyperlegible" ? "Atkinson Hyperlegible typeface on." : "Standard typeface.")}
-              options={[["standard", "Standard", ""], ["hyperlegible", "Atkinson Hyperlegible", "Designed for low vision; letters that are easy to tell apart (b d p q, I l 1, O 0). Many dyslexic readers find it easier"]]} />
+            <Radios legend={t("settings.typeface")} value={p.font} onChange={(v) => change({ font: v as A11yPrefs["font"] }, v === "hyperlegible" ? t("settings.saidHyperlegible") : t("settings.saidStandardTypeface"))}
+              options={[["standard", t("settings.standard"), ""], ["hyperlegible", t("settings.atkinsonHyperlegible"), t("settings.hyperlegibleHint")]]} />
             <Check label={t("settings.useItOnThePaper")} checked={p.fontInPaper}
               disabled={p.font !== "hyperlegible"} why={t("settings.chooseAtkinsonHyperlegibleFirst")}
-              onChange={(v) => change({ fontInPaper: v }, v ? "Pages use the easier typeface on screen." : "Pages use their own fonts.")} />
-            <Check label={t("settings.underlineEveryLink")} checked={p.underlineLinks} onChange={(v) => change({ underlineLinks: v }, v ? "Links underlined." : "Links as designed.")} />
-            <Check label={t("settings.largerClickTargetsAtLeast")} checked={p.largeTargets} onChange={(v) => change({ largeTargets: v }, v ? "Larger click targets." : "Standard click targets.")} />
+              onChange={(v) => change({ fontInPaper: v }, v ? t("settings.saidPagesEasier") : t("settings.saidPagesOwn"))} />
+            <Check label={t("settings.underlineEveryLink")} checked={p.underlineLinks} onChange={(v) => change({ underlineLinks: v }, v ? t("settings.saidLinksUnderlined") : t("settings.saidLinksAsDesigned"))} />
+            <Check label={t("settings.largerClickTargetsAtLeast")} checked={p.largeTargets} onChange={(v) => change({ largeTargets: v }, v ? t("settings.saidLargerTargets") : t("settings.saidStandardTargets"))} />
           </div>
           <div className="bp-dialog-actions">
             <button type="button" className="fo-secondary" disabled={JSON.stringify(p) === JSON.stringify(A11Y_DEFAULTS)}

@@ -139,9 +139,9 @@ export function ReferencePanel({ api, projectId, documentId, initial }: Referenc
           onKeep={canKeep ? () => void keep({ type: "article", pack_id: article.pack.id, path: article.path }, `“${article.title}”`) : undefined} />
         : results ? <>
           <Dictionary d={results.dictionary} onLook={(w) => void lookUp(w)}
-            onKeep={canKeep && results.dictionary.entries.length ? () => void keep({ type: "dictionary", word: results.term }, `The WordNet entry for “${results.term}”`) : undefined} />
+            onKeep={canKeep && results.dictionary.entries.length ? () => void keep({ type: "dictionary", word: results.term }, t("reference.wordnetEntryFor", { term: results.term })) : undefined} />
           {results.packs.map((p) => <PackResult key={p.pack.id} r={p}
-            onKeep={canKeep && p.entries.length ? () => void keep({ type: "pack_entry", pack_id: p.pack.id, word: results.term }, `The ${p.pack.name} entry for “${results.term}”`) : undefined} />)}
+            onKeep={canKeep && p.entries.length ? () => void keep({ type: "pack_entry", pack_id: p.pack.id, word: results.term }, t("reference.packEntryFor", { pack: p.pack.name, term: results.term })) : undefined} />)}
           {results.articles.map((a) => {
             const words = results.texts.find((x) => x.pack.id === a.pack.id);
             const extra = words?.hits.filter((h) => !a.hits.some((tx) => tx.path === h.path)) ?? [];
@@ -260,7 +260,7 @@ function PackResult({ r, onKeep }: { r: PackLookup; onKeep?: (() => void) | unde
           {e.forms.length ? <p className="fo-muted">{t("reference.forms", { eFormsJoin: e.forms.join(", ") })}</p> : null}
         </article>
       ))}
-      <Attribution licence={r.pack.licence} attribution={`${r.pack.attribution}${r.pack.data_date ? ` · data of ${r.pack.data_date}` : ""}`} />
+      <Attribution licence={r.pack.licence} attribution={r.pack.attribution + (r.pack.data_date ? t("reference.dataOf", { data_date: r.pack.data_date }) : "")} />
       {onKeep ? <button type="button" className="fo-secondary" onClick={onKeep}><Quote size={14} aria-hidden="true" />{" "}{t("reference.keepAsASource")}</button> : null}
     </section>
   );
@@ -299,7 +299,7 @@ function Article({ view, from, onBack, onLink, onKeep }: { view: ArticleView; fr
       <button type="button" className="fo-secondary" onClick={onBack}><ArrowLeft size={14} aria-hidden="true" /> {from ? t("reference.backTo", { from }) : t("reference.backToResults")}</button>
       <h3 id="fo-ref-article-title"><Library size={15} aria-hidden="true" /> {view.title}</h3>
       {view.redirected_from ? <p className="fo-muted">{t("reference.reachedFrom", { redirected_from: view.redirected_from })}</p> : null}
-      <p className="fo-muted">{t("reference.snapshotRevision", { name: view.pack.name, viewSnapshotDate: view.snapshot_date ?? "date not stated", viewRevisionNot: view.revision ?? "not recorded in the file" })}</p>
+      <p className="fo-muted">{t("reference.snapshotRevision", { name: view.pack.name, date: view.snapshot_date ?? t("reference.dateNotStated"), revision: view.revision ?? t("reference.notRecordedInFile") })}</p>
       {view.sections.map((s, i) => (
         <div key={i}>
           {s.heading ? <h4>{s.heading}</h4> : null}

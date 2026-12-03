@@ -9,11 +9,11 @@ import { grouped } from "../../data/integrity.ts";
 import { failureText } from "../../data/transport.ts";
 import { Button, Dialog } from "../../components/index.tsx";
 import { announce } from "../../components/guide.tsx";
-import { t, useT } from "../../i18n/index.ts";
+import { formatDate, t, useT } from "../../i18n/index.ts";
 import "./integrity.css";
 
 function when(tx: number): string {
-  return new Date(tx).toLocaleString(undefined, { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  return formatDate(new Date(tx), { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 }
 
 export function CheckpointDialog({ api, projectId, onClose, readOnly }: {

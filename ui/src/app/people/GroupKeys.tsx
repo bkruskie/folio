@@ -10,17 +10,17 @@ import type { MemberView } from "../../contracts/MemberView";
 import type { PeopleApi } from "../../data/people.ts";
 import { failureText } from "../../data/transport.ts";
 import { announce } from "../../components/guide.tsx";
-import { t, useT } from "../../i18n/index.ts";
+import { formatDate, t, useT } from "../../i18n/index.ts";
 
 function when(tx: number | null | undefined): string {
-  return tx == null ? "—" : new Date(tx).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+  return tx == null ? "—" : formatDate(new Date(tx), { year: "numeric", month: "short", day: "numeric" });
 }
 
 /** One key change in words. */
 export function keyChangeWords(k: KeyChangeView): string {
-  if (k.kind === "rotated") return `${k.name} made a new key on ${when(k.at)}, signed with the old one: ${k.old_fingerprint} → ${k.new_fingerprint}.`;
-  const state = k.confirmed_by ? `Confirmed in person by ${k.confirmed_by} on ${when(k.confirmed_at)}.` : "Not confirmed yet: until another member compares the new key with them in person, the work recorded with it is shown apart.";
-  return `${k.name}'s key was replaced on ${when(k.at)} without the old one (lost with a computer). New key ${k.new_fingerprint}. ${state}`;
+  if (k.kind === "rotated") return t("people.keyRotated", { name: k.name, when: when(k.at), old: k.old_fingerprint, new: k.new_fingerprint });
+  const state = k.confirmed_by ? t("people.confirmedInPersonBy", { by: k.confirmed_by, when: when(k.confirmed_at) }) : t("people.notConfirmedYetUntilAnother");
+  return t("people.keyReplaced", { name: k.name, when: when(k.at), new: k.new_fingerprint, state });
 }
 
 /** Your key: make a new one, or continue a member whose key was lost. */
@@ -37,7 +37,7 @@ export function KeySection({ api, me, members, start, onChanged, onNotice, onPro
     setBusy(true);
     try {
       const p = await api.newKey();
-      const tx = `Your new key is ${p.fingerprint}. The old one signed the change; the others' Folio follows it when your work arrives.`;
+      const tx = t("people.yourNewKey", { fingerprint: p.fingerprint });
       onNotice(tx); announce(tx); setAsking(false); onChanged();
     } catch (e) { onProblem(failureText(e)); } finally { setBusy(false); }
   };
@@ -46,8 +46,8 @@ export function KeySection({ api, me, members, start, onChanged, onNotice, onPro
     setBusy(true);
     try {
       await api.replaceLostKey(lost);
-      const name = members.find((m) => m.person_id === lost)?.display_name || "that member";
-      const tx = `Recorded that you continue ${name} with this computer's key ${me?.fingerprint ?? ""}. Ask another member to compare it with you in person and confirm it.`;
+      const name = members.find((m) => m.person_id === lost)?.display_name || t("people.thatMember");
+      const tx = t("people.recordedContinue", { name, fingerprint: me?.fingerprint ?? "" });
       onNotice(tx); announce(tx); setLost(""); onChanged();
     } catch (e) { onProblem(failureText(e)); } finally { setBusy(false); }
   };
@@ -96,7 +96,7 @@ export function MemberExtras({ api, projectId, member, me, isOwner, onChanged, o
     setBusy(true);
     try {
       await api.confirmKey(projectId, k.id);
-      const tx = `Confirmed ${k.name}'s new key ${k.new_fingerprint}. Their work with it now counts under their name.`;
+      const tx = t("people.confirmedNewKey", { name: k.name, fingerprint: k.new_fingerprint });
       onNotice(tx); announce(tx); onChanged();
     } catch (e) { onProblem(failureText(e)); } finally { setBusy(false); }
   };
@@ -104,11 +104,11 @@ export function MemberExtras({ api, projectId, member, me, isOwner, onChanged, o
     setBusy(true);
     try {
       await api.depart(projectId, member.person_id, how, note.trim());
-      const tx = `Recorded that ${member.display_name || "the member"} ${how === "left" ? "left" : "was removed"}. Their earlier work stays under their name.`;
+      const tx = t("people.recordedDeparture", { name: member.display_name || t("people.theMember"), how });
       onNotice(tx); announce(tx); setLeaving(false); onChanged();
     } catch (e) { onProblem(failureText(e)); } finally { setBusy(false); }
   };
-  const name = member.display_name || "this member";
+  const name = member.display_name || t("people.thisMember");
   const canLeave = isOwner && !member.is_you && member.role !== "owner" && !member.departed;
   return (
     <>

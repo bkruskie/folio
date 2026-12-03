@@ -6,7 +6,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Dialog as AriaDialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { Search, X } from "lucide-react";
 import { filterCommands, generalKeys, keyLabel, matchesShortcut, type Command } from "./commands.ts";
-import { SHORTCUTS as PAPER_SHORTCUTS } from "./paper/LayoutBar.tsx";
+import { shortcuts as paperShortcuts } from "./paper/LayoutBar.tsx";
 import { t, useT } from "../i18n/index.ts";
 import "./guide.css";
 
@@ -113,7 +113,7 @@ export function ShortcutSheet({ commands, open, onClose, onTour }: { commands: C
             <p className="fo-muted">{t("palette.ctrlOnWindowsAndLinux", { keyLabelModK: keyLabel("Mod+K") })}</p>
             <KeyTable caption="Folio" rows={withKeys.map((c) => [c.label, keyLabel(c.shortcut!)])} />
             <KeyTable caption={t("palette.movingAround")} rows={generalKeys()} />
-            <KeyTable caption={t("palette.inThePaper")} rows={PAPER_SHORTCUTS.map(([what, k]) => [what, keyLabel(k)])} />
+            <KeyTable caption={t("palette.inThePaper")} rows={paperShortcuts().map(([what, k]) => [what, keyLabel(k)])} />
           </div>
           <div className="bp-dialog-actions">
             {onTour ? <button type="button" className="fo-secondary" onClick={() => { onClose(); onTour(); }}>{t("palette.takeTheTour")}</button> : null}

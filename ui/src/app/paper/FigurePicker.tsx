@@ -86,7 +86,7 @@ export function FigurePicker({ api, editor, evidence, style, onDone, onProblem }
       onDone();
     } catch (e) { onProblem(e); }
   };
-  const labelOf = (f: FigureView) => evidence.find((e) => e.id === f.evidence_id)?.text ?? "Figure";
+  const labelOf = (f: FigureView) => evidence.find((e) => e.id === f.evidence_id)?.text ?? t("paper.figure2");
   const latest = readings[readings.length - 1];
 
   return (
@@ -114,7 +114,7 @@ export function FigurePicker({ api, editor, evidence, style, onDone, onProblem }
           </>
       ) : (
         <form className="fo-figure-form" onSubmit={(e) => { e.preventDefault(); void insert(); }}>
-          <div className="fo-muted">{choice.kind === "figure" ? choice.label : choice.a.name} {" "}{t("paper.hereNumberedByItsPlace", { previewLabelFigure: preview?.label ?? `Figure ${number}` })}{" "}<button type="button" className="fo-link" onClick={() => setChoice(null)}>{t("paper.chooseAnother")}</button></div>
+          <div className="fo-muted">{choice.kind === "figure" ? choice.label : choice.a.name} {" "}{t("paper.hereNumberedByItsPlace", { label: preview?.label ?? t("paper.figureN", { number }) })}{" "}<button type="button" className="fo-link" onClick={() => setChoice(null)}>{t("paper.chooseAnother")}</button></div>
           <label className="fo-field"><span>{t("paper.title")}</span>
             <input value={title} maxLength={500} onChange={(e) => setTitle(e.target.value)} placeholder={t("paper.whatTheFigureShows")} autoFocus /></label>
           <label className="fo-field"><span>{t("paper.pageInTheSourceAs")}</span>

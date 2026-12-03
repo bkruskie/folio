@@ -45,13 +45,13 @@ export function ReceiveHandoff({ api, onChanged, onNotice, onProblem }: {
     const a = api.onInspected((r) => {
       setBusy(false);
       if (r.ok) { setLocked(null); setInspection(r.inspection); return; }
-      if (r.password && r.token) { setLocked({ token: r.token, fileName: r.file_name ?? "This file", wrong: r.password === "wrong" }); return; }
+      if (r.password && r.token) { setLocked({ token: r.token, fileName: r.file_name ?? t("people.thisFile"), wrong: r.password === "wrong" }); return; }
       setLocked(null); onProblem(r.summary);
     });
     const b = api.onReceived((r) => {
       setBusy(false);
       if (!r.ok) { onProblem(r.summary); return; }
-      const tx = r.separate ? "Opened as a separate copy beside yours. Nothing in your copy changed." : "You hold the project now: it is open, and the hand-off is in the record.";
+      const tx = r.separate ? t("people.openedAsASeparateCopy") : t("people.youHoldTheProjectNow");
       onNotice(tx); announce(tx); setInspection(null); onChanged();
     });
     return () => { a(); b(); };
@@ -68,7 +68,7 @@ export function ReceiveHandoff({ api, onChanged, onNotice, onProblem }: {
     setBusy(true);
     try {
       await api.merge(plan.token, decisions);
-      const tx = `Combined ${plan.from_name}'s copy with yours: both records are kept, and your ${decisions.length} choice${decisions.length === 1 ? " is" : "s are"} in the record.`;
+      const tx = t("people.combinedCopy", { name: plan.from_name, count: decisions.length });
       onNotice(tx); announce(tx); setPlan(null); setInspection(null); onChanged();
     } catch (e) { onProblem(failureText(e)); } finally { setBusy(false); }
   };
@@ -89,8 +89,8 @@ export function ReceiveHandoff({ api, onChanged, onNotice, onProblem }: {
         <input id="fo-recv-pw" type="password" autoComplete="current-password" value={pw} maxLength={1024} onChange={(e) => setPw(e.target.value)} />
       </Dialog>
       {plan ? <MergeView plan={plan} isOpen busy={busy} onCombine={(d) => void combine(d)} onCancel={() => setPlan(null)} /> : null}
-      <Dialog title={i ? t("people.passedYou", { iHandoffFrom: i.handoff.from_name || "A member", project_name: i.project_name }) : t("people.handOff")} isOpen={!!i && !plan} onClose={close}
-        {...(i && i.continuity === "concurrent" ? { caution: "Both copies changed" } : {})}
+      <Dialog title={i ? t("people.passedYou", { from: i.handoff.from_name || t("people.aMember"), project_name: i.project_name }) : t("people.handOff")} isOpen={!!i && !plan} onClose={close}
+        {...(i && i.continuity === "concurrent" ? { caution: t("people.bothCopiesChanged") } : {})}
         actions={i ? <>
           <Button onPress={close}>{t("people.notNow")}</Button>
           {i.continuity !== "already_have" ? <Button onPress={() => decide(true)} isPending={busy}>{t("people.openAsASeparateCopy")}</Button> : null}

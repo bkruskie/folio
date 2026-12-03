@@ -19,7 +19,7 @@ export function OfflineIndicator({ api, watch }: { api?: PackagesApi | null | un
   useEffect(() => { void load(); }, [load, watch]);
 
   if (!api) return <span className="fo-offline" title={t("shell.folioWorksWithoutTheInternet")}>{t("shell.offlineLocalOnly")}</span>;
-  const label = status ? (status.strict_isolation ? "Offline · Strict isolation" : "Offline · Local only") : "Offline · Local only";
+  const label = status ? (status.strict_isolation ? t("shell.offlineStrictIsolation") : t("shell.offlineLocalOnly")) : t("shell.offlineLocalOnly");
   return (
     <span className="fo-offline-wrap">
       <button className="fo-offline" aria-expanded={open} aria-controls="fo-net" onClick={() => { setOpen(!open); void load(); }}
@@ -34,7 +34,7 @@ export function OfflineIndicator({ api, watch }: { api?: PackagesApi | null | un
               <p className="fo-muted">{status.loopback_services.length ? t("shell.runningOnThisComputerOnly", { statusLoopbackServices: status.loopback_services.join(", ") }) : t("shell.nothingIsListeningForConnections")}</p>
               <p className="fo-muted" data-testid="net-capture">
                 {status.capture_listening
-                  ? t("shell.folioCaptureReceiverListeningOn", { statusCapturePort: status.capture_port != null ? `:${status.capture_port}` : "" })
+                  ? t("shell.folioCaptureReceiverListeningOn", { address: status.capture_port != null ? `127.0.0.1:${status.capture_port}` : "127.0.0.1" })
                   : t("shell.folioCaptureReceiverOff")}
               </p>
               <label className="fo-check">

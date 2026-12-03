@@ -66,8 +66,8 @@ export function ConceptDialog({ api, projectId, onSaved }: { api: LearningApi; p
     } catch (e) { setProblem(failureText(e)); }
   };
   const where = req?.origin
-    ? req.origin.type === "source" ? "Marked in a source: Folio keeps the place you selected." : "Marked in your paper: Folio keeps the passage."
-    : req?.where ? `Selected in ${req.where}. Only the words are kept (select within one passage to keep the place).` : null;
+    ? req.origin.type === "source" ? t("learning.markedInASourceFolio") : t("learning.markedInYourPaperFolio")
+    : req?.where ? t("learning.selectedIn", { where: req.where }) : null;
   return (
     <Dialog title={t("learning.markAsAConcept")} isOpen={!!req} onClose={close}
       actions={<><Button onPress={close}>{t("learning.cancel")}</Button><Button variant="primary" onPress={() => void save()}>{t("learning.saveConcept")}</Button></>}>

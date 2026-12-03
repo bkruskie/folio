@@ -6,7 +6,7 @@ import type { BackupSettings } from "../contracts/BackupSettings";
 import type { ProjectSummary } from "../contracts/ProjectSummary";
 import type { PackagesApi } from "../data/packages.ts";
 import { failureText } from "../data/transport.ts";
-import { t, useT } from "../i18n/index.ts";
+import { formatDate, t, useT } from "../i18n/index.ts";
 
 export interface BackupsPanelProps {
   project: ProjectSummary;
@@ -16,7 +16,7 @@ export interface BackupsPanelProps {
   onNotice: (text: string) => void;
 }
 
-const when = (ms: number) => new Date(ms).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+const when = (ms: number) => formatDate(new Date(ms), { dateStyle: "medium", timeStyle: "short" });
 const size = (b: number) => b < 1024 * 1024 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b / (1024 * 1024)).toFixed(1)} MB`;
 
 export function BackupsPanel({ project, api, onChanged, onProblem, onNotice }: BackupsPanelProps) {
@@ -47,10 +47,10 @@ export function BackupsPanel({ project, api, onChanged, onProblem, onNotice }: B
   }, [api, load, onChanged, onNotice, onProblem, project.name]);
 
   const verify = async (b: BackupEntry) => {
-    setChecked((c) => ({ ...c, [b.file]: "Checking…" }));
+    setChecked((c) => ({ ...c, [b.file]: t("library.checking") }));
     try {
       const v = await api.verify(project.id, b.file);
-      setChecked((c) => ({ ...c, [b.file]: v.ok ? `Verified: every file matches and the record is intact (${v.events ?? 0} events).` : `Failed: ${v.reason ?? "unknown reason"}` }));
+      setChecked((c) => ({ ...c, [b.file]: v.ok ? t("library.verifiedBackup", { events: v.events ?? 0 }) : t("library.failedBackup", { why: v.reason ?? t("library.unknownReason") }) }));
     } catch (e) { setChecked((c) => ({ ...c, [b.file]: failureText(e) })); }
   };
 

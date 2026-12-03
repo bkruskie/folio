@@ -28,6 +28,7 @@ import type { LearningApi } from "../data/learning.ts";
 import { LearningPanel, type LinkSources } from "./learning/LearningPanel.tsx";
 import { LearningReviewPanel } from "./learning/LearningReview.tsx";
 import { learningRequests } from "./learning/bus.ts";
+import { formatDate } from "../i18n/index.ts";
 
 type Tab = "timeline" | "research" | "learning" | "review" | "work" | "ai" | "writing";
 const TABS: { id: Tab; label: string }[] = [
@@ -42,7 +43,7 @@ const STRAND_WORD: Record<Strand, string> = {
   research: "Research", writing: "Writing", ai: "Assistant", claims: "Claims", learning: "Learning", work: "Work", project: "Project",
 };
 
-const when = (ms: number) => new Date(ms).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+const when = (ms: number) => formatDate(new Date(ms), { dateStyle: "medium", timeStyle: "short" });
 
 /** A readable line for one recorded event. Unknown event types are shown by their name. */
 export function eventWords(t: string, payload: unknown): string {

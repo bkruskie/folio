@@ -25,7 +25,7 @@ export function restoreAction(p: PassageCompare): string | null {
 let lastFrom: number | null = null;
 
 const STATUS_WORD: Record<PassageCompare["status"], string> = {
-  same: "", inserted: "Added", deleted: "Removed", changed: "Edited",
+  same: "", get inserted() { return t("paper.added"); }, get deleted() { return t("paper.removed3"); }, get changed() { return t("paper.edited2"); },
 };
 
 export function Pieces({ pieces, side }: { pieces: Piece[]; side?: "old" | "new" }) {
@@ -93,8 +93,8 @@ export function ComparePanel({ api, documentId, revision, onRestorePassage }: {
     <aside className="fo-side fo-side-wide" aria-label={t("paper.compareVersions")}>
       <div className="fo-label">{t("paper.compareVersions")}</div>
       <div className="fo-compare-head">
-        {pick("From", from, setFrom)}
-        {pick("To", to, setTo)}
+        {pick(t("paper.from"), from, setFrom)}
+        {pick(t("paper.to"), to, setTo)}
       </div>
       <div className="fo-compare-head" role="group" aria-label={t("paper.layout")}>
         <button aria-pressed={layout === "inline"} onClick={() => setLayout("inline")}>{t("paper.inline")}</button>

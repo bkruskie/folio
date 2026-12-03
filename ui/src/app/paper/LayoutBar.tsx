@@ -43,13 +43,13 @@ export interface LayoutBarProps {
 }
 
 /** Keyboard shortcuts, shown in Tools ▸ Keyboard shortcuts and on the menus. */
-export const SHORTCUTS: [string, string][] = [
-  ["Bold", "Mod+B"], ["Italic", "Mod+I"], ["Underline", "Mod+U"], ["Strikethrough", "Mod+Shift+X"],
-  ["Superscript", "Mod+."], ["Subscript", "Mod+,"], ["Clear formatting", "Mod+\\"], ["Align left", "Mod+Shift+L"],
-  ["Centre", "Mod+Shift+E"], ["Align right", "Mod+Shift+R"], ["Justify", "Mod+Shift+J"], ["Normal text", "Mod+Alt+0"],
-  ["Heading 1–6", "Mod+Alt+1…6"], ["Bulleted list", "Mod+Shift+8"], ["Numbered list", "Mod+Shift+7"],
-  ["Insert link", "Mod+K"], ["Page break", "Mod+Enter"], ["Find", "Mod+F"], ["Undo", "Mod+Z"], ["Redo", "Mod+Shift+Z"],
-  ["Save now", "Mod+S"], ["Zoom in / out", "Mod+= / Mod+-"], ["Keyboard shortcuts", "Mod+/"],
+export const shortcuts = (): [string, string][] => [
+  [t("layout.bold"), "Mod+B"], [t("layout.italic"), "Mod+I"], [t("layout.underline"), "Mod+U"], [t("layout.strikethrough"), "Mod+Shift+X"],
+  [t("layout.superscript"), "Mod+."], [t("layout.subscript"), "Mod+,"], [t("layout.clearFormatting"), "Mod+\\"], [t("layout.alignLeft"), "Mod+Shift+L"],
+  [t("layout.centre2"), "Mod+Shift+E"], [t("layout.alignRight"), "Mod+Shift+R"], [t("layout.justify"), "Mod+Shift+J"], [t("layout.normalText"), "Mod+Alt+0"],
+  [t("layout.heading16"), "Mod+Alt+1…6"], [t("layout.bulletedList"), "Mod+Shift+8"], [t("layout.numberedList"), "Mod+Shift+7"],
+  [t("layout.insertLink"), "Mod+K"], [t("layout.pageBreak"), "Mod+Enter"], [t("layout.find2"), "Mod+F"], [t("layout.undo"), "Mod+Z"], [t("layout.redo"), "Mod+Shift+Z"],
+  [t("layout.saveNow"), "Mod+S"], [t("layout.zoomInOut"), "Mod+= / Mod+-"], [t("layout.keyboardShortcuts2"), "Mod+/"],
 ];
 const mod = typeof navigator !== "undefined" && /Mac/.test(navigator.platform) ? "⌘" : "Ctrl";
 const keys = (k: string) => k.replaceAll("Mod", mod);
@@ -144,20 +144,20 @@ export function LayoutBar({ editor, settings, onSettings, view, onView, commands
   });
 
   const menus: [string, Item[]][] = [
-    ["File", [
+    [t("layout.file"), [
       { label: t("layout.titlePageAndCitationStyle"), run: commands.titlePage },
       { label: t("layout.pageSetup"), run: () => setDialog("page") },
       { label: t("layout.saveNow"), key: "Mod+S", run: commands.save },
       { label: t("layout.wordCount"), run: () => setDialog("count") },
     ]],
-    ["Edit", [
+    [t("layout.edit"), [
       { label: t("layout.undo"), key: "Mod+Z", run: () => c().undo().run(), disabled: !s.undo },
       { label: t("layout.redo"), key: "Mod+Shift+Z", run: () => c().redo().run(), disabled: !s.redo },
       { sep: true, label: "" },
       { label: t("layout.selectAll"), key: "Mod+A", run: () => c().selectAll().run() },
       { label: t("layout.find"), key: "Mod+F", run: commands.find },
     ]],
-    ["View", [
+    [t("layout.view"), [
       { label: t("layout.printLayout"), checked: view.print, run: () => onView({ ...view, print: true }) },
       { label: t("layout.webLayout"), checked: !view.print, run: () => onView({ ...view, print: false }) },
       { label: t("layout.ruler"), checked: view.ruler, run: () => onView({ ...view, ruler: !view.ruler }) },
@@ -188,7 +188,7 @@ export function LayoutBar({ editor, settings, onSettings, view, onView, commands
       { label: t("layout.listOfTables"), run: () => contents("tables") },
       { label: t("layout.comment"), run: commands.comment },
     ]],
-    ["Format", [
+    [t("layout.format"), [
       { label: t("layout.paragraph"), run: () => setDialog("paragraph") },
       { label: t("layout.stylesAndPresets"), run: () => setDialog("styles") },
       { label: t("layout.tableProperties"), run: () => setDialog("table"), disabled: !s.inTable },
@@ -201,7 +201,7 @@ export function LayoutBar({ editor, settings, onSettings, view, onView, commands
       { label: t("layout.clearFormatting"), key: "Mod+\\", run: () => clearFormatting(editor) },
       { label: painter ? t("layout.pasteFormatting") : t("layout.copyFormatting"), run: applyPainter },
     ]],
-    ["Tools", [
+    [t("layout.tools"), [
       { label: t("layout.wordCount"), run: () => setDialog("count") },
       { label: t("layout.keyboardShortcuts"), key: "Mod+/", run: () => setDialog("shortcuts") },
     ]],
@@ -223,7 +223,7 @@ export function LayoutBar({ editor, settings, onSettings, view, onView, commands
           {STYLE_IDS.filter((id) => id !== "toc").map((id) => <option key={id} value={id}>{STYLE_NAMES[id]}</option>)}
         </select>
         <select aria-label={t("layout.typeface")} value={s.font} onChange={(e) => textStyle({ fontFamily: e.target.value || null })}>
-          <option value="">{t("layout.style", { FONTSFindF: FONTS.find((f) => f.id === styles.normal.font)?.name ?? "Style's typeface" })}</option>
+          <option value="">{t("layout.style", { font: FONTS.find((f) => f.id === styles.normal.font)?.name ?? t("layout.stylesTypeface") })}</option>
           {FONTS.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
         </select>
         <input className="fo-size" aria-label={t("layout.fontSizeInPoints")} list="fo-font-sizes" inputMode="decimal"
@@ -234,23 +234,23 @@ export function LayoutBar({ editor, settings, onSettings, view, onView, commands
             else if (v >= 1 && v <= 400) textStyle({ fontSize: Math.round(v * 2) / 2 });
           }} />
         <datalist id="fo-font-sizes">{FONT_SIZES.map((z) => <option key={z} value={z} />)}</datalist>
-        {btn("Bold", s.bold, () => c().toggleBold().run(), <Bold {...ICON} />, false, "Mod+B")}
-        {btn("Italic", s.italic, () => c().toggleItalic().run(), <Italic {...ICON} />, false, "Mod+I")}
-        {btn("Underline", s.underline, () => c().toggleUnderline().run(), <Underline {...ICON} />, false, "Mod+U")}
-        {btn("Strikethrough", s.strike, () => c().toggleStrike().run(), <Strikethrough {...ICON} />, false, "Mod+Shift+X")}
-        {btn("Superscript", s.sup, () => c().toggleMark("superscript").run(), <Superscript {...ICON} />, false, "Mod+.")}
-        {btn("Subscript", s.sub, () => c().toggleMark("subscript").run(), <Subscript {...ICON} />, false, "Mod+,")}
-        {btn("Small capitals", s.caps, () => c().toggleMark("smallCaps").run(), <CaseSensitive {...ICON} />)}
+        {btn(t("layout.bold"), s.bold, () => c().toggleBold().run(), <Bold {...ICON} />, false, "Mod+B")}
+        {btn(t("layout.italic"), s.italic, () => c().toggleItalic().run(), <Italic {...ICON} />, false, "Mod+I")}
+        {btn(t("layout.underline"), s.underline, () => c().toggleUnderline().run(), <Underline {...ICON} />, false, "Mod+U")}
+        {btn(t("layout.strikethrough"), s.strike, () => c().toggleStrike().run(), <Strikethrough {...ICON} />, false, "Mod+Shift+X")}
+        {btn(t("layout.superscript"), s.sup, () => c().toggleMark("superscript").run(), <Superscript {...ICON} />, false, "Mod+.")}
+        {btn(t("layout.subscript"), s.sub, () => c().toggleMark("subscript").run(), <Subscript {...ICON} />, false, "Mod+,")}
+        {btn(t("layout.smallCapitals"), s.caps, () => c().toggleMark("smallCaps").run(), <CaseSensitive {...ICON} />)}
         <Swatches label={t("layout.textColour")} palette={documentText} value={s.color} onPick={(v) => textStyle({ color: v })} glyph={<Baseline {...ICON} />} />
         <Swatches label={t("layout.highlight")} palette={documentHighlight} value={null}
           onPick={(v) => (v ? c().setMark("highlight", { color: v }).run() : c().unsetMark("highlight").run())} glyph={<Highlighter {...ICON} />} />
-        {btn("Clear formatting", undefined, () => clearFormatting(editor), <RemoveFormatting {...ICON} />, false, "Mod+\\")}
-        {btn(painter ? "Paste formatting on the selection" : "Copy formatting (format painter)", !!painter, applyPainter, <Paintbrush {...ICON} />)}
+        {btn(t("layout.clearFormatting"), undefined, () => clearFormatting(editor), <RemoveFormatting {...ICON} />, false, "Mod+\\")}
+        {btn(painter ? t("layout.pasteFormattingOnTheSelection") : t("layout.copyFormattingFormatPainter"), !!painter, applyPainter, <Paintbrush {...ICON} />)}
         <span className="fo-sep" />
-        {btn("Align left", s.align === "left", () => align("left"), <AlignLeft {...ICON} />, false, "Mod+Shift+L")}
-        {btn("Centre", s.align === "center", () => align("center"), <AlignCenter {...ICON} />, false, "Mod+Shift+E")}
-        {btn("Align right", s.align === "right", () => align("right"), <AlignRight {...ICON} />, false, "Mod+Shift+R")}
-        {btn("Justify", s.align === "justify", () => align("justify"), <AlignJustify {...ICON} />, false, "Mod+Shift+J")}
+        {btn(t("layout.alignLeft"), s.align === "left", () => align("left"), <AlignLeft {...ICON} />, false, "Mod+Shift+L")}
+        {btn(t("layout.centre2"), s.align === "center", () => align("center"), <AlignCenter {...ICON} />, false, "Mod+Shift+E")}
+        {btn(t("layout.alignRight"), s.align === "right", () => align("right"), <AlignRight {...ICON} />, false, "Mod+Shift+R")}
+        {btn(t("layout.justify"), s.align === "justify", () => align("justify"), <AlignJustify {...ICON} />, false, "Mod+Shift+J")}
         <select aria-label={t("layout.lineSpacing")} value={lineValue} onChange={(e) => {
           if (e.target.value === "custom") { setDialog("paragraph"); return; }
           setBlockAttrs(editor, { lineHeight: e.target.value ? Number(e.target.value) : null });
@@ -260,16 +260,16 @@ export function LayoutBar({ editor, settings, onSettings, view, onView, commands
           {s.line !== null && !["1", "1.15", "1.5", "2"].includes(lineValue) ? <option value={lineValue}>{lineValue}</option> : null}
           <option value="custom">{t("layout.custom")}</option>
         </select>
-        {btn("Decrease indent", undefined, () => indent(-36), <IndentDecrease {...ICON} />)}
-        {btn("Increase indent", undefined, () => indent(36), <IndentIncrease {...ICON} />)}
+        {btn(t("layout.decreaseIndent"), undefined, () => indent(-36), <IndentDecrease {...ICON} />)}
+        {btn(t("layout.increaseIndent"), undefined, () => indent(36), <IndentIncrease {...ICON} />)}
         <span className="fo-sep" />
         <ListStyle editor={editor} bullet={s.bullet} ordered={s.ordered} />
         <TablePicker onPick={(r, k) => c().insertTable({ rows: r, cols: k, withHeaderRow: true }).run()} />
-        {s.inTable ? btn("Table properties", undefined, () => setDialog("table"), <><Table2 {...ICON} /><span className="fo-tw fo-tw-2">{t("layout.table")}</span></>) : null}
-        {btn("Insert link", s.link, () => setDialog("link"), <><Link {...ICON} /><span className="fo-tw fo-tw-2">{t("layout.link2")}</span></>, false, "Mod+K")}
-        {btn("Paragraph settings", undefined, () => setDialog("paragraph"), <><Pilcrow {...ICON} /><span className="fo-tw fo-tw-2">{t("layout.paragraph")}</span></>)}
-        {btn("Page setup", undefined, () => setDialog("page"), <><FileCog {...ICON} /><span className="fo-tw fo-tw-2">{t("layout.page")}</span></>)}
-        {btn("Styles", undefined, () => setDialog("styles"), <><Type {...ICON} /><span className="fo-tw fo-tw-2">{t("layout.styles")}</span></>)}
+        {s.inTable ? btn(t("layout.tableProperties2"), undefined, () => setDialog("table"), <><Table2 {...ICON} /><span className="fo-tw fo-tw-2">{t("layout.table")}</span></>) : null}
+        {btn(t("layout.insertLink"), s.link, () => setDialog("link"), <><Link {...ICON} /><span className="fo-tw fo-tw-2">{t("layout.link2")}</span></>, false, "Mod+K")}
+        {btn(t("layout.paragraphSettings"), undefined, () => setDialog("paragraph"), <><Pilcrow {...ICON} /><span className="fo-tw fo-tw-2">{t("layout.paragraph")}</span></>)}
+        {btn(t("layout.pageSetup2"), undefined, () => setDialog("page"), <><FileCog {...ICON} /><span className="fo-tw fo-tw-2">{t("layout.page")}</span></>)}
+        {btn(t("layout.styles2"), undefined, () => setDialog("styles"), <><Type {...ICON} /><span className="fo-tw fo-tw-2">{t("layout.styles")}</span></>)}
       </div>
       {view.ruler ? <Ruler editor={editor} settings={settings} zoom={view.zoom} /> : null}
       {dialog === "paragraph" ? <ParagraphDialog editor={editor} onClose={() => setDialog(null)} /> : null}
@@ -497,9 +497,9 @@ export function Ruler({ editor, settings, zoom }: { editor: Editor; settings: Do
           <span key={i} className={i % 2 === 0 ? "fo-ruler-tick fo-ruler-inch" : "fo-ruler-tick"} aria-hidden="true"
             ref={(el) => { if (el) el.style.setProperty("--at", `${((i * 36) / width) * 100}%`); }}>{i % 2 === 0 ? i / 2 : ""}</span>
         ))}
-        {marker("Left indent", indL, indL, (v) => setBlockAttrs(editor, { indentLeft: v }), "fo-ruler-left")}
-        {marker("First-line indent", first, indL + first, (v) => setBlockAttrs(editor, { indentFirst: v - indL }), "fo-ruler-first")}
-        {marker("Right indent", indR, width - indR, (v) => setBlockAttrs(editor, { indentRight: Math.max(0, width - v) }), "fo-ruler-right")}
+        {marker(t("layout.leftIndent"), indL, indL, (v) => setBlockAttrs(editor, { indentLeft: v }), "fo-ruler-left")}
+        {marker(t("layout.firstLineIndent"), first, indL + first, (v) => setBlockAttrs(editor, { indentFirst: v - indL }), "fo-ruler-first")}
+        {marker(t("layout.rightIndent"), indR, width - indR, (v) => setBlockAttrs(editor, { indentRight: Math.max(0, width - v) }), "fo-ruler-right")}
         {tabs.map((tx) => (
           <span key={tx} className="fo-ruler-tab" role="button" tabIndex={0} aria-label={t("layout.tabStopAtInchesPress", { txToFixed: (tx / 72).toFixed(2) })}
             ref={(el) => { if (el) el.style.setProperty("--at", `${(tx / width) * 100}%`); }}
@@ -513,7 +513,7 @@ export function Ruler({ editor, settings, zoom }: { editor: Editor; settings: Do
 
 // ---- dialogs -----------------------------------------------------------------------------------
 
-function Dialog({ title, children, onClose, onSubmit, submit = "Apply", error }: {
+function Dialog({ title, children, onClose, onSubmit, submit = t("layout.apply"), error }: {
   title: string; children: React.ReactNode; onClose: () => void; onSubmit?: () => void | Promise<void>; submit?: string; error?: string | null;
 }) {
   const t = useT();
@@ -640,8 +640,8 @@ function sectionAt(editor: Editor): { pos: number; setup: SectionSetup; kind: st
   return found;
 }
 
-const SIZE_NAMES: [string, string][] = [["letter", "US Letter (8.5 × 11 in)"], ["a4", "A4 (210 × 297 mm)"], ["legal", "Legal (8.5 × 14 in)"], ["a5", "A5 (148 × 210 mm)"], ["custom", "Custom…"]];
-const MARGINS: [string, number[]][] = [["Normal (1 in)", [72, 72, 72, 72]], ["Narrow (0.5 in)", [36, 36, 36, 36]], ["Moderate", [72, 72, 54, 54]], ["Wide", [72, 72, 144, 144]]];
+const sizeNames = (): [string, string][] => [["letter", t("layout.usLetter")], ["a4", "A4 (210 × 297 mm)"], ["legal", t("layout.legal")], ["a5", "A5 (148 × 210 mm)"], ["custom", t("layout.custom")]];
+const margins = (): [string, number[]][] => [[t("layout.marginsNormal"), [72, 72, 72, 72]], [t("layout.marginsNarrow"), [36, 36, 36, 36]], [t("layout.moderate"), [72, 72, 54, 54]], [t("layout.wide"), [72, 72, 144, 144]]];
 
 function HfFields({ label, value, onChange }: { label: string; value: HeaderFooterText | undefined; onChange: (v: HeaderFooterText | undefined) => void }) {
   const t = useT();
@@ -703,7 +703,7 @@ export function PageSetupDialog({ editor, settings, onSettings, onClose }: {
       <fieldset><legend>{t("layout.paper")}</legend>
         <label className="fo-field fo-field-inline"><span>{t("layout.size")}</span>
           <select value={shown.size ?? "letter"} onChange={(e) => set("size")(e.target.value as SectionSetup["size"] & string)} autoFocus>
-            {SIZE_NAMES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            {sizeNames().map(([v, l]) => <option key={v} value={v}>{l}</option>)}
           </select></label>
         {shown.size === "custom" ? <>
           <Pt label={t("layout.width")} value={p.width ?? null} onChange={(v) => set("width")(v)} min={144} max={1728} unit="pt" hint="612" />
@@ -717,10 +717,10 @@ export function PageSetupDialog({ editor, settings, onSettings, onClose }: {
       <fieldset><legend>{t("layout.margins")}</legend>
         <label className="fo-field fo-field-inline"><span>{t("layout.preset")}</span>
           <select value="" onChange={(e) => {
-            const m = MARGINS.find(([l]) => l === e.target.value)?.[1];
+            const m = margins().find(([l]) => l === e.target.value)?.[1];
             if (m) setP({ ...p, margin_top: m[0]!, margin_bottom: m[1]!, margin_left: m[2]!, margin_right: m[3]! });
           }}>
-            <option value="">{t("layout.choose")}</option>{MARGINS.map(([l]) => <option key={l}>{l}</option>)}
+            <option value="">{t("layout.choose")}</option>{margins().map(([l]) => <option key={l}>{l}</option>)}
           </select></label>
         <Pt label={t("layout.top")} value={p.margin_top ?? null} onChange={set("margin_top")} min={0} max={288} hint={String(shown.margin_top)} />
         <Pt label={t("layout.bottom")} value={p.margin_bottom ?? null} onChange={set("margin_bottom")} min={0} max={288} hint={String(shown.margin_bottom)} />
@@ -884,12 +884,12 @@ export function TableDialog({ editor, onClose }: { editor: Editor; onClose: () =
       <Pt label={t("layout.thisColumnSWidth")} value={width} onChange={setWidth} min={20} max={2000} unit="px" hint={t("layout.hintEven")} />
       <fieldset><legend>{t("layout.rowsColumnsAndCells")}</legend>
         <div className="fo-dialog-row">
-          {cellBtn("Row above", () => c().addRowBefore().run())}{cellBtn("Row below", () => c().addRowAfter().run())}{cellBtn("Delete row", () => c().deleteRow().run())}
-          {cellBtn("Column left", () => c().addColumnBefore().run())}{cellBtn("Column right", () => c().addColumnAfter().run())}{cellBtn("Delete column", () => c().deleteColumn().run())}
+          {cellBtn(t("layout.rowAbove"), () => c().addRowBefore().run())}{cellBtn(t("layout.rowBelow"), () => c().addRowAfter().run())}{cellBtn(t("layout.deleteRow"), () => c().deleteRow().run())}
+          {cellBtn(t("layout.columnLeft"), () => c().addColumnBefore().run())}{cellBtn(t("layout.columnRight"), () => c().addColumnAfter().run())}{cellBtn(t("layout.deleteColumn"), () => c().deleteColumn().run())}
         </div>
         <div className="fo-dialog-row">
-          {cellBtn("Merge cells", () => c().mergeCells().run())}{cellBtn("Split cell", () => c().splitCell().run())}
-          {cellBtn("Header row on/off", () => c().toggleHeaderRow().run())}{cellBtn("Delete table", () => { c().deleteTable().run(); onClose(); })}
+          {cellBtn(t("layout.mergeCells"), () => c().mergeCells().run())}{cellBtn(t("layout.splitCell"), () => c().splitCell().run())}
+          {cellBtn(t("layout.headerRowOnOff"), () => c().toggleHeaderRow().run())}{cellBtn(t("layout.deleteTable"), () => { c().deleteTable().run(); onClose(); })}
         </div>
         <div className="fo-dialog-row">
           <label className="fo-field fo-field-inline"><span>{t("layout.cellAlignment")}</span>
@@ -1068,7 +1068,7 @@ export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
   return (
     <Dialog title={t("layout.keyboardShortcuts2")} onClose={onClose}>
       <table className="fo-count"><tbody>
-        {SHORTCUTS.map(([what, k]) => <tr key={what}><th scope="row">{what}</th><td><kbd>{keys(k)}</kbd></td></tr>)}
+        {shortcuts().map(([what, k]) => <tr key={what}><th scope="row">{what}</th><td><kbd>{keys(k)}</kbd></td></tr>)}
       </tbody></table>
       <p className="fo-muted">{t("layout.menusTabToTheMenu")}</p>
     </Dialog>

@@ -35,7 +35,7 @@ export function OcrCompare({ e, picture, crop, onAnswer, onClose }: {
   useEffect(() => {
     let live = true;
     picture().then((u) => { if (live) setUrl(u); }, () => { if (live) setProblem(t("ocr.thePictureCouldNotBe")); });
-    crop?.().then((c) => { if (live) setCut(c); }, () => { if (live) setCut({ data_url: null, reason: "The line could not be cut out." }); });
+    crop?.().then((c) => { if (live) setCut(c); }, () => { if (live) setCut({ data_url: null, reason: t("ocr.theLineCouldNotBe") }); });
     return () => { live = false; };
     // The picture is fetched once per piece of evidence.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -51,8 +51,8 @@ export function OcrCompare({ e, picture, crop, onAnswer, onClose }: {
       </>}>
       <div className="fo-ocrcmp">
         <figure className="fo-ocrcmp-pic">
-          {showCut ? <img className="fo-ocrcmp-line" src={cut!.data_url!} alt={t("ocr.theLineTheWordsWere", { eLocatorPage: e.locator?.page ? ` on page ${e.locator.page}` : "" })} />
-            : url ? <img src={url} alt={t("ocr.thePictureTheWordsWere", { eLocatorPage: e.locator?.page ? `, page ${e.locator.page}` : "" })} /> : <p className="fo-muted">{problem ?? t("ocr.loadingThePicture")}</p>}
+          {showCut ? <img className="fo-ocrcmp-line" src={cut!.data_url!} alt={(e.locator?.page ? t("ocr.theLineOnPage", { page: e.locator.page }) : t("ocr.theLineTheWordsWere"))} />
+            : url ? <img src={url} alt={(e.locator?.page ? t("ocr.thePictureOnPage", { page: e.locator.page }) : t("ocr.thePictureTheWordsWere"))} /> : <p className="fo-muted">{problem ?? t("ocr.loadingThePicture")}</p>}
           <figcaption className="fo-muted">
             {showCut ? t("ocr.exactlyWhereOcrFoundThese") : t("ocr.whatThePictureShows")}{e.locator?.page ? t("ocr.pageLine", { page: e.locator.page, eLocatorLine: e.locator.line_start + 1 }) : ""}
             {cut?.data_url ? <> · <button type="button" className="fo-link" onClick={() => setWhole((w) => !w)}>{whole ? t("ocr.showOnlyTheLine") : t("ocr.showTheWholePicture")}</button></> : null}

@@ -15,6 +15,7 @@ import { failureText } from "../../data/transport.ts";
 import { peopleApi } from "../../data/people.ts";
 import { Why } from "../Guide.tsx";
 import "./learning.css";
+import { formatDate } from "../../i18n/index.ts";
 
 export interface LearningReviewProps {
   learning: LearningApi;
@@ -27,7 +28,7 @@ export interface LearningReviewProps {
 }
 
 const MORE = 8;
-const when = (ms: number) => new Date(ms).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+const when = (ms: number) => formatDate(new Date(ms), { dateStyle: "medium", timeStyle: "short" });
 
 export function LearningReviewPanel({ learning, provenance, projectId, onOpenLearning, onOpenClaim, onOpenPassage }: LearningReviewProps) {
   const [r, setR] = useState<Review | null>(null);

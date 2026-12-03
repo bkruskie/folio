@@ -63,7 +63,7 @@ import "./mathcode.css";
 import "./review.css";
 import { referenceApi, setCurrentPaper } from "../../data/reference.ts";
 import { SynonymsPanel } from "../reference/Synonyms.tsx";
-import { t, useT } from "../../i18n/index.ts";
+import { formatDate, t, useT } from "../../i18n/index.ts";
 
 type Panel = "history" | "versions" | "comments" | "compare" | "writing" | "synonyms";
 // Papers open with no side panel, so the page has the room; the last one chosen is remembered.
@@ -157,7 +157,7 @@ export function Paper({ api, projectId, evidence, claims, onProblem, references,
   const create = async () => {
     try {
       await flushRef.current();
-      const v = await api.create(projectId, docs.length ? `Untitled paper ${docs.length + 1}` : "Paper");
+      const v = await api.create(projectId, docs.length ? t("paper.untitledPaperN", { n: docs.length + 1 }) : t("paper.paper"));
       setFresh(v.summary.id);
       setDocs((d) => [...d, v.summary]);
       setView(v);
@@ -308,7 +308,7 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
     editable: !readOnly,
     autofocus: focus && !readOnly ? "end" : false,
     content: (view.body as { content?: unknown[] }).content?.length ? (view.body as JSONContent) : null,
-    editorProps: { attributes: { class: "fo-prose", "aria-label": `${view.summary.name}, paper text`, spellcheck: "true" } },
+    editorProps: { attributes: { class: "fo-prose", "aria-label": t("paper.paperTextLabel", { name: view.summary.name }), spellcheck: "true" } },
     onUpdate: ({ transaction }) => { if (!transaction.getMeta("folioIds")) { saver.changed(); journalRef.current?.changed(); } },
     onSelectionUpdate: ({ editor: ed }) => {
       const $f = ed.state.selection.$from;
@@ -533,8 +533,8 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
 
 export function citationLabel(a: CitationAttrs, evidence: EvidenceView[], claims: ClaimView[]): string {
   const ev = a.evidenceIds.map((id) => evidence.find((e) => e.id === id)).filter((e): e is EvidenceView => !!e);
-  if (ev[0]) return ev[0].kind === "observation" ? "your observation" : placeOf(ev[0]).replace(/^Page/, "p.").replace(/^Lines?/, (m) => m.toLowerCase());
-  if (a.claimId) return claims.some((c) => c.id === a.claimId) ? "claim" : "missing claim";
+  if (ev[0]) return ev[0].kind === "observation" ? t("paper.yourObservation") : placeOf(ev[0]).replace(/^Page/, "p.").replace(/^Lines?/, (m) => m.toLowerCase());
+  if (a.claimId) return claims.some((c) => c.id === a.claimId) ? "claim" : t("paper.missingClaim");
   if (a.sourceIds.length) return a.locator ? `source, ${a.locator}` : "source";
   return "cite";
 }
@@ -572,34 +572,34 @@ function Toolbar({ editor, onFind, onCite, onNote, onComment, onFigure, onTitleP
   return (
     <div className="fo-toolbar" role="toolbar" aria-label={t("paper.paperTools")} ref={bar}>
       {readOnly ? <>
-        {btn("Find", undefined, onFind, <><Search {...TI} /><span className="fo-tw">{t("paper.find")}</span></>)}
+        {btn(t("paper.find"), undefined, onFind, <><Search {...TI} /><span className="fo-tw">{t("paper.find")}</span></>)}
         <span className="fo-grow" />
       </> : <>
       {s.inTable ? <>
-        {btn("Add row", undefined, () => editor.chain().focus().addRowAfter().run(), <><Rows3 {...TI} /><span className="fo-tw">{t("paper.row")}</span></>)}
-        {btn("Add column", undefined, () => editor.chain().focus().addColumnAfter().run(), <><Columns3 {...TI} /><span className="fo-tw">{t("paper.column")}</span></>)}
-        {btn("Delete table", undefined, () => editor.chain().focus().deleteTable().run(), <><Trash2 {...TI} /><span className="fo-tw">{t("paper.deleteTable")}</span></>)}
+        {btn(t("paper.addRow"), undefined, () => editor.chain().focus().addRowAfter().run(), <><Rows3 {...TI} /><span className="fo-tw">{t("paper.row")}</span></>)}
+        {btn(t("paper.addColumn"), undefined, () => editor.chain().focus().addColumnAfter().run(), <><Columns3 {...TI} /><span className="fo-tw">{t("paper.column")}</span></>)}
+        {btn(t("paper.deleteTable"), undefined, () => editor.chain().focus().deleteTable().run(), <><Trash2 {...TI} /><span className="fo-tw">{t("paper.deleteTable")}</span></>)}
       </> : null}
       <span className="fo-sep" />
-      {btn("Cite a claim or evidence", undefined, onCite, <><Quote {...TI} /><span className="fo-tw">{t("paper.cite")}</span></>)}
-      {btn("Add a footnote", undefined, onNote, <><Asterisk {...TI} /><span className="fo-tw">{t("paper.footnote")}</span></>)}
-      {btn("Place a figure", undefined, onFigure, <><ImagePlus {...TI} /><span className="fo-tw">{t("paper.figure")}</span></>)}
-      {btn("Comment on the selected words", undefined, onComment, <><MessageSquarePlus {...TI} /><span className="fo-tw">{t("paper.comment")}</span></>)}
+      {btn(t("paper.citeAClaimOrEvidence"), undefined, onCite, <><Quote {...TI} /><span className="fo-tw">{t("paper.cite")}</span></>)}
+      {btn(t("paper.addAFootnote"), undefined, onNote, <><Asterisk {...TI} /><span className="fo-tw">{t("paper.footnote")}</span></>)}
+      {btn(t("paper.placeAFigure"), undefined, onFigure, <><ImagePlus {...TI} /><span className="fo-tw">{t("paper.figure")}</span></>)}
+      {btn(t("paper.commentOnTheSelectedWords"), undefined, onComment, <><MessageSquarePlus {...TI} /><span className="fo-tw">{t("paper.comment")}</span></>)}
       <span className="fo-sep" />
       <MathCodeTools editor={editor} />
       <span className="fo-sep" />
-      {btn("Undo", undefined, () => editor.chain().focus().undo().run(), <><Undo2 {...TI} /><span className="fo-tw fo-tw-2">{t("paper.undo")}</span></>, !s.undo)}
-      {btn("Redo", undefined, () => editor.chain().focus().redo().run(), <><Redo2 {...TI} /><span className="fo-tw fo-tw-2">{t("paper.redo")}</span></>, !s.redo)}
-      {btn("Find", undefined, onFind, <><Search {...TI} /><span className="fo-tw fo-tw-2">{t("paper.find")}</span></>)}
+      {btn(t("paper.undo"), undefined, () => editor.chain().focus().undo().run(), <><Undo2 {...TI} /><span className="fo-tw fo-tw-2">{t("paper.undo")}</span></>, !s.undo)}
+      {btn(t("paper.redo"), undefined, () => editor.chain().focus().redo().run(), <><Redo2 {...TI} /><span className="fo-tw fo-tw-2">{t("paper.redo")}</span></>, !s.redo)}
+      {btn(t("paper.find"), undefined, onFind, <><Search {...TI} /><span className="fo-tw fo-tw-2">{t("paper.find")}</span></>)}
       <span className="fo-grow" />
-      {referenceApi() ? btn("Synonyms for the selected word (Shift+F7)", panel === "synonyms", () => setPanel(panel === "synonyms" ? null : "synonyms"), <><BookA {...TI} /><span className="fo-tw fo-tw-2">{t("paper.synonyms")}</span></>) : null}
+      {referenceApi() ? btn(t("paper.synonymsForTheSelectedWord"), panel === "synonyms", () => setPanel(panel === "synonyms" ? null : "synonyms"), <><BookA {...TI} /><span className="fo-tw fo-tw-2">{t("paper.synonyms")}</span></>) : null}
       </>}
-      {!readOnly && writing ? btn("Writing check: spelling, grammar, style and evidence", panel === "writing", () => setPanel(panel === "writing" ? null : "writing"), <><SpellCheck {...TI} /><span className="fo-tw fo-tw-2">{t("paper.writing")}</span></>) : null}
-      {btn("Passage history", panel === "history", () => setPanel(panel === "history" ? null : "history"), <><History {...TI} /><span className="fo-tw fo-tw-2">{t("paper.history")}</span></>)}
-      {btn("Versions", panel === "versions", () => setPanel(panel === "versions" ? null : "versions"), <><Layers {...TI} /><span className="fo-tw fo-tw-2">{t("paper.versions")}</span></>)}
-      {btn("Comments", panel === "comments", () => setPanel(panel === "comments" ? null : "comments"), <><MessagesSquare {...TI} /><span className="fo-tw fo-tw-2">{t("paper.comments")}</span></>)}
-      {btn("Compare versions", panel === "compare", () => setPanel(panel === "compare" ? null : "compare"), <><GitCompare {...TI} /><span className="fo-tw fo-tw-2">{t("paper.compare")}</span></>)}
-      {readOnly ? null : btn("Title page and style", undefined, onTitlePage, <><FileText {...TI} /><span className="fo-tw fo-tw-2">{t("paper.titlePage")}</span></>)}
+      {!readOnly && writing ? btn(t("paper.writingCheckSpellingGrammarStyle"), panel === "writing", () => setPanel(panel === "writing" ? null : "writing"), <><SpellCheck {...TI} /><span className="fo-tw fo-tw-2">{t("paper.writing")}</span></>) : null}
+      {btn(t("paper.passageHistory"), panel === "history", () => setPanel(panel === "history" ? null : "history"), <><History {...TI} /><span className="fo-tw fo-tw-2">{t("paper.history")}</span></>)}
+      {btn(t("paper.versions"), panel === "versions", () => setPanel(panel === "versions" ? null : "versions"), <><Layers {...TI} /><span className="fo-tw fo-tw-2">{t("paper.versions")}</span></>)}
+      {btn(t("paper.comments"), panel === "comments", () => setPanel(panel === "comments" ? null : "comments"), <><MessagesSquare {...TI} /><span className="fo-tw fo-tw-2">{t("paper.comments")}</span></>)}
+      {btn(t("paper.compareVersions"), panel === "compare", () => setPanel(panel === "compare" ? null : "compare"), <><GitCompare {...TI} /><span className="fo-tw fo-tw-2">{t("paper.compare")}</span></>)}
+      {readOnly ? null : btn(t("paper.titlePageAndStyle"), undefined, onTitlePage, <><FileText {...TI} /><span className="fo-tw fo-tw-2">{t("paper.titlePage")}</span></>)}
     </div>
   );
 }
@@ -680,7 +680,7 @@ function CitePicker({ editor, evidence, claims, sources, onDone, files, citeFile
     setFileNote(null);
     try {
       const s = await citeFile(a);
-      if (!s) { setFileNote(`Folio found no title in “${a.name}”. Give its details in Source details (beside the file), then cite it.`); return; }
+      if (!s) { setFileNote(t("paper.noTitleIn", { name: a.name })); return; }
       cite({ claimId: null, evidenceIds: [], sourceIds: [s.id], locator: pageLocator(page) });
     } catch (e) { setFileNote(failureText(e)); }
   };
@@ -726,8 +726,8 @@ function CitePicker({ editor, evidence, claims, sources, onDone, files, citeFile
         <label className="fo-citepage">{t("paper.pageOptional")}{" "}<input aria-label={t("paper.pageForTheSourceCitation")} value={page} maxLength={40} placeholder={t("paper.eG12Or12")} onChange={(e) => setPage(e.target.value)} /></label>
         <ul className="fo-citelist">
           {works.map((w) => (
-            <li key={w.id}><span>{short(w.fields.title ?? "Untitled source")}</span>
-              <button aria-label={t("paper.cite3", { wFieldsTitle: w.fields.title ?? "this source" })} onClick={() => cite({ claimId: null, evidenceIds: [], sourceIds: [w.id], locator: pageLocator(page) })}>{t("paper.cite2")}</button></li>
+            <li key={w.id}><span>{short(w.fields.title ?? t("paper.untitledSource"))}</span>
+              <button aria-label={(w.fields.title ? t("paper.citeTitle", { title: w.fields.title }) : t("paper.citeThisSource"))} onClick={() => cite({ claimId: null, evidenceIds: [], sourceIds: [w.id], locator: pageLocator(page) })}>{t("paper.cite2")}</button></li>
           ))}
         </ul>
       </> : null}
@@ -765,8 +765,8 @@ function FootnoteBar({ editor, onDone }: { editor: Editor; onDone: () => void })
 }
 
 const CHANGE_WORD: Record<SegmentChange, string> = {
-  created: "Written", edited: "Edited", moved: "Moved", split: "Split from another passage",
-  merged: "Joined into the passage before it", deleted: "Deleted",
+  get created() { return t("paper.written"); }, get edited() { return t("paper.edited2"); }, get moved() { return t("paper.moved2"); }, get split() { return t("paper.splitFromAnotherPassage"); },
+  get merged() { return t("paper.joinedIntoThePassageBefore"); }, get deleted() { return t("paper.deleted"); },
 };
 
 export function originWords(o: ChangeOrigin): string {
@@ -776,22 +776,22 @@ export function originWords(o: ChangeOrigin): string {
     case "pasted_external": {
       let host = "";
       try { host = o.url ? new URL(o.url).host : ""; } catch { host = ""; }
-      if (o.source_id) return `Pasted from a page you captured${host ? ` (${host})` : ""}`;
-      return host ? `Pasted from outside Folio (${host})` : t("paper.pastedFromOutsideFolio");
+      if (o.source_id) return host ? t("paper.pastedFromCapturedHost", { host }) : t("paper.pastedFromCaptured");
+      return host ? t("paper.pastedFromOutsideHost", { host }) : t("paper.pastedFromOutsideFolio");
     }
     case "ai_inserted": return t("paper.insertedFromAnAssistantSuggestion");
     case "writing_check": return t("paper.aWritingCheckSuggestionYou");
-    case "thesaurus": return `A synonym you chose in the thesaurus: “${o.word}” → “${o.replacement}” (not AI)`;
+    case "thesaurus": return t("paper.synonymChosen", { word: o.word, replacement: o.replacement });
     case "restored": return o.draft_at != null
-      ? `Recovered: typed before Folio closed (kept at ${new Date(o.draft_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}), on top of version ${o.from_revision}`
-      : `Restored from version ${o.from_revision}`;
+      ? t("paper.recoveredTyped", { at: formatDate(new Date(o.draft_at), { hour: "2-digit", minute: "2-digit" }), revision: o.from_revision })
+      : t("paper.restoredFromVersion", { revision: o.from_revision });
     case "combined": return o.side === "theirs"
       ? t("paper.takenFromAGroupMember")
       : o.side === "edited" ? t("paper.writtenWhileCombiningTwoCopies") : t("paper.keptFromYourCopyWhen");
   }
 }
 
-const when = (ms: number) => new Date(ms).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+const when = (ms: number) => formatDate(new Date(ms), { dateStyle: "medium", timeStyle: "short" });
 
 function PassageHistory({ api, documentId, segment, revision }: { api: DocumentsApi; documentId: string; segment: string | null; revision: number }) {
   const t = useT();

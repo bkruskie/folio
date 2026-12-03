@@ -7,9 +7,9 @@ import type { Editor } from "@tiptap/core";
 import type { DocumentsApi } from "../../data/documents.ts";
 import type { CommentView } from "../../data/review.ts";
 import { commentKey, rangeOf, type Mark } from "./review.ts";
-import { t, useT } from "../../i18n/index.ts";
+import { formatDate, t, useT } from "../../i18n/index.ts";
 
-const when = (ms: number) => new Date(ms).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+const when = (ms: number) => formatDate(new Date(ms), { dateStyle: "medium", timeStyle: "short" });
 
 /** Highlights for the comments that are still on words in the paper. */
 export function commentMarks(list: CommentView[], active: string | null): Mark[] {
@@ -92,7 +92,7 @@ export function CommentsPanel({ api, projectId, documentId, editor, refresh, onP
 }
 
 const ANCHOR_WORDS: Record<string, string> = {
-  exact: "", shifted: "Moved within its passage", followed: "Followed its words", detached: "Its words are gone",
+  exact: "", get shifted() { return t("paper.movedWithinItsPassage"); }, get followed() { return t("paper.followedItsWords"); }, get detached() { return t("paper.itsWordsAreGone"); },
 };
 
 function CommentItem({ c, active, onGo, onAct, onReply }: {
