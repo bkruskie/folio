@@ -72,8 +72,8 @@ export function StartPage(p: StartPageProps) {
                 <button className="fo-nav" onClick={() => p.onOpen(x.id)} title={x.name} aria-describedby={`fo-when-${x.id}`}>
                   <FileText size={18} aria-hidden="true" />
                   <span className="fo-nav-name">{x.name}</span>
-                  <span id={`fo-when-${x.id}`} className="fo-muted">{when(x.last_opened_at ?? x.updated_at) ? S.lastOpened(when(x.last_opened_at ?? x.updated_at)!) : ""}</span>
                 </button>
+                <span id={`fo-when-${x.id}`} className="fo-muted fo-start-when">{when(x.last_opened_at ?? x.updated_at) ? S.lastOpened(when(x.last_opened_at ?? x.updated_at)!) : ""}</span>
                 <MoreMenu label={S.options(x.name)} items={[
                   ...(p.onReview ? [{ label: "Open for review (read-only)", onSelect: () => p.onReview!(x.id) }] : []),
                   ...(p.onFiles ? [{ label: S.files, onSelect: p.onFiles }] : []),

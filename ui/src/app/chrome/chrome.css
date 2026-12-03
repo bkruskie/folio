@@ -361,7 +361,7 @@
 .fo-start-tile-why { font-size: var(--fo-type-body-sm-size); }
 .fo-start-list { max-width: 720px; }
 .fo-start-list .fo-project-item { display: flex; align-items: center; gap: 6px; }
-.fo-start-list .fo-nav { display: grid; grid-template-columns: 22px 1fr auto; align-items: center; gap: 10px; flex: 1; padding: 8px 10px; }
+.fo-start-list .fo-nav { display: grid; grid-template-columns: 22px 1fr; align-items: center; gap: 10px; flex: 1; padding: 8px 10px; }
 .fo-start-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .fo-start-capture { display: flex; align-items: flex-start; gap: 6px; margin-top: 12px; }
 .fo-start-files .fo-pkg { border-top: 1px solid var(--fo-line); padding-top: 12px; }
@@ -371,3 +371,4 @@
 .fo-welcome-head { display: flex; align-items: center; justify-content: space-between; }
 .fo-welcome-compact .fo-welcome-steps { list-style: none; padding: 0; margin: 8px 0 12px; display: flex; flex-direction: column; gap: 6px; }
 .fo-welcome-compact .fo-welcome-steps li { display: flex; align-items: center; gap: 10px; }
+.fo-start-when { white-space: nowrap; font-size: var(--fo-type-body-sm-size); }
