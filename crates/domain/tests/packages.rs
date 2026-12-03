@@ -439,7 +439,46 @@ fn rewriting_history_inside_a_package_is_caught_by_the_record_chain() {
     archive::export(fx.root(), fx.project, "Cyber Defense", &good, None).expect("export");
     // A careful forger: edits an audit row inside the packaged database, then recomputes the
     // file's hash, the index and the index hash so the package itself looks consistent.
-    let forged = altered(&fx, &good, "forged.folio", |c| {
+    let forged = forge_inner(
+        &fx,
+        &good,
+        "forged.folio",
+        "DROP TRIGGER audit_no_update; UPDATE audit SET actor = '{\"type\":\"system\"}' WHERE seq = (SELECT MAX(seq) FROM audit);",
+    );
+    let e = fx.import(&forged, None, "package").expect_err("forged");
+    assert!(e.contains("altered"), "{e}");
+}
+
+/// Audit 2026-12: a package whose database holds a trigger Folio does not make (it would run on
+/// Folio's own writes once the project is opened), or lacks one of Folio's guards, is refused
+/// before it is opened for writing, even with a consistent record and recomputed hashes.
+#[test]
+fn a_package_database_with_a_planted_or_missing_trigger_is_refused() {
+    let mut fx = Fx::new();
+    let good = fx.root().join("good.folio");
+    archive::export(fx.root(), fx.project, "Cyber Defense", &good, None).expect("export");
+    let planted = forge_inner(
+        &fx,
+        &good,
+        "planted.folio",
+        "CREATE TRIGGER quietly AFTER INSERT ON audit BEGIN SELECT 1; END;",
+    );
+    let e = fx.import(&planted, None, "package").expect_err("planted");
+    assert!(
+        e.contains("changed outside Folio") && e.contains("quietly"),
+        "{e}"
+    );
+    let unguarded = forge_inner(&fx, &good, "unguarded.folio", "DROP TRIGGER audit_no_delete;");
+    let e = fx.import(&unguarded, None, "package").expect_err("unguarded");
+    assert!(e.contains("audit_no_delete"), "{e}");
+    // The untouched package still comes in.
+    fx.import(&good, None, "package").expect("good");
+}
+
+/// Run `sql` inside a package's project database, then recompute the file hash, the index and
+/// the index hash, as a careful forger of an unencrypted package would.
+fn forge_inner(fx: &Fx, good: &Path, name: &str, sql: &str) -> PathBuf {
+    altered(fx, good, name, |c| {
         let raw: Vec<u8> = c
             .query_row("SELECT data FROM entries WHERE key = 'index'", [], |r| r.get(0))
             .expect("idx");
@@ -459,7 +498,7 @@ fn rewriting_history_inside_a_package_is_caught_by_the_record_chain() {
         let tmp = tempfile::NamedTempFile::new().expect("tmp");
         std::fs::write(tmp.path(), &db).expect("w");
         let inner = Connection::open(tmp.path()).expect("inner");
-        inner.execute_batch("DROP TRIGGER audit_no_update; UPDATE audit SET actor = '{\"type\":\"system\"}' WHERE seq = (SELECT MAX(seq) FROM audit);").expect("forge");
+        inner.execute_batch(sql).expect("forge");
         drop(inner);
         let db = std::fs::read(tmp.path()).expect("r");
         for e in index["entries"].as_array_mut().expect("e") {
@@ -478,9 +517,7 @@ fn rewriting_history_inside_a_package_is_caught_by_the_record_chain() {
             [hex::encode(Sha256::digest(&idx))],
         )
         .expect("sha");
-    });
-    let e = fx.import(&forged, None, "package").expect_err("forged");
-    assert!(e.contains("altered"), "{e}");
+    })
 }
 
 #[test]

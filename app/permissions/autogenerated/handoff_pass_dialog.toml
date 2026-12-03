@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-handoff-pass-dialog"
+description = "Enables the handoff_pass_dialog command without any pre-configured scope."
+commands.allow = ["handoff_pass_dialog"]
+
+[[permission]]
+identifier = "deny-handoff-pass-dialog"
+description = "Denies the handoff_pass_dialog command without any pre-configured scope."
+commands.deny = ["handoff_pass_dialog"]

@@ -348,3 +348,55 @@ fn a_missing_interpreter_is_reported() {
     let e = run_sandboxed(&s, &AtomicBool::new(false)).expect_err("missing");
     assert!(e.to_string().contains("no-such-python"));
 }
+
+/// Audit 2026-12: blocking the network is not enough if the code can write anywhere: a line
+/// added to a shell start-up file or an autostart entry would run later, outside the sandbox,
+/// with the network. Writes are confined to the run's own folder; reading is not.
+#[test]
+fn a_run_writes_only_inside_its_own_folder() {
+    let scratch = tempfile::tempdir().expect("scratch");
+    let elsewhere = tempfile::tempdir().expect("elsewhere");
+    let outside = elsewhere.path().join("bashrc");
+    std::fs::write(&outside, "kept\n").expect("outside file");
+    let p = script(
+        scratch.path(),
+        "fake-python",
+        &format!(
+            "mkdir -p outputs && echo inside > outputs/ok.txt; \
+             echo planted >> '{o}' 2>/dev/null && echo APPENDED; \
+             echo new > '{d}/new.txt' 2>/dev/null && echo CREATED; \
+             mv outputs/ok.txt '{d}/moved.txt' 2>/dev/null && echo MOVED; \
+             cat '{o}'; echo quiet > /dev/null && echo DEVNULL",
+            o = outside.display(),
+            d = elsewhere.path().display()
+        ),
+    );
+    let o = run(&spec(p, &[], scratch.path()));
+    let out = String::from_utf8_lossy(&o.stdout);
+    assert_eq!(
+        o.ended,
+        Ended::Exited(0),
+        "{out} {}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+    if !runtime::sandbox::files_confinement_supported() {
+        assert!(!o.files_confined, "never claimed where it is not in place");
+        eprintln!("Landlock is not available in this kernel: confinement not tested here");
+        return;
+    }
+    assert!(o.files_confined, "the outcome says writes were confined");
+    assert!(out.contains("kept"), "reading outside still works: {out}");
+    assert!(out.contains("DEVNULL"), "{out}");
+    for refused in ["APPENDED", "CREATED", "MOVED"] {
+        assert!(
+            !out.contains(refused),
+            "{refused} outside the run's folder: {out}"
+        );
+    }
+    assert_eq!(std::fs::read_to_string(&outside).expect("read"), "kept\n");
+    assert!(!elsewhere.path().join("new.txt").exists());
+    assert_eq!(
+        std::fs::read_to_string(scratch.path().join("outputs/ok.txt")).expect("inside"),
+        "inside\n"
+    );
+}

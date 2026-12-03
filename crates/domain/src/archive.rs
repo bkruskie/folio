@@ -523,6 +523,8 @@ pub fn unpack(path: &Path, password: Option<&str>, into: &Path) -> Result<Packag
     let db = into.join(crate::project::DB_FILE);
     {
         let c = Connection::open_with_flags(&db, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        // Someone else's file: its schema may not call functions from views or triggers.
+        c.pragma_update(None, "trusted_schema", false)?;
         let ok: String = c.query_row("PRAGMA integrity_check", [], |r| r.get(0))?;
         if ok != "ok" {
             return Err(altered());
@@ -535,6 +537,26 @@ pub fn unpack(path: &Path, password: Option<&str>, into: &Path) -> Result<Packag
             return Err(refused(
                 "This project's record was altered before it was packaged (its hash chain does not verify). Nothing was imported.",
             ));
+        }
+        // Exactly the structure Folio's migrations make at the package's version (audit
+        // 2026-12): no planted trigger that would run on Folio's own writes once it is opened,
+        // no "never changed" guard removed, no table swapped for a view. A newer version is left
+        // to the migration check below, which says so.
+        let version: u32 = c
+            .query_row(
+                "SELECT COALESCE(MAX(version), 0) FROM schema_migrations",
+                [],
+                |r| r.get(0),
+            )
+            .map_err(|_| altered())?;
+        if version as usize <= crate::migrations::PROJECT.len() {
+            let problems = crate::integrity::structure_problems(&c, crate::migrations::PROJECT)?;
+            if let Some(p) = problems.first() {
+                return Err(refused(&format!(
+                    "This project's database was changed outside Folio ({}). Nothing was imported.",
+                    p.detail.trim_end_matches('.')
+                )));
+            }
         }
     }
     storage::Database::open(&db, crate::migrations::PROJECT, &into.join("backups")).map_err(|e| match e {

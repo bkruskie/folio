@@ -521,7 +521,9 @@ impl CoreHost {
                 "limits": {
                     "time_s": limits.time_limit_s, "memory_mb": memory_mb,
                     "output_bytes": 1024 * 1024, "file_bytes": 64 * 1024 * 1024,
-                    "strict_isolation": strict
+                    "strict_isolation": strict,
+                    // Whether the run could write only inside its own folder (Landlock, Linux).
+                    "files_confined": o.files_confined
                 },
                 "stdout": stdout,
                 "stderr": stderr,
@@ -688,6 +690,12 @@ mod tests {
             "the record says how the run was isolated"
         );
         assert_eq!(r["limits"]["strict_isolation"], true);
+        // Writing was confined to the run's folder wherever the kernel has Landlock, and the
+        // record says which (audit 2026-12).
+        assert_eq!(
+            r["limits"]["files_confined"],
+            runtime::sandbox::files_confinement_supported()
+        );
         assert!(r["stdout"].as_str().expect("out").starts_with("print('hi')\n"));
         assert!(
             r["stderr"].as_str().expect("err").contains("/scratch/crn_"),

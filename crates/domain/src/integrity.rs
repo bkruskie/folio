@@ -177,6 +177,16 @@ fn schema_of(conn: &Connection) -> rusqlite::Result<BTreeMap<(String, String), O
     rows.collect()
 }
 
+/// Only the structure: tables, indexes, triggers and views that Folio's migrations do not make at
+/// the database's version, or that differ or are missing. Used before a `.folio` package's
+/// database is opened for writing (a trigger planted in someone else's project would otherwise
+/// run on Folio's own writes).
+pub fn structure_problems(conn: &Connection, migrations: &[Migration]) -> rusqlite::Result<Vec<Problem>> {
+    let mut out = Consistency::default();
+    structure(conn, migrations, &mut out)?;
+    Ok(out.problems)
+}
+
 fn structure(conn: &Connection, migrations: &[Migration], out: &mut Consistency) -> rusqlite::Result<()> {
     let version: Option<u32> = conn
         .query_row("SELECT MAX(version) FROM schema_migrations", [], |r| r.get(0))
