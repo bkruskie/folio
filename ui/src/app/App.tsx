@@ -88,6 +88,7 @@ import { closeUnpinnedPanels, donePanel, openPanel, setPinned, usePins } from ".
 import { GUIDE_EVENT, InfoTip } from "./chrome/InfoTip.tsx";
 import { RS } from "./chrome/ribbonStrings.ts";
 import { TipLayer } from "./chrome/TipLayer.tsx";
+import { ShortcutsEditor, useCustomKeys, withCustomKeys } from "./chrome/shortcuts.tsx";
 import { QuickAccess } from "./chrome/QuickAccess.tsx";
 import { InfoPage } from "./chrome/InfoPage.tsx";
 import { StartPage, type StartStyle } from "./chrome/StartPage.tsx";
@@ -436,6 +437,10 @@ export function App({ projects, sources, research, provenance, capture, packages
   const context = contextual(paper, objectContext);
   commands.push(...context.commands);
   for (const c of commands) if (EDITING.has(c.id)) c.edits = true;
+  // The student's own keys (File › Options › Keyboard shortcuts) apply everywhere.
+  const customKeys = useCustomKeys();
+  const keyed = withCustomKeys(commands, customKeys);
+  commands.splice(0, commands.length, ...keyed);
   useGlobalShortcuts(commands);
   const overlays = (
     <>
@@ -470,6 +475,7 @@ export function App({ projects, sources, research, provenance, capture, packages
         record={record ? <span className="fo-bs-recordline">{record.broken_at == null ? <ShieldCheck size={14} aria-hidden="true" /> : <ShieldAlert size={14} aria-hidden="true" />}
           {record.broken_at == null ? RS.title.recordOk(record.events) : RS.title.recordBroken(record.broken_at)}<InfoTip title={RS.file.record} text={RS.info.record} anchor="record" /></span> : null}
         files={open && packages ? <ProjectActions projects={list} api={packages} onChanged={() => void loadProjects()} onProblem={setProblem} onNotice={setNotice} /> : null}
+        keys={<ShortcutsEditor commands={commands} />}
         theme={<><AppearanceMenu /> <button type="button" className="fo-secondary" aria-pressed={highContrastActive(a11y)}
           onClick={() => { const on = !highContrastActive(a11y); setA11y({ contrast: on ? "high" : "standard" }); announce(on ? "High contrast on." : "High contrast off."); }}>
           <Contrast size={14} aria-hidden="true" />{RS.file.contrast}</button></>} capture={open && capture ? <CaptureControl api={capture} /> : null} />

@@ -391,3 +391,14 @@
 .fo-center:hover .fo-outline-toggle, .fo-outline-toggle:focus-visible { opacity: 1; }
 .fo-rb-status { display: inline-flex; align-items: center; gap: 6px; max-width: 18ch; white-space: normal; font-size: 11.5px; line-height: 1.25; color: var(--fo-ok); }
 .fo-rb-menu-key { margin-inline-start: 16px; font: 11.5px/1 var(--fo-font-ui); color: var(--fo-muted); }
+/* Options › Keyboard shortcuts. */
+.fo-keys { margin-top: 18px; max-width: 760px; }
+.fo-keys-tools { display: flex; gap: 8px; margin-bottom: 8px; }
+.fo-keys-tools input { flex: 1; }
+.fo-keys-table { width: 100%; border-collapse: collapse; font-size: var(--fo-type-body-sm-size); }
+.fo-keys-table :is(th, td) { padding: 4px 6px; border-bottom: 1px solid var(--fo-line-faint); text-align: start; font-weight: 400; }
+.fo-keys-table thead th { font-weight: 600; color: var(--fo-ink-soft); }
+.fo-keys-acts { white-space: nowrap; }
+.fo-keys-rec { width: 120px; }
+.fo-keys-clash { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; margin-bottom: 8px; border: 1px solid var(--fo-warn); border-radius: var(--fo-radius-md); background: var(--fo-warn-bg); }
+.fo-keys-clash > p { margin: 0; flex-basis: 100%; }

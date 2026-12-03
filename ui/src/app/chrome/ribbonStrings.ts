@@ -254,6 +254,13 @@ export const RS = {
     safetyLine: "No network · writes only its folder",
   },
 
+  keys: {
+    title: "Keyboard shortcuts", search: "Find a command", resetAll: "Reset all", command: "Command", keys: "Keys", actions: "Change or reset", none: "None",
+    press: (c: string) => `Press the new keys for ${c} (Esc to cancel)`, pressShort: "Press the keys…", change: (c: string) => `Change the keys for ${c}`, changeShort: "Change",
+    reset: (c: string) => `Reset the keys for ${c}`, resetShort: "Reset", reserved: (k: string) => `${k} is kept for the window itself (copy, paste, undo, Esc, Tab, F6…).`,
+    clashTitle: "Keys already used", clash: (k: string, c: string) => `${k} is used by “${c}”. Give it to this command instead?`, replace: "Replace", cancel: "Cancel",
+  },
+
   // Status bar and guidance.
   status: {
     nextSteps: "Next steps", nextStepsTip: "What is done and what comes next (File › Info)",

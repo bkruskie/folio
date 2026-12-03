@@ -39,6 +39,8 @@ export interface BackstageProps {
   files?: ReactNode;
   theme?: ReactNode;
   capture?: ReactNode;
+  /** Options › Keyboard shortcuts. */
+  keys?: ReactNode;
 }
 
 const F = RS.file;
@@ -150,6 +152,7 @@ export function Backstage(p: BackstageProps) {
           <div className="fo-bs-actions">{act(F.a11y, undefined, p.onA11y, Accessibility)}</div>
           {p.theme ? <div className="fo-bs-row">{p.theme}</div> : null}
           {p.capture ? <div className="fo-bs-row">{p.capture}</div> : null}
+          {p.keys ?? null}
         </> : null}
         {section === "help" ? (
           <div className="fo-bs-actions">

@@ -50,3 +50,31 @@ export async function fileInfo(page) {
 export async function closeFile(page) {
   if (await page.locator(".fo-backstage").count()) await page.keyboard.press("Escape");
 }
+
+/** Click a ribbon tool by its accessible name, on whichever tab has it (the open tab first). */
+export async function tool(page, name) {
+  const tabs = page.getByRole("tablist", { name: "Ribbon" }).getByRole("tab");
+  const n = await tabs.count();
+  const find = async (exact) => {
+    const opts = typeof name === "string" ? { name, exact } : { name };
+    const b = page.locator(".fo-ribbon .fo-rb-row").getByRole("button", opts).first();
+    return (await b.count()) && (await b.isVisible()) ? b : null;
+  };
+  for (const exact of typeof name === "string" ? [true, false] : [false]) {
+    for (let i = -1; i < n; i++) {
+      if (i >= 0) await tabs.nth(i).click();
+      const b = await find(exact);
+      if (b) { await b.click(); return; }
+    }
+  }
+  throw new Error(`no ribbon tool named ${name}`);
+}
+/** Close the side panel (right) if it is open. */
+export async function closeSide(page) {
+  const b = page.getByRole("button", { name: "Close the side panel" });
+  if (await b.count()) await b.click();
+}
+export async function closeSources(page) {
+  const b = page.getByRole("button", { name: "Close the sources panel" });
+  if (await b.count()) await b.click();
+}
