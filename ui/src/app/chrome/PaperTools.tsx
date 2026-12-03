@@ -279,7 +279,7 @@ export function paperMenus(p: PaperChrome | null): Record<string, RibbonItem> {
         { sep: true, label: "", run: () => {} },
         { label: P.applyStyle, icon: Sparkles, disabled: !differs, run: () => set(null) },
       ];
-    }, false),
+    }, true, P.styleRulesShort),
   };
 }
 const inchText = (pt: number | undefined) => (pt == null ? "style" : `${Math.round((pt / 72) * 100) / 100} in`);

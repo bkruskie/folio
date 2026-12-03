@@ -90,7 +90,7 @@ export const RS = {
     displayEquation: "Display equation (numbered)…", inlineEquation: "Equation in the line…", symbolLong: "Insert a symbol", moreSymbols: "More symbols…",
     date: "Insert today's date", lean: "Insert a Lean proof block", footerLong: "Footer…", pageNumberLong: "Page numbers…", blankPageLong: "Insert a blank page",
     breaks: "Breaks", lineNumbers: "Line numbers", indent: "Indent", spacing: "Spacing", left: "Left", right: "Right", before: "Before", after: "After",
-    styleRules: "Style rules: the citation style's page layout", styleMeets: "The page is as the style sets it",
+    styleRules: "Style rules: the citation style's page layout", styleRulesShort: "Style rules", styleMeets: "The page is as the style sets it",
     styleDiffers: "The page differs from the style's layout", applyStyle: "Apply the style's page layout",
     bullets: { toggle: "Bulleted list", styles: "Bullet styles", restart: "", continue: "" },
     numbering: { toggle: "Numbered list", styles: "Numbering styles", restart: "Restart at the list's first number", continue: "Continue from the list before" },

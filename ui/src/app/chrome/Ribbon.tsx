@@ -354,7 +354,7 @@ export function Ribbon({ tabs: allTabs, commands, review, onFile, fileOpen, assi
                         </div>
                       ) : null}
                     </span>
-                  ) : g.items.map((it) => renderItem(it, false))}
+                  ) : <div className="fo-rb-items">{g.items.map((it) => renderItem(it, false))}</div>}
                   {fold ? null : <span className="fo-rb-glabel" aria-hidden="true">{g.label}</span>}
                   {!fold && g.launcher && byId.get(g.launcher.cmd) ? (() => {
                     const lc = byId.get(g.launcher.cmd)!;

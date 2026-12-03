@@ -45,14 +45,12 @@
 .fo-rb-row { display: flex; align-items: stretch; gap: 0; padding: 4px 6px 1px; overflow: hidden; box-sizing: border-box; }
 /* A group: two rows of small tools (icon, or icon and word), big tools spanning both rows (icon
    above word, as Word's), and the group's name under them. */
-.fo-rb-group {
-  display: grid; grid-auto-flow: column; grid-template-rows: 27px 27px; grid-auto-rows: auto; align-items: center; justify-items: start;
-  column-gap: 2px; row-gap: 1px; padding: 0 7px; border-right: 1px solid var(--fo-line); flex: none; position: relative;
-}
+.fo-rb-group { display: flex; flex-direction: column; align-items: stretch; padding: 0 7px; border-right: 1px solid var(--fo-line); flex: none; position: relative; }
+.fo-rb-items { display: grid; grid-auto-flow: column; grid-template-rows: 27px 27px; align-items: center; justify-items: start; column-gap: 2px; row-gap: 1px; flex: 1; }
 .fo-rb-group:last-of-type { border-right: 0; }
-.fo-rb-glabel { grid-row: 3; grid-column: 1 / -1; justify-self: center; font: 10.5px/1.3 var(--fo-font-ui); color: var(--fo-muted); white-space: nowrap; padding: 1px 0 2px; }
+.fo-rb-glabel { align-self: center; font: 10.5px/1.3 var(--fo-font-ui); color: var(--fo-muted); white-space: nowrap; padding: 1px 0 2px; }
 .fo-rb-item { position: relative; display: inline-flex; align-items: center; }
-.fo-rb-item:is([data-size="big"], [data-size="tall"]) { grid-row: 1 / span 2; align-self: stretch; }
+.fo-rb-item:is([data-size="big"], [data-size="tall"]) { grid-row: span 2; align-self: stretch; }
 .fo-rb-custom { gap: 2px; }
 .fo-rb-btn {
   position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 27px; height: 27px; padding: 0 5px;
@@ -65,7 +63,7 @@
 .fo-rb-btn[data-size="row"] { justify-content: flex-start; height: 26px; padding: 0 6px 0 4px; font-weight: 400; color: var(--fo-ink); }
 .fo-rb-btn[data-size="big"] { flex-direction: column; justify-content: center; gap: 3px; height: 100%; min-height: 54px; min-width: 52px; padding: 2px 6px; color: var(--fo-ink); font-weight: 400; }
 .fo-rb-btn[data-size="big"] > svg { color: var(--fo-accent); }
-.fo-rb-btn[data-size="big"] > .fo-rb-word { display: inline-flex; align-items: center; gap: 2px; max-width: 9ch; white-space: normal; text-align: center; line-height: 1.15; font-size: 11.5px; }
+.fo-rb-btn[data-size="big"] > .fo-rb-word { display: inline-flex; align-items: center; gap: 2px; max-width: 11ch; white-space: normal; text-align: center; line-height: 1.15; font-size: 11.5px; }
 .fo-rb-btn[role="checkbox"] > svg { color: var(--fo-ink-soft); }
 .fo-rb-btn[role="checkbox"][aria-checked="true"] > svg { color: var(--fo-accent); }
 .fo-rb-line { display: inline-flex; align-items: center; gap: 1px; }
@@ -84,7 +82,7 @@
 .fo-rb-custom .fo-swatch-pop { top: calc(100% + 4px); z-index: 40; }
 .fo-rb-custom .fo-appearance > label { font-size: var(--fo-type-body-sm-size); }
 .fo-rb-pin { align-self: center; margin-left: auto; }
-.fo-rb-group[data-folded] { grid-template-rows: 27px 27px; }
+.fo-rb-group[data-folded] > .fo-rb-item { height: 55px; }
 .fo-rb-foldbtn { padding: 0 6px; }
 .fo-rb-pop {
   position: absolute; top: calc(100% + 4px); left: 0; z-index: 40; display: flex; flex-wrap: wrap; align-items: center; gap: 2px; width: max-content; max-width: min(520px, 90vw);
@@ -282,3 +280,15 @@
 .fo-info-props dd { margin: 0; text-align: right; color: var(--fo-ink); }
 .fo-info .fo-next { margin-top: 20px; }
 @container fo-app (max-width: 900px) { .fo-info-cols { grid-template-columns: 1fr; } }
+
+/* Layout › Paragraph: indent and spacing fields, as Word's. */
+.fo-rb-numhead { min-width: 54px; font-size: 11.5px; color: var(--fo-ink-soft); }
+.fo-rb-num { display: inline-flex; align-items: center; gap: 4px; margin-right: 10px; font-size: 11.5px; color: var(--fo-ink); }
+.fo-rb-num input { width: 58px; height: 24px; padding: 0 4px; }
+.fo-rb-num .fo-muted { font-size: 11px; }
+/* Status bar buttons are quiet words. */
+.fo-status-btn { padding: 1px 6px; min-height: 22px; border: 1px solid transparent; border-radius: var(--fo-radius-sm); background: none; color: var(--fo-ink); font: inherit; }
+.fo-status-btn:hover { border-color: var(--fo-line-strong); }
+.fo-status-proof[data-issues] { color: var(--fo-warn); }
+.fo-status-proof[data-issues]::before { content: ""; position: absolute; top: 2px; right: 2px; width: 6px; height: 6px; border-radius: 3px; background: var(--fo-warn); }
+.fo-status-paper .fo-paper-status { gap: 12px; }
