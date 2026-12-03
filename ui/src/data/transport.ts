@@ -68,6 +68,8 @@ export interface Queries extends ComputeQueries {
   "record.check": RecordCheck;
   /** Does today's record contain an earlier fingerprint (kept outside this computer)? */
   "record.anchor": RecordAnchor;
+  /** Checkpoints the student made, each still found in the record or not (audit O3). */
+  "record.checkpoints": import("./integrity.ts").Checkpoint[];
   // The process record and the reports written from it (provenance).
   "provenance.work": WorkSummary;
   "provenance.milestones": MilestoneView[];
@@ -289,6 +291,10 @@ export interface CoreTransport {
   /** Open the system's open dialog and say what the chosen file is (desktop only). The file is
    *  only read: not imported, opened, unpacked or run. The window never learns where it is. */
   identifyFileDialog?(): Promise<void>;
+  /** Review mode: open the system's open dialog and compare the chosen file's SHA-256 with the
+   *  exports the open project recorded (desktop only). Reads only; records nothing. */
+  checkSubmittedFileDialog?(): Promise<void>;
+  onSubmittedChecked?(cb: (r: import("./integrity.ts").SubmittedResult) => void): Subscription;
   onFileIdentified?(cb: (r: { ok: true; identity: import("../contracts/FileIdentity").FileIdentity } | { ok: false; summary: string }) => void): Subscription;
   /** Open the system's save dialog and write a source's content there as structured JSON
    *  (desktop only). The window never names a folder; closing the dialog saves nothing. */

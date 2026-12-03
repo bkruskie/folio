@@ -41,6 +41,10 @@ pub struct ReportFacts {
     pub fingerprint: String,
     /// Whether the record's chain checked out when the report was made.
     pub record_intact: bool,
+    /// Further sentences about the record, printed on the cover after the fingerprint: whether
+    /// the project's data agreed with it, the checkpoints the student made, an earlier
+    /// fingerprint the reader checked, and how to use checkpoints (audit O3).
+    pub record_notes: Vec<String>,
 }
 
 fn plain(text: &str) -> Block {
@@ -163,7 +167,7 @@ pub fn instructor_pdf(
         "4. How this project was made: the process record".to_string(),
     ];
     let mut list = 10_000;
-    let cover = vec![
+    let mut cover = vec![
         ReportBlock::Heading {
             level: 2,
             text: "Contents".into(),
@@ -190,6 +194,12 @@ pub fn instructor_pdf(
             ),
         },
     ];
+    cover.extend(
+        facts
+            .record_notes
+            .iter()
+            .map(|t| ReportBlock::Paragraph { text: t.clone() }),
+    );
     layout(&cover, &mut list, &mut blocks);
     let cover_end = blocks.len();
     blocks.push(Block::PageBreak);

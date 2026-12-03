@@ -112,6 +112,7 @@ const REVIEWED: &[(&str, &str, bool)] = &[
     ("project.rename", "u", true),
     ("project.restore", "u", true),
     ("project.unarchive", "u", true),
+    ("record.checkpoint", "u", true),
     ("recording.pause", "u", true),
     ("recording.resume", "u", true),
     ("reference.online.open", "u", true),

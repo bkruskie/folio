@@ -6,8 +6,16 @@ import { useEffect, useId, useState } from "react";
 import { Eye } from "lucide-react";
 import type { ResearchApi } from "../data/research.ts";
 import type { RecordAnchor, RecordCheck } from "../data/transport.ts";
+import type { IntegrityApi } from "../data/integrity.ts";
+import { SubmittedFileCheck } from "./integrity/SubmittedFileCheck.tsx";
 
-export function ReviewBanner({ research, onOpenNormally, onClose }: { research?: ResearchApi | null | undefined; onOpenNormally: () => void; onClose: () => void }) {
+export function ReviewBanner({ research, integrity, onShowCheckpoints, onOpenNormally, onClose }: {
+  research?: ResearchApi | null | undefined;
+  /** Checkpoints and "Check a submitted file" (audit O3/O4). */
+  integrity?: IntegrityApi | null | undefined;
+  onShowCheckpoints?: () => void;
+  onOpenNormally: () => void; onClose: () => void;
+}) {
   const [rec, setRec] = useState<{ events: number; fingerprint: string; broken_at: number | null } | null>(null);
   const [check, setCheck] = useState<RecordCheck | null>(null);
   const [earlier, setEarlier] = useState("");
@@ -43,7 +51,7 @@ export function ReviewBanner({ research, onOpenNormally, onClose }: { research?:
         ) : null}
         {research?.anchorRecord ? (
           <form className="fo-review-anchor" onSubmit={(e) => { e.preventDefault(); compare(); }}>
-            <label htmlFor={fieldId}>Earlier fingerprint (from a checkpoint you kept)</label>
+            <label htmlFor={fieldId}>Earlier fingerprint (from a checkpoint the student handed you)</label>
             <input id={fieldId} value={earlier} spellCheck={false} autoComplete="off"
               onChange={(e) => { setEarlier(e.target.value); setAnchor(null); }} placeholder="64 characters" />
             <button className="fo-link" type="submit" disabled={!wellFormed}>Compare</button>
@@ -56,6 +64,8 @@ export function ReviewBanner({ research, onOpenNormally, onClose }: { research?:
             ) : null}
           </form>
         ) : null}
+        {integrity ? <SubmittedFileCheck api={integrity} /> : null}
+        {integrity && onShowCheckpoints ? <button className="fo-link" onClick={onShowCheckpoints}>Checkpoints recorded in this project</button> : null}
       </div>
       <span className="fo-grow" />
       <button className="fo-link" onClick={onOpenNormally}>Open normally</button>

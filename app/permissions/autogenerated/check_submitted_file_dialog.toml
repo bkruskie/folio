@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-check-submitted-file-dialog"
+description = "Enables the check_submitted_file_dialog command without any pre-configured scope."
+commands.allow = ["check_submitted_file_dialog"]
+
+[[permission]]
+identifier = "deny-check-submitted-file-dialog"
+description = "Denies the check_submitted_file_dialog command without any pre-configured scope."
+commands.deny = ["check_submitted_file_dialog"]

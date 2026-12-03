@@ -409,6 +409,37 @@ fn identify_file_dialog(app: tauri::AppHandle) {
         });
 }
 
+/// Event the window hears after "Check a submitted file": `{ ok: true, check }` (the file's name,
+/// size, SHA-256 and every recorded export with those bytes) or `{ ok: false, summary }`.
+pub const SUBMITTED_CHECKED: &str = "review://submitted-checked";
+
+/// Review mode, "Check a submitted file" (audit O4): the system's open dialog; the chosen file
+/// is hashed and compared with the exports the open project recorded. Nothing is imported,
+/// opened, run or recorded, and the window never learns where the file is.
+#[tauri::command]
+fn check_submitted_file_dialog(app: tauri::AppHandle) {
+    use tauri_plugin_dialog::DialogExt;
+    let handle = app.clone();
+    app.dialog()
+        .file()
+        .set_title("Check a submitted file against this project's exports")
+        .pick_file(move |picked| {
+            let Some(path) = picked.and_then(|p| p.into_path().ok()) else {
+                return;
+            };
+            std::thread::spawn(move || {
+                let Some(host) = handle.try_state::<CoreHost>() else {
+                    return;
+                };
+                let said = match host.check_submitted_file(&path) {
+                    Ok(check) => json!({ "ok": true, "check": check }),
+                    Err(e) => json!({ "ok": false, "summary": e.summary }),
+                };
+                let _ = handle.emit(SUBMITTED_CHECKED, said);
+            });
+        });
+}
+
 /// Event the window listens on when a source JSON export ends: `{ ok: true, file_name, bytes }`
 /// or `{ ok: false, summary }`. Carries the file's name only, never its folder.
 pub const SOURCE_EXPORTED: &str = "source://exported";
@@ -1366,6 +1397,7 @@ pub fn run() {
             back_up_now,
             restore_backup,
             identify_file_dialog,
+            check_submitted_file_dialog,
             open_models_folder,
             pick_label_image,
             pick_projector_dialog,

@@ -525,6 +525,23 @@ fn invoke(cmd: &str, args: &Value, root: &Path) -> Result<Value, Value> {
             Ok(result)
         }
         "capture_pairing_code" => host.capture_pairing_code().map_err(env),
+        // Review mode, "Check a submitted file": the open dialog cannot be driven by a script;
+        // the bridge takes the file the instructor would have picked from `<data>/fixtures`
+        // (`name`), and tells the window as the app does (`review://submitted-checked`).
+        "check_submitted_file_dialog" => {
+            let name = args["name"].as_str().unwrap_or("");
+            let path = fixture_paths(root, &[name.to_string()])
+                .map_err(|e| json!(e))?
+                .into_iter()
+                .next()
+                .ok_or_else(|| json!("no file"))?;
+            let said = match host.check_submitted_file(&path) {
+                Ok(check) => json!({ "ok": true, "check": check }),
+                Err(e) => json!({ "ok": false, "summary": e.summary }),
+            };
+            emit(folio_app::SUBMITTED_CHECKED, said.clone());
+            Ok(said)
+        }
         // Native dialogs and the file manager: nothing to drive in a script.
         "import_dialog"
         | "export_source_json_dialog"
@@ -565,6 +582,9 @@ impl capture_server::Backend for BridgeCapture {
     fn status(&self) -> Value {
         HOST.get().map(|h| h.capture_status()).unwrap_or(Value::Null)
     }
+    fn prove(&self, token_id: &str, nonce: &str) -> Option<String> {
+        HOST.get().and_then(|h| h.capture_prove(token_id, nonce))
+    }
     fn show(&self, source_id: &str) -> Result<Value, capture_server::Refusal> {
         let h = HOST.get().ok_or((503, "Folio is starting.".to_string()))?;
         let v = h
@@ -582,10 +602,15 @@ fn capture_listen(host: &CoreHost, on: bool) {
             .ok()
             .and_then(|p| p.parse().ok())
             .unwrap_or(capture_server::PORT);
+        let mut taken = false;
         match capture_server::start(port, Arc::new(BridgeCapture)) {
             Ok(s) => *slot = Some(s),
-            Err(e) => eprintln!("Folio Capture could not listen on 127.0.0.1:{port}: {e}"),
+            Err(e) => {
+                taken = e.kind() == std::io::ErrorKind::AddrInUse;
+                eprintln!("Folio Capture could not listen on 127.0.0.1:{port}: {e}");
+            }
         }
+        host.set_capture_port_taken(taken);
     } else if !on {
         if let Some(s) = slot.take() {
             s.stop();
