@@ -47,7 +47,7 @@ export default async function run(s) {
   const intro = para("Ana opens the introduction: the river was sampled at dawn.");
   await s.savePaper(ana, pid, view, doc(intro));
   const anaPage = await s.page(ana);
-  await anaPage.getByRole("button", { name: "Group" }).click();
+  await anaPage.getByRole("button", { name: "Group", exact: true }).click();
   await anaPage.getByRole("dialog").getByText("Ana Lima", { exact: true }).waitFor();
   await audit(s, anaPage, "group dialog");
   await s.shot(anaPage, "group-dialog");
