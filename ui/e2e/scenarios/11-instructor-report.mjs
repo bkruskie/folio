@@ -52,6 +52,8 @@ export default async function run(s) {
   await page.reload();
   const banner = page.locator("[data-review]");
   s.expect(await banner.waitFor({ timeout: 10000 }).then(() => true, () => false), "the window says it is in review mode");
+  // The record's check arrives a moment after the banner: wait for it rather than read too early.
+  await page.waitForFunction(() => /intact|altered/.test(document.querySelector("[data-review]")?.textContent ?? ""), null, { timeout: 10000 }).catch(() => {});
   const said = await banner.innerText().catch(() => "");
   s.expect(/read-only/.test(said) && /intact/.test(said), `with the record's check (“${said.replace(/\s+/g, " ").slice(0, 120)}”)`);
   await page.getByRole("tablist", { name: "Workspace" }).getByRole("tab", { name: "Paper" }).click();
