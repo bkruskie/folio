@@ -95,9 +95,11 @@ export interface InsightsLearningProps {
   research?: LinkSources | null | undefined;
   onOpenPassage?: ((assetId: string, charStart: number | null) => void) | undefined;
   onOpenClaim?: ((claimId: string) => void) | undefined;
+  /** Open the paper at a passage (the learning review's "where used"). */
+  onOpenSection?: ((segmentId: string) => void) | undefined;
 }
 
-export function Insights({ api, projectId, onClose, writing, learning, research, onOpenPassage, onOpenClaim }: { api: ProvenanceApi; projectId: string; onClose: () => void; writing?: WritingApi | null | undefined } & InsightsLearningProps) {
+export function Insights({ api, projectId, onClose, writing, learning, research, onOpenPassage, onOpenClaim, onOpenSection }: { api: ProvenanceApi; projectId: string; onClose: () => void; writing?: WritingApi | null | undefined } & InsightsLearningProps) {
   const [tab, setTab] = useState<Tab>(() => {
     const r = learning ? learningRequests.take() : null;
     return r ? r.tab : "timeline";
@@ -150,7 +152,7 @@ export function Insights({ api, projectId, onClose, writing, learning, research,
           onOpenPassage={onOpenPassage} onOpenClaim={onOpenClaim} /> : null}
         {tab === "learning" && !learning ? <LearningTab view={learningView} api={api} projectId={projectId} act={act} /> : null}
         {tab === "review" && learning ? <LearningReviewPanel learning={learning} provenance={api} projectId={projectId}
-          onOpenLearning={(id) => { setFocusId(id); setTab("learning"); }} onOpenClaim={onOpenClaim} onOpenPassage={onOpenPassage} /> : null}
+          onOpenLearning={(id) => { setFocusId(id); setTab("learning"); }} onOpenClaim={onOpenClaim} onOpenPassage={onOpenPassage} onOpenSection={onOpenSection} /> : null}
         {tab === "work" ? <WorkTab work={work} /> : null}
         {tab === "ai" ? <ReportTab report={statement} api={api} fail={fail} /> : null}
         {tab === "writing" && writing ? <WritingSummaryView api={writing} onProblem={fail} /> : null}

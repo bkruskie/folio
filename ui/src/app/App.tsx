@@ -39,8 +39,10 @@ import type { VisionApi } from "../data/vision.ts";
 import { GlassScreen, isVisual } from "./GlassScreen.tsx";
 import type { MapsApi } from "../data/maps.ts";
 import { Maps, scrollToPassage, scrollToSegment, type MapTab } from "./Maps.tsx";
+import { mapEditFrom } from "./maps/linkEdit.ts";
 import type { LearningApi } from "../data/learning.ts";
 import { ConceptDialog } from "./learning/ConceptDialog.tsx";
+import { ConceptLayer } from "./learning/ConceptLayer.tsx";
 import { learningRequests } from "./learning/bus.ts";
 import { learningCommands, useAskOpensAssistant } from "./learning/wiring.tsx";
 import { PanelHandle, WritingModeToggle, FollowPageWhenStacked } from "./WorkspaceLayout.tsx";
@@ -448,7 +450,9 @@ export function App({ projects, sources, research, provenance, capture, packages
             </div>
           ) : null}
           {open && learning ? <ConceptDialog api={learning} projectId={open.id} onSaved={(id) => openLearning(id)} /> : null}
+          {open && learning ? <ConceptLayer api={learning} projectId={open.id} onOpenInsights={() => showView("insights")} /> : null}
           {open && mapsView && maps ? <Maps api={maps} projectId={open.id} onClose={() => { setMapsView(false); setMapsTab(undefined); }} initialTab={mapsTab}
+              edit={review ? undefined : mapEditFrom(research, learning, open.id)}
               onOpenConcept={learning ? openLearning : undefined} onOpenQuestion={learning ? openLearning : undefined}
               onOpenClaim={(id) => { setRightTab("evidence"); scrollToSegment(null, `fo-claim-${id}`); }}
               onOpenPassage={(assetId, at) => { const a = assets.find((x) => x.id === assetId); if (a) { setMapsView(false); void read(a).then(() => scrollToPassage(at)); } }}
@@ -461,6 +465,7 @@ export function App({ projects, sources, research, provenance, capture, packages
             : open && citeView && citations ? <CitationCheck api={citations} projectId={open.id} projectName={open.name} onClose={() => setCiteView(false)} />
             : open && insights && provenance ? <Insights api={provenance} projectId={open.id} onClose={() => setInsights(false)} writing={writing}
               learning={learning} research={research}
+              onOpenSection={(segment) => { setInsights(false); setCenterTab("paper"); scrollToSegment(segment); }}
               onOpenClaim={(id) => { setRightTab("evidence"); setCollapsed("right", false); scrollToSegment(null, `fo-claim-${id}`); }}
               onOpenPassage={(assetId, at) => { const a = assets.find((x) => x.id === assetId); if (a) { setInsights(false); void read(a).then(() => scrollToPassage(at)); } }} />
             : !open ? <div className="fo-empty">

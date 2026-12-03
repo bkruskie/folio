@@ -120,11 +120,17 @@ pub const ASSISTANT_MAY: &[&str] = &[
     domain::claims::PROPOSE_LINK,
     domain::comments::PROPOSE,
     domain::learning::PROPOSE_CONNECTION,
+    domain::learning::PROPOSE_LINKS,
 ];
 /// Turn statements of a recorded answer into connections the assistant suggests (a session
 /// action: the student asks; Folio reads each statement and its passages from the record).
 /// Payload: `{ session_id, message_id, statements: [index], concept_id? }`.
 pub const ASSIST_CONNECTIONS: &str = "assistant.propose_connections";
+/// Turn statements of a recorded answer that name two or more of the student's concepts into
+/// links the assistant suggests between them (a session action: the student asks; Folio reads
+/// each statement and finds the concepts it names). Payload: `{ session_id, message_id,
+/// statements: [index] }` (ADR-0062).
+pub const ASSIST_CONCEPT_LINKS: &str = "assistant.propose_concept_links";
 /// Turn Review findings into comments the assistant proposes on the paper (a session action:
 /// the student asks; Folio reads each finding from the recorded exchange and proposes it as the
 /// assistant of that session). Payload: `{ session_id, message_id, findings: [index] }`.
@@ -868,6 +874,10 @@ impl CoreHost {
             ASSIST_CONNECTIONS => {
                 drop(core);
                 return self.propose_connections(cmd);
+            }
+            ASSIST_CONCEPT_LINKS => {
+                drop(core);
+                return self.propose_concept_links(cmd);
             }
             REBUILD_SEARCH => {
                 let id = core.open_project_id().ok_or_else(no_project)?;
@@ -3585,6 +3595,33 @@ mod tests {
                     json!({"message_id": "m", "statement": 0}),
                     None,
                     5
+                ),
+                &id,
+            ))
+            .is_err());
+        // Links between concepts: the same — asked for by the student, run as the assistant of
+        // an open session (refused here: no such session), never sent by the window itself.
+        let e = h
+            .execute(in_project(
+                command(
+                    ASSIST_CONCEPT_LINKS,
+                    json!({"session_id": Id::<kinds::AiSession>::new(), "message_id": "msg_x", "statements": [1]}),
+                    None,
+                    6,
+                ),
+                &id,
+            ))
+            .expect("asked")
+            .0;
+        assert_eq!(e["proposed"], json!([]));
+        assert_eq!(e["refused"][0]["statement"], json!(1));
+        assert!(h
+            .execute(in_project(
+                command(
+                    "learning.link.propose",
+                    json!({"message_id": "m", "statement": 0}),
+                    None,
+                    7
                 ),
                 &id,
             ))

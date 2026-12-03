@@ -64,13 +64,14 @@ pub use error::{ErrorCode, ErrorEnvelope, FieldError};
 pub use fileintel::{CapabilityLevel, EvidenceGrade, FileFact, FileIdentity, LevelClaim};
 pub use id::{kinds, Id, IdError, RecordKind};
 pub use knowledge::{
-    AddLearningLink, ConceptOrigin, ConnectionEnd, ConnectionKind, ConnectionSuggestionView, InquiryKind,
-    KnowledgeConnection, KnowledgeConnections, LearningLinkRole, LearningLinkView, LearningReview,
-    LearningTargetKind, ReviewItem, ReviewItemKind, ReviewSection, ReviewTopic,
+    AddLearningLink, ConceptOrigin, ConceptRelation, ConnectionEnd, ConnectionKind, ConnectionSuggestionView,
+    DecideLearningLink, InquiryKind, KnowledgeConnection, KnowledgeConnections, LearningLinkRole,
+    LearningLinkView, LearningReview, LearningTargetKind, RelabelLearningLink, ReviewItem, ReviewItemKind,
+    ReviewSection, ReviewTopic,
 };
 pub use maps::{
-    MapEdge, MapFlag, MapGraph, MapLane, MapNode, MapNodeKind, MapRelation, MapTimeline, MapTimelineItem,
-    OriginCount, TimelinePerson, WritingOrigin,
+    EdgeAuthor, MapEdge, MapFlag, MapGraph, MapLane, MapLinkKind, MapNode, MapNodeKind, MapRelation,
+    MapTimeline, MapTimelineItem, OriginCount, TimelinePerson, WritingOrigin,
 };
 pub use model::{
     Admission, BenchmarkResult, HardwareProfile, LoadModel, MemoryEstimate, ModelAppearance, ModelFileState,

@@ -142,7 +142,7 @@ describe("Evidence map", () => {
     expect(within(details).getByText(/Answer or acknowledge the challenge/)).toBeTruthy();
     await user.keyboard("{ArrowDown}{ArrowDown}");
     expect(screen.getByRole("button", { name: /^Claim \(your argument\): Slow attribution/ })).toHaveFocus();
-    expect(within(details).getByText("Suggested, not accepted")).toBeTruthy();
+    expect(within(details).getByText("Suggested by the assistant, not accepted")).toBeTruthy();
     expect(within(details).getByText("Reason given: It reports eleven days.")).toBeTruthy();
     await user.keyboard("{ArrowRight}");
     // Evidence is ordered beside the claims it bears on; the unused observation comes last.

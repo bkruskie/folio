@@ -41,6 +41,8 @@ export interface AssistantApi {
   /** Suggest statements of a recorded answer (by index) as connections between sources; they
    *  stay suggestions until the student accepts them in Learning. */
   proposeConnections?(projectId: string, sessionId: string, messageId: string, statements: number[]): Promise<{ proposed: unknown[]; refused: { statement: number; reason: string }[] }>;
+  /** Statements naming two or more of the student's concepts become suggested links between them (ADR-0062). */
+  proposeConceptLinks?(projectId: string, sessionId: string, messageId: string, statements: number[]): Promise<{ proposed: { suggested: unknown[] }[]; refused: { statement: number; reason: string }[] }>;
   /** Stop the answer being written in this session; what arrived is kept, marked partial. */
   stop(projectId: string, sessionId: string): Promise<{ stopped: boolean }>;
   /** Whether answers stream into the panel here (desktop) or arrive whole. */
@@ -91,6 +93,8 @@ export function assistantFrom(t: CoreTransport): AssistantApi {
       run("assistant.review_comments", p, { session_id, message_id, findings }),
     proposeConnections: (p, session_id, message_id, statements) =>
       run("assistant.propose_connections", p, { session_id, message_id, statements }),
+    proposeConceptLinks: (p, session_id, message_id, statements) =>
+      run("assistant.propose_concept_links", p, { session_id, message_id, statements }),
     streams: Boolean(t.assistantAsk && t.onAssistantDelta),
     end: (p, s) => run("ai.session.end", p, {}, { record_id: s.id, expected_revision: s.revision }),
     remove: (p, s) => run("ai.session.delete", p, {}, { record_id: s.id, expected_revision: s.revision }),
