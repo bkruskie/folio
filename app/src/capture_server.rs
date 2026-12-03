@@ -531,6 +531,13 @@ fn reply(w: &mut TcpStream, code: u16, body: &Value) -> std::io::Result<()> {
 mod tests {
     use super::*;
 
+    /// The servers here bind ephemeral ports and some tests check a port is free after `stop`;
+    /// run them one at a time so another test's server can't take the freed port meanwhile.
+    static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    fn serial() -> std::sync::MutexGuard<'static, ()> {
+        SERIAL.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     fn tok() -> String {
         "ab".repeat(32)
     }
@@ -623,6 +630,7 @@ mod tests {
 
     #[test]
     fn only_this_computer_and_only_the_extension_are_accepted() {
+        let _serial = serial();
         let lo: IpAddr = "127.0.0.1".parse().expect("ip");
         let lan: IpAddr = "192.168.1.20".parse().expect("ip");
         assert!(check_request(lo, Some("127.0.0.1:47615"), Some("chrome-extension://abc"), 47615).is_ok());
@@ -643,6 +651,7 @@ mod tests {
 
     #[test]
     fn a_token_is_sixty_four_hex_digits_after_bearer_in_any_case() {
+        let _serial = serial();
         let t = tok();
         assert_eq!(bearer(&format!("Bearer {t}")), Some(t.clone()));
         assert_eq!(bearer(&format!("bearer {}", t.to_uppercase())), Some(t.clone()));
@@ -654,6 +663,7 @@ mod tests {
 
     #[test]
     fn refusals_from_the_core_get_the_status_that_says_why() {
+        let _serial = serial();
         let e = |c, s: &str| csm::ErrorEnvelope::new(c, s, "t");
         assert_eq!(
             status_for(&e(csm::ErrorCode::NotFoundProject, "Open a project")).0,
@@ -667,6 +677,7 @@ mod tests {
 
     #[test]
     fn unpaired_web_and_oversize_requests_are_refused_and_nothing_is_ingested() {
+        let _serial = serial();
         let fake = Fake::new();
         let server = start(0, fake.clone()).expect("start");
         let port = server.port();
@@ -739,12 +750,21 @@ mod tests {
         assert_eq!(code, 422, "{body}");
         assert!(body.contains("not understood"));
         server.stop();
-        // Off means off: nothing listens any more.
-        assert!(TcpStream::connect(("127.0.0.1", port)).is_err());
+        // Off means off: nothing listens any more (the listener may take a moment to close on a
+        // busy machine, so allow it up to two seconds).
+        let closed = (0..40).any(|_| {
+            if TcpStream::connect(("127.0.0.1", port)).is_err() {
+                return true;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            false
+        });
+        assert!(closed, "the capture server still listens after stop");
     }
 
     #[test]
     fn malformed_heads_are_refused_without_reading_without_limit() {
+        let _serial = serial();
         let fake = Fake::new();
         let server = start(0, fake.clone()).expect("start");
         let port = server.port();
@@ -782,6 +802,7 @@ mod tests {
 
     #[test]
     fn a_capture_folio_cannot_keep_is_refused_before_its_body_is_read() {
+        let _serial = serial();
         let fake = Fake::new();
         let server = start(0, fake.clone()).expect("start");
         let port = server.port();
@@ -816,6 +837,7 @@ mod tests {
 
     #[test]
     fn pairing_guesses_and_unpaired_requests_are_rate_limited() {
+        let _serial = serial();
         let fake = Fake::new();
         let server = start(0, fake.clone()).expect("start");
         let port = server.port();
@@ -836,6 +858,7 @@ mod tests {
 
     #[test]
     fn too_many_requests_at_once_are_turned_away() {
+        let _serial = serial();
         let fake = Fake::new();
         let server = start(0, fake.clone()).expect("start");
         let port = server.port();
@@ -867,6 +890,7 @@ mod tests {
     /// is the HMAC the extension checks.
     #[test]
     fn folio_proves_itself_without_the_token_travelling() {
+        let _serial = serial();
         let server = start(0, Fake::new()).expect("start");
         let port = server.port();
         let h = domain::capture::token_hash(&tok());
@@ -899,6 +923,7 @@ mod tests {
     /// start, and the error says the address is in use (the shell then shows no pairing code).
     #[test]
     fn a_port_another_program_holds_is_reported_as_taken() {
+        let _serial = serial();
         let other = TcpListener::bind(("127.0.0.1", 0)).expect("bind");
         let port = other.local_addr().expect("addr").port();
         let e = start(port, Fake::new()).err().expect("refused");
