@@ -136,7 +136,12 @@ export function EquationEditor({ initial, existing, onSave, onClose }: {
 }
 
 /** Toolbar buttons and the dialogs they open. */
-export function MathCodeTools({ editor }: { editor: Editor }) {
+export function MathCodeTools({ editor, bare, onApi }: {
+  editor: Editor;
+  /** The window draws the ribbon (ADR-0062): no buttons here, only the dialogs they open. */
+  bare?: boolean | undefined;
+  onApi?: ((a: { equation: () => void; equationInline: () => void; equationRef: () => void; code: () => void; insert: (latex: string) => void }) => void) | undefined;
+}) {
   const [draft, setDraft] = useState<{ d: EquationDraft; pos: number | null } | null>(null);
   const [referencing, setReferencing] = useState(false);
   const numbering = useNumbering(editor);
@@ -164,15 +169,27 @@ export function MathCodeTools({ editor }: { editor: Editor }) {
     setDraft(null);
   };
   const labels = [...numbering.byLabel.entries()];
+  const insertCode = () => editor.chain().focus().insertContent({ type: "codeBlock", attrs: { language: "python", lineNumbers: true } }).run();
+  useEffect(() => {
+    onApi?.({
+      equation: () => setDraft({ d: { latex: "", display: true, label: "", numbered: true }, pos: null }),
+      equationInline: () => setDraft({ d: { latex: "", display: false, label: "", numbered: false }, pos: null }),
+      equationRef: () => setReferencing((r) => !r), code: insertCode,
+      // A common formula from the ribbon's gallery: opened in the editor to check before it goes in.
+      insert: (latex) => setDraft({ d: { latex, display: true, label: "", numbered: true }, pos: null }),
+    });
+  });
   const btn = (label: string, run: () => void, text: React.ReactNode) => (
     <button type="button" aria-label={label} data-tip={label} onMouseDown={(e) => e.preventDefault()} onClick={run}>{text}</button>
   );
   return <>
+    {bare ? null : <>
     {btn("Insert an equation", () => setDraft({ d: { latex: "", display: true, label: "", numbered: true }, pos: null }), <><Radical size={16} aria-hidden="true" /><span className="fo-tw">Equation…</span></>)}
     {btn("Refer to a numbered equation", () => setReferencing((r) => !r), <><SquareFunction size={16} aria-hidden="true" /><span className="fo-tw">Eq. ref…</span></>)}
     {btn("Insert a code block", () => editor.chain().focus().insertContent({ type: "codeBlock", attrs: { language: "python", lineNumbers: true } }).run(), <><Braces size={16} aria-hidden="true" /><span className="fo-tw">Code</span></>)}
+    </>}
     {referencing ? (
-      <span className="fo-eqref-pick" role="group" aria-label="Equation to refer to">
+      <span className={bare ? "fo-eqref-pick fo-findbar" : "fo-eqref-pick"} role="group" aria-label="Equation to refer to">
         {labels.length ? labels.map(([l, n]) => (
           <button key={l} type="button" onMouseDown={(e) => e.preventDefault()}
             onClick={() => { editor.chain().focus().insertContent({ type: "eqref", attrs: { label: l } }).run(); setReferencing(false); }}>{n} {l}</button>

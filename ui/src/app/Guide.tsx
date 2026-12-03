@@ -6,6 +6,8 @@
 // remembered (localStorage, like the panel sizes) so they show once. The checklist ticks a step
 // only from what is actually in the project (files, evidence, claims, the paper's words, the
 // citation check, the originality report, the record's first export), never from a guess.
+import { InfoTip } from "./chrome/InfoTip.tsx";
+import { RS } from "./chrome/ribbonStrings.ts";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type MouseEvent } from "react";
 import type { LucideIcon } from "lucide-react";
 import {
@@ -97,6 +99,7 @@ export function Welcome({ onStart, hasProjects }: { onStart: () => void; hasProj
 
 interface TourStep { target: string; title: string; text: string }
 const TOUR: TourStep[] = [
+  { target: ".fo-ribbon", title: "Tools on top", text: "Every tool is on a tab of the ribbon, as in Word. Press Alt to see a letter for each; Ctrl+F1 folds the ribbon away. Panels open only when a tool needs one." },
   { target: ".fo-left", title: "Projects and sources", text: "Each project keeps its own sources, evidence, claims and record. Import files here; choose one to read it." },
   { target: ".fo-center", title: "The page", text: "Your paper, or the source you are reading. Select a passage in a source to save it as evidence with its exact place." },
   { target: ".fo-right", title: "Evidence, claims and the assistant", text: "What you saved, the claims it supports, and the optional assistant, which only proposes." },
@@ -242,7 +245,7 @@ export function NextSteps(p: NextStepsProps) {
         <ListChecks size={14} aria-hidden="true" focusable="false" />
         <h2 className="fo-next-title" id="fo-next-title">Next steps</h2>
         <span className="fo-muted">{done} of {rows.length} done</span>
-        <Why concept="nextSteps" label="How?" />
+        <InfoTip title="Next steps" text={RS.info.nextSteps} anchor="next-steps" />
       </div>
       {next ? (
         <div className="fo-next-now" data-next="">
@@ -279,7 +282,7 @@ export function NextSteps(p: NextStepsProps) {
 /* --------------------------------------------------- Skip links and regions */
 
 /** The parts of the window F6 moves between, in order. */
-export const REGIONS = [".fo-top", ".fo-left", ".fo-center", ".fo-right", ".fo-status"];
+export const REGIONS = [".fo-top", ".fo-ribbon", ".fo-left", ".fo-center", ".fo-right", ".fo-status"];
 
 /** Move focus to the next (or previous) part of the window: its first focusable control. */
 export function cycleRegion(back: boolean): void {

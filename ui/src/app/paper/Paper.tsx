@@ -1,7 +1,7 @@
 // The paper: a page-like rich-text editor over the core's document contract, with tabs for the
 // project's papers, autosave that says truthfully whether the core has the latest words, and
 // each passage's history (when, what it said, where the words came from).
-import { LivePages, sectionColumns, useLivePages } from "./pagination.ts";
+import { LivePages, pagePosition, pagesState, sectionColumns, useLivePages } from "./pagination.ts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EditorContent, useEditor, useEditorState, type Editor, type JSONContent } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
@@ -63,10 +63,20 @@ import "./mathcode.css";
 import "./review.css";
 import { referenceApi, setCurrentPaper } from "../../data/reference.ts";
 import { SynonymsPanel } from "../reference/Synonyms.tsx";
+import { createPortal } from "react-dom";
+import { PAPER_STATUS_SLOT, onNewPaper, publishPaper, publishPapers, useRibbonHosted, withdrawPaper, type PaperDialog } from "../chrome/paperBridge.ts";
+import { PanelFrame } from "../chrome/PanelFrame.tsx";
+import { FontDialog } from "../chrome/FontDialog.tsx";
+import { isPinned, setPinned, usePins } from "../chrome/panels.ts";
 
 type Panel = "history" | "versions" | "comments" | "compare" | "writing" | "synonyms";
-// Papers open with no side panel, so the page has the room; the last one chosen is remembered.
+const RS_PANEL = "this panel";
+// Papers open with no side panel, so the page has the room. The panel chosen survives the editor
+// reloading (after restoring a passage); another paper starts without it unless it is pinned.
 let lastPanel: Panel | null = null;
+const PANEL_TITLE: Record<Panel, string> = {
+  history: "Passage history", versions: "Versions", comments: "Comments", compare: "Compare versions", writing: "Writing check", synonyms: "Synonyms",
+};
 
 export interface PaperProps {
   api: DocumentsApi;
@@ -126,6 +136,9 @@ export function Paper({ api, projectId, evidence, claims, onProblem, references,
   const [confirmArchive, setConfirmArchive] = useState<DocumentSummary | null>(null);
   const [undo, setUndo] = useState<DocumentSummary | null>(null);
   const flushRef = useRef<() => Promise<void>>(async () => {});
+  // A paper opened afresh shows no side panel unless the student pinned one.
+  const seen = useRef<string | null | undefined>(undefined);
+  if (seen.current !== activeId) { if (seen.current !== undefined && !isPinned("paper")) lastPanel = null; seen.current = activeId; }
 
   const load = useCallback(async () => {
     try {
@@ -138,6 +151,10 @@ export function Paper({ api, projectId, evidence, claims, onProblem, references,
     } catch (e) { onProblem(e); }
   }, [api, onProblem]);
   useEffect(() => { void load(); }, [load, projectId]);
+  useEffect(() => { if (!isPinned("paper")) lastPanel = null; }, [projectId]);
+  // File › New › New paper (ADR-0062).
+  const createRef = useRef<() => void>(() => {});
+  useEffect(() => { onNewPaper(readOnly ? null : () => createRef.current()); return () => onNewPaper(null); }, [readOnly]);
 
   useEffect(() => {
     if (!activeId) { setView(null); return; }
@@ -162,6 +179,7 @@ export function Paper({ api, projectId, evidence, claims, onProblem, references,
       setActiveId(v.summary.id);
     } catch (e) { onProblem(e); }
   };
+  createRef.current = () => void create();
   const saved = useCallback((s: DocumentSummary) => {
     setDocs((d) => d.map((x) => (x.id === s.id ? s : x)));
   }, []);
@@ -197,10 +215,33 @@ export function Paper({ api, projectId, evidence, claims, onProblem, references,
     } catch (e) { onProblem(e); }
   };
 
+  // With the ribbon (ADR-0062): renaming is in the title row, new and archived papers in File;
+  // the paper tabs show only when there is more than one paper.
+  const hosted = useRibbonHosted();
+  const renameRef = useRef(rename);
+  renameRef.current = rename;
+  const switchRef = useRef(switchTo);
+  switchRef.current = switchTo;
+  const bringBackRef = useRef(bringBack);
+  bringBackRef.current = bringBack;
+  useEffect(() => {
+    if (!hosted) return;
+    const cur = docs.find((d) => d.id === activeId) ?? null;
+    publishPapers({
+      count: docs.length, readOnly: !!readOnly,
+      rename: (name) => { if (cur) void renameRef.current(cur, name); },
+      archive: () => { if (cur) setConfirmArchive(cur); },
+      archived: api.unarchive ? archived.map((d) => ({ name: d.name, bringBack: () => void bringBackRef.current(d) })) : [],
+      list: docs.map((d) => ({ id: d.id, name: d.name, active: d.id === activeId })),
+      switchTo: (id) => void switchRef.current(id),
+      create: readOnly ? null : () => createRef.current(),
+    });
+  }, [hosted, docs, activeId, archived, readOnly, api.unarchive]);
+  useEffect(() => () => publishPapers(null), []);
   if (!loaded) return <div className="fo-empty"><p>Opening your papers…</p></div>;
   return (
     <div className="fo-paper-wrap">
-      <div className="fo-doctabs">
+      {hosted && docs.length <= 1 ? null : <div className="fo-doctabs">
         {/* Only the paper tabs are in the tab list (a tab list may hold nothing but tabs). */}
         <div className="fo-tabs-list" role="tablist" aria-label="Papers in this project" onKeyDown={paperTabKeys}>
         {docs.map((d) => renaming === d.id ? (
@@ -214,15 +255,15 @@ export function Paper({ api, projectId, evidence, claims, onProblem, references,
           </button>
         ))}
         </div>
-        {readOnly ? null : <button className="fo-tab fo-tab-new" onClick={() => void create()}><Plus {...TI} />New paper</button>}
+        {readOnly || hosted ? null : <button className="fo-tab fo-tab-new" onClick={() => void create()}><Plus {...TI} />New paper</button>}
         <span className="fo-grow" />
-        {api.unarchive && archived.length ? <MoreMenu label={`Archived papers (${archived.length})`}
+        {api.unarchive && archived.length && !hosted ? <MoreMenu label={`Archived papers (${archived.length})`}
           items={archived.map((d) => ({ label: `Bring back “${d.name}”`, onSelect: () => void bringBack(d) }))} /> : null}
-        {view && !readOnly ? <>
+        {view && !readOnly && !hosted ? <>
           <button className="fo-link" onClick={() => setRenaming(view.summary.id)}>Rename</button>
           <button className="fo-link" onClick={() => setConfirmArchive(view.summary)}>Archive…</button>
         </> : null}
-      </div>
+      </div>}
       <Dialog title={`Archive “${confirmArchive?.name ?? ""}”?`} isOpen={!!confirmArchive} onClose={() => setConfirmArchive(null)}
         caution="Takes it out of the list"
         actions={<>
@@ -280,7 +321,15 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
   const [citing, setCiting] = useState(false);
   const [noting, setNoting] = useState(false);
   const [look, setLookState] = useState<View>(() => lastView);
-  const setLook = (v: View) => { lastView = v; setLookState(v); };
+  const setLook = useCallback((v: View) => { lastView = v; setLookState(v); }, []);
+  // The window's ribbon (ADR-0062) draws the tools; the paper keeps its dialogs and hands over what opens them.
+  const hosted = useRibbonHosted();
+  const pins = usePins();
+  const [layoutApi, setLayoutApi] = useState<{ dialog: (d: PaperDialog) => void; painter: boolean; applyPainter: () => void } | null>(null);
+  const mathApi = useRef<{ equation: () => void; equationInline: () => void; equationRef: () => void; code: () => void; insert: (latex: string) => void } | null>(null);
+  const [fontOpen, setFontOpen] = useState(false);
+  const [statusSlot, setStatusSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => { setStatusSlot(hosted ? document.getElementById(PAPER_STATUS_SLOT) : null); }, [hosted]);
 
   const journalRef = useRef<DraftJournal | null>(null);
   const [offer, setOffer] = useState<DraftOffer | null>(null);
@@ -435,6 +484,10 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
       setCommentsKey((k) => k + 1);
     } catch (e) { onProblem(e); }
   };
+  const saveSettingsRef = useRef<(next: DocumentSettings) => Promise<void>>(async () => {});
+  const setPanelRef = useRef(setPanel);
+  setPanelRef.current = setPanel;
+  const startCommentRef = useRef(() => {});
   const saveSettings = async (next: DocumentSettings) => {
     await saver.flush();
     if (saver.current.kind === "failed") throw new Error("Save the paper first, then try again.");
@@ -444,6 +497,24 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
     setRevision(v.summary.revision);
     onSaved(v.summary);
   };
+  saveSettingsRef.current = saveSettings;
+  startCommentRef.current = startComment;
+
+  const flushNow = useCallback(() => void saver.flush(), [saver]);
+  useEffect(() => {
+    if (!hosted || !editor) return;
+    publishPaper({
+      editor, documentId: view.summary.id, name: view.summary.name, settings, onSettings: (n) => saveSettingsRef.current(n), view: look, onView: setLook,
+      readOnly: !!readOnly, panel, setPanel: (p) => setPanelRef.current(p), writing: !!writing, synonyms: !!referenceApi(),
+      act: {
+        find: () => setFinding((f) => !f), cite: () => setCiting((c) => !c), note: () => setNoting((n) => !n), figure: () => setPlacing((p) => !p),
+        comment: () => startCommentRef.current(), titlePage: () => setTitlePage(true), save: flushNow, font: () => setFontOpen(true),
+        dialog: (d) => layoutApi?.dialog(d), equation: () => mathApi.current?.equation(), equationInline: () => mathApi.current?.equationInline(), formula: (l) => mathApi.current?.insert(l), equationRef: () => mathApi.current?.equationRef(), code: () => mathApi.current?.code(),
+      },
+      painter: !!layoutApi?.painter, applyPainter: () => layoutApi?.applyPainter(),
+    });
+  }, [hosted, editor, view.summary.id, view.summary.name, settings, look, setLook, readOnly, panel, writing, layoutApi, flushNow]);
+  useEffect(() => () => { if (editor) withdrawPaper(editor); }, [editor]);
 
   const restore = async (rev: number) => {
     try {
@@ -468,6 +539,50 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
     onReplaced(await api.convertFigures(projectId, summary.current, ids));
   };
 
+  const panels = <>
+    {panel === "history" ? <PassageHistory api={api} documentId={view.summary.id} segment={segment} revision={revision} /> : null}
+    {panel === "versions" ? <Versions api={api} documentId={view.summary.id} revision={revision} onRestore={restore} /> : null}
+    {panel === "comments" ? <CommentsPanel api={api} projectId={projectId} documentId={view.summary.id} editor={editor} refresh={revision * 1000 + commentsKey} onProblem={onProblem} /> : null}
+    {panel === "writing" && writing ? <WritingPanel editor={editor} api={writing} check={check} projectId={projectId} documentId={view.summary.id} segment={segment} onProblem={onProblem} /> : null}
+    {panel === "synonyms" && referenceApi() ? <SynonymsPanel editor={editor} api={referenceApi()!} /> : null}
+    {panel === "compare" ? <ComparePanel api={api} documentId={view.summary.id} revision={revision} onRestorePassage={restorePassage} /> : null}
+  </>;
+  // The page the cursor is on, from the live pages (ADR-0055).
+  const currentPage = useEditorState({ editor, selector: ({ editor: e }) => {
+    const st = e ? pagesState(e.state) : undefined;
+    if (!e || !st?.on || !st.starts.length) return null;
+    const at = e.state.selection.from;
+    let n = 1;
+    st.starts.forEach((p, k) => { if (k === 0) return; const pos = pagePosition(e.state.doc, p); if (pos != null && pos <= at) n = k + 1; });
+    return n;
+  } });
+  const issues = check.report?.issues.length ?? 0;
+  const status = hosted ? (
+    // The status bar as Word's (ADR-0062): page, words (the word count), proofing, saved.
+    <div className="fo-paper-status">
+      {livePages ? <span data-tip="Where the PDF export puts the page breaks (close; the window's fonts differ a little)" tabIndex={0}>
+        {currentPage ? `Page ${currentPage} of ${livePages.count}` : livePages.count === 1 ? "1 page" : `${livePages.count} pages`}{livePages.fresh ? "" : " …"}</span> : null}
+      <button type="button" className="fo-status-btn" data-tip="Word count (counted at the last save)" onClick={() => layoutApi?.dialog("count")}>
+        {words === 1 ? "1 word" : `${words} words`}</button>
+      {writing && !readOnly ? <button type="button" className="fo-iconbtn fo-status-proof" data-issues={issues ? "" : undefined}
+        aria-label={issues ? `Writing check: ${issues} ${issues === 1 ? "thing" : "things"} to look at` : "Writing check: nothing to look at"}
+        data-tip={issues ? `Writing check: ${issues} to look at` : "Writing check"} aria-pressed={panel === "writing"}
+        onClick={() => setPanel(panel === "writing" ? null : "writing")}><SpellCheck size={14} aria-hidden="true" focusable="false" /></button> : null}
+      <span role="status" aria-live="polite" data-save={state.kind}>{saveLabel(state)}</span>
+      {state.kind === "failed" && state.conflict ? <button className="fo-link" onClick={() => void reload()}>Open the saved version</button> : null}
+      {state.kind === "failed" && !state.conflict ? <button className="fo-link" onClick={() => void saver.flush()}>Try again</button> : null}
+    </div>
+  ) : (
+    <div className="fo-paper-status">
+      <span title={hosted ? "Counted at the last save" : undefined}>{words === 1 ? "1 word" : `${words} words`}{hosted ? "" : " at the last save"}</span>
+      {livePages ? <span className="fo-muted" title="Page boundaries are where the PDF export puts them; the window's fonts differ a little, so a boundary inside a paragraph is at the nearest word.">
+        · {livePages.count === 1 ? "1 page" : `${livePages.count} pages`}{hosted ? "" : " as the PDF export lays it out"}{livePages.fresh ? "" : " (updating…)"}</span> : null}
+      <span className="fo-grow" />
+      <span role="status" aria-live="polite" data-save={state.kind}>{saveLabel(state)}</span>
+      {state.kind === "failed" && state.conflict ? <button className="fo-link" onClick={() => void reload()}>Open the saved version</button> : null}
+      {state.kind === "failed" && !state.conflict ? <button className="fo-link" onClick={() => void saver.flush()}>Try again</button> : null}
+    </div>
+  );
   const page = resolvePage(settings);
   const [pw] = pageSize(page);
   const sheetVars = (el: HTMLDivElement | null) => {
@@ -483,16 +598,19 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
     <div className="fo-paper-main">
       <style>{stylesCss(settings, ".fo-sheet-doc .fo-prose")}</style>
       {readOnly ? null : <LayoutBar editor={editor} settings={settings} onSettings={saveSettings} view={look} onView={setLook} references={references}
+        bare={hosted} onApi={hosted ? setLayoutApi : undefined}
         commands={{ find: () => setFinding((f) => !f), cite: () => setCiting((c) => !c), note: () => setNoting((n) => !n),
           figure: () => setPlacing((p) => !p), comment: startComment, titlePage: () => setTitlePage(true), save: () => void saver.flush() }} />}
-      <Toolbar editor={editor} onFind={() => setFinding((f) => !f)} onCite={() => setCiting((c) => !c)} onNote={() => setNoting((n) => !n)}
+      {hosted && !readOnly ? <MathCodeTools editor={editor} bare onApi={(a) => { mathApi.current = a; }} /> : null}
+      {hosted ? null : <Toolbar editor={editor} onFind={() => setFinding((f) => !f)} onCite={() => setCiting((c) => !c)} onNote={() => setNoting((n) => !n)}
         onComment={startComment} onFigure={() => setPlacing((p) => !p)} onTitlePage={() => setTitlePage(true)}
-        panel={panel} setPanel={setPanel} writing={!!writing} readOnly={readOnly} />
+        panel={panel} setPanel={setPanel} writing={!!writing} readOnly={readOnly} />}
       {offer ? <DraftRecovery offer={offer} onRecover={() => void recoverDraft()} onDiscard={() => void discardDraft()} /> : null}
       {readOnly ? null : <OldFiguresBanner api={api} documentId={view.summary.id} revision={revision} onConvert={convertFigures} />}
       {notice ? <div className="fo-findbar" role="status"><span>{notice}</span><button className="fo-link" onClick={() => setNotice(null)}>Close</button></div> : null}
       {commenting ? <CommentBar quote={commenting.quote} onSubmit={(t) => void addComment(t)} onCancel={() => setCommenting(null)} /> : null}
       {placing ? <FigurePicker api={api} editor={editor} evidence={evidence} style={settings.style} onDone={() => setPlacing(false)} onProblem={onProblem} /> : null}
+      {fontOpen ? <FontDialog editor={editor} settings={settings} onClose={() => setFontOpen(false)} /> : null}
       {titlePage ? <TitlePageDialog settings={settings} onSave={saveSettings} onClose={() => setTitlePage(false)} /> : null}
       {finding ? <FindBar editor={editor} onClose={() => setFinding(false)} /> : null}
       {citing ? <CitePicker editor={editor} evidence={evidence} claims={claims} sources={api.sources} onDone={() => setCiting(false)}
@@ -503,27 +621,33 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
         } : undefined} /> : null}
       {noting ? <FootnoteBar editor={editor} onDone={() => setNoting(false)} /> : null}
       <div className="fo-paper-row">
-        <div className="fo-paper-scroll">
+        <div className="fo-paper-scroll" {...(readOnly ? { tabIndex: 0, role: "region", "aria-label": `${view.summary.name}, read-only` } : {})}>
+          {look.print && (settings.style === "apa7" || settings.style === "chicago17") ? (
+            // The title page the export prints as page 1 (APA, Chicago): shown here as it will
+            // print, from the paper's title-page details; "Edit title page" changes them.
+            <section className="fo-sheet fo-titlesheet" ref={sheetVars} aria-label="Title page (page 1)">
+              <div className="fo-titlesheet-body">
+                <p className="fo-titlesheet-title">{settings.title || view.summary.name}</p>
+                {([["author", "Author"], ["course", "Course"], ["instructor", "Instructor"], ["date", "Date"]] as const).map(([k, l]) => (
+                  settings[k] ? <p key={k}>{settings[k]}</p> : <p key={k} className="fo-titlesheet-empty">{l}: not given yet</p>
+                ))}
+              </div>
+              {readOnly ? null : <button type="button" className="fo-secondary fo-titlesheet-edit" onClick={() => setTitlePage(true)}><FileText size={14} aria-hidden="true" />Edit title page</button>}
+              <span className="fo-titlesheet-num" aria-hidden="true">Page 1</span>
+            </section>
+          ) : null}
           <div className={`fo-sheet fo-sheet-doc${look.print ? " fo-print-layout" : " fo-web-layout"}`} ref={sheetVars} data-zoom={look.zoom}>
             <EditorContent editor={editor} />
           </div>
         </div>
-        {panel === "history" ? <PassageHistory api={api} documentId={view.summary.id} segment={segment} revision={revision} /> : null}
-        {panel === "versions" ? <Versions api={api} documentId={view.summary.id} revision={revision} onRestore={restore} /> : null}
-        {panel === "comments" ? <CommentsPanel api={api} projectId={projectId} documentId={view.summary.id} editor={editor} refresh={revision * 1000 + commentsKey} onProblem={onProblem} /> : null}
-        {panel === "writing" && writing ? <WritingPanel editor={editor} api={writing} check={check} projectId={projectId} documentId={view.summary.id} segment={segment} onProblem={onProblem} /> : null}
-        {panel === "synonyms" && referenceApi() ? <SynonymsPanel editor={editor} api={referenceApi()!} /> : null}
-        {panel === "compare" ? <ComparePanel api={api} documentId={view.summary.id} revision={revision} onRestorePassage={restorePassage} /> : null}
+        {panel && hosted ? (
+          <PanelFrame name={RS_PANEL} title={PANEL_TITLE[panel]} className="fo-paper-panel" onClose={() => setPanel(null)}
+            pinned={pins.paper} onPin={(on) => setPinned("paper", on)}>
+            {panels}
+          </PanelFrame>
+        ) : panels}
       </div>
-      <div className="fo-paper-status">
-        <span>{words === 1 ? "1 word" : `${words} words`} at the last save</span>
-        {livePages ? <span className="fo-muted" title="Page boundaries are where the PDF export puts them; the window's fonts differ a little, so a boundary inside a paragraph is at the nearest word.">
-          · {livePages.count === 1 ? "1 page" : `${livePages.count} pages`} as the PDF export lays it out{livePages.fresh ? "" : " (updating…)"}</span> : null}
-        <span className="fo-grow" />
-        <span role="status" aria-live="polite" data-save={state.kind}>{saveLabel(state)}</span>
-        {state.kind === "failed" && state.conflict ? <button className="fo-link" onClick={() => void reload()}>Open the saved version</button> : null}
-        {state.kind === "failed" && !state.conflict ? <button className="fo-link" onClick={() => void saver.flush()}>Try again</button> : null}
-      </div>
+      {statusSlot ? createPortal(status, statusSlot) : status}
     </div>
   );
 }

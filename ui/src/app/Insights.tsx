@@ -1,6 +1,7 @@
 // Project Insights: how the work was done, from the record. Activity timeline, research and
 // evidence, learning, work sessions, and the statement of AI use. Every figure comes from the
 // core; what the record does not know is shown as not recorded, never estimated.
+import { CircleDot } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { WritingApi } from "../data/writing.ts";
 import { WritingSummaryView } from "./writing/WritingSummary.tsx";
@@ -469,9 +470,9 @@ export function RecordingControl({ api, projectId }: { api: ProvenanceApi; proje
     </span>
   ) : (
     <>
-      <button className="fo-link" title="Pausing stops activity recording. The pause and its length are shown in your reports."
-        onClick={() => setAsking(true)}>
-        Recording · Pause
+      <button type="button" className="fo-iconbtn fo-recording" aria-label="Recording · Pause"
+        data-tip="Recording · Pause (the pause and its length are shown in your reports)" onClick={() => setAsking(true)}>
+        <CircleDot size={14} aria-hidden="true" focusable="false" />
       </button>
       {dialog}
     </>

@@ -25,8 +25,11 @@
 .fo-toolbar .fo-tablegrid [role="gridcell"][aria-selected="true"] { background: var(--fo-info-bg); border-color: var(--fo-accent); }
 
 /* Ruler: the text width of the page, indents and tab stops of the current paragraph. */
-.fo-ruler { display: flex; justify-content: center; padding: 2px 0; background: var(--fo-chrome); border-bottom: 1px solid var(--fo-line); overflow: hidden; }
-.fo-ruler-track { position: relative; width: calc(var(--w) * var(--zoom, 1)); height: 22px; background: var(--fo-paper); border: 1px solid var(--fo-line); cursor: copy; }
+.fo-ruler { position: relative; height: 26px; padding: 2px 0; background: var(--fo-chrome); border-bottom: 1px solid var(--fo-line); overflow: hidden; box-sizing: border-box; }
+/* Placed over the page by measuring it (Ruler in LayoutBar.tsx): its ends are the page's edges. */
+.fo-ruler-track { position: absolute; top: 2px; left: var(--x, 0); width: var(--pw, 100%); height: 22px; box-sizing: border-box; background: var(--fo-paper); border-block: 1px solid var(--fo-line); cursor: copy; }
+.fo-ruler-track:not([data-measured]) { visibility: hidden; }
+.fo-ruler-margin { position: absolute; top: 0; bottom: 0; left: var(--at); width: var(--len); background: var(--fo-sunken); pointer-events: none; }
 .fo-ruler-tick { position: absolute; left: var(--at); bottom: 0; height: 5px; border-left: 1px solid var(--fo-rule); font: 9px/1 var(--fo-font-ui); color: var(--fo-muted); }
 .fo-ruler-inch { height: 9px; padding-left: 2px; }
 .fo-ruler-mark { position: absolute; left: var(--at); width: 0; height: 0; border-left: 6px solid transparent; border-right: 6px solid transparent; transform: translateX(-6px); cursor: ew-resize; }

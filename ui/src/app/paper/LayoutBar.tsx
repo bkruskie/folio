@@ -28,7 +28,7 @@ import {
 } from "./layoutExtensions.ts";
 
 export type View = { print: boolean; zoom: number; ruler: boolean };
-type DialogName = "paragraph" | "page" | "styles" | "table" | "link" | "bookmark" | "xref" | "symbol" | "count" | "shortcuts" | null;
+export type DialogName = "paragraph" | "page" | "styles" | "table" | "link" | "bookmark" | "xref" | "symbol" | "count" | "shortcuts" | null;
 
 export interface LayoutBarProps {
   editor: Editor;
@@ -39,6 +39,10 @@ export interface LayoutBarProps {
   /** Panels and commands the paper already has (export lives in the project menu). */
   commands: { find: () => void; cite: () => void; note: () => void; figure: () => void; comment: () => void; titlePage: () => void; save: () => void };
   references?: ((style: DocumentSettings["style"]) => Promise<ReferenceEntry[]>) | undefined;
+  /** The window draws the ribbon (ADR-0062): leave the menus and the format toolbar out, keep the
+   *  ruler, the dialogs and the shortcuts, and hand the ribbon what opens them. */
+  bare?: boolean | undefined;
+  onApi?: ((a: { dialog: (d: Exclude<DialogName, null>) => void; painter: boolean; applyPainter: () => void }) => void) | undefined;
 }
 
 /** Keyboard shortcuts, shown in Tools ▸ Keyboard shortcuts and on the menus. */
@@ -57,7 +61,7 @@ export const SYMBOLS = "§¶†‡•…–—‘’“”«»‹›°±×÷≈�
 
 type Item = { label: string; run?: () => void; key?: string; checked?: boolean; disabled?: boolean; sep?: boolean };
 
-export function LayoutBar({ editor, settings, onSettings, view, onView, commands, references }: LayoutBarProps) {
+export function LayoutBar({ editor, settings, onSettings, view, onView, commands, references, bare, onApi }: LayoutBarProps) {
   const [dialog, setDialog] = useState<DialogName>(null);
   const [painter, setPainter] = useState<PaintedFormat | null>(null);
   const s = useEditorState({
@@ -104,6 +108,9 @@ export function LayoutBar({ editor, settings, onSettings, view, onView, commands
     if (painter) { pasteFormat(editor, painter); setPainter(null); }
     else setPainter(copyFormat(editor));
   };
+  const painterRef = useRef(applyPainter);
+  painterRef.current = applyPainter;
+  useEffect(() => { onApi?.({ dialog: setDialog, painter: !!painter, applyPainter: () => painterRef.current() }); }, [onApi, painter]);
 
   // Keyboard shortcuts (those TipTap does not already give).
   useEffect(() => {
@@ -215,8 +222,8 @@ export function LayoutBar({ editor, settings, onSettings, view, onView, commands
   useToolbarFit(formatBar);
   return (
     <>
-      <MenuBar menus={menus} />
-      <div className="fo-toolbar fo-formatbar" role="toolbar" aria-label="Text and paragraph formatting" ref={formatBar}>
+      {bare ? null : <MenuBar menus={menus} />}
+      {bare ? null : <div className="fo-toolbar fo-formatbar" role="toolbar" aria-label="Text and paragraph formatting" ref={formatBar}>
         <select aria-label="Paragraph style" value={s.style} onChange={(e) => setStyle(e.target.value)}>
           {STYLE_IDS.filter((id) => id !== "toc").map((id) => <option key={id} value={id}>{STYLE_NAMES[id]}</option>)}
         </select>
@@ -268,7 +275,7 @@ export function LayoutBar({ editor, settings, onSettings, view, onView, commands
         {btn("Paragraph settings", undefined, () => setDialog("paragraph"), <><Pilcrow {...ICON} /><span className="fo-tw fo-tw-2">Paragraph…</span></>)}
         {btn("Page setup", undefined, () => setDialog("page"), <><FileCog {...ICON} /><span className="fo-tw fo-tw-2">Page…</span></>)}
         {btn("Styles", undefined, () => setDialog("styles"), <><Type {...ICON} /><span className="fo-tw fo-tw-2">Styles…</span></>)}
-      </div>
+      </div>}
       {view.ruler ? <Ruler editor={editor} settings={settings} zoom={view.zoom} /> : null}
       {dialog === "paragraph" ? <ParagraphDialog editor={editor} onClose={() => setDialog(null)} /> : null}
       {dialog === "page" ? <PageSetupDialog editor={editor} settings={settings} onSettings={onSettings} onClose={() => setDialog(null)} /> : null}
@@ -346,7 +353,7 @@ export function MenuBar({ menus }: { menus: [string, Item[]][] }) {
 }
 
 /** A palette of document colours from the tokens, plus a custom colour. */
-function Swatches({ label, palette, value, onPick, glyph }: {
+export function Swatches({ label, palette, value, onPick, glyph }: {
   label: string; palette: Record<string, string>; value: string | null; onPick: (v: string | null) => void; glyph: React.ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -371,11 +378,11 @@ function Swatches({ label, palette, value, onPick, glyph }: {
   );
 }
 
-const BULLETS: [string, string][] = [["disc", "• Disc"], ["circle", "◦ Circle"], ["square", "▪ Square"], ["dash", "– Dash"]];
-const NUMBERS: [string, string][] = [["decimal", "1. 2. 3."], ["decimalParen", "1) 2) 3)"], ["lowerAlpha", "a. b. c."], ["lowerAlphaParen", "a) b) c)"],
+export const BULLETS: [string, string][] = [["disc", "• Disc"], ["circle", "◦ Circle"], ["square", "▪ Square"], ["dash", "– Dash"]];
+export const NUMBERS: [string, string][] = [["decimal", "1. 2. 3."], ["decimalParen", "1) 2) 3)"], ["lowerAlpha", "a. b. c."], ["lowerAlphaParen", "a) b) c)"],
   ["upperAlpha", "A. B. C."], ["lowerRoman", "i. ii. iii."], ["lowerRomanParen", "i) ii) iii)"], ["upperRoman", "I. II. III."], ["outline", "1. 1.1. 1.1.1."]];
 
-function ListStyle({ editor, bullet, ordered }: { editor: Editor; bullet: boolean; ordered: boolean }) {
+export function ListStyle({ editor, bullet, ordered }: { editor: Editor; bullet: boolean; ordered: boolean }) {
   const c = () => editor.chain().focus();
   const pickBullet = (v: string) => {
     if (!editor.isActive("bulletList")) c().toggleBulletList().run();
@@ -407,7 +414,7 @@ function ListStyle({ editor, bullet, ordered }: { editor: Editor; bullet: boolea
 }
 
 /** A grid to choose a new table's size. */
-function TablePicker({ onPick }: { onPick: (rows: number, cols: number) => void }) {
+export function TablePicker({ onPick }: { onPick: (rows: number, cols: number) => void }) {
   const [open, setOpen] = useState(false);
   const [at, setAt] = useState<[number, number]>([2, 2]);
   return (
@@ -454,11 +461,38 @@ export function Ruler({ editor, settings, zoom }: { editor: Editor; settings: Do
   const indR = (look.indentRight as number | null) ?? style.indent_right;
   const first = (look.indentFirst as number | null) ?? style.indent_first;
   const tabs = (look.tabs as number[] | null) ?? [];
-  const ref = useRef<HTMLDivElement>(null);
+  const bar = useRef<HTMLDivElement>(null);
+  // The ruler is drawn over the page itself (ADR-0062): it measures the sheet and its text column
+  // where they are on screen, so it stays on the page's edges at every zoom, text size, window
+  // width and with any panel open. 0 is the left margin; the margins are shaded.
+  const [box, setBox] = useState<{ x: number; w: number; text: number; k: number } | null>(null);
+  useEffect(() => {
+    const prose = editor.view.dom as HTMLElement;
+    const sheet = prose.closest<HTMLElement>(".fo-sheet");
+    const scroller = sheet?.parentElement ?? null;
+    const measure = () => {
+      const b = bar.current?.getBoundingClientRect();
+      if (!b || !sheet) return;
+      const s = sheet.getBoundingClientRect();
+      const t = prose.getBoundingClientRect();
+      if (!s.width || !t.width) return;
+      const next = { x: Math.round((s.left - b.left) * 10) / 10, w: Math.round(s.width * 10) / 10, text: Math.round((t.left - s.left) * 10) / 10, k: t.width / width };
+      setBox((cur) => (cur && cur.x === next.x && cur.w === next.w && cur.text === next.text && Math.abs(cur.k - next.k) < 1e-4 ? cur : next));
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    for (const el of [bar.current, sheet, prose, scroller]) if (el) ro.observe(el);
+    scroller?.addEventListener("scroll", measure, { passive: true });
+    window.addEventListener("resize", measure);
+    return () => { ro.disconnect(); scroller?.removeEventListener("scroll", measure); window.removeEventListener("resize", measure); };
+  }, [editor, width, zoom]);
+  const k = box?.k ?? zoom;
+  const px = (pt: number) => (box?.text ?? 0) + pt * k;
   const at = (clientX: number) => {
-    const r = ref.current?.getBoundingClientRect();
-    if (!r || r.width === 0) return 0;
-    return Math.round(((clientX - r.left) / r.width) * width / 3) * 3;
+    const t = (editor.view.dom as HTMLElement).getBoundingClientRect();
+    if (!t.width) return 0;
+    return Math.round(((clientX - t.left) / k) / 3) * 3;
   };
   const drag = (set: (pt: number) => void) => (e: React.PointerEvent) => {
     e.preventDefault();
@@ -471,31 +505,37 @@ export function Ruler({ editor, settings, zoom }: { editor: Editor; settings: Do
   const marker = (label: string, value: number, x: number, set: (v: number) => void, cls: string) => (
     <span role="slider" tabIndex={0} aria-label={label} aria-valuemin={-144} aria-valuemax={Math.round(width)} aria-valuenow={Math.round(value)}
       aria-valuetext={`${(value / 72).toFixed(2)} inches`} className={`fo-ruler-mark ${cls}`}
-      ref={(el) => { if (el) el.style.setProperty("--at", `${(x / width) * 100}%`); }}
+      ref={(el) => { if (el) el.style.setProperty("--at", `${px(x)}px`); }}
       onPointerDown={drag((pt) => set(clamp(pt)))}
       onKeyDown={(e) => {
         if (e.key === "ArrowLeft") { e.preventDefault(); set(clamp(value - 6)); }
         if (e.key === "ArrowRight") { e.preventDefault(); set(clamp(value + 6)); }
       }} />
   );
+  // Half-inch ticks across the whole page, numbered in inches from the left margin.
+  const ticks: number[] = [];
+  for (let i = -Math.floor(left / 36); i * 36 <= width + right; i += 1) ticks.push(i);
   return (
-    <div className="fo-ruler" aria-label="Ruler" role="group" ref={(el) => { if (el) el.style.setProperty("--zoom", String(zoom)); }}>
-      <div className="fo-ruler-track" ref={(el) => { ref.current = el; if (el) el.style.setProperty("--w", `${width}pt`); }}
+    <div className="fo-ruler" aria-label="Ruler" role="group" ref={bar}>
+      <div className="fo-ruler-track" data-measured={box ? "" : undefined}
+        ref={(el) => { if (el && box) { el.style.setProperty("--x", `${box.x}px`); el.style.setProperty("--pw", `${box.w}px`); } }}
         onClick={(e) => {
           if ((e.target as HTMLElement).classList.contains("fo-ruler-mark")) return;
           const pt = at(e.clientX);
           if (pt > 0 && pt < width) setBlockAttrs(editor, { tabs: [...tabs, pt].sort((a, b) => a - b).slice(0, 20) });
         }}>
-        {Array.from({ length: Math.floor(width / 36) + 1 }, (_, i) => (
+        <span className="fo-ruler-margin" aria-hidden="true" ref={(el) => { if (el) { el.style.setProperty("--at", "0px"); el.style.setProperty("--len", `${px(0)}px`); } }} />
+        <span className="fo-ruler-margin" aria-hidden="true" ref={(el) => { if (el) { el.style.setProperty("--at", `${px(width)}px`); el.style.setProperty("--len", `calc(100% - ${px(width)}px)`); } }} />
+        {ticks.map((i) => (
           <span key={i} className={i % 2 === 0 ? "fo-ruler-tick fo-ruler-inch" : "fo-ruler-tick"} aria-hidden="true"
-            ref={(el) => { if (el) el.style.setProperty("--at", `${((i * 36) / width) * 100}%`); }}>{i % 2 === 0 ? i / 2 : ""}</span>
+            ref={(el) => { if (el) el.style.setProperty("--at", `${px(i * 36)}px`); }}>{i % 2 === 0 && i !== 0 ? Math.abs(i / 2) : ""}</span>
         ))}
         {marker("Left indent", indL, indL, (v) => setBlockAttrs(editor, { indentLeft: v }), "fo-ruler-left")}
         {marker("First-line indent", first, indL + first, (v) => setBlockAttrs(editor, { indentFirst: v - indL }), "fo-ruler-first")}
         {marker("Right indent", indR, width - indR, (v) => setBlockAttrs(editor, { indentRight: Math.max(0, width - v) }), "fo-ruler-right")}
         {tabs.map((t) => (
           <span key={t} className="fo-ruler-tab" role="button" tabIndex={0} aria-label={`Tab stop at ${(t / 72).toFixed(2)} inches; press Delete to remove`}
-            ref={(el) => { if (el) el.style.setProperty("--at", `${(t / width) * 100}%`); }}
+            ref={(el) => { if (el) el.style.setProperty("--at", `${px(t)}px`); }}
             onDoubleClick={(e) => { e.stopPropagation(); setBlockAttrs(editor, { tabs: tabs.filter((x) => x !== t) }); }}
             onKeyDown={(e) => { if (e.key === "Delete" || e.key === "Backspace") setBlockAttrs(editor, { tabs: tabs.filter((x) => x !== t) }); }} />
         ))}
@@ -506,7 +546,7 @@ export function Ruler({ editor, settings, zoom }: { editor: Editor; settings: Do
 
 // ---- dialogs -----------------------------------------------------------------------------------
 
-function Dialog({ title, children, onClose, onSubmit, submit = "Apply", error }: {
+export function Dialog({ title, children, onClose, onSubmit, submit = "Apply", error }: {
   title: string; children: React.ReactNode; onClose: () => void; onSubmit?: () => void | Promise<void>; submit?: string; error?: string | null;
 }) {
   const id = useMemo(() => `fo-dlg-${Math.random().toString(36).slice(2)}`, []);
