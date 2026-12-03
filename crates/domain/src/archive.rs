@@ -369,6 +369,8 @@ fn open_package(path: &Path, password: Option<&str>) -> Result<Opened, ArchiveEr
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )
     .map_err(|_| not_package())?;
+    // Someone else's file (audit O9): defensive mode, no functions from its schema, cells checked.
+    storage::harden(&conn).map_err(|_| not_package())?;
     let ok: String = conn
         .query_row("PRAGMA quick_check", [], |r| r.get(0))
         .map_err(|_| not_package())?;
@@ -531,8 +533,9 @@ pub fn unpack(path: &Path, password: Option<&str>, into: &Path) -> Result<Packag
     let db = into.join(crate::project::DB_FILE);
     {
         let c = Connection::open_with_flags(&db, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-        // Someone else's file: its schema may not call functions from views or triggers.
-        c.pragma_update(None, "trusted_schema", false)?;
+        // Someone else's file: its schema may not call functions from views or triggers, and
+        // SQLite reads it defensively (audit O9).
+        storage::harden(&c).map_err(|_| altered())?;
         let ok: String = c.query_row("PRAGMA integrity_check", [], |r| r.get(0))?;
         if ok != "ok" {
             return Err(altered());

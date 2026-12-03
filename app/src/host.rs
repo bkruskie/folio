@@ -161,6 +161,8 @@ pub struct CoreHost {
     capture_pairing: Mutex<Option<(String, std::time::Instant)>>,
     /// The port the capture receiver listens on, 0 when it is not listening (set by the shell).
     capture_listening: std::sync::atomic::AtomicU32,
+    /// Another program already holds the receiver's port (audit O7): no code is shown.
+    capture_port_taken: std::sync::atomic::AtomicBool,
     /// Wrong pairing codes tried against the code being shown.
     capture_wrong_codes: std::sync::atomic::AtomicU32,
     /// Dropping this stops the automatic backup thread.
@@ -326,6 +328,7 @@ impl CoreHost {
             models: Arc::new(ModelRuntime::new(None, None, dirs.logs.clone())),
             capture_pairing: Mutex::new(None),
             capture_listening: std::sync::atomic::AtomicU32::new(0),
+            capture_port_taken: std::sync::atomic::AtomicBool::new(false),
             capture_wrong_codes: std::sync::atomic::AtomicU32::new(0),
             backup_stop: Mutex::new(None),
             assist_backend: Mutex::new(None),
@@ -2025,6 +2028,8 @@ impl CoreHost {
                     "paired": paired,
                     "listening": self.capture_port().is_some(),
                     "port": self.capture_port().unwrap_or(crate::capture_server::PORT),
+                    // Another program holds the port: Capture is off until it is closed.
+                    "port_taken": self.capture_port_taken(),
                 }))
             }
             "captures.list" => {

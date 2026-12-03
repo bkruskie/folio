@@ -310,6 +310,96 @@ fn read_states(out: impl std::io::Read, progress: &Mutex<Option<LoadProgress>>) 
     }
 }
 
+/// Takes file paths out of llama-server's log before it is written (audit O6, "logs never
+/// contain file paths"): the model's and projector's paths, their folders, the server's folder
+/// and the home folder become `<model>`, `<projector>`, `<model folder>`, `<server folder>` and
+/// `<home>`, in either slash direction. The device report Folio reads is unaffected.
+#[derive(Clone, Debug)]
+pub struct LogScrub {
+    /// (what to find, what to write), longest first so a folder never cuts a file's path.
+    pairs: Vec<(Vec<u8>, &'static [u8])>,
+}
+
+impl LogScrub {
+    pub fn for_config(cfg: &ServerConfig) -> Self {
+        let mut found: Vec<(PathBuf, &'static [u8])> = vec![
+            (cfg.model.clone(), b"<model>"),
+            (cfg.dir.clone(), b"<server folder>"),
+        ];
+        if let Some(parent) = cfg.model.parent() {
+            found.push((parent.to_path_buf(), b"<model folder>"));
+        }
+        if let Some(p) = &cfg.projector {
+            found.push((p.clone(), b"<projector>"));
+            if let Some(parent) = p.parent() {
+                found.push((parent.to_path_buf(), b"<model folder>"));
+            }
+        }
+        for var in ["HOME", "USERPROFILE"] {
+            if let Some(h) = std::env::var_os(var) {
+                found.push((PathBuf::from(h), b"<home>"));
+            }
+        }
+        Self::new(found)
+    }
+
+    pub fn new(paths: Vec<(PathBuf, &'static [u8])>) -> Self {
+        let mut pairs: Vec<(Vec<u8>, &'static [u8])> = Vec::new();
+        for (p, label) in paths {
+            let text = p.to_string_lossy().into_owned();
+            // Very short "paths" (a bare `/`, a drive letter) would blank ordinary text.
+            if text.trim_end_matches(['/', '\\']).len() < 3 {
+                continue;
+            }
+            for variant in [text.clone(), text.replace('\\', "/"), text.replace('/', "\\")] {
+                let v = variant.into_bytes();
+                if !pairs.iter().any(|(f, _)| *f == v) {
+                    pairs.push((v, label));
+                }
+            }
+        }
+        pairs.sort_by_key(|(f, _)| std::cmp::Reverse(f.len()));
+        Self { pairs }
+    }
+
+    /// One line (or any text) with the paths replaced.
+    pub fn line(&self, input: &[u8]) -> Vec<u8> {
+        let mut out = Vec::with_capacity(input.len());
+        let mut i = 0;
+        'outer: while i < input.len() {
+            for (find, label) in &self.pairs {
+                if input[i..].starts_with(find) {
+                    out.extend_from_slice(label);
+                    i += find.len();
+                    continue 'outer;
+                }
+            }
+            out.push(input[i]);
+            i += 1;
+        }
+        out
+    }
+
+    /// Copy the server's error output to its log, line by line, scrubbed.
+    pub fn copy(&self, from: impl std::io::Read, mut to: impl std::io::Write) {
+        use std::io::BufRead;
+        let mut r = std::io::BufReader::new(from);
+        let mut buf = Vec::new();
+        loop {
+            buf.clear();
+            match r.read_until(b'\n', &mut buf) {
+                Ok(0) | Err(_) => break,
+                Ok(_) => {
+                    if to.write_all(&self.line(&buf)).is_err() {
+                        break;
+                    }
+                }
+            }
+        }
+        let _ = to.flush();
+    }
+}
+
 /// The supervised server.
 pub struct LlamaServer {
     sup: Supervisor,
@@ -408,6 +498,9 @@ impl LlamaServer {
         };
         let policy = cfg.restart.clone();
         let launches = std::sync::atomic::AtomicU32::new(0);
+        let scrub = LogScrub::for_config(&cfg);
+        let pending_log: Arc<Mutex<Option<std::fs::File>>> = Arc::new(Mutex::new(None));
+        let log_slot = pending_log.clone();
         let launch = move || -> Result<Command, String> {
             if let Ok(mut e) = ep.lock() {
                 *e = None;
@@ -440,9 +533,14 @@ impl LlamaServer {
                 .stdout(Stdio::piped());
             match &cfg.log_file {
                 Some(p) => {
+                    // The log goes through Folio, which takes file paths out of it (audit O6:
+                    // the model's path holds the student's user name).
                     let f =
                         std::fs::File::create(p).map_err(|e| format!("server log {}: {e}", p.display()))?;
-                    cmd.stderr(f);
+                    if let Ok(mut slot) = log_slot.lock() {
+                        *slot = Some(f);
+                    }
+                    cmd.stderr(Stdio::piped());
                 }
                 None => {
                     cmd.stderr(Stdio::null());
@@ -460,6 +558,11 @@ impl LlamaServer {
             if let Some(out) = child.stdout.take() {
                 let p = reader_progress.clone();
                 std::thread::spawn(move || read_states(out, &p));
+            }
+            let file = pending_log.lock().ok().and_then(|mut f| f.take());
+            if let (Some(err), Some(file)) = (child.stderr.take(), file) {
+                let scrub = scrub.clone();
+                std::thread::spawn(move || scrub.copy(err, file));
             }
         };
         let sup = Supervisor::start_with_hook(Box::new(launch), policy, Some(limits), Box::new(on_spawn));
@@ -615,6 +718,38 @@ mod tests {
         out.extend_from_slice(b"\ncmd_child_to_router:state:{\"state\":\"ready\",\"payload\":{}}\n");
         read_states(&out[..], &p);
         assert!(p.lock().expect("lock").as_ref().is_some_and(|x| x.ready));
+    }
+}
+
+#[cfg(test)]
+mod scrub_tests {
+    use super::LogScrub;
+    use std::path::PathBuf;
+
+    #[test]
+    fn paths_leave_the_log_and_the_device_report_stays() {
+        let s = LogScrub::new(vec![
+            (PathBuf::from("/home/ada/Models/tiny.gguf"), b"<model>"),
+            (PathBuf::from("/home/ada/Models"), b"<model folder>"),
+            (PathBuf::from("/home/ada"), b"<home>"),
+            (PathBuf::from(r"C:\Users\ada\Models\tiny.gguf"), b"<model>"),
+            (PathBuf::from("/"), b"<root>"),
+        ]);
+        let log = "llama_model_loader: loaded meta data from /home/ada/Models/tiny.gguf (version GGUF V3)\n\
+                   load: also /home/ada/Models/other.gguf and /home/ada/.cache\n\
+                   win: C:\\Users\\ada\\Models\\tiny.gguf and C:/Users/ada/Models/tiny.gguf\n\
+                   0.00.400 I load_tensors: offloaded 37/37 layers to GPU\n";
+        let mut out = Vec::new();
+        s.copy(log.as_bytes(), &mut out);
+        let out = String::from_utf8(out).expect("utf8");
+        assert!(!out.contains("ada"), "{out}");
+        assert!(out.contains("from <model> (version"), "{out}");
+        assert!(
+            out.contains("<model folder>/other.gguf and <home>/.cache"),
+            "{out}"
+        );
+        assert!(out.contains("win: <model> and <model>"), "{out}");
+        assert_eq!(super::parse_placement(&out).offloaded, Some((37, 37)));
     }
 }
 

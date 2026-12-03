@@ -248,6 +248,11 @@ impl capture_server::Backend for AppBackend {
             .try_state::<CoreHost>()
             .is_some_and(|h| h.capture_authorized(token))
     }
+    fn prove(&self, token_id: &str, nonce: &str) -> Option<String> {
+        self.0
+            .try_state::<CoreHost>()
+            .and_then(|h| h.capture_prove(token_id, nonce))
+    }
     fn ready(&self) -> Result<(), capture_server::Refusal> {
         let h = self
             .0
@@ -296,10 +301,15 @@ pub const CAPTURE_SHOW: &str = "capture://show";
 /// Open or close the receiver to match the switch.
 fn capture_listen(app: &tauri::AppHandle, on: bool) {
     let Ok(mut slot) = CAPTURE.lock() else { return };
+    let mut taken = false;
     if on && slot.is_none() {
         match capture_server::start(capture_server::PORT, std::sync::Arc::new(AppBackend(app.clone()))) {
             Ok(s) => *slot = Some(s),
-            Err(e) => tracing::warn!(error = %e, "Folio Capture could not listen on its local port"),
+            Err(e) => {
+                // Another program holds the port: say so, and show no pairing code (audit O7).
+                taken = e.kind() == std::io::ErrorKind::AddrInUse;
+                tracing::warn!(error = %e, "Folio Capture could not listen on its local port");
+            }
         }
     } else if !on {
         if let Some(s) = slot.take() {
@@ -308,6 +318,7 @@ fn capture_listen(app: &tauri::AppHandle, on: bool) {
     }
     if let Some(h) = app.try_state::<CoreHost>() {
         h.set_capture_listening(slot.as_ref().map(|s| s.port()));
+        h.set_capture_port_taken(taken);
     }
 }
 

@@ -26,6 +26,11 @@ pub const PAIRING_TTL: Duration = Duration::from_secs(5 * 60);
 pub const MAX_WRONG_CODES: u32 = 5;
 /// Why a capture is refused when no project is open.
 pub const NO_PROJECT: &str = "Open a project in Folio first; captures go into the open project.";
+/// Why no pairing code is shown while another program holds the receiver's port.
+pub const PORT_TAKEN: &str =
+    "Another program on this computer is already using Folio Capture's port, so Folio \
+     cannot receive captures and shows no pairing code: the extension would be talking to that program. \
+     Close the other program (or restart the computer), then turn Folio Capture off and on again.";
 /// How long Folio waits for a snapshot to be read before giving up on locating text.
 const EXTRACT_WAIT: Duration = Duration::from_secs(60);
 
@@ -77,6 +82,18 @@ impl CoreHost {
             .store(port.map_or(0, u32::from), std::sync::atomic::Ordering::SeqCst);
     }
 
+    /// The receiver could not listen because another program on this computer already holds
+    /// its port (set by the shell). While so, no pairing code is shown: the extension would be
+    /// talking to that program, not to Folio (audit O7).
+    pub fn set_capture_port_taken(&self, taken: bool) {
+        self.capture_port_taken
+            .store(taken, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    pub fn capture_port_taken(&self) -> bool {
+        self.capture_port_taken.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
     /// The port the capture receiver is listening on now, if it is.
     pub fn capture_port(&self) -> Option<u16> {
         match self.capture_listening.load(std::sync::atomic::Ordering::SeqCst) {
@@ -89,6 +106,9 @@ impl CoreHost {
     pub fn capture_pairing_code(&self) -> Result<Value, ErrorEnvelope> {
         if !self.capture_enabled() {
             return Err(bad("Turn on Folio Capture first."));
+        }
+        if self.capture_port_taken() {
+            return Err(bad(PORT_TAKEN));
         }
         let b = random_bytes::<4>()?;
         let code = format!("{:06}", u32::from_le_bytes(b) % 1_000_000);
@@ -156,6 +176,17 @@ impl CoreHost {
             let app = c.app_db().conn();
             capture::enabled(app).unwrap_or(false) && capture::token_valid(app, token).unwrap_or(false)
         })
+    }
+
+    /// Folio's proof for the extension's `/hello` (audit O7); `None` for an unknown id or
+    /// while capture is off.
+    pub fn capture_prove(&self, token_id: &str, nonce: &str) -> Option<String> {
+        let c = self.core.lock().ok()?;
+        let app = c.app_db().conn();
+        if !capture::enabled(app).unwrap_or(false) {
+            return None;
+        }
+        capture::proof(app, token_id, nonce).ok().flatten()
     }
 
     /// What the extension may see: whether a project is open, and its name.
@@ -510,6 +541,28 @@ mod tests {
             (st["enabled"].clone(), st["paired"].clone()),
             (json!(true), json!(1))
         );
+
+        // Folio proves itself to the paired extension (audit O7): only for its token's id.
+        let hash = domain::capture::token_hash(&token);
+        let nonce = "c3".repeat(16);
+        assert_eq!(
+            h.capture_prove(&hash[..16], &nonce),
+            domain::capture::proof_for(&hash, &nonce)
+        );
+        assert!(h.capture_prove("0000000000000000", &nonce).is_none());
+
+        // Another program holding the port: said in the status, and no code is shown.
+        h.set_capture_port_taken(true);
+        let e = h
+            .capture_pairing_code()
+            .expect_err("no code while the port is taken");
+        assert!(e.summary.contains("Another program"), "{}", e.summary);
+        assert_eq!(
+            h.query("capture.status", &Value::Null).expect("status")["port_taken"],
+            json!(true)
+        );
+        h.set_capture_port_taken(false);
+        assert!(h.capture_pairing_code().is_ok());
 
         // Off means every token stops working; revoke-all ends them for good.
         h.capture_set_enabled(false).expect("off");

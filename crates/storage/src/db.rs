@@ -47,6 +47,7 @@ impl Database {
     pub fn open_in_memory(migrations: &[Migration]) -> Result<Self> {
         validate_list(migrations)?;
         let mut conn = Connection::open_in_memory()?;
+        harden(&conn)?;
         conn.execute_batch("PRAGMA foreign_keys = ON;")?;
         apply(&mut conn, migrations, 0, None)?;
         Ok(Self {
@@ -95,7 +96,24 @@ pub fn connect(path: &Path, expected_version: u32) -> Result<Connection> {
     Ok(conn)
 }
 
+/// Defences for a database that may have come from somewhere else (a `.folio` package, a
+/// hand-off, a project folder copied in): audit 2026-12, O9. `SQLITE_DBCONFIG_DEFENSIVE` refuses
+/// what only a corrupting tool needs (`writable_schema`, writes to shadow tables, turning the
+/// journal off); `TRUSTED_SCHEMA` off keeps triggers and views from calling functions with side
+/// effects; `cell_size_check` makes SQLite check every page's cells as it reads them, so a
+/// crafted page is reported as damage instead of being parsed further. Folio's own databases
+/// need none of what these refuse, so every connection gets them.
+pub fn harden(conn: &Connection) -> Result<()> {
+    use rusqlite::config::DbConfig;
+    conn.set_db_config(DbConfig::SQLITE_DBCONFIG_DEFENSIVE, true)?;
+    conn.set_db_config(DbConfig::SQLITE_DBCONFIG_TRUSTED_SCHEMA, false)?;
+    conn.set_db_config(DbConfig::SQLITE_DBCONFIG_WRITABLE_SCHEMA, false)?;
+    conn.pragma_update(None, "cell_size_check", true)?;
+    Ok(())
+}
+
 fn configure(conn: &Connection) -> Result<()> {
+    harden(conn)?;
     conn.pragma_update(None, "journal_mode", "WAL")?;
     conn.pragma_update(None, "synchronous", "NORMAL")?;
     conn.pragma_update(None, "foreign_keys", "ON")?;
@@ -436,5 +454,40 @@ mod tests {
             Database::open(&db, &[V1, v3], &bk),
             Err(StorageError::InvalidMigrations(_))
         ));
+    }
+
+    /// Audit O9: every connection is defensive, distrusts its schema's functions and checks
+    /// cells; a database edited to make its schema writable cannot be.
+    #[test]
+    fn every_connection_is_defensive() {
+        use rusqlite::config::DbConfig;
+        let (_d, db, bk) = dirs();
+        let database = Database::open(&db, &[V1], &bk).expect("open");
+        for c in [database.conn(), &connect(&db, 1).expect("connect")] {
+            assert!(c
+                .db_config(DbConfig::SQLITE_DBCONFIG_DEFENSIVE)
+                .expect("defensive"));
+            assert!(!c
+                .db_config(DbConfig::SQLITE_DBCONFIG_TRUSTED_SCHEMA)
+                .expect("trusted"));
+            let check: bool = c
+                .query_row("PRAGMA cell_size_check", [], |r| r.get(0))
+                .expect("pragma");
+            assert!(check);
+            // Defensive mode ignores writable_schema, so sqlite_schema cannot be edited directly.
+            c.execute_batch("PRAGMA writable_schema = ON;")
+                .expect("accepted, but ignored");
+            assert!(c
+                .execute(
+                    "UPDATE sqlite_schema SET sql = 'CREATE TABLE notes (x)' WHERE name = 'notes'",
+                    []
+                )
+                .is_err());
+        }
+        let mem = Database::open_in_memory(&[V1]).expect("memory");
+        assert!(mem
+            .conn()
+            .db_config(DbConfig::SQLITE_DBCONFIG_DEFENSIVE)
+            .expect("defensive"));
     }
 }
