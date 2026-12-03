@@ -12,8 +12,10 @@
 //!   (`pidfd_getfd`, `ptrace`, `process_vm_writev`) is refused; a system call from another ABI
 //!   (32-bit `socketcall`, x32) kills the run. See ADR-0049.
 //!   macOS: the child runs under `sandbox-exec` with a profile that denies all network access.
-//!   Windows: no per-process network isolation is available to an ordinary program; the run is
-//!   marked "not isolated". Either way the environment is cleared (no proxy variables survive).
+//!   Windows: the child runs inside Folio's AppContainer with no capabilities (no internet, no
+//!   local network, no loopback; `appcontainer.rs`), when the caller made the run's folder
+//!   ([`SandboxSpec::own_folder`]); otherwise it is marked "not isolated". Either way the
+//!   environment is cleared (no proxy variables survive).
 //!   [`Network::Required`] (Folio's strict isolation setting) refuses to start a run whose
 //!   isolation cannot be put in place, and says so; [`Network::BestEffort`] runs it and reports
 //!   [`Isolation::None`]. What was in place is always reported, never assumed.
@@ -23,6 +25,10 @@
 //!   `max_output_bytes` and the run stopped, keeping what was written.
 //! * **Killable.** The child leads its own process group; a timeout, an output flood or the
 //!   student's Stop kills the whole group, including anything it started.
+//! * **Writes only in its folder** (audit 2026-12, O1–O2): Linux with Landlock; macOS through
+//!   the same `sandbox-exec` profile (`deny file-write*` except beneath the run's folder and a
+//!   few devices); Windows inside the AppContainer (the run's folder is the only place granted
+//!   to it). Reported as [`SandboxOutcome::files_confined`], never assumed.
 //! * **Where it runs.** The caller chooses the working directory (the project's scratch area)
 //!   and the few environment variables the interpreter needs.
 
@@ -52,6 +58,8 @@ pub enum Isolation {
     SyscallFilter,
     /// macOS: `sandbox-exec` with network access denied.
     SandboxProfile,
+    /// Windows: Folio's AppContainer, granted no network capability.
+    AppContainer,
     /// Nothing: the run could reach the network if the code tried.
     None,
 }
@@ -62,6 +70,7 @@ impl Isolation {
             Isolation::NetworkNamespace => "network_namespace",
             Isolation::SyscallFilter => "syscall_filter",
             Isolation::SandboxProfile => "sandbox_profile",
+            Isolation::AppContainer => "app_container",
             Isolation::None => "none",
         }
     }
@@ -100,6 +109,11 @@ pub struct SandboxSpec {
     pub stdin: Vec<u8>,
     pub limits: SandboxLimits,
     pub network: Network,
+    /// `cwd` is a fresh folder made for this run alone. Windows needs this to run it inside the
+    /// AppContainer, because the folder's permissions are changed to let the container write
+    /// there (a folder that is not the run's own, such as a Lean project, is never changed). On
+    /// Linux and macOS writes are confined to `cwd` either way.
+    pub own_folder: bool,
 }
 
 /// How the run ended.
@@ -147,9 +161,12 @@ pub struct SandboxOutcome {
     pub stderr: Vec<u8>,
     pub ended: Ended,
     pub isolation: Isolation,
-    /// Linux: the run could write only inside its working directory (and `/dev/null`,
-    /// `/dev/shm`), enforced by Landlock; reading and running programs are unaffected. False
-    /// where the kernel has no Landlock (before 5.13, or turned off) and on other systems.
+    /// The run could write only inside its working directory: Linux with Landlock (and
+    /// `/dev/null`, `/dev/shm`); macOS under the `sandbox-exec` profile (and `/dev/null`, a few
+    /// other devices); Windows inside the AppContainer (and the container's own profile folder,
+    /// which Windows gives every AppContainer). Reading and running programs are unaffected.
+    /// False where none was in place (Linux before 5.13; macOS without `sandbox-exec`; Windows
+    /// outside the container).
     pub files_confined: bool,
     pub wall: Duration,
 }
@@ -163,8 +180,9 @@ pub enum SandboxError {
     NoIsolation(String),
 }
 
-/// Whether runs on this computer can be confined to writing inside their own folder (Linux with
-/// Landlock, 5.13 or later). Elsewhere a run may write wherever the student can.
+/// Whether runs on this computer can be confined to writing inside their own folder: Linux with
+/// Landlock (5.13 or later), macOS with `sandbox-exec`, Windows when the AppContainer works.
+/// Elsewhere a run may write wherever the student can.
 pub fn files_confinement_supported() -> bool {
     #[cfg(target_os = "linux")]
     {
@@ -180,7 +198,7 @@ pub fn files_confinement_supported() -> bool {
     }
     #[cfg(not(target_os = "linux"))]
     {
-        false
+        isolation_method().is_some()
     }
 }
 
@@ -209,11 +227,53 @@ pub fn isolation_method() -> Option<Isolation> {
         }
         None
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "macos")]
     {
-        (cfg!(target_os = "macos") && std::path::Path::new(SANDBOX_EXEC).exists())
+        std::path::Path::new(SANDBOX_EXEC)
+            .exists()
             .then_some(Isolation::SandboxProfile)
     }
+    #[cfg(windows)]
+    {
+        static CONTAINER: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        (*CONTAINER.get_or_init(windows_probe)).then_some(Isolation::AppContainer)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+    {
+        None
+    }
+}
+
+/// Start `cmd.exe /d /c exit 0` in the AppContainer, in a fresh folder, under required
+/// isolation.
+#[cfg(windows)]
+fn windows_probe() -> bool {
+    let Some(root) = std::env::var_os("SystemRoot") else {
+        return false;
+    };
+    let dir = std::env::temp_dir().join(format!("folio-probe-{}", std::process::id()));
+    if std::fs::create_dir_all(&dir).is_err() {
+        return false;
+    }
+    let spec = SandboxSpec {
+        program: PathBuf::from(&root).join("System32").join("cmd.exe"),
+        args: vec!["/d".into(), "/c".into(), "exit 0".into()],
+        cwd: dir.clone(),
+        env: vec![("SystemRoot".into(), root.to_string_lossy().into_owned())],
+        stdin: Vec::new(),
+        limits: SandboxLimits {
+            wall_time: Duration::from_secs(15),
+            ..SandboxLimits::default()
+        },
+        network: Network::Required,
+        own_folder: true,
+    };
+    let ok = matches!(
+        run_sandboxed(&spec, &AtomicBool::new(false)),
+        Ok(o) if o.isolation == Isolation::AppContainer && o.ended == Ended::Exited(0)
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+    ok
 }
 
 /// Start `/bin/true` under required isolation with only the given methods allowed.
@@ -237,6 +297,7 @@ fn probe(namespace: bool, filter: bool, expected: Isolation) -> bool {
             ..SandboxLimits::default()
         },
         network: Network::Required,
+        own_folder: false,
     };
     testing::with_methods(namespace, filter, || {
         matches!(
@@ -278,16 +339,95 @@ pub mod testing {
 
 #[cfg(target_os = "macos")]
 const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
-const SANDBOX_EXEC: &str = "/nonexistent/sandbox-exec";
 
 /// Sentinel errno for "isolation required but not possible" from the child before exec.
 #[cfg(unix)]
 const NO_ISOLATION_ERRNO: i32 = libc::ENOTSUP;
 
+/// A started run that the supervision loop polls and stops.
+trait Running {
+    /// `Some` once it has ended.
+    fn poll(&mut self) -> std::io::Result<Option<Ended>>;
+    /// Stop it and everything it started.
+    fn kill(&mut self);
+    /// After it ended: stop anything it left behind.
+    fn finish(&mut self) {}
+}
+
+/// A child started with `std::process::Command` (Linux, macOS; Windows outside the container).
+struct StdRun {
+    child: std::process::Child,
+    pid: u32,
+    #[cfg(windows)]
+    _job: crate::job::Job,
+}
+
+impl Running for StdRun {
+    fn poll(&mut self) -> std::io::Result<Option<Ended>> {
+        Ok(self.child.try_wait()?.map(exit_of))
+    }
+    fn kill(&mut self) {
+        kill_tree(&mut self.child, self.pid);
+    }
+    fn finish(&mut self) {
+        // Anything the child started is stopped with it, even when the child itself ended.
+        #[cfg(unix)]
+        kill_group(self.pid);
+    }
+}
+
+#[cfg(windows)]
+impl Running for crate::appcontainer::Contained {
+    fn poll(&mut self) -> std::io::Result<Option<Ended>> {
+        Ok(crate::appcontainer::Contained::poll(self)?.map(Ended::Exited))
+    }
+    fn kill(&mut self) {
+        crate::appcontainer::Contained::kill(self);
+    }
+    fn finish(&mut self) {
+        // The job ends whatever the run left behind (it was one process; this is belt and braces).
+        crate::appcontainer::Contained::kill(self);
+    }
+}
+
+type Pipes = (
+    Option<Box<dyn std::io::Write + Send>>,
+    Option<Box<dyn Read + Send>>,
+    Option<Box<dyn Read + Send>>,
+);
+
 /// Run one program under the sandbox. `cancel` stops it (and everything it started) at once.
 pub fn run_sandboxed(spec: &SandboxSpec, cancel: &AtomicBool) -> Result<SandboxOutcome, SandboxError> {
     let started = Instant::now();
+    #[cfg(windows)]
+    if spec.own_folder {
+        match contained(spec) {
+            Ok(mut run) => {
+                let pipes: Pipes = (
+                    run.stdin
+                        .take()
+                        .map(|f| Box::new(f) as Box<dyn std::io::Write + Send>),
+                    run.stdout.take().map(|f| Box::new(f) as Box<dyn Read + Send>),
+                    run.stderr.take().map(|f| Box::new(f) as Box<dyn Read + Send>),
+                );
+                return supervise(
+                    &mut run,
+                    pipes,
+                    spec,
+                    cancel,
+                    started,
+                    Isolation::AppContainer,
+                    true,
+                );
+            }
+            Err(why) if spec.network == Network::Required => {
+                return Err(SandboxError::NoIsolation(why));
+            }
+            Err(why) => {
+                tracing::warn!(reason = %why, "the run could not start in the AppContainer; running it without")
+            }
+        }
+    }
     let (mut cmd, planned) = command(spec)?;
     cmd.current_dir(&spec.cwd)
         .env_clear()
@@ -309,8 +449,9 @@ pub fn run_sandboxed(spec: &SandboxSpec, cancel: &AtomicBool) -> Result<SandboxO
     let spawned = cmd.spawn();
     #[cfg(target_os = "linux")]
     let (isolated, files_confined) = report.read_after_spawn();
+    // macOS: the profile confines writes whenever sandbox-exec runs the program.
     #[cfg(not(target_os = "linux"))]
-    let files_confined = false;
+    let files_confined = planned == Isolation::SandboxProfile;
     let mut child = match spawned {
         Ok(c) => c,
         Err(e) => {
@@ -335,7 +476,7 @@ pub fn run_sandboxed(spec: &SandboxSpec, cancel: &AtomicBool) -> Result<SandboxO
     let isolation = planned;
 
     #[cfg(windows)]
-    let _job = {
+    let job = {
         let l = crate::Limits {
             memory_bytes: spec.limits.memory_bytes as usize,
             cpu_time: spec.limits.cpu_time,
@@ -351,8 +492,53 @@ pub fn run_sandboxed(spec: &SandboxSpec, cancel: &AtomicBool) -> Result<SandboxO
             }
         }
     };
+    let pipes: Pipes = (
+        child
+            .stdin
+            .take()
+            .map(|s| Box::new(s) as Box<dyn std::io::Write + Send>),
+        child.stdout.take().map(|s| Box::new(s) as Box<dyn Read + Send>),
+        child.stderr.take().map(|s| Box::new(s) as Box<dyn Read + Send>),
+    );
+    let pid = child.id();
+    let mut run = StdRun {
+        child,
+        pid,
+        #[cfg(windows)]
+        _job: job,
+    };
+    supervise(&mut run, pipes, spec, cancel, started, isolation, files_confined)
+}
 
-    let stdin = child.stdin.take();
+/// Windows: start the run inside the AppContainer (its folder granted, the interpreter's
+/// folder made readable when it lies outside Windows' and Program Files' folders).
+#[cfg(windows)]
+fn contained(spec: &SandboxSpec) -> Result<crate::appcontainer::Contained, String> {
+    use crate::appcontainer as ac;
+    let sid = ac::container()?;
+    ac::grant_run_folder(&spec.cwd, &sid)?;
+    ac::grant_interpreter(&spec.program, &sid);
+    let l = crate::Limits {
+        memory_bytes: spec.limits.memory_bytes as usize,
+        cpu_time: spec.limits.cpu_time,
+        wall_time: spec.limits.wall_time,
+        max_output_bytes: spec.limits.max_output_bytes,
+    };
+    ac::spawn(&spec.program, &spec.args, &spec.cwd, &spec.env, &sid, &l)
+}
+
+/// Feed the input, read the output (each stream cut at the limit), and stop the run on timeout,
+/// output flood or the student's Stop.
+fn supervise(
+    run: &mut dyn Running,
+    pipes: Pipes,
+    spec: &SandboxSpec,
+    cancel: &AtomicBool,
+    started: Instant,
+    isolation: Isolation,
+    files_confined: bool,
+) -> Result<SandboxOutcome, SandboxError> {
+    let (stdin, stdout, stderr) = pipes;
     let input = spec.stdin.clone();
     let writer = std::thread::spawn(move || {
         use std::io::Write;
@@ -361,31 +547,30 @@ pub fn run_sandboxed(spec: &SandboxSpec, cancel: &AtomicBool) -> Result<SandboxO
         }
     });
     let max = spec.limits.max_output_bytes;
-    let out = child.stdout.take().map(|s| reader(s, max));
-    let err = child.stderr.take().map(|s| reader(s, max));
+    let out = stdout.map(|s| reader(s, max));
+    let err = stderr.map(|s| reader(s, max));
     let deadline = started + spec.limits.wall_time;
-    let pid = child.id();
     let ended = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break exit_of(status),
+        match run.poll() {
+            Ok(Some(e)) => break e,
             Ok(None) => {}
             Err(e) => {
-                kill_tree(&mut child, pid);
+                run.kill();
                 return Err(SandboxError::Spawn(e.to_string()));
             }
         }
         if cancel.load(Ordering::SeqCst) {
-            kill_tree(&mut child, pid);
+            run.kill();
             break Ended::Cancelled;
         }
         if out.as_ref().is_some_and(|r| r.1.load(Ordering::SeqCst))
             || err.as_ref().is_some_and(|r| r.1.load(Ordering::SeqCst))
         {
-            kill_tree(&mut child, pid);
+            run.kill();
             break Ended::OutputLimit;
         }
         if Instant::now() >= deadline {
-            kill_tree(&mut child, pid);
+            run.kill();
             break Ended::TimedOut;
         }
         std::thread::sleep(Duration::from_millis(5));
@@ -398,9 +583,7 @@ pub fn run_sandboxed(spec: &SandboxSpec, cancel: &AtomicBool) -> Result<SandboxO
     } else {
         ended
     };
-    // Anything the child started is stopped with it, even when the child itself ended.
-    #[cfg(unix)]
-    kill_group(pid);
+    run.finish();
     let _ = writer.join();
     let stdout = out.map(|r| r.0.join().unwrap_or_default()).unwrap_or_default();
     let stderr = err.map(|r| r.0.join().unwrap_or_default()).unwrap_or_default();
@@ -414,14 +597,27 @@ pub fn run_sandboxed(spec: &SandboxSpec, cancel: &AtomicBool) -> Result<SandboxO
     })
 }
 
+/// macOS: the `sandbox-exec` profile. No network at all; writing (creating, changing, removing,
+/// renaming, linking) only beneath the run's folder, passed as `RUN_DIR` (its real path: the
+/// profile matches resolved paths, and `/var`, `/tmp` are links to `/private/...`), plus the
+/// devices interpreters write to. Reading and running programs are unchanged (audit O1).
+pub const MACOS_PROFILE: &str = "(version 1)(allow default)(deny network*)\
+(deny file-write*)\
+(allow file-write* (subpath (param \"RUN_DIR\")) (literal \"/dev/null\") (literal \"/dev/zero\") \
+(literal \"/dev/tty\") (literal \"/dev/dtracehelper\") (regex #\"^/dev/fd/[0-9]+$\"))";
+
 /// The command to spawn and the isolation it will have (Linux decides in the child).
 fn command(spec: &SandboxSpec) -> Result<(Command, Isolation), SandboxError> {
     #[cfg(target_os = "macos")]
     {
         if std::path::Path::new(SANDBOX_EXEC).exists() {
+            let dir = std::fs::canonicalize(&spec.cwd)
+                .map_err(|e| SandboxError::Spawn(format!("{}: {e}", spec.cwd.display())))?;
             let mut c = Command::new(SANDBOX_EXEC);
-            c.arg("-p")
-                .arg("(version 1)(allow default)(deny network*)")
+            c.arg("-D")
+                .arg(format!("RUN_DIR={}", dir.display()))
+                .arg("-p")
+                .arg(MACOS_PROFILE)
                 .arg(&spec.program)
                 .args(&spec.args);
             return Ok((c, Isolation::SandboxProfile));
@@ -430,7 +626,9 @@ fn command(spec: &SandboxSpec) -> Result<(Command, Isolation), SandboxError> {
     #[cfg(not(target_os = "linux"))]
     if spec.network == Network::Required {
         return Err(SandboxError::NoIsolation(if cfg!(windows) {
-            "Windows gives an ordinary program no way to keep one process off the network".into()
+            "this run cannot be started inside Folio's AppContainer (its folder is not one Folio \
+             made for it, or Windows refused the container)"
+                .into()
         } else {
             "sandbox-exec is not available on this computer".into()
         }));

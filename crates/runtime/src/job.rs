@@ -1,8 +1,9 @@
 //! Windows Job Object limits for one child process.
 //!
-//! This is the only `unsafe` code in Folio: four Win32 calls with no safe wrapper that offers a
-//! *hard* per-process memory limit (win32job 2.0.3 only sets the soft working-set size). Each call
-//! is documented with why it is sound. Verified on Windows CI (`tests/limits.rs`).
+//! Four Win32 calls with no safe wrapper that offers a *hard* per-process memory limit (win32job
+//! 2.0.3 only sets the soft working-set size), plus `TerminateJobObject` to stop a sandboxed run
+//! with everything it started. Each call is documented with why it is sound. Verified on Windows
+//! CI (`tests/limits.rs`, `tests/confine.rs`).
 #![allow(unsafe_code)]
 
 use std::os::windows::io::AsRawHandle;
@@ -11,7 +12,7 @@ use std::process::Child;
 use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
 use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation, SetInformationJobObject,
-    JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_ACTIVE_PROCESS,
+    TerminateJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_ACTIVE_PROCESS,
     JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
     JOB_OBJECT_LIMIT_PROCESS_MEMORY, JOB_OBJECT_LIMIT_PROCESS_TIME,
 };
@@ -27,6 +28,12 @@ unsafe impl Send for Job {}
 
 impl Job {
     pub fn limit(child: &Child, limits: &Limits) -> Result<Self, String> {
+        Self::limit_process(child.as_raw_handle() as HANDLE, limits)
+    }
+
+    /// The same for a process handle Folio holds (a sandboxed run started suspended, so it is
+    /// in the job before its first instruction). The caller keeps `process` open during the call.
+    pub fn limit_process(process: HANDLE, limits: &Limits) -> Result<Self, String> {
         // SAFETY: both arguments may be null (default security, unnamed job). Returns a new handle
         // or null on failure, which we check.
         let handle = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
@@ -72,9 +79,9 @@ impl Job {
             ));
         }
 
-        // SAFETY: `child` is alive (we hold it), so its raw handle is a valid process handle for
-        // the duration of this call; `job.0` is the valid job handle created above.
-        let ok = unsafe { AssignProcessToJobObject(job.0, child.as_raw_handle() as HANDLE) };
+        // SAFETY: the caller holds `process` open (a live child), so it is a valid process
+        // handle for the duration of this call; `job.0` is the valid job handle created above.
+        let ok = unsafe { AssignProcessToJobObject(job.0, process) };
         if ok == 0 {
             return Err(format!(
                 "AssignProcessToJobObject failed: {}",
@@ -82,6 +89,16 @@ impl Job {
             ));
         }
         Ok(job)
+    }
+}
+
+impl Job {
+    /// Stop every process in the job now (a timeout, an output flood or the student's Stop).
+    pub fn terminate(&self) {
+        // SAFETY: `self.0` is the valid job handle we own; terminating an empty job is harmless.
+        unsafe {
+            TerminateJobObject(self.0, 1);
+        }
     }
 }
 

@@ -90,6 +90,57 @@ fn find_program(dirs: &[PathBuf], name: &str) -> Option<PathBuf> {
     None
 }
 
+/// Windows (audit O2): does this interpreter start inside the AppContainer? Found out once per
+/// interpreter with a one-line program in a fresh folder: an interpreter whose files the
+/// container cannot read (some installs outside Program Files) fails here, and its runs then go
+/// without the container, recorded as not isolated (and refused under strict isolation).
+/// Elsewhere every run's folder is confined anyway, so this is always true.
+fn starts_contained(program: &Path, language: &str) -> bool {
+    if !cfg!(windows) {
+        return true;
+    }
+    static SEEN: OnceLock<Mutex<HashMap<PathBuf, bool>>> = OnceLock::new();
+    let seen = SEEN.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Some(ok) = seen.lock().ok().and_then(|m| m.get(program).copied()) {
+        return ok;
+    }
+    let (args, expect): (Vec<String>, &str) = match language {
+        "python" => (vec!["-c".into(), "print(40+2)".into()], "42"),
+        "r" => (vec!["-e".into(), "cat(40+2)".into()], "42"),
+        "julia" => (vec!["-e".into(), "print(40+2)".into()], "42"),
+        "javascript" => (vec!["-e".into(), "console.log(40+2)".into()], "42"),
+        _ => (vec!["--version".into()], ""),
+    };
+    let dir = std::env::temp_dir().join(format!("folio-contained-{}", Id::<kinds::CodeRun>::new()));
+    let ok = std::fs::create_dir_all(&dir).is_ok() && {
+        let spec = SandboxSpec {
+            program: program.to_path_buf(),
+            args,
+            cwd: dir.clone(),
+            env: base_env(program, Some(&dir)),
+            stdin: Vec::new(),
+            limits: SandboxLimits {
+                wall_time: Duration::from_secs(30),
+                cpu_time: Duration::from_secs(30),
+                max_output_bytes: 16 * 1024,
+                ..SandboxLimits::default()
+            },
+            network: Network::Required,
+            own_folder: true,
+        };
+        matches!(
+            sandbox::run_sandboxed(&spec, &AtomicBool::new(false)),
+            Ok(o) if o.ended == sandbox::Ended::Exited(0)
+                && String::from_utf8_lossy(&o.stdout).contains(expect)
+        )
+    };
+    let _ = std::fs::remove_dir_all(&dir);
+    if let Ok(mut m) = seen.lock() {
+        m.insert(program.to_path_buf(), ok);
+    }
+    ok
+}
+
 /// The interpreter's own version line (`--version`), run under the same sandbox.
 pub fn version_of(program: &Path) -> Option<String> {
     let dir = std::env::temp_dir();
@@ -106,6 +157,7 @@ pub fn version_of(program: &Path) -> Option<String> {
             ..SandboxLimits::default()
         },
         network: Network::BestEffort,
+        own_folder: false,
     };
     let o = sandbox::run_sandboxed(&spec, &AtomicBool::new(false)).ok()?;
     let text = format!(
@@ -177,6 +229,13 @@ fn base_env(program: &Path, scratch: Option<&Path>) -> Vec<(String, String)> {
         let s = s.to_string_lossy().into_owned();
         env.push(("HOME".into(), s.clone()));
         env.push(("TMPDIR".into(), format!("{s}/tmp")));
+        // Windows' temporary folder too, so a run writes its temporary files in its own folder
+        // (the only place it may write inside the AppContainer).
+        if cfg!(windows) {
+            let tmp = PathBuf::from(&s).join("tmp").to_string_lossy().into_owned();
+            env.push(("TEMP".into(), tmp.clone()));
+            env.push(("TMP".into(), tmp));
+        }
         env.push(("MPLCONFIGDIR".into(), format!("{s}/.mpl")));
     }
     // Lean's toolchain is found through elan's own folder.
@@ -439,6 +498,9 @@ impl CoreHost {
         } else {
             limits.memory_mb
         };
+        // The run's own fresh folder (never a Lean project's): on Windows this is what lets it
+        // run inside the AppContainer, when the interpreter starts there at all.
+        let own_folder = cwd == scratch && starts_contained(&interp.program, &interp.language);
         let spec = SandboxSpec {
             program: interp.program.clone(),
             args,
@@ -457,6 +519,7 @@ impl CoreHost {
             } else {
                 Network::BestEffort
             },
+            own_folder,
         };
         let cancel = Arc::new(AtomicBool::new(false));
         if let Ok(mut m) = running().lock() {
@@ -522,7 +585,8 @@ impl CoreHost {
                     "time_s": limits.time_limit_s, "memory_mb": memory_mb,
                     "output_bytes": 1024 * 1024, "file_bytes": 64 * 1024 * 1024,
                     "strict_isolation": strict,
-                    // Whether the run could write only inside its own folder (Landlock, Linux).
+                    // Whether the run could write only inside its own folder (Linux: Landlock;
+                    // macOS: the sandbox profile; Windows: the AppContainer).
                     "files_confined": o.files_confined
                 },
                 "stdout": stdout,

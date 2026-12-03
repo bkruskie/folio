@@ -22,6 +22,8 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+#[cfg(windows)]
+mod appcontainer;
 pub mod hardware;
 #[cfg(windows)]
 mod job;

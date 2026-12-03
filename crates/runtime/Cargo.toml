@@ -17,10 +17,11 @@ tracing.workspace = true
 tempfile.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading"] }
+windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Isolation", "Win32_System_JobObjects", "Win32_System_Pipes", "Win32_System_Threading"] }
 
-# Like the workspace, except `unsafe_code` is "deny" rather than "forbid": the Windows Job Object
-# module (src/job.rs) is the single, documented place allowed to use it.
+# Like the workspace, except `unsafe_code` is "deny" rather than "forbid": the system-call modules
+# (src/job.rs, src/appcontainer.rs, src/sandbox.rs, src/macos.rs, src/pdeath.rs) allow it, each
+# call documented.
 [lints.rust]
 unsafe_code = "deny"
 
