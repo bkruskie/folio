@@ -264,3 +264,76 @@ fn the_offline_indicator_reads_the_strict_isolation_setting() {
         (json!(false), json!(1))
     );
 }
+
+/// A `.folio` file opened for review only (ADR-0054): verified, read-only, never added to the
+/// library, nothing recorded, and its unpacked copy removed when the review ends or, after a
+/// crash, on the next start.
+#[test]
+fn a_package_is_reviewed_without_being_brought_in() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let (h, id) = setup(&dir.path().join("student"));
+    let pid: Id<kinds::Project> = id.parse().expect("id");
+    let file = dir.path().join("River Study.folio");
+    let (info, _) = h.export_package(pid, &file, Some("kingfisher")).expect("export");
+    let fingerprint = info.fingerprint.clone();
+    // The same computer already has this project: reviewing the file is refused, nothing changes.
+    let e = h
+        .review_package(&file, Some("kingfisher"))
+        .expect_err("in the library");
+    assert!(e.summary.contains("already in your library"), "{}", e.summary);
+    assert_eq!(projects(&h).len(), 1);
+    drop(h);
+
+    // The instructor's computer.
+    let root = dir.path().join("instructor");
+    let teacher = CoreHost::open(&DataDirs::under(&root)).expect("open");
+    let before = all_audit_text(&root);
+    let e = teacher
+        .review_package(&file, Some("heron"))
+        .expect_err("wrong password");
+    assert_eq!(e.field_errors[0].message, "wrong");
+    let (r, _) = teacher.review_package(&file, Some("kingfisher")).expect("review");
+    assert_eq!(r["review"], true);
+    assert_eq!(r["project"]["name"], "River Study");
+    assert!(projects(&teacher).is_empty(), "not added to the library");
+    let s = teacher.query("session.review", &Value::Null).expect("state");
+    assert_eq!(s["review"], true);
+    assert_eq!(s["project_id"], json!(id));
+    assert_eq!(s["package"]["name"], "River Study");
+    let v = teacher.query("record.verify", &Value::Null).expect("verify");
+    assert_eq!(v["broken_at"], Value::Null);
+    assert_eq!(v["fingerprint"].as_str(), Some(fingerprint.as_str()), "{v}");
+    assert_eq!(
+        teacher
+            .query("assets.list", &Value::Null)
+            .expect("assets")
+            .as_array()
+            .map(Vec::len),
+        Some(1)
+    );
+    // Read-only: a change is refused.
+    let e = teacher
+        .execute(cmd("evidence.observe", json!({ "text": "x" }), None))
+        .expect_err("read-only");
+    assert!(e.summary.contains("open for review"), "{}", e.summary);
+    let copy = root.join("projects").join(&id);
+    assert!(copy.join(domain::project::REVIEW_MARKER).is_file());
+    // Closing ends the review and removes Folio's copy; nothing was recorded on this computer.
+    teacher
+        .execute(cmd("session.close_project", json!({}), None))
+        .expect("close");
+    assert!(!copy.exists(), "the reviewed copy is removed");
+    assert_eq!(
+        teacher.query("session.review", &Value::Null).expect("s")["review"],
+        false
+    );
+    assert_eq!(all_audit_text(&root), before, "nothing recorded");
+
+    // Folio stops during a review: the copy is removed on the next start.
+    teacher.review_package(&file, Some("kingfisher")).expect("again");
+    assert!(copy.is_dir());
+    drop(teacher);
+    let again = CoreHost::open(&DataDirs::under(&root)).expect("reopen");
+    assert!(!copy.exists(), "removed on the next start");
+    assert!(projects(&again).is_empty());
+}

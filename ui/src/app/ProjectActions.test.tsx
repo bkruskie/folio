@@ -49,6 +49,7 @@ function fake() {
     importPackageDialog: async () => { calls.push({ name: "import", args: [] }); },
     importPackageUnlock: async (...args) => { calls.push({ name: "unlock", args }); },
     importPackageCancel: async () => { calls.push({ name: "cancel", args: [] }); },
+    reviewPackageDialog: async () => { calls.push({ name: "review", args: [] }); },
     backUpNow: async (...args) => { calls.push({ name: "backup", args }); },
     restoreBackup: async (...args) => { calls.push({ name: "restore", args }); },
     onPackageExported: (cb) => { exported = cb; return sub(); },
@@ -71,6 +72,20 @@ function actions(f: ReturnType<typeof fake>) {
 }
 
 describe("project files", () => {
+  test("a .folio file can be reviewed read-only without adding it: the window sends nothing but the request", async () => {
+    const f = fake();
+    const v = actions(f);
+    await userEvent.click(screen.getByRole("button", { name: "Review a .folio file (read-only)…" }));
+    expect(f.calls).toEqual([{ name: "review", args: [] }]);
+    expect(f.sent).toEqual([]);
+    f.emitImported({ ok: true, file_name: "River Study.folio", project, review: true });
+    expect(v.onNotice).toHaveBeenCalledWith(expect.stringMatching(/Reviewing River Study.folio .*read-only: nothing was added to your projects/));
+    expect(v.onChanged).toHaveBeenCalled();
+    // Sealed: the password is asked for as when bringing a file in.
+    f.emitImported({ ok: false, summary: "This file is sealed.", password: "needed", token: "tok", file_name: "River Study.folio", review: true });
+    expect(await screen.findByLabelText(/password/i, { selector: "input" })).toBeInTheDocument();
+  });
+
   test("saving without a password sends only the project; the core's answer is reported", async () => {
     const f = fake();
     const v = actions(f);

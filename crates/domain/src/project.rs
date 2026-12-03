@@ -46,6 +46,9 @@ const TRASH: &str = ".trash";
 const ORPHANED: &str = ".orphaned";
 const DELETED_BACKUPS: &str = "backups/deleted-projects";
 pub const DB_FILE: &str = "project.sqlite";
+/// Marks a project folder unpacked from a `.folio` file only to be reviewed (ADR-0054): never
+/// registered, removed when the review ends or on the next start.
+pub const REVIEW_MARKER: &str = ".review-only";
 const NAME_MAX: usize = 80;
 
 /// App-database migration: the project registry.
@@ -334,6 +337,76 @@ pub fn open_for_review(
     Ok(outcome)
 }
 
+/// Open a project unpacked from a `.folio` file (in `staging`, already verified by
+/// [`crate::archive::unpack`]) for review only (ADR-0054): it is moved into the projects folder
+/// under its own id with a [`REVIEW_MARKER`], attached read-only in spirit (the host refuses
+/// every change), and **never registered**: it is not in the student's library and leaves no
+/// trace there once [`end_package_review`] removes it. A project already in the library under
+/// the same id is not touched: the review is refused.
+pub fn open_package_for_review(
+    core: &mut Core,
+    staging: &Path,
+    info: &csm::PackageInfo,
+) -> Result<ProjectSummary, ErrorEnvelope> {
+    let refuse = |why: &str| ErrorEnvelope::new(ErrorCode::ValidationPayload, why, "review");
+    let root = core
+        .data_root()
+        .ok_or_else(|| ErrorEnvelope::new(ErrorCode::InternalInvariant, "No data folder.", "review"))?
+        .to_path_buf();
+    let id = info.project_id;
+    let dir = project_dir(&root, id);
+    let registered = list(core.app_db().conn(), None)?.iter().any(|p| p.id == id);
+    if registered || dir.exists() {
+        return Err(refuse(
+            "This project is already in your library (perhaps an earlier copy). Open it for review from its menu, or remove that copy first. Nothing was changed.",
+        ));
+    }
+    fs::rename(staging, &dir)
+        .map_err(|_| refuse("Folio could not open that file for review. Nothing was changed."))?;
+    let _ = fs::write(
+        dir.join(REVIEW_MARKER),
+        b"Unpacked for review only; removed when the review ends.\n",
+    );
+    core.detach_project();
+    if let Err(e) = core.attach_project(id, &dir.join(DB_FILE), PROJECT, &dir.join("backups")) {
+        tracing::error!(error = %e, "could not open a project database for review");
+        let _ = remove_tree(&dir);
+        return Err(ErrorEnvelope::new(
+            ErrorCode::StorageCorrupt,
+            "This project's database could not be opened. Nothing was changed.",
+            "review",
+        ));
+    }
+    Ok(ProjectSummary {
+        id,
+        name: info.name.clone(),
+        status: ProjectStatus::Active,
+        revision: csm::Revision(1),
+        created_at: info.exported_at,
+        updated_at: info.exported_at,
+        last_opened_at: None,
+        folder_present: true,
+    })
+}
+
+/// End a review of an unpacked `.folio` file: detach it and remove its folder (only a folder
+/// that carries the [`REVIEW_MARKER`] and is not registered).
+pub fn end_package_review(core: &mut Core, id: Id<kinds::Project>) {
+    if core.open_project_id() == Some(id) {
+        core.detach_project();
+    }
+    let Some(root) = core.data_root().map(Path::to_path_buf) else {
+        return;
+    };
+    let dir = project_dir(&root, id);
+    let registered = list(core.app_db().conn(), None)
+        .map(|l| l.iter().any(|p| p.id == id))
+        .unwrap_or(true);
+    if !registered && dir.join(REVIEW_MARKER).is_file() {
+        let _ = remove_tree(&dir);
+    }
+}
+
 /// A separate connection to a project's database, for background jobs and projections. The
 /// project must be fully migrated.
 pub fn connect(root: &Path, id: Id<kinds::Project>) -> Result<Connection, String> {
@@ -382,6 +455,14 @@ pub fn reconcile(conn: &Connection, root: &Path) -> Result<Reconciled, ErrorEnve
     for e in fs::read_dir(&dir).map_err(io_err)?.flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
         if name.starts_with('.') || !e.path().is_dir() || registered.contains(&name) {
+            continue;
+        }
+        // A copy unpacked only to be reviewed (Folio stopped before the review ended): it was
+        // never the student's, so it goes.
+        if e.path().join(REVIEW_MARKER).is_file() {
+            if remove_tree(&e.path()).is_ok() {
+                out.staging_removed += 1;
+            }
             continue;
         }
         let dest = dir.join(ORPHANED).join(format!("{name}-{}", csm::now_ms()));

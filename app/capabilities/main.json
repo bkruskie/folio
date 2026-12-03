@@ -13,6 +13,7 @@
     "allow-export-document-dialog",
     "allow-export-package-dialog",
     "allow-import-package-dialog",
+    "allow-review-package-dialog",
     "allow-import-package-unlock",
     "allow-import-package-cancel",
     "allow-back-up-now",

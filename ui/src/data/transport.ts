@@ -301,6 +301,8 @@ export interface CoreTransport {
   onPackageExported?(cb: (r: PackageExported) => void): Subscription;
   /** Pick a `.folio` file in the system's open dialog and bring it in as a new project. */
   importPackageDialog?(): Promise<void>;
+  /** Open a `.folio` file for review only, without bringing it in (desktop; ADR-0054). */
+  reviewPackageDialog?(): Promise<void>;
   /** The password for a sealed file that the core is holding (by token, never by path). */
   importPackageUnlock?(token: string, password: string): Promise<void>;
   importPackageCancel?(): Promise<void>;
@@ -340,8 +342,8 @@ export type PackageExported =
 /** How bringing a package in ended. `password` is "needed" or "wrong" when one must be typed;
  *  `token` then names the file the core is holding. */
 export type PackageImported =
-  | { ok: true; file_name: string; project: ProjectSummary }
-  | { ok: false; summary: string; password?: "needed" | "wrong" | null; token?: string; file_name?: string };
+  | { ok: true; file_name: string; project: ProjectSummary; review?: boolean }
+  | { ok: false; summary: string; password?: "needed" | "wrong" | null; token?: string; file_name?: string; review?: boolean };
 export type BackupDone =
   | { ok: true; action: "backup"; backup: BackupEntry }
   | { ok: true; action: "restore"; project: ProjectSummary }

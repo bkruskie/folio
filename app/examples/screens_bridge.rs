@@ -355,7 +355,8 @@ fn invoke(cmd: &str, args: &Value, root: &Path) -> Result<Value, Value> {
             emit(folio_app::PACKAGE_EXPORTED, said);
             Ok(Value::Null)
         }
-        "import_package_dialog" | "import_package_unlock" => {
+        "import_package_dialog" | "import_package_unlock" | "review_package_dialog" => {
+            let review = cmd == "review_package_dialog";
             let newest = std::fs::read_dir(root.join("fixtures"))
                 .map_err(|e| json!(e.to_string()))?
                 .flatten()
@@ -370,10 +371,15 @@ fn invoke(cmd: &str, args: &Value, root: &Path) -> Result<Value, Value> {
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            let said = match host.import_package(&path, password) {
+            let done = if review {
+                host.review_package(&path, password)
+            } else {
+                host.import_package(&path, password)
+            };
+            let said = match done {
                 Ok((result, evs)) => {
                     emit_all(evs);
-                    json!({ "ok": true, "file_name": file_name, "project": result["project"] })
+                    json!({ "ok": true, "file_name": file_name, "project": result["project"], "review": review })
                 }
                 Err(e) => {
                     let pw = e

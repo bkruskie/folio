@@ -161,6 +161,9 @@ pub struct CoreHost {
     drafts: Arc<Mutex<domain::drafts::DraftWriter>>,
     /// True while the open project is open for review (read-only).
     review: std::sync::atomic::AtomicBool,
+    /// A `.folio` file opened for review without being brought in (ADR-0054): its summary, until
+    /// the review ends and its unpacked copy is removed.
+    review_package: Mutex<Option<csm::ProjectSummary>>,
 }
 
 /// The open project's projections: the search index follows its events.
@@ -302,6 +305,7 @@ impl CoreHost {
             detecting: std::sync::atomic::AtomicBool::new(false),
             drafts: draft_writer(),
             review: std::sync::atomic::AtomicBool::new(false),
+            review_package: Mutex::new(None),
         };
         host.reference_load();
         Ok(host)
@@ -581,10 +585,26 @@ impl CoreHost {
         Ok(interrupted)
     }
 
-    /// Stop background work (on exit). Running tasks are left for start-up recovery.
+    /// Stop background work (on exit). Running tasks are left for start-up recovery. A `.folio`
+    /// file open for review is closed and its unpacked copy removed.
     pub fn stop_background(&self) {
         if let Ok(mut s) = self.scheduler.lock() {
             s.take();
+        }
+        if let Ok(mut core) = self.core.lock() {
+            self.end_package_review(&mut core);
+        }
+    }
+
+    /// End a review of a `.folio` file opened without bringing it in: its copy goes.
+    fn end_package_review(&self, core: &mut domain::Core) {
+        let ended = self.review_package.lock().ok().and_then(|mut g| g.take());
+        if let Some(p) = ended {
+            project::end_package_review(core, p.id);
+            self.review.store(false, std::sync::atomic::Ordering::SeqCst);
+            if let Ok(mut pr) = self.projection.lock() {
+                *pr = None;
+            }
         }
     }
 
@@ -648,6 +668,13 @@ impl CoreHost {
 
     fn run(&self, cmd: &CommandEnvelope) -> Result<(Value, Vec<EventDelivery>), ErrorEnvelope> {
         let mut core = self.core.lock().map_err(|_| stopped())?;
+        // Opening or closing anything ends a review of a `.folio` file (its copy is removed).
+        if matches!(
+            cmd.command_type.as_str(),
+            project::OPEN | REVIEW_PROJECT | CLOSE_PROJECT
+        ) {
+            self.end_package_review(&mut core);
+        }
         let result = match cmd.command_type.as_str() {
             project::OPEN => {
                 let r = project::open(&mut core, &self.session, cmd)?.result;
@@ -1703,7 +1730,10 @@ impl CoreHost {
             // Read before a project is open too: what the import dialog and the empty states list.
             "import.types" => encode(assets::IMPORTABLE),
             "session.review" => {
-                encode(json!({ "review": self.in_review(), "project_id": core.open_project_id() }))
+                let package = self.review_package.lock().ok().and_then(|g| g.clone());
+                encode(
+                    json!({ "review": self.in_review(), "project_id": core.open_project_id(), "package": package }),
+                )
             }
             "draft.pending" => {
                 let db = core.project_db().ok_or_else(no_project)?;

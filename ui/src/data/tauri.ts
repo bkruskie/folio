@@ -23,6 +23,7 @@ export const tauriTransport: CoreTransport = {
   exportPackageDialog: (projectId, password) => invoke<void>("export_package_dialog", { projectId, password }),
   onPackageExported: (cb) => listenTo<import("./transport.ts").PackageExported>("package://exported", cb),
   importPackageDialog: () => invoke<void>("import_package_dialog"),
+  reviewPackageDialog: () => invoke<void>("review_package_dialog"),
   importPackageUnlock: (token, password) => invoke<void>("import_package_unlock", { token, password }),
   importPackageCancel: () => invoke<void>("import_package_cancel"),
   onPackageImported: (cb) => listenTo<import("./transport.ts").PackageImported>("package://imported", cb),

@@ -25,6 +25,7 @@ fn main() {
             "export_document_dialog",
             "export_package_dialog",
             "import_package_dialog",
+            "review_package_dialog",
             "import_package_unlock",
             "import_package_cancel",
             "back_up_now",

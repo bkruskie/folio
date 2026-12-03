@@ -1,5 +1,6 @@
 // Library actions for whole projects: save one as a single `.folio` file (optionally sealed with
-// a password), open a `.folio` file as a new project, duplicate, and each project's backups.
+// a password), open a `.folio` file as a new project or review one without adding it (read-only),
+// duplicate, and each project's backups.
 // Files are chosen in the system's own dialogs; this window never sees a folder or keeps a
 // password after sending it.
 import { useEffect, useState } from "react";
@@ -34,6 +35,7 @@ export function ProjectActions({ projects, api, onChanged, onProblem, onNotice }
     });
     const b = api.onImported((r) => {
       setBusy(null);
+      if (r.ok && r.review) { setLocked(null); onNotice(`Reviewing ${r.file_name} (“${r.project.name}”), read-only: nothing was added to your projects, and Folio's copy goes when you close it.`); onChanged(); return; }
       if (r.ok) { setLocked(null); onNotice(`Opened ${r.file_name} as “${r.project.name}”.`); onChanged(); return; }
       if (r.password && r.token) { setLocked({ token: r.token, fileName: r.file_name ?? "This file", wrong: r.password === "wrong" }); return; }
       setLocked(null);
@@ -57,6 +59,11 @@ export function ProjectActions({ projects, api, onChanged, onProblem, onNotice }
       {api.canUseFiles ? (
         <button className="fo-link" onClick={() => { setBusy("open"); api.openPackage().catch((e) => { setBusy(null); onProblem(failureText(e)); }); }}>
           Open a .folio file…
+        </button>
+      ) : null}
+      {api.canUseFiles && api.reviewPackage ? (
+        <button className="fo-link" onClick={() => { setBusy("open"); api.reviewPackage!().catch((e) => { setBusy(null); onProblem(failureText(e)); }); }}>
+          Review a .folio file (read-only)…
         </button>
       ) : <p className="fo-muted">Saving and opening project files needs the Folio desktop app.</p>}
       {busy === "open" ? <p className="fo-muted" role="status">Checking the file…</p> : null}
