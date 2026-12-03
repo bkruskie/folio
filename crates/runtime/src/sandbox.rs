@@ -524,7 +524,17 @@ fn contained(spec: &SandboxSpec) -> Result<crate::appcontainer::Contained, Strin
         wall_time: spec.limits.wall_time,
         max_output_bytes: spec.limits.max_output_bytes,
     };
-    ac::spawn(&spec.program, &spec.args, &spec.cwd, &spec.env, &sid, &l)
+    // Windows derives the container's own folders (its LOCALAPPDATA, TEMP) from these when it
+    // starts an AppContainer process, and refuses to start one without them (error 203).
+    let mut env = spec.env.clone();
+    for k in ["USERPROFILE", "LOCALAPPDATA", "APPDATA", "SystemDrive"] {
+        if !env.iter().any(|(e, _)| e.eq_ignore_ascii_case(k)) {
+            if let Some(v) = std::env::var_os(k) {
+                env.push((k.to_string(), v.to_string_lossy().into_owned()));
+            }
+        }
+    }
+    ac::spawn(&spec.program, &spec.args, &spec.cwd, &env, &sid, &l)
 }
 
 /// Feed the input, read the output (each stream cut at the limit), and stop the run on timeout,

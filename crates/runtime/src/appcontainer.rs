@@ -88,9 +88,15 @@ impl Drop for ContainerSid {
     }
 }
 
-/// Folio's AppContainer: made on first use (per Windows user), found afterwards.
+/// Folio's AppContainer: made on first use (per Windows user), found afterwards. Made by one
+/// thread at a time: concurrent first calls can fail with `E_UNEXPECTED`.
 pub fn container() -> Result<ContainerSid, String> {
+    static MADE: std::sync::Mutex<bool> = std::sync::Mutex::new(false);
+    let mut made = MADE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let name = wide(OsStr::new(NAME));
+    if *made {
+        return derive(&name);
+    }
     let display = wide(OsStr::new("Folio code runs"));
     let about = wide(OsStr::new(
         "Runs a student's code with no network; it may write only in its own run folder.",
@@ -109,12 +115,19 @@ pub fn container() -> Result<ContainerSid, String> {
         )
     };
     if hr >= 0 && !sid.is_null() {
+        *made = true;
         return Ok(ContainerSid(sid));
     }
     if hr != ALREADY_EXISTS {
         return Err(format!("CreateAppContainerProfile failed ({hr:#010x})"));
     }
-    // SAFETY: as above; the name is valid and `sid` receives a SID freed on drop.
+    *made = true;
+    derive(&name)
+}
+
+fn derive(name: &[u16]) -> Result<ContainerSid, String> {
+    let mut sid: PSID = null_mut();
+    // SAFETY: the name is a valid NUL-terminated string; `sid` receives a SID freed on drop.
     let hr = unsafe { DeriveAppContainerSidFromAppContainerName(name.as_ptr(), &mut sid) };
     if hr >= 0 && !sid.is_null() {
         Ok(ContainerSid(sid))
