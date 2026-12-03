@@ -19,6 +19,7 @@ import { originalityFrom, type OriginalityApi } from "./data/originality.ts";
 import { assistantFrom, type AssistantApi } from "./data/assistant.ts";
 import { visionFrom, type VisionApi } from "./data/vision.ts";
 import { mapsFrom, type MapsApi } from "./data/maps.ts";
+import { learningFrom, type LearningApi } from "./data/learning.ts";
 import { annotationsFrom, type AnnotationsApi } from "./data/annotations.ts";
 import { writingFrom, type WritingApi } from "./data/writing.ts";
 import { referenceFrom, setReference } from "./data/reference.ts";
@@ -47,6 +48,7 @@ let vision: VisionApi | null = null;
 let maps: MapsApi | null = null;
 let annotations: AnnotationsApi | null = null;
 let writing: WritingApi | null = null;
+let learning: LearningApi | null = null;
 if (core.kind === "connected") {
   const { tauriTransport } = await import("./data/tauri.ts");
   settings = settingsFrom(tauriTransport);
@@ -65,6 +67,7 @@ if (core.kind === "connected") {
   maps = mapsFrom(tauriTransport);
   annotations = annotationsFrom(tauriTransport);
   writing = writingFrom(tauriTransport);
+  learning = learningFrom(tauriTransport);
   setReference(referenceFrom(tauriTransport));
 }
 
@@ -80,7 +83,7 @@ void startAppearance(settings);
 createRoot(root).render(
   <StrictMode>
     {projects?.kind === "core"
-      ? <App projects={projects} sources={sources} research={research} provenance={provenance} capture={capture} packages={packages} documents={documents} citations={citations} originality={originality} assistant={assistant} vision={vision} maps={maps} annotations={annotations} writing={writing} />
+      ? <App projects={projects} sources={sources} research={research} provenance={provenance} capture={capture} packages={packages} documents={documents} citations={citations} originality={originality} assistant={assistant} vision={vision} maps={maps} annotations={annotations} writing={writing} learning={learning} />
       : <App unavailable={core.kind === "unavailable" ? core.reason : "The Folio core is not connected."} />}
   </StrictMode>,
 );

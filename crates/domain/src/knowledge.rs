@@ -511,16 +511,20 @@ fn recurring_terms(
             *df.entry(t.as_str()).or_default() += 1;
         }
     }
+    // A term recurs when it is in two or more sources (not in every one of four or more) and
+    // occurs at least three times in all; ranked by its summed TF-IDF, weighted by how often it
+    // occurs, so a word seen once in each of two short files does not outrank a real theme.
+    let total = |t: &str| -> u32 { counted.iter().filter_map(|(_, c, _)| c.get(t).map(|x| x.0)).sum() };
     let mut scored: Vec<(f64, &str)> = df
         .iter()
-        .filter(|(_, d)| **d >= 2 && (n < 4 || **d < n))
+        .filter(|(t, d)| **d >= 2 && (n < 4 || **d < n) && total(t) >= 3)
         .map(|(t, d)| {
             let idf = (1.0 + n as f64 / *d as f64).ln();
             let s: f64 = counted
                 .iter()
                 .filter_map(|(_, c, total)| c.get(*t).map(|(k, _)| *k as f64 / *total as f64 * idf))
                 .sum();
-            (s, *t)
+            (s * (1.0 + total(t) as f64).ln(), *t)
         })
         .collect();
     scored.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(b.1)));
@@ -814,6 +818,16 @@ pub fn connections(conn: &Connection) -> rusqlite::Result<KnowledgeConnections> 
             suggestion_id: Some(s.id.to_string()),
         });
     }
+    // Most telling first: disagreements, suggestions waiting for an answer, sources used together,
+    // shared concepts, then recurring words (the order within each kind is kept).
+    items.sort_by_key(|i| match (i.kind, i.basis) {
+        (ConnectionKind::Disagreement, _) => 0,
+        (ConnectionKind::Suggested, Basis::Suggested) => 1,
+        (ConnectionKind::CoCitation, _) => 2,
+        (ConnectionKind::SharedConcept, _) => 3,
+        (ConnectionKind::Suggested, _) => 4,
+        (ConnectionKind::RecurringTerm, _) => 5,
+    });
     if items.is_empty() {
         notes.push("No connections yet: import sources, define concepts and link claims to evidence.".into());
     }
@@ -1280,9 +1294,13 @@ pub fn review(conn: &Connection) -> rusqlite::Result<LearningReview> {
         topic: ReviewTopic::Learned,
         question: "What have I learned so far?".into(),
         summary: format!(
-            "You defined {} in your own words ({} revised), corrected {}, answered {} and wrote {} and {}.",
+            "You defined {} in your own words{}, corrected {}, answered {} and wrote {} and {}.",
             plural(learning.concepts.len(), "concept", "concepts"),
-            revised,
+            if revised > 0 {
+                format!(" ({revised} revised)")
+            } else {
+                String::new()
+            },
             plural(
                 n_entries(LearningKind::Misconception),
                 "misunderstanding",

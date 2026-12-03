@@ -26,6 +26,9 @@
 .fo-map-node[data-kind="source"] .fo-map-box, .fo-map-node[data-kind="file"] .fo-map-box { fill: var(--fo-ok-bg); stroke: var(--fo-ok); }
 .fo-map-node[data-kind="document"] .fo-map-box { fill: var(--fo-sunken); stroke: var(--fo-muted); }
 .fo-map-node[data-kind="section"] .fo-map-box { fill: var(--fo-sheet); stroke: var(--fo-muted); }
+.fo-map-node[data-kind="concept"] .fo-map-box { fill: var(--fo-accent-tint); stroke: var(--fo-accent); stroke-width: 1.6; }
+.fo-map-node[data-kind="definition"] .fo-map-box { fill: var(--fo-sheet); stroke: var(--fo-accent); }
+.fo-map-node[data-kind="question"] .fo-map-box { fill: var(--fo-sunken); stroke: var(--fo-warn); }
 .fo-map-node[data-alert="true"] .fo-map-box { stroke: var(--fo-danger); stroke-width: 2; }
 .fo-map-node[data-basis="suggested"] .fo-map-box { fill: var(--fo-warn-bg); }
 .fo-map-node:hover .fo-map-box { stroke-width: 2; }

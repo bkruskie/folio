@@ -38,7 +38,11 @@ import { AssistantPanel } from "./AssistantPanel.tsx";
 import type { VisionApi } from "../data/vision.ts";
 import { GlassScreen, isVisual } from "./GlassScreen.tsx";
 import type { MapsApi } from "../data/maps.ts";
-import { Maps, scrollToPassage, scrollToSegment } from "./Maps.tsx";
+import { Maps, scrollToPassage, scrollToSegment, type MapTab } from "./Maps.tsx";
+import type { LearningApi } from "../data/learning.ts";
+import { ConceptDialog } from "./learning/ConceptDialog.tsx";
+import { learningRequests } from "./learning/bus.ts";
+import { learningCommands, useAskOpensAssistant } from "./learning/wiring.tsx";
 import { PanelHandle, WritingModeToggle, FollowPageWhenStacked } from "./WorkspaceLayout.tsx";
 import { AppearanceMenu } from "./AppearanceMenu.tsx";
 import type { AnnotationsApi } from "../data/annotations.ts";
@@ -86,6 +90,8 @@ export interface AppProps {
   annotations?: AnnotationsApi | null;
   /** Folio's writing check (desktop). */
   writing?: WritingApi | null | undefined;
+  /** Concepts, questions, connections and the learning review. */
+  learning?: LearningApi | null | undefined;
   /** Why there is no core (browser preview). */
   unavailable?: string;
 }
@@ -110,7 +116,7 @@ function tabKeys(e: ReactKeyboardEvent<HTMLElement>) {
   tabs[next]!.click();
 }
 
-export function App({ projects, sources, research, provenance, capture, packages, documents, citations, originality, assistant, vision, maps, annotations, writing, unavailable }: AppProps) {
+export function App({ projects, sources, research, provenance, capture, packages, documents, citations, originality, assistant, vision, maps, annotations, writing, learning, unavailable }: AppProps) {
   const [centerTab, setCenterTab] = useState<"paper" | "source">("paper");
   const [rightTab, setRightTab] = useState<"evidence" | "assistant" | "reference">("evidence");
   useEffect(() => onLookup(() => setRightTab("reference")), []);
@@ -127,6 +133,7 @@ export function App({ projects, sources, research, provenance, capture, packages
   const [insights, setInsights] = useState(false);
   const [citeView, setCiteView] = useState(false);
   const [mapsView, setMapsView] = useState(false);
+  const [mapsTab, setMapsTab] = useState<MapTab | undefined>(undefined);
   const [origView, setOrigView] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [sourceDetails, setSourceDetails] = useState<string | null>(null);
@@ -247,6 +254,8 @@ export function App({ projects, sources, research, provenance, capture, packages
     setTimeout(() => document.getElementById("fo-claim-text")?.focus(), 0);
   };
   const needProject = open ? undefined : "Open a project first.";
+  useAskOpensAssistant(() => { setRightTab("assistant"); setCollapsed("right", false); });
+  const openLearning = (focusId: string) => { learningRequests.request({ tab: "learning", focusId }); showView("insights"); };
   const look = appearanceSnapshot();
   const commands: Command[] = [
     { id: "palette", group: "Help", label: "Command palette", shortcut: "Mod+K / Mod+Shift+K", global: true, icon: CommandIcon, keywords: "actions search", run: () => setPaletteOpen(true) },
@@ -296,6 +305,7 @@ export function App({ projects, sources, research, provenance, capture, packages
       run: () => { void chooseTheme(t); announce(`Theme: ${t === "system" ? "match system" : t}.`); },
     })),
   ];
+  commands.push(...learningCommands({ learning, needProject, showInsights: () => showView("insights"), showMaps: (t) => { setMapsTab(t); showView("maps"); } }));
   useGlobalShortcuts(commands);
   const overlays = (
     <>
@@ -413,7 +423,9 @@ export function App({ projects, sources, research, provenance, capture, packages
               <button role="tab" aria-selected={centerTab === "source"} tabIndex={centerTab === "source" ? 0 : -1} onClick={() => setCenterTab("source")}><FileText size={14} aria-hidden="true" />Source</button>
             </div>
           ) : null}
-          {open && mapsView && maps ? <Maps api={maps} projectId={open.id} onClose={() => setMapsView(false)}
+          {open && learning ? <ConceptDialog api={learning} projectId={open.id} onSaved={(id) => openLearning(id)} /> : null}
+          {open && mapsView && maps ? <Maps api={maps} projectId={open.id} onClose={() => { setMapsView(false); setMapsTab(undefined); }} initialTab={mapsTab}
+              onOpenConcept={learning ? openLearning : undefined} onOpenQuestion={learning ? openLearning : undefined}
               onOpenClaim={(id) => { setRightTab("evidence"); scrollToSegment(null, `fo-claim-${id}`); }}
               onOpenPassage={(assetId, at) => { const a = assets.find((x) => x.id === assetId); if (a) { setMapsView(false); void read(a).then(() => scrollToPassage(at)); } }}
               onOpenSection={(_doc, segment) => { setMapsView(false); setCenterTab("paper"); scrollToSegment(segment); }}
@@ -423,7 +435,10 @@ export function App({ projects, sources, research, provenance, capture, packages
               onOpenSection={(segment) => { setOrigView(false); setCenterTab("paper"); scrollToSegment(segment); }}
               onOpenPassage={(assetId, at) => { const a = assets.find((x) => x.id === assetId); if (a) { setOrigView(false); void read(a).then(() => scrollToPassage(at)); } }} />
             : open && citeView && citations ? <CitationCheck api={citations} projectId={open.id} projectName={open.name} onClose={() => setCiteView(false)} />
-            : open && insights && provenance ? <Insights api={provenance} projectId={open.id} onClose={() => setInsights(false)} writing={writing} />
+            : open && insights && provenance ? <Insights api={provenance} projectId={open.id} onClose={() => setInsights(false)} writing={writing}
+              learning={learning} research={research}
+              onOpenClaim={(id) => { setRightTab("evidence"); setCollapsed("right", false); scrollToSegment(null, `fo-claim-${id}`); }}
+              onOpenPassage={(assetId, at) => { const a = assets.find((x) => x.id === assetId); if (a) { setInsights(false); void read(a).then(() => scrollToPassage(at)); } }} />
             : !open ? <div className="fo-empty">
                 <Welcome hasProjects={list.some((p) => p.status === "active")} onStart={() => { const first = projectList.current?.querySelector<HTMLElement>(".fo-nav"); if (first) first.focus(); else focusNewProject(); }} />
                 {guide.welcomeDismissed ? <EmptyState icon={FolderOpen} title="Open a project or start a new one" action={{ label: "New project", onClick: focusNewProject, icon: FolderPlus }}>

@@ -21,8 +21,12 @@ import {
 import { failureText } from "../data/transport.ts";
 import "./insights.css";
 import { ReasonDialog } from "./ReasonDialog.tsx";
+import type { LearningApi } from "../data/learning.ts";
+import { LearningPanel, type LinkSources } from "./learning/LearningPanel.tsx";
+import { LearningReviewPanel } from "./learning/LearningReview.tsx";
+import { learningRequests } from "./learning/bus.ts";
 
-type Tab = "timeline" | "research" | "learning" | "work" | "ai" | "writing";
+type Tab = "timeline" | "research" | "learning" | "review" | "work" | "ai" | "writing";
 const TABS: { id: Tab; label: string }[] = [
   { id: "timeline", label: "Activity timeline" },
   { id: "research", label: "Research & evidence" },
@@ -72,17 +76,36 @@ export function eventWords(t: string, payload: unknown): string {
     "learning.question_added": "Asked a question",
     "learning.position_change_suggested": "Assistant suggested your position may have changed",
     "learning.position_change_decided": p.accepted ? "Agreed your position changed" : "Said your position did not change",
+    "learning.uncertainty_added": "Noted something you are unsure about",
+    "learning.link_added": "Linked a concept or question",
+    "learning.link_removed": `Removed a link${p.reason ? ` — ${String(p.reason)}` : ""} (kept in the record)`,
+    "learning.connection_suggested": "Assistant suggested a connection",
+    "learning.connection_decided": p.accepted ? "Accepted a suggested connection" : "Rejected a suggested connection",
+    "learning.review_sharing_set": p.include ? "Chose to include the learning review in reports" : "Chose to leave the learning review out of reports",
   };
   return map[t] ?? t;
 }
 
-export function Insights({ api, projectId, onClose, writing }: { api: ProvenanceApi; projectId: string; onClose: () => void; writing?: WritingApi | null | undefined }) {
-  const [tab, setTab] = useState<Tab>("timeline");
+export interface InsightsLearningProps {
+  /** Concepts, connections and the learning review (absent where the core lacks them). */
+  learning?: LearningApi | null | undefined;
+  research?: LinkSources | null | undefined;
+  onOpenPassage?: ((assetId: string, charStart: number | null) => void) | undefined;
+  onOpenClaim?: ((claimId: string) => void) | undefined;
+}
+
+export function Insights({ api, projectId, onClose, writing, learning, research, onOpenPassage, onOpenClaim }: { api: ProvenanceApi; projectId: string; onClose: () => void; writing?: WritingApi | null | undefined } & InsightsLearningProps) {
+  const [tab, setTab] = useState<Tab>(() => {
+    const r = learning ? learningRequests.take() : null;
+    return r ? r.tab : "timeline";
+  });
+  const [focusId, setFocusId] = useState<string | null>(null);
+  useEffect(() => learning ? learningRequests.on((r) => { learningRequests.take(); setTab(r.tab); setFocusId(r.focusId ?? null); }) : undefined, [learning]);
   const [timeline, setTimeline] = useState<Timeline | null>(null);
   const [work, setWork] = useState<WorkSummary | null>(null);
   const [milestones, setMilestones] = useState<MilestoneView[]>([]);
   const [uses, setUses] = useState<SourceUse[]>([]);
-  const [learning, setLearning] = useState<LearningView | null>(null);
+  const [learningView, setLearning] = useState<LearningView | null>(null);
   const [statement, setStatement] = useState<RenderedReport | null>(null);
   const [trace, setTrace] = useState<Trace | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -110,7 +133,7 @@ export function Insights({ api, projectId, onClose, writing }: { api: Provenance
         <button className="fo-link" onClick={onClose}>Back to sources</button>
       </div>
       <div role="tablist" aria-label="Insights" className="fo-tabs">
-        {[...TABS, ...(writing ? [{ id: "writing" as Tab, label: "Writing" }] : [])].map((t) => (
+        {[...TABS.flatMap((t) => (t.id === "learning" && learning ? [t, { id: "review" as Tab, label: "Learning review" }] : [t])), ...(writing ? [{ id: "writing" as Tab, label: "Writing" }] : [])].map((t) => (
           <button key={t.id} role="tab" aria-selected={tab === t.id} className="fo-tab" onClick={() => setTab(t.id)}>{t.label}</button>
         ))}
       </div>
@@ -120,7 +143,11 @@ export function Insights({ api, projectId, onClose, writing }: { api: Provenance
           onMark={(k, n) => act(() => api.mark(projectId, k, n))} onTrace={(id) => void api.trace(id).then(setTrace, fail)} /> : null}
         {tab === "research" ? <ResearchTab uses={uses} onTrace={(id) => void api.trace(id).then(setTrace, fail)}
           onAside={(a, reason) => act(() => api.research(projectId, reason ? { type: "source_set_aside", asset_id: a, reason } : { type: "source_restored", asset_id: a }))} /> : null}
-        {tab === "learning" ? <LearningTab view={learning} api={api} projectId={projectId} act={act} /> : null}
+        {tab === "learning" && learning ? <LearningPanel learning={learning} provenance={api} projectId={projectId} research={research} focusId={focusId}
+          onOpenPassage={onOpenPassage} onOpenClaim={onOpenClaim} /> : null}
+        {tab === "learning" && !learning ? <LearningTab view={learningView} api={api} projectId={projectId} act={act} /> : null}
+        {tab === "review" && learning ? <LearningReviewPanel learning={learning} provenance={api} projectId={projectId}
+          onOpenLearning={(id) => { setFocusId(id); setTab("learning"); }} onOpenClaim={onOpenClaim} onOpenPassage={onOpenPassage} /> : null}
         {tab === "work" ? <WorkTab work={work} /> : null}
         {tab === "ai" ? <ReportTab report={statement} api={api} fail={fail} /> : null}
         {tab === "writing" && writing ? <WritingSummaryView api={writing} onProblem={fail} /> : null}

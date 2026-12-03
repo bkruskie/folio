@@ -6,7 +6,8 @@ import { JUDGEMENT } from "../data/originality.ts";
 
 export type ConceptId =
   | "sources" | "evidence" | "claims" | "basis" | "record" | "originality" | "citationCheck"
-  | "assistant" | "paper" | "maps" | "insights" | "glass" | "nextSteps";
+  | "assistant" | "paper" | "maps" | "insights" | "glass" | "nextSteps"
+  | "knowledge" | "connections" | "learningReview";
 
 export interface Concept {
   title: string;
@@ -106,6 +107,35 @@ export const CONCEPTS: Record<ConceptId, Concept> = {
     title: "Where these numbers come from",
     body: [
       "Insights are written from the record: how each source was used, how your time was spent, the milestones found in the record, and the statement of AI use you can hand in with your paper.",
+    ],
+  },
+  knowledge: {
+    title: "Concepts in your own words",
+    body: [
+      "A concept is a term you want to understand. Mark it where you met it (select it in a source or your paper, then Mark as a concept) and write what it means in your own words.",
+      "You can revise a definition at any time; Folio keeps every earlier one, because how your understanding changed is part of the record. If the earlier one was a misunderstanding, say so and it is kept as a corrected misconception.",
+      "Link a concept to a passage that defines it in a source, to the claims it matters for, and to your questions. The knowledge map draws all of it. Nothing here is graded.",
+    ],
+  },
+  connections: {
+    title: "Where these connections come from",
+    body: [
+      "Each connection says how Folio knows it:",
+    ],
+    list: [
+      { term: "Recurring words", text: "Words and phrases Folio counted in your sources' text on this computer (TF-IDF: frequent in some sources, not common to all of them)." },
+      { term: "Used together", text: "Sources that support the same claims, or that you cite together in the paper." },
+      { term: "Shared concept", text: "Sources you linked to the same concept." },
+      { term: "Disagreement", text: "Sources on two sides of a challenge in your claims." },
+      { term: "Assistant's suggestion", text: "The assistant proposed it from passages of your sources. It counts for nothing until you accept it." },
+    ],
+  },
+  learningReview: {
+    title: "What the learning review is (and is not)",
+    body: [
+      "The review answers questions like “What have I learned so far?” from your own records: your concepts and definitions, questions, claims and their standing, the sources you opened.",
+      "Folio cannot tell whether you understand something, and it never scores or grades learning. Each answer says the rule it used, so you can judge it yourself.",
+      "It stays private unless you tick “Include this review in my reports”; that choice is kept in the record.",
     ],
   },
   glass: {

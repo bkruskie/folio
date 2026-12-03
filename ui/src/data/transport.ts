@@ -137,6 +137,9 @@ export interface Queries extends ComputeQueries {
   "maps.argument": import("../contracts/MapGraph").MapGraph;
   "maps.sources": import("../contracts/MapGraph").MapGraph;
   "maps.timeline": import("../contracts/MapTimeline").MapTimeline;
+  "maps.knowledge": import("../contracts/MapGraph").MapGraph;
+  "learning.connections": import("../contracts/KnowledgeConnections").KnowledgeConnections;
+  "learning.review": import("../contracts/LearningReview").LearningReview;
   // Source viewer: highlights and notes in one source.
   "annotations.list": import("../contracts/SourceAnnotations").SourceAnnotations;
   // Source details: what a file says about its source, and a reference previewed as typed.
