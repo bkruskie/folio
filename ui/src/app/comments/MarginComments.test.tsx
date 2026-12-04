@@ -199,4 +199,20 @@ describe("comments in the margin", () => {
     expect(shownComments(l, false).map((c) => c.id)).toEqual(["a"]);
     expect(shownComments(l, true).map((c) => c.id)).toEqual(["a", "e"]);
   });
+
+  test("Esc in a balloon returns focus to its words in the paper at once", async () => {
+    const { editor } = setup([comment({})]);
+    const margin = await screen.findByRole("region", { name: "Comments" });
+    const go = within(margin).getByRole("button", { name: "Comment 1 by Ben Okafor" });
+    go.focus();
+    expect(document.activeElement).toBe(go);
+    // No frame passes before the check (TipTap's focus command waits for one).
+    const raf = globalThis.requestAnimationFrame;
+    globalThis.requestAnimationFrame = () => 0;
+    try {
+      fireEvent.keyDown(go, { key: "Escape" });
+      expect(editor.view.dom.contains(document.activeElement)).toBe(true);
+    } finally { globalThis.requestAnimationFrame = raf; }
+    expect(editor.state.doc.textBetween(editor.state.selection.from, editor.state.selection.to)).toBe("Renewable");
+  });
 });

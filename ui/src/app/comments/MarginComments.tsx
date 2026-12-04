@@ -149,7 +149,9 @@ export function MarginComments({ api, projectId, documentId, editor, refresh, pa
   const go = useCallback((c: CommentView, focusText = false) => {
     const r = rangeOf(editor.state.doc, c.anchor.segment_id!, c.anchor.start!, c.anchor.end!);
     if (!r) return;
-    if (focusText) editor.chain().focus().setTextSelection(r).run();
+    // Focus at once (TipTap's focus command waits for the next frame, so a screen reader or the
+    // next key could still find focus on the balloon after Esc).
+    if (focusText) { editor.commands.setTextSelection(r); editor.view.focus(); }
     else editor.commands.setTextSelection(r);
     const el = editor.view.domAtPos(r.from).node;
     (el instanceof Element ? el : el.parentElement)?.scrollIntoView?.({ block: "center" });
