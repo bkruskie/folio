@@ -319,7 +319,12 @@ export function rangeOf(doc: PMNode, segmentId: string, start: number, end: numb
 // ---------------------------------------------------------------------------------------------
 // Comment highlights
 
-export interface Mark { id: string; segmentId: string; start: number; end: number; active: boolean; suggested: boolean }
+export interface Mark {
+  id: string; segmentId: string; start: number; end: number; active: boolean; suggested: boolean;
+  /** The comment's colour (a token, ADR-0066) and the words a screen reader hears at its end
+   *  ("comment 2 by Ana Lima"). */
+  colour?: string | undefined; label?: string | undefined;
+}
 export const commentKey = new PluginKey<Mark[]>("folioComments");
 
 export const CommentMarks = Extension.create({
@@ -339,8 +344,18 @@ export const CommentMarks = Extension.create({
           for (const m of marks) {
             const r = rangeOf(state.doc, m.segmentId, m.start, m.end);
             if (!r || r.from >= r.to) continue;
-            const cls = `fo-comment-mark${m.active ? " fo-comment-active" : ""}${m.suggested ? " fo-comment-suggested" : ""}`;
-            decos.push(Decoration.inline(r.from, r.to, { class: cls, "data-comment": m.id }));
+            // A class per comment as well: two comments on the same words share one span.
+            const cls = `fo-comment-mark fo-c-${m.id}${m.active ? " fo-comment-active" : ""}${m.suggested ? " fo-comment-suggested" : ""}${m.colour ? " fo-comment-coloured" : ""}`;
+            decos.push(Decoration.inline(r.from, r.to, { class: cls, "data-comment": m.id, ...(m.colour ? { style: `--fo-c: ${m.colour}` } : {}) }));
+            if (m.label) {
+              const label = m.label;
+              decos.push(Decoration.widget(r.to, () => {
+                const s = document.createElement("span");
+                s.className = "fo-sr-only";
+                s.textContent = ` [${label}] `;
+                return s;
+              }, { side: -1, key: `cl-${m.id}-${label}`, ignoreSelection: true }));
+            }
           }
           return DecorationSet.create(state.doc, decos);
         },

@@ -652,7 +652,27 @@ fn comment_rows(conn: &Connection, id: &str) -> rusqlite::Result<Vec<Row>> {
     if status == "dismissed" {
         return Ok(Vec::new());
     }
-    let mut body = text;
+    // A comment its writer withdrew is not found; an edited one is found by its words now
+    // (ADR-0066).
+    let withdrawn: Option<i64> = conn
+        .query_row(
+            "SELECT withdrawn_at FROM paper_comments WHERE id = ?1",
+            [id],
+            |r| r.get(0),
+        )
+        .unwrap_or(None);
+    if withdrawn.is_some() {
+        return Ok(Vec::new());
+    }
+    let edited: Option<String> = conn
+        .query_row(
+            "SELECT text FROM paper_comment_edits WHERE comment_id = ?1 ORDER BY seq DESC LIMIT 1",
+            [id],
+            |r| r.get(0),
+        )
+        .optional()
+        .unwrap_or(None);
+    let mut body = edited.unwrap_or(text);
     let mut st = conn.prepare("SELECT text FROM paper_comment_replies WHERE comment_id = ?1 ORDER BY seq")?;
     for reply in st.query_map([id], |r| r.get::<_, String>(0))? {
         body.push('\n');

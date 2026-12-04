@@ -1010,8 +1010,11 @@ fn export_document_dialog(
     document_id: String,
     format: String,
     lang: Option<String>,
+    comments: Option<String>,
 ) -> Result<(), String> {
     use tauri_plugin_dialog::DialogExt;
+    // With the paper's comments (ADR-0066), coloured by "author" or "kind"; otherwise clean.
+    let comments = comments.filter(|c| c == "author" || c == "kind");
     // The language of Folio's own words in an instructor report (ADR-0063); the paper never changes.
     let lang = csm::ReportLang::from_tag(lang.as_deref().unwrap_or("en"));
     // "instructor": the instructor report, one PDF (paper, citation check, AI use, process).
@@ -1027,7 +1030,7 @@ fn export_document_dialog(
     let (name, _) = if instructor {
         host.export_instructor_report_in(&document_id, lang)
     } else {
-        host.export_document(&document_id, fmt)
+        host.export_document_with(&document_id, fmt, comments.as_deref())
     }
     .map_err(|e| e.summary)?;
     let name = if instructor {
@@ -1070,7 +1073,7 @@ fn export_document_dialog(
             let written = if instructor {
                 host.export_instructor_report_to_in(&document_id, &path, lang)
             } else {
-                host.export_document_to(&document_id, fmt, &path)
+                host.export_document_to_with(&document_id, fmt, &path, comments.as_deref())
             };
             let said = match written {
                 Ok(bytes) => {

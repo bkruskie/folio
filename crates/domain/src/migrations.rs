@@ -90,6 +90,7 @@ pub const PROJECT: &[Migration] = &[
     crate::find::FIND_V1,
     crate::assets::ASSETS_V4_TYPES,
     crate::sourcemgr::SOURCE_MANAGER_V1,
+    crate::comments::COMMENTS_V3,
 ];
 
 /// Schema version of a fully migrated app database.

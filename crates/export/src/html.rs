@@ -45,20 +45,48 @@ fn pt(tw: i32) -> f64 {
 
 pub fn runs(rs: &[Run]) -> String {
     let mut s = String::new();
-    for r in rs {
+    for (i, r) in rs.iter().enumerate() {
+        let before = s.len();
+        run_html(r, &mut s);
+        // Commented words (ADR-0066): marked, and numbered where the comment's words end.
+        if !r.comments.is_empty() && s.len() > before {
+            let inner = s.split_off(before);
+            s.push_str(&format!(
+                "<mark class=\"fo-c\" data-comments=\"{}\">{inner}</mark>",
+                r.comments
+                    .iter()
+                    .map(u32::to_string)
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            ));
+        }
+        for n in &r.comments {
+            let continues = rs.get(i + 1).is_some_and(|x| x.comments.contains(n));
+            if !continues {
+                s.push_str(&format!(
+                    "<sup class=\"fo-cref\"><a href=\"#comment-{n}\" id=\"cref-{n}\" aria-label=\"Comment {n}\">[{n}]</a></sup>"
+                ));
+            }
+        }
+    }
+    s
+}
+
+fn run_html(r: &Run, s: &mut String) {
+    {
         if r.line_break {
             s.push_str("<br>");
-            continue;
+            return;
         }
         if let Some(n) = r.note {
             s.push_str(&format!(
                 "<sup><a href=\"#note-{n}\" id=\"ref-{n}\">{n}</a></sup>"
             ));
-            continue;
+            return;
         }
         if let Some(latex) = &r.math {
             s.push_str(&crate::mathcode::html_inline(latex));
-            continue;
+            return;
         }
         let mut t = esc(&r.text).replace('\t', "<span class=\"tab\"></span>");
         if r.italic {
@@ -104,8 +132,52 @@ pub fn runs(rs: &[Run]) -> String {
         }
         s.push_str(&t);
     }
-    s
 }
+
+/// A comment as a margin note beside the paragraph its words are in.
+fn margin_note(c: &crate::model::CommentNote) -> String {
+    let kind = c
+        .kind
+        .as_ref()
+        .map(|k| format!(" \u{b7} {}", esc(k)))
+        .unwrap_or_default();
+    let mut out = format!(
+        "<aside class=\"fo-note\" id=\"comment-{n}\" role=\"note\" aria-label=\"Comment {n} by {a}\" style=\"border-color:{c};background:{bg}\">\
+         <p class=\"fo-note-head\"><a href=\"#cref-{n}\">Comment [{n}]</a> {a}{kind} <span class=\"fo-note-date\">{d}</span></p><p>{t}</p>",
+        n = c.number,
+        a = esc(&c.author),
+        c = hex(c.color),
+        bg = hex(mix(c.color, 0.12)),
+        d = crate::model::date_label(c.at_ms),
+        t = esc(&c.text).replace('\n', "<br>"),
+    );
+    for r in &c.replies {
+        out.push_str(&format!(
+            "<p class=\"fo-note-reply\"><strong>{}</strong> <span class=\"fo-note-date\">{}</span><br>{}</p>",
+            esc(&r.author),
+            crate::model::date_label(r.at_ms),
+            esc(&r.text).replace('\n', "<br>")
+        ));
+    }
+    out.push_str("</aside>\n");
+    out
+}
+
+/// A colour mixed with white (`k` of the colour).
+fn mix(c: [u8; 3], k: f64) -> [u8; 3] {
+    let m = |v: u8| (255.0 - (255.0 - v as f64) * k).round().clamp(0.0, 255.0) as u8;
+    [m(c[0]), m(c[1]), m(c[2])]
+}
+
+/// The margin-note layout, only in an export with comments.
+const NOTES_CSS: &str = "body.fo-commented{padding-right:17em}
+mark.fo-c{background:#fbf0c9;color:inherit;padding:0 .05em}
+.fo-cref{font-size:.7em;font-family:Arial,sans-serif}.fo-cref a{color:#5a4a1a}
+aside.fo-note{float:right;clear:right;width:14em;margin:0 -16.5em .6em 0;padding:.4em .6em;border:1px solid;border-radius:4px;
+font:9pt/1.35 Arial,sans-serif;color:#222;text-indent:0;text-align:left;box-sizing:border-box}
+aside.fo-note p{margin:0 0 .3em;text-indent:0}.fo-note-head a{color:#222;font-weight:bold}
+.fo-note-date{color:#555}.fo-note-reply{padding-left:.8em;border-left:2px solid rgba(0,0,0,.15)}
+@media print{body.fo-commented{padding-right:0}aside.fo-note{margin-right:0}}";
 
 fn align_css(a: TextAlign) -> &'static str {
     match a {
@@ -344,6 +416,20 @@ pub fn write(doc: &Doc, assets: &Assets) -> String {
         let cur = &mut pages.last_mut().expect("page").bands.last_mut().expect("band").1;
         match b {
             Block::P(p) => {
+                // Margin notes for the comments whose words begin in this paragraph (ADR-0066).
+                let mut seen: Vec<u32> = Vec::new();
+                for r in &p.runs {
+                    for n in &r.comments {
+                        if !seen.contains(n) {
+                            seen.push(*n);
+                        }
+                    }
+                }
+                for n in seen {
+                    if let Some(c) = doc.comments.iter().find(|c| c.number == n && !c.resolved) {
+                        cur.push_str(&margin_note(c));
+                    }
+                }
                 let inner = runs(&p.runs);
                 let class = format!("s-{}", p.style);
                 let own = own_css(p);
@@ -452,9 +538,11 @@ pub fn write(doc: &Doc, assets: &Assets) -> String {
         styles.push_str(&format!(".s-{k}{{{}}}\n", style_css(s)));
     }
     let mut out = format!(
-        "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"generator\" content=\"Folio\">\n<title>{}</title>\n<style>\n{CSS}\n{styles}{}\n</style>\n</head>\n<body>\n",
+        "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"generator\" content=\"Folio\">\n<title>{}</title>\n<style>\n{CSS}\n{styles}{}{}\n</style>\n</head>\n<body{}>\n",
         esc(&doc.title),
-        crate::mathcode::HTML_CSS
+        crate::mathcode::HTML_CSS,
+        if doc.comments.is_empty() { "" } else { NOTES_CSS },
+        if doc.comments.is_empty() { "" } else { " class=\"fo-commented\"" }
     );
     let total = pages.len().to_string();
     let normal_size = doc

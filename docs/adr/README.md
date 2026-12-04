@@ -67,5 +67,6 @@
 | [0063](0063-interface-language-translation-catalogue.md) | The interface in the student's language: typed catalogue, Spanish, pseudo-locales, right to left, reports in the language | accepted (built; some screens still English) |
 | [0064](0064-search-everything-library-search-zim-full-text-word-97.md) | Search everything in a project and across projects, whole-article encyclopedia search and pictures, Word 97-2003 import | accepted (built) |
 | [0065](0065-paper-first-layout-ribbon-and-panels-on-demand.md) | Paper-first window: ribbon tabs, panels on demand, contextual tabs, KeyTips, Quick Access Toolbar | accepted (built) |
+| [0066](0066-margin-comments-threads-colours-exports.md) | Comments in the margin: threads, people, kinds and colours, edits and withdrawals on record, Word comments and PDF balloons in exports | accepted (built) |
 
 ADRs 0001–0022 and 0026 were written for Blueprint and carry over with its code. ADR-0001 says "Windows first"; Folio targets Windows, macOS and Linux (owner decision, 1 Dec 2026) and needs an amendment.

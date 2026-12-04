@@ -14,7 +14,7 @@ import { subscription, type CoreTransport, type Subscription } from "./transport
 import type { AssetSummary } from "../contracts/AssetSummary";
 import type { FigureView } from "../contracts/FigureView";
 import type { ModelReading } from "../contracts/ModelReading";
-import type { CommentView, Comparison, FigureCaption, OldFigures, Placement, PlacementRequest } from "./review.ts";
+import type { CommentKind, CommentView, Comparison, FigureCaption, OldFigures, Placement, PlacementRequest } from "./review.ts";
 import type { AssignmentDetails } from "../contracts/AssignmentDetails";
 import type { AssignmentView } from "../contracts/AssignmentView";
 import type { DraftJournalWrite } from "../contracts/DraftJournalWrite";
@@ -51,8 +51,17 @@ export interface DocumentsApi {
   comments(id: string): Promise<CommentView[]>;
   /** Comment on words of a passage; the range is in the core's plain text of that passage, in
    *  the paper as saved at `d.revision`. */
-  addComment(projectId: string, d: DocumentSummary, segmentId: string, start: number, end: number, text: string): Promise<CommentView>;
-  reply(projectId: string, c: CommentView, text: string): Promise<CommentView>;
+  addComment(projectId: string, d: DocumentSummary, segmentId: string, start: number, end: number, text: string,
+    more?: { kind?: CommentKind | null; mentions?: string[] }): Promise<CommentView>;
+  reply(projectId: string, c: CommentView, text: string, mentions?: string[]): Promise<CommentView>;
+  /** The writer changes their comment's words (the earlier words stay on record; ADR-0066). */
+  editComment?(projectId: string, c: CommentView, text: string): Promise<CommentView>;
+  /** The writer withdraws their comment: out of the margin, kept on record. */
+  withdrawComment?(projectId: string, c: CommentView): Promise<CommentView>;
+  /** The group's members, for @mentions (absent where people are not available). */
+  members?(): Promise<{ person_id: string; display_name: string; role: string }[]>;
+  /** This computer's person id (to tell "mine" and leave me out of mentions). */
+  me?(): Promise<string | null>;
   /** resolve / reopen (open ↔ resolved); keep / dismiss (an assistant's suggestion). */
   setCommentState(projectId: string, c: CommentView, action: "resolve" | "reopen" | "keep" | "dismiss"): Promise<CommentView>;
   /** Two versions compared passage by passage. */
@@ -112,10 +121,19 @@ export function documentsFrom(t: CoreTransport): DocumentsApi {
     setAssignment: (p, details, expected_revision) =>
       t.execute(makeCommand("assignment.set", p, { details, expected_revision })) as Promise<AssignmentView>,
     comments: (document_id) => t.query("comments.list", { document_id }),
-    addComment: (p, d, segment_id, start, end, text) =>
-      t.execute(makeCommand("comment.add", p, { document_id: d.id, revision: d.revision, segment_id, start, end, text })) as Promise<CommentView>,
-    reply: (p, c, text) =>
-      t.execute(makeCommand("comment.reply", p, { text }, { record_id: c.id, expected_revision: c.revision })) as Promise<CommentView>,
+    addComment: (p, d, segment_id, start, end, text, more) =>
+      t.execute(makeCommand("comment.add", p, {
+        document_id: d.id, revision: d.revision, segment_id, start, end, text,
+        ...(more?.kind ? { kind: more.kind } : {}), ...(more?.mentions?.length ? { mentions: more.mentions } : {}),
+      })) as Promise<CommentView>,
+    reply: (p, c, text, mentions) =>
+      t.execute(makeCommand("comment.reply", p, { text, ...(mentions?.length ? { mentions } : {}) }, { record_id: c.id, expected_revision: c.revision })) as Promise<CommentView>,
+    editComment: (p, c, text) =>
+      t.execute(makeCommand("comment.edit", p, { text }, { record_id: c.id, expected_revision: c.revision })) as Promise<CommentView>,
+    withdrawComment: (p, c) =>
+      t.execute(makeCommand("comment.withdraw", p, {}, { record_id: c.id, expected_revision: c.revision })) as Promise<CommentView>,
+    members: async () => (await t.query("people.members")).map((m) => ({ person_id: m.person_id, display_name: m.display_name, role: String(m.role) })),
+    me: async () => (await t.query("people.me")).id ?? null,
     setCommentState: (p, c, action) =>
       t.execute(makeCommand(`comment.${action}`, p, {}, { record_id: c.id, expected_revision: c.revision })) as Promise<CommentView>,
     compare: (document_id, from, to) => t.query("document.compare", { document_id, from, to }),

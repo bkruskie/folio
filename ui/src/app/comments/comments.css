@@ -1,0 +1,60 @@
+/* Comments in the margin (ADR-0066). The canvas makes room on the chosen side; balloons are
+   placed by stack.ts; lines join each balloon to its words. Colours come from the comment
+   (--fo-c, a --fo-cmt-N token); text stays in ink, so contrast never depends on the colour. */
+.fo-paper-scroll[data-margin] { position: relative; }
+.fo-paper-scroll[data-margin="right"] { padding-right: calc(20px + 264px + 18px); }
+.fo-paper-scroll[data-margin="left"] { padding-left: calc(20px + 264px + 18px); }
+.fo-margin-lines { position: absolute; top: 0; left: 0; pointer-events: none; overflow: visible; z-index: 1; }
+.fo-margin { position: absolute; top: 0; z-index: 2; }
+.fo-margin-list { list-style: none; margin: 0; padding: 0; position: relative; height: 100%; }
+.fo-margin-item { position: absolute; left: 0; right: 0; }
+.fo-margin[data-side="right"] .fo-margin-item[data-active] { left: -8px; right: 8px; }
+.fo-margin[data-side="left"] .fo-margin-item[data-active] { left: 8px; right: -8px; }
+
+.fo-cmt { --fo-c: var(--fo-rule); display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; box-sizing: border-box;
+  background: color-mix(in srgb, var(--fo-c) 9%, var(--fo-paper)); border: 1px solid color-mix(in srgb, var(--fo-c) 60%, var(--fo-line));
+  border-inline-start: 4px solid var(--fo-c); border-radius: var(--fo-radius-md); color: var(--fo-ink); font: 13px/1.4 var(--fo-font-ui); box-shadow: var(--fo-elev-sheet); }
+.fo-cmt[data-active] { border-color: var(--fo-c); box-shadow: 0 0 0 1px var(--fo-c), var(--fo-elev-popover); background: color-mix(in srgb, var(--fo-c) 14%, var(--fo-paper)); }
+.fo-cmt[data-status="resolved"] { opacity: .78; }
+.fo-cmt[data-status="suggested"] { border-style: dashed; }
+.fo-cmt-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; min-width: 0; }
+/* The date under the name, so the name is never cut short. */
+.fo-cmt-head > .fo-cmt-when { flex-basis: 100%; margin-inline-start: 28px; }
+.fo-cmt-chip { flex: none; display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 3px; box-sizing: border-box; border-radius: 11px;
+  border: 2px solid var(--fo-c); background: var(--fo-paper); color: var(--fo-ink); font: 600 10px/1 var(--fo-font-ui); }
+.fo-cmt-chip-kind { color: var(--fo-ink); }
+.fo-cmt-title { flex: 1; min-width: 0; margin: 0; font: inherit; }
+.fo-cmt-go { display: inline-flex; gap: 4px; align-items: baseline; max-width: 100%; padding: 0; border: 0; background: none; color: var(--fo-ink); font: 600 13px/1.3 var(--fo-font-ui); text-align: start; cursor: pointer; }
+.fo-cmt-go:disabled { cursor: default; }
+.fo-cmt-who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fo-cmt-num { flex: none; color: var(--fo-ink-soft); font-variant-numeric: tabular-nums; }
+.fo-cmt-num::before { content: "#"; }
+.fo-cmt-when { flex: none; color: var(--fo-ink-soft); font-size: 11px; }
+.fo-cmt-kind { display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; padding: 1px 6px; border-radius: 10px; border: 1px solid var(--fo-c); color: var(--fo-ink); font-size: 11px; font-weight: 600; }
+.fo-cmt-src { align-self: flex-start; color: var(--fo-ink-soft); font-size: 11px; }
+.fo-cmt-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.fo-cmt-edited { color: var(--fo-ink-soft); font-size: 11px; }
+.fo-cmt-note, .fo-cmt-gone { margin: 0; color: var(--fo-ink-soft); font-size: 12px; font-style: italic; }
+.fo-cmt-mentions { display: flex; gap: 4px; align-items: center; margin: 0; color: var(--fo-ink-soft); font-size: 12px; }
+.fo-cmt-replies { list-style: none; margin: 2px 0 0; padding: 0 0 0 8px; border-inline-start: 2px solid color-mix(in srgb, var(--fo-c) 40%, var(--fo-line)); display: flex; flex-direction: column; gap: 4px; }
+.fo-cmt-replies li { display: grid; grid-template-columns: 1fr auto; gap: 0 6px; }
+.fo-cmt-reply-who { display: inline-flex; gap: 3px; align-items: center; font-weight: 600; font-size: 12px; }
+.fo-cmt-reply-text { grid-column: 1 / -1; white-space: pre-wrap; overflow-wrap: anywhere; }
+.fo-cmt-actions { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.fo-cmt-actions .fo-secondary, .fo-cmt-actions .fo-primary { min-height: 26px; padding: 2px 8px; font-size: 12px; }
+.fo-cmt-actions .fo-iconbtn { min-width: 26px; min-height: 26px; }
+.fo-cmt-confirm { padding: 6px; border-radius: var(--fo-radius-sm); background: var(--fo-warn-bg); color: var(--fo-ink); }
+.fo-cmt-confirm p { margin: 0 0 4px; }
+.fo-cmt-form { display: flex; flex-direction: column; gap: 4px; }
+.fo-cmt-form textarea { width: 100%; box-sizing: border-box; resize: vertical; font: 13px/1.4 var(--fo-font-ui); color: var(--fo-ink); background: var(--fo-paper); border: 1px solid var(--fo-field-line); border-radius: var(--fo-radius-sm); padding: 4px 6px; }
+.fo-cmt-mention-list { list-style: none; margin: 0; padding: 2px; display: flex; flex-direction: column; border: 1px solid var(--fo-line); border-radius: var(--fo-radius-sm); background: var(--fo-paper); }
+.fo-cmt-mention-list button { display: flex; gap: 6px; align-items: center; width: 100%; }
+.fo-cmt-compose { gap: 6px; }
+.fo-cmt-compose.fo-findbar { flex-wrap: wrap; align-items: flex-start; }
+.fo-cmt-compose.fo-findbar .fo-cmt-form { flex: 1 1 320px; }
+.fo-cmt-on { font-size: 12px; font-style: italic; }
+.fo-cmt-kinds { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; font-size: 12px; }
+.fo-cmt-kindbtn { display: inline-flex; gap: 3px; align-items: center; min-height: 24px; padding: 1px 7px; border: 1px solid var(--fo-field-line); border-radius: 12px; background: var(--fo-paper); color: var(--fo-ink); font: 12px/1.2 var(--fo-font-ui); cursor: pointer; }
+.fo-cmt-kindbtn[aria-pressed="true"] { border-color: var(--fo-accent); background: var(--fo-info-bg); color: var(--fo-info); font-weight: 600; }
+/* The side panel's list uses the same cards. */
+.fo-cmt-panel-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }

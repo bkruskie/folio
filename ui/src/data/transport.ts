@@ -341,7 +341,8 @@ export interface CoreTransport {
   onSourceExported?(cb: (r: { ok: true; file_name: string; bytes: number } | { ok: false; summary: string }) => void): Subscription;
   /** Open the system's save dialog and export a paper (desktop only). Rejects with "No document
    *  yet" before any dialog when the editor has not made the document. */
-  exportDocumentDialog?(documentId: string, format: ExportFormat): Promise<void>;
+  /** `comments`: with the paper's comments, coloured by author or kind (ADR-0066). */
+  exportDocumentDialog?(documentId: string, format: ExportFormat, comments?: "author" | "kind" | null): Promise<void>;
   /** How a paper export ended. Carries the file's name, never its folder. */
   onDocumentExported?(cb: (r: { ok: true; file_name: string; bytes: number; format: string } | { ok: false; summary: string }) => void): Subscription;
   /** Open Folio's models folder in the system file manager (desktop only). */

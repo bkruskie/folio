@@ -34,6 +34,9 @@ function autoZoom(): number | null {
   return z == null ? null : clampZoom(Math.min(1, z));
 }
 
+/** The comment margin's width with its gap (MARGIN_W + GAP in comments/MarginComments.tsx). */
+const COMMENT_MARGIN = 264 + 18;
+
 let opener: (() => void) | null = null;
 /** View › Zoom: opens the zoom choices at the status bar. */
 export function openZoomMenu(): void { opener?.(); }
@@ -46,7 +49,9 @@ export function fitZoom(kind: "width" | "page"): number | null {
   const r = sheet.getBoundingClientRect();
   if (!r.width) return null;
   const natural = { w: r.width / p.view.zoom, h: (r.width / p.view.zoom) * (11 / 8.5) };
-  return kind === "width" ? (scroller.clientWidth - 48) / natural.w : (scroller.clientHeight - 48) / natural.h;
+  // Comments in the margin take their room beside the page (ADR-0066).
+  const margin = scroller.dataset.margin ? COMMENT_MARGIN : 0;
+  return kind === "width" ? (scroller.clientWidth - 48 - margin) / natural.w : (scroller.clientHeight - 48) / natural.h;
 }
 
 export function ZoomControl() {
@@ -55,7 +60,10 @@ export function ZoomControl() {
   const [isAuto, setIsAuto] = useState(auto);
   useEffect(() => { const l = () => setIsAuto(auto); autoListeners.add(l); return () => { autoListeners.delete(l); }; }, []);
   // Auto: fit again whenever the canvas changes size (window, panels, outline).
-  const setBy = useRef<number | null>(null);
+  // The zooms Auto set lately: two fits in quick succession (a resize and the comment margin
+  // appearing) must not read as the student choosing a zoom.
+  const setBy = useRef<number[]>([]);
+  const lastZoom = useRef<number | null>(null);
   const editor = paper?.editor ?? null;
   useEffect(() => {
     if (!isAuto || !editor) return;
@@ -65,19 +73,24 @@ export function ZoomControl() {
       const p = paperSnapshot();
       const z = autoZoom();
       if (!p || z == null || Math.abs(z - p.view.zoom) < 0.01) return;
-      setBy.current = z;
+      setBy.current = [...setBy.current.slice(-3), z];
       p.onView({ ...p.view, zoom: z });
     };
     fit();
     const ro = new ResizeObserver(fit);
     ro.observe(scroller);
-    return () => ro.disconnect();
+    // The comment margin appearing or going changes the room for the page.
+    window.addEventListener("folio:refit", fit);
+    return () => { ro.disconnect(); window.removeEventListener("folio:refit", fit); };
   }, [isAuto, editor]);
   // A zoom changed by something else (Ctrl+= in the page, View › 100%) is the student's: manual.
   const zoomNow = paper?.view.zoom;
   useEffect(() => {
-    if (!isAuto || zoomNow == null || setBy.current == null) return;
-    if (Math.abs(zoomNow - setBy.current) > 0.005) setZoomAuto(false);
+    // Judge only a change of zoom: turning Auto on (zoom not changed yet) is not a choice.
+    const changed = lastZoom.current != null && zoomNow != null && Math.abs(zoomNow - lastZoom.current) > 0.005;
+    lastZoom.current = zoomNow ?? null;
+    if (!changed || !isAuto || zoomNow == null || !setBy.current.length) return;
+    if (setBy.current.every((z) => Math.abs(zoomNow - z) > 0.005)) setZoomAuto(false);
   }, [zoomNow, isAuto]);
   const root = useRef<HTMLSpanElement>(null);
   // Ctrl+scroll over the page zooms it.

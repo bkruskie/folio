@@ -1120,14 +1120,45 @@ impl CoreHost {
         document_id: &str,
         format: export::Format,
     ) -> Result<(String, Vec<u8>), ErrorEnvelope> {
-        let p = self.paper_for_export(document_id)?;
-        let bytes = export::render(&p.body, &p.settings, &p.sources, &p.files, format).map_err(|e| {
-            ErrorEnvelope::new(
-                ErrorCode::ValidationPayload,
-                format!("{e} Nothing was exported."),
-                "export",
-            )
-        })?;
+        self.export_document_with(document_id, format, None)
+    }
+
+    /// As [`Self::export_document`], with the paper's comments when `comments` says how to
+    /// colour them (`"author"` or `"kind"`; ADR-0066): Word comments in a DOCX, balloons in the
+    /// margin of a PDF, margin notes in HTML. `None`: the clean export.
+    pub fn export_document_with(
+        &self,
+        document_id: &str,
+        format: export::Format,
+        comments: Option<&str>,
+    ) -> Result<(String, Vec<u8>), ErrorEnvelope> {
+        let mut p = self.paper_for_export(document_id)?;
+        let notes = match comments {
+            Some(by) => {
+                let core = self.core.lock().map_err(|_| stopped())?;
+                let db = core.project_db().ok_or_else(no_project)?;
+                let doc: Id<kinds::Document> = document_id.parse().map_err(|_| {
+                    ErrorEnvelope::new(ErrorCode::ValidationPayload, "Which paper?", "export")
+                })?;
+                let list = domain::comments::for_export(db.conn(), doc)
+                    .map_err(|_| internal("Could not read the comments."))?;
+                let marks: Vec<(u32, String, u32, u32)> = list
+                    .iter()
+                    .map(|c| (c.number, c.segment_id.clone(), c.start, c.end))
+                    .collect();
+                p.body = domain::comments::mark_body(&p.body, &marks);
+                comment_notes(&list, by == "kind")
+            }
+            None => Vec::new(),
+        };
+        let bytes = export::render_with_comments(&p.body, &p.settings, &p.sources, &p.files, format, &notes)
+            .map_err(|e| {
+                ErrorEnvelope::new(
+                    ErrorCode::ValidationPayload,
+                    format!("{e} Nothing was exported."),
+                    "export",
+                )
+            })?;
         Ok((p.name, bytes))
     }
 
@@ -1440,7 +1471,19 @@ impl CoreHost {
         format: export::Format,
         path: &Path,
     ) -> Result<u64, ErrorEnvelope> {
-        let (_, bytes) = self.export_document(document_id, format)?;
+        self.export_document_to_with(document_id, format, path, None)
+    }
+
+    /// As [`Self::export_document_to`], with the paper's comments (see
+    /// [`Self::export_document_with`]).
+    pub fn export_document_to_with(
+        &self,
+        document_id: &str,
+        format: export::Format,
+        path: &Path,
+        comments: Option<&str>,
+    ) -> Result<u64, ErrorEnvelope> {
+        let (_, bytes) = self.export_document_with(document_id, format, comments)?;
         let fail = |_| internal("The file could not be saved there. Nothing was changed.");
         let part = path.with_extension(format!("{}.{}.part", format.extension(), std::process::id()));
         std::fs::write(&part, &bytes).map_err(fail)?;
@@ -1851,7 +1894,11 @@ impl CoreHost {
                     ),
                     "document.versions" => encode(domain::documents::versions(db.conn(), id).map_err(read)?),
                     // Comments on the paper, each anchored against the paper as it is now.
-                    "comments.list" => encode(domain::comments::list(db.conn(), id).map_err(read)?),
+                    // `mine` marks the comments this computer's person wrote (ADR-0066).
+                    "comments.list" => {
+                        let me = self.session.actor().person_id().map(|p| p.to_string());
+                        encode(domain::comments::list_for(db.conn(), id, me.as_deref()).map_err(read)?)
+                    }
                     // Two versions compared passage by passage (read-only track changes).
                     "document.compare" => {
                         let rev = |k: &str| {
@@ -2402,6 +2449,93 @@ fn style_arg(args: &Value) -> Result<csm::CitationStyle, ErrorEnvelope> {
             ErrorEnvelope::new(ErrorCode::ValidationPayload, "Unknown citation style.", "query")
         }),
     }
+}
+
+/// Colours for comments in exports, as the window draws them (ADR-0066): by author, an
+/// accessible palette chosen by a stable hash of the person; by kind, one colour per kind.
+const AUTHOR_COLOURS: [[u8; 3]; 8] = [
+    [0x1F, 0x6F, 0xB2],
+    [0xB3, 0x5C, 0x00],
+    [0x2E, 0x7D, 0x32],
+    [0x8E, 0x24, 0xAA],
+    [0xC6, 0x28, 0x28],
+    [0x00, 0x83, 0x8F],
+    [0x6D, 0x4C, 0x41],
+    [0xAD, 0x14, 0x57],
+];
+
+/// The author colour of a person key (FNV-1a, as `ui/src/app/comments/colours.ts`).
+pub fn author_colour(key: &str) -> [u8; 3] {
+    let mut h: u32 = 0x811c_9dc5;
+    for b in key.bytes() {
+        h ^= b as u32;
+        h = h.wrapping_mul(0x0100_0193);
+    }
+    AUTHOR_COLOURS[(h % AUTHOR_COLOURS.len() as u32) as usize]
+}
+
+fn kind_colour(kind: Option<&str>) -> [u8; 3] {
+    match kind {
+        Some("praise") => [0x2E, 0x7D, 0x32],
+        Some("suggestion") => [0x1F, 0x6F, 0xB2],
+        Some("question") => [0x8E, 0x24, 0xAA],
+        Some("must_fix") => [0xC6, 0x28, 0x28],
+        _ => [0x75, 0x6E, 0x63],
+    }
+}
+
+fn kind_label(kind: &str) -> &'static str {
+    match kind {
+        "praise" => "Praise",
+        "suggestion" => "Suggestion",
+        "question" => "Question",
+        "must_fix" => "Must fix",
+        _ => "Comment",
+    }
+}
+
+fn initials(name: &str) -> String {
+    let i: String = name
+        .split_whitespace()
+        .filter_map(|w| w.chars().next())
+        .take(3)
+        .flat_map(char::to_uppercase)
+        .collect();
+    if i.is_empty() {
+        "?".into()
+    } else {
+        i
+    }
+}
+
+/// The paper's comments as the exports write them.
+fn comment_notes(list: &[domain::comments::ExportComment], by_kind: bool) -> Vec<export::CommentNote> {
+    list.iter()
+        .map(|c| export::CommentNote {
+            number: c.number,
+            initials: initials(&c.author),
+            author: c.author.clone(),
+            at_ms: c.at,
+            kind: c.kind.as_deref().map(|k| kind_label(k).to_string()),
+            text: c.text.clone(),
+            resolved: c.resolved,
+            color: if by_kind {
+                kind_colour(c.kind.as_deref())
+            } else {
+                author_colour(&c.person_key)
+            },
+            replies: c
+                .replies
+                .iter()
+                .map(|r| export::CommentReplyNote {
+                    initials: initials(&r.author),
+                    author: r.author.clone(),
+                    at_ms: r.at,
+                    text: r.text.clone(),
+                })
+                .collect(),
+        })
+        .collect()
 }
 
 struct PaperForExport {
@@ -3543,6 +3677,94 @@ mod tests {
         let check = h.query("citations.check", &json!({})).expect("check");
         assert_eq!(check["units"][0]["origin"], json!("document"));
         assert_eq!(check["units"][0]["in_text"], json!("(Abbott, 2019, p. 12)"));
+    }
+    #[test]
+    fn a_paper_exports_with_its_comments_only_when_asked() {
+        let (_d, h) = host();
+        let (created, _) = h
+            .execute(command("project.create", json!({"name": "Essay"}), None, 1))
+            .expect("create");
+        let id = created["id"].as_str().expect("id").to_string();
+        h.execute(command("project.open", json!({}), Some((&id, None)), 2))
+            .expect("open");
+        let (made, _) = h
+            .execute(in_project(
+                command("document.create", json!({"name": "Essay"}), None, 3),
+                &id,
+            ))
+            .expect("document");
+        let doc = made["summary"]["id"].as_str().expect("id").to_string();
+        let rev = made["summary"]["revision"].as_u64().expect("revision");
+        let seg = csm::Id::<csm::kinds::Segment>::new().to_string();
+        let body = json!({"type": "doc", "content": [{"type": "paragraph", "attrs": {"segmentId": seg},
+            "content": [{"type": "text", "text": "Renewable energy matters."}]}]});
+        let (saved, _) = h
+            .execute(in_project(
+                command("document.save", json!({"body": body}), Some((&doc, Some(rev))), 4),
+                &id,
+            ))
+            .expect("save");
+        let rev = saved["summary"]["revision"].as_u64().expect("revision");
+        let (c, _) = h
+            .execute(in_project(
+                command(
+                    "comment.add",
+                    json!({"document_id": doc, "revision": rev, "segment_id": seg, "start": 0, "end": 16,
+                        "text": "Cite a source.", "kind": "must_fix"}),
+                    None,
+                    5,
+                ),
+                &id,
+            ))
+            .expect("comment");
+        assert_eq!(c["mine"], json!(true), "the window's person wrote it");
+        let listed = h
+            .query("comments.list", &json!({"document_id": doc}))
+            .expect("list");
+        assert_eq!(listed[0]["mine"], json!(true));
+        assert!(
+            listed[0]["person_id"].is_string(),
+            "named by this computer's person"
+        );
+
+        let d = tempfile::tempdir().expect("tmp");
+        let clean = d.path().join("clean.docx");
+        h.export_document_to(&doc, export::Format::Docx, &clean)
+            .expect("clean");
+        let parts = export::read_stored(&std::fs::read(&clean).expect("read")).expect("zip");
+        assert!(
+            !parts.iter().any(|(k, _)| k == "word/comments.xml"),
+            "clean without the option"
+        );
+        let with = d.path().join("with.docx");
+        h.export_document_to_with(&doc, export::Format::Docx, &with, Some("kind"))
+            .expect("with");
+        let parts = export::read_stored(&std::fs::read(&with).expect("read")).expect("zip");
+        let xml = |n: &str| {
+            String::from_utf8(parts.iter().find(|(k, _)| k == n).expect(n).1.clone()).expect("utf8")
+        };
+        let comments = xml("word/comments.xml");
+        assert!(
+            comments.contains("Must fix: ") && comments.contains("Cite a source."),
+            "{comments}"
+        );
+        let document = xml("word/document.xml");
+        let s = document.find("<w:commentRangeStart w:id=\"0\"/>").expect("start");
+        let e = document.find("<w:commentRangeEnd w:id=\"0\"/>").expect("end");
+        assert!(document[s..e].contains("Renewable energy") && !document[s..e].contains("matters"));
+        let (_, pdf) = h
+            .export_document_with(&doc, export::Format::Pdf, Some("author"))
+            .expect("pdf");
+        let (_, plain) = h.export_document(&doc, export::Format::Pdf).expect("pdf");
+        assert!(pdf.len() > plain.len(), "the PDF carries the margin");
+        // Both exports are recorded; the paper did not change.
+        let after = h
+            .query("document.get", &json!({"document_id": doc}))
+            .expect("get");
+        assert_eq!(after["summary"]["revision"].as_u64(), Some(rev));
+        // The window's palette slots for the same keys (ui/src/app/comments/stack.test.ts).
+        assert_eq!(author_colour("owner"), AUTHOR_COLOURS[4]);
+        assert_eq!(author_colour("assistant"), AUTHOR_COLOURS[7]);
     }
     #[test]
     fn the_assistant_answers_from_your_sources_and_folio_checks_and_records_it() {

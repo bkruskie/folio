@@ -1027,3 +1027,264 @@ fn older_figures_convert_to_figure_nodes_on_confirmation_keeping_the_students_wo
         )
         .is_err());
 }
+
+/// Two group members on one paper (ADR-0066): who wrote what, kinds, mentions, threads, edits
+/// and withdrawals, all recorded with the person, none of it touching the paper or its history.
+#[test]
+fn comments_name_their_writer_and_are_edited_or_withdrawn_only_by_them_on_record() {
+    let mut fx = Fx::new();
+    let ana: Id<kinds::Person> = Id::new();
+    let ben: Id<kinds::Person> = Id::new();
+    for (p, name, role) in [(ana, "Ana Lima", "owner"), (ben, "Ben Okafor", "member")] {
+        fx.conn()
+            .execute(
+                "INSERT INTO members (person_id, display_name, public_key, role, joined_at) VALUES (?1, ?2, ?3, ?4, 1)",
+                rusqlite::params![p.to_string(), name, "00".repeat(32), role],
+            )
+            .expect("member");
+    }
+    let (as_ana, as_ben) = (Session::new(Actor::person(ana)), Session::new(Actor::person(ben)));
+    let a = seg();
+    let d = fx.paper(vec![para(&a, "Renewable energy has become essential.")]);
+    let body_before = documents::get(fx.conn(), d.summary.id)
+        .expect("get")
+        .expect("doc")
+        .body;
+    let history_before: i64 = fx
+        .conn()
+        .query_row("SELECT COUNT(*) FROM segment_history", [], |r| r.get(0))
+        .expect("history");
+
+    // Ben comments, as a suggestion, mentioning Ana.
+    let payload = |kind: &str, mentions: Vec<String>| {
+        json!({ "document_id": d.summary.id, "revision": d.summary.revision.0, "segment_id": a,
+                "start": 0, "end": 16, "text": "Add a statistic here, @Ana Lima.", "kind": kind, "mentions": mentions })
+    };
+    let c: CommentView = serde_json::from_value(
+        fx.run(
+            &as_ben,
+            comments::ADD,
+            payload("suggestion", vec![ana.to_string()]),
+            None,
+        )
+        .expect("ben comments"),
+    )
+    .expect("view");
+    assert_eq!(c.quote, "Renewable energy");
+    assert_eq!(c.person_id.as_deref(), Some(ben.to_string().as_str()));
+    assert_eq!(c.author_name.as_deref(), Some("Ben Okafor"));
+    assert_eq!(c.source, "member", "a group member's comment, not the owner's");
+    assert_eq!(c.kind.as_deref(), Some("suggestion"));
+    assert_eq!(c.mentions.len(), 1);
+    assert_eq!(c.mentions[0].name, "Ana Lima");
+    assert!(c.mine, "Ben sees it as his");
+
+    // Kinds and mentions are checked.
+    let bad = fx
+        .run(&as_ben, comments::ADD, payload("rant", vec![]), None)
+        .expect_err("kind");
+    assert_eq!(bad.code, ErrorCode::ValidationPayload);
+    let stranger = Id::<kinds::Person>::new().to_string();
+    assert!(fx
+        .run(&as_ben, comments::ADD, payload("question", vec![stranger]), None)
+        .is_err());
+
+    // Ana sees who wrote it; it is not hers.
+    let mine_for_ana = comments::list_for(fx.conn(), d.summary.id, Some(&ana.to_string())).expect("list");
+    assert!(!mine_for_ana[0].mine);
+    assert_eq!(mine_for_ana[0].author_name.as_deref(), Some("Ben Okafor"));
+
+    // Ana replies (recorded with her), then cannot edit or withdraw Ben's comment.
+    let c = {
+        let mut cmd = CommandEnvelope::new(
+            comments::REPLY,
+            Some(fx.project),
+            json!({ "text": "Added one from the IEA.", "mentions": [ben.to_string()] }),
+        );
+        cmd.target = Some(Target {
+            record_id: c.id.clone(),
+            expected_revision: Some(Revision(c.revision)),
+        });
+        let v: CommentView =
+            serde_json::from_value(fx.core.execute(&as_ana, &cmd).expect("reply").result).expect("view");
+        v
+    };
+    assert_eq!(c.replies[0].author_name.as_deref(), Some("Ana Lima"));
+    assert_eq!(c.replies[0].mentions[0].name, "Ben Okafor");
+    let as_ana_on = |fx: &mut Fx, ty: &str, c: &CommentView, p: Value| {
+        let mut cmd = CommandEnvelope::new(ty, Some(fx.project), p);
+        cmd.target = Some(Target {
+            record_id: c.id.clone(),
+            expected_revision: Some(Revision(c.revision)),
+        });
+        fx.core
+            .execute(&as_ana, &cmd)
+            .map(|o| serde_json::from_value::<CommentView>(o.result).expect("view"))
+    };
+    let e = as_ana_on(
+        &mut fx,
+        comments::EDIT,
+        &c,
+        json!({ "text": "Rewritten by Ana." }),
+    )
+    .expect_err("not hers");
+    assert_eq!(e.code, ErrorCode::AuthDenied);
+    let e = as_ana_on(&mut fx, comments::WITHDRAW, &c, json!({})).expect_err("not hers");
+    assert_eq!(e.code, ErrorCode::AuthDenied);
+
+    // Ben edits his words: the original and every edit stay, and the event carries both.
+    let mut cmd = CommandEnvelope::new(
+        comments::EDIT,
+        Some(fx.project),
+        json!({ "text": "Add a statistic from a 2025 source." }),
+    );
+    cmd.target = Some(Target {
+        record_id: c.id.clone(),
+        expected_revision: Some(Revision(c.revision)),
+    });
+    let c: CommentView =
+        serde_json::from_value(fx.core.execute(&as_ben, &cmd).expect("edit").result).expect("view");
+    assert_eq!(c.text, "Add a statistic from a 2025 source.");
+    assert_eq!(c.original_text, "Add a statistic here, @Ana Lima.");
+    assert_eq!(c.edits.len(), 1);
+    let (recorded, actor): (String, String) = fx
+        .conn()
+        .query_row(
+            "SELECT payload, actor FROM audit WHERE event_type = 'comment.edited'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .expect("edited event");
+    assert!(
+        recorded.contains("Add a statistic here, @Ana Lima.") && recorded.contains("from a 2025 source"),
+        "{recorded}"
+    );
+    assert!(actor.contains(&ben.to_string()), "the edit is Ben's: {actor}");
+    let replied_by: String = fx
+        .conn()
+        .query_row(
+            "SELECT actor FROM audit WHERE event_type = 'comment.replied'",
+            [],
+            |r| r.get(0),
+        )
+        .expect("replied");
+    assert!(replied_by.contains(&ana.to_string()));
+
+    // Ana resolves it; Ben's second comment is withdrawn by him and stays on record.
+    let c = as_ana_on(&mut fx, comments::RESOLVE, &c, json!({})).expect("resolve");
+    assert_eq!(c.status, "resolved");
+    let c = as_ana_on(&mut fx, comments::REOPEN, &c, json!({})).expect("reopen");
+    let second: CommentView = serde_json::from_value(
+        fx.run(&as_ben, comments::ADD, payload("praise", vec![]), None)
+            .expect("second"),
+    )
+    .expect("view");
+    let mut cmd = CommandEnvelope::new(comments::WITHDRAW, Some(fx.project), json!({}));
+    cmd.target = Some(Target {
+        record_id: second.id.clone(),
+        expected_revision: Some(Revision(second.revision)),
+    });
+    let w: CommentView =
+        serde_json::from_value(fx.core.execute(&as_ben, &cmd).expect("withdraw").result).expect("view");
+    assert!(w.withdrawn_at.is_some());
+    assert!(
+        fx.core
+            .execute(&as_ben, &{
+                let mut c2 = cmd.clone();
+                c2.target = Some(Target {
+                    record_id: w.id.clone(),
+                    expected_revision: Some(Revision(w.revision)),
+                });
+                c2
+            })
+            .is_err(),
+        "withdrawn once"
+    );
+    let e = as_ana_on(&mut fx, comments::REPLY, &w, json!({ "text": "too late" })).expect_err("withdrawn");
+    assert_eq!(e.code, ErrorCode::ValidationPayload);
+    assert_eq!(fx.comments(&d).len(), 2, "a withdrawn comment stays in the list");
+    assert!(
+        fx.conn()
+            .execute("UPDATE paper_comments SET withdrawn_at = NULL", [])
+            .is_err(),
+        "and stays withdrawn"
+    );
+    assert!(
+        fx.conn()
+            .execute("UPDATE paper_comments SET person_id = 'x'", [])
+            .is_err(),
+        "who wrote it is fixed"
+    );
+    assert!(
+        fx.conn().execute("DELETE FROM paper_comment_edits", []).is_err(),
+        "edits are kept"
+    );
+    assert!(fx
+        .conn()
+        .execute("UPDATE paper_comment_edits SET text = 'x'", [])
+        .is_err());
+    for ev in [
+        "comment.added",
+        "comment.replied",
+        "comment.edited",
+        "comment.resolved",
+        "comment.reopened",
+        "comment.withdrawn",
+    ] {
+        assert!(fx.events(ev) >= 1, "{ev} recorded");
+    }
+
+    // None of it touched the paper or its passage history.
+    let body_after = documents::get(fx.conn(), d.summary.id)
+        .expect("get")
+        .expect("doc")
+        .body;
+    assert_eq!(body_before, body_after);
+    let history_after: i64 = fx
+        .conn()
+        .query_row("SELECT COUNT(*) FROM segment_history", [], |r| r.get(0))
+        .expect("history");
+    assert_eq!(history_before, history_after);
+
+    // The export takes the open one (with Ana's reply), not the withdrawn one, and marks its words.
+    let ex = comments::for_export(fx.conn(), d.summary.id).expect("export");
+    assert_eq!(ex.len(), 1);
+    assert_eq!(
+        (ex[0].number, ex[0].author.as_str(), ex[0].start, ex[0].end),
+        (1, "Ben Okafor", 0, 16)
+    );
+    assert_eq!(ex[0].text, "Add a statistic from a 2025 source.");
+    assert_eq!(ex[0].replies[0].author, "Ana Lima");
+    assert_eq!(ex[0].person_key, ben.to_string());
+    let marked = comments::mark_body(&body_after, &[(1, a.clone(), 0, 16)]);
+    assert_eq!(marked["content"][0]["content"][0]["text"], "Renewable energy");
+    assert_eq!(
+        marked["content"][0]["content"][0]["marks"][0]["attrs"]["ids"],
+        json!([1])
+    );
+    assert_eq!(c.status, "open");
+}
+
+/// Comments written before people were recorded (or by the single student) belong to the owner,
+/// come from the student, and the owner may edit them.
+#[test]
+fn older_comments_belong_to_the_owner() {
+    let mut fx = Fx::new();
+    let a = seg();
+    let d = fx.paper(vec![para(&a, "Speed removes the human from the loop.")]);
+    let c = fx.comment(&user(), &d, &a, 0, 5, "Which speed?").expect("added");
+    assert_eq!(c.source, "student");
+    assert!(c.person_id.is_none() && c.mine && c.kind.is_none());
+    let c = fx
+        .on(comments::EDIT, &c, json!({ "text": "Which speed, exactly?" }))
+        .expect("edit");
+    assert_eq!(
+        (c.text.as_str(), c.original_text.as_str()),
+        ("Which speed, exactly?", "Which speed?")
+    );
+    assert!(
+        fx.on(comments::EDIT, &c, json!({ "text": "Which speed, exactly?" }))
+            .is_err(),
+        "no empty edit"
+    );
+}
