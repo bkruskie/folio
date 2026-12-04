@@ -5,7 +5,9 @@
 // score. Meaning-level matches come from the embedding model and are shown apart, labelled.
 // Folio never rewrites the paper: the fixes are the student's to make.
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Why } from "./Guide.tsx";
+import { InfoTip } from "./chrome/InfoTip.tsx";
+import { EmptyState } from "../components/guide.tsx";
+import { ExternalLink, FileText, RefreshCw, Download, ScanSearch, Sparkles, X, CircleCheck } from "lucide-react";
 import type { DocumentSummary } from "../contracts/DocumentSummary";
 import type { MarkedPiece } from "../contracts/MarkedPiece";
 import type { MatchJudgement } from "../contracts/MatchJudgement";
@@ -15,7 +17,7 @@ import type { OriginalityReport } from "../contracts/OriginalityReport";
 import { JUDGEMENT, KIND_WORD, placeWords, type OriginalityApi } from "../data/originality.ts";
 import { failureText } from "../data/transport.ts";
 import "./originality.css";
-import { formatDateTime } from "../i18n/index.ts";
+import { formatDateTime, formatNumber, t, useT } from "../i18n/index.ts";
 
 export interface OriginalityProps {
   api: OriginalityApi;
@@ -35,13 +37,13 @@ const SEVERITY: Record<MatchJudgement, number> = {
 };
 
 const ARRIVAL: Record<string, string> = {
-  ai_suggestion: "an AI suggestion you accepted",
-  pasted_external: "a paste from outside Folio (the pasted words are not recorded)",
-  pasted_evidence: "a paste of saved evidence",
-  pasted_paper: "a paste from a paper",
+  get ai_suggestion() { return t("orig.arrival.ai"); },
+  get pasted_external() { return t("orig.arrival.external"); },
+  get pasted_evidence() { return t("orig.arrival.evidence"); },
+  get pasted_paper() { return t("orig.arrival.paper"); },
 };
 
-const MARK_WORD = { same: "", form: "same word, another form", different: "not in the other text", plain: "" } as const;
+const MARK_WORD = { same: "", get form() { return t("orig.mark.form"); }, get different() { return t("orig.mark.different"); }, plain: "" };
 
 /** Text with its word marks: changed words are underlined and named for screen readers. */
 export function Marked({ pieces }: { pieces: MarkedPiece[] }) {
@@ -102,29 +104,29 @@ function MatchCard({ m, onOpenSection, onOpenPassage }: { m: OriginalityMatch; o
     <li className="fo-or-match" data-tone={j.tone}>
       <div className="fo-or-match-head">
         <span className="fo-or-badge" data-tone={j.tone}>{j.label}</span>
-        <span className="fo-muted">{KIND_WORD[m.kind]} · {m.words} words · {placeWords(m.place)}</span>
+        <span className="fo-muted">{t("orig.matchWords", { kind: KIND_WORD[m.kind], words: m.words, place: placeWords(m.place) })}</span>
       </div>
       <div className="fo-or-sides">
         <figure>
-          <figcaption>Your paper</figcaption>
+          <figcaption>{t("orig.yourPaper")}</figcaption>
           <blockquote><Marked pieces={m.paper} /></blockquote>
         </figure>
         <figure>
-          <figcaption>{m.place.kind === "paper" ? `Your paper “${m.place.name}”` : m.place.name}</figcaption>
+          <figcaption>{m.place.kind === "paper" ? t("orig.yourOtherPaper", { name: m.place.name }) : m.place.name}</figcaption>
           <blockquote><Marked pieces={m.source} /></blockquote>
         </figure>
       </div>
       {m.similarity ? <p className="fo-or-measure">{m.similarity.description}</p> : null}
       <p className="fo-or-why">{m.explanation}</p>
-      <p className="fo-or-fix"><strong>What you can do: </strong>{m.fix}</p>
+      <p className="fo-or-fix"><strong>{t("orig.whatToDo")} </strong>{m.fix}</p>
       {m.arrived.length ? (
         <p className="fo-muted fo-or-arrived">
-          How these words came in, from the record: {m.arrived.map((a) => `${ARRIVAL[a.kind] ?? a.kind}${a.words_in_it ? " (these words were in it)" : ""}`).join("; ")}.
+          {t("orig.arrived", { list: m.arrived.map((a) => `${ARRIVAL[a.kind] ?? a.kind}${a.words_in_it ? t("orig.wordsInIt") : ""}`).join("; ") })}
         </p>
       ) : null}
       <div className="fo-row-actions">
-        {onOpenSection ? <button className="fo-link" onClick={() => onOpenSection(m.segment_id)}>Go to the passage</button> : null}
-        {onOpenPassage && m.place.asset_id ? <button className="fo-link" onClick={() => onOpenPassage(m.place.asset_id!, m.place.char_start)}>Open the source there</button> : null}
+        {onOpenSection ? <button type="button" className="fo-secondary" onClick={() => onOpenSection(m.segment_id)}><FileText size={14} aria-hidden="true" focusable="false" />{t("orig.goTo")}</button> : null}
+        {onOpenPassage && m.place.asset_id ? <button type="button" className="fo-secondary" aria-label={t("orig.openSourceLong")} onClick={() => onOpenPassage(m.place.asset_id!, m.place.char_start)}><ExternalLink size={14} aria-hidden="true" focusable="false" />{t("orig.openSource")}</button> : null}
       </div>
     </li>
   );
@@ -133,6 +135,7 @@ function MatchCard({ m, onOpenSection, onOpenPassage }: { m: OriginalityMatch; o
 type Tab = "matches" | "paper" | "sources" | "flags" | "meaning";
 
 export function Originality({ api, projectId, paperBody, onClose, onOpenSection, onOpenPassage }: OriginalityProps) {
+  useT();
   const [papers, setPapers] = useState<DocumentSummary[]>([]);
   const [doc, setDoc] = useState<string | null>(null);
   const [report, setReport] = useState<OriginalityReport | null>(null);
@@ -173,7 +176,7 @@ export function Originality({ api, projectId, paperBody, onClose, onOpenSection,
     if (!doc) return;
     try {
       await api.check(projectId, doc);
-      setNotice("The check is running in the background; this page updates when it is done.");
+      setNotice(t("orig.running"));
     } catch (e) { setProblem(failureText(e)); }
   };
   const byMeaning = async () => {
@@ -204,78 +207,79 @@ export function Originality({ api, projectId, paperBody, onClose, onOpenSection,
   return (
     <section className="fo-or" aria-labelledby="fo-or-title">
       <div className="fo-or-top">
-        <h2 id="fo-or-title">Originality check</h2>
-        <Why concept="originality" />
+        <ScanSearch size={18} aria-hidden="true" focusable="false" />
+        <h2 id="fo-or-title">{t("orig.title")}</h2>
+        <InfoTip title={t("orig.title")} text={t("orig.about")} anchor="originality" />
         {papers.length > 1 ? (
-          <label>Paper{" "}
+          <label>{t("orig.paper")}{" "}
             <select value={doc ?? ""} onChange={(e) => setDoc(e.target.value)}>
               {papers.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
           </label>
         ) : null}
-        <button className="fo-secondary" onClick={() => void checkNow()} disabled={!doc}>Check now</button>
-        <button className="fo-link" onClick={onClose}>Close</button>
+        <button type="button" className="fo-secondary" onClick={() => void checkNow()} disabled={!doc}><RefreshCw size={14} aria-hidden="true" focusable="false" />{t("orig.checkNow")}</button>
+        <span className="fo-grow" />
+        <button type="button" className="fo-iconbtn" aria-label={t("orig.close")} data-tip={t("orig.close")} onClick={onClose}><X size={16} aria-hidden="true" focusable="false" /></button>
       </div>
-      <p className="fo-muted fo-or-intro">
-        Your paper compared, on this computer, with the files in this project and your other papers here. Each match says what Folio's record shows — quotation marks, citations, how the words came in — and how to fix it. Folio does not judge writing style or guess who wrote anything.
-      </p>
-      {problem ? <p className="fo-or-problem" role="alert">{problem} <button className="fo-link" onClick={() => setProblem(null)}>Dismiss</button></p> : null}
+      {problem ? <p className="fo-or-problem" role="alert">{problem} <button type="button" className="fo-iconbtn" aria-label={t("orig.dismiss")} data-tip={t("orig.dismiss")} onClick={() => setProblem(null)}><X size={14} aria-hidden="true" focusable="false" /></button></p> : null}
       {notice ? <p className="fo-cc-notice" role="status">{notice}</p> : null}
-      {!doc ? <p className="fo-muted">No paper yet. Write in the Paper tab; each save is checked.</p>
-        : !loaded ? <p className="fo-muted">Reading the last check…</p>
-        : !report ? <p className="fo-muted">Not checked yet. Folio checks the paper each time it is saved, or now with “Check now”.</p>
+      {!doc ? <EmptyState icon={FileText} title={t("orig.noPaper")} action={{ label: t("maps.back"), icon: FileText, onClick: onClose }} />
+        : !loaded ? <p className="fo-muted">{t("orig.reading")}</p>
+        : !report ? <EmptyState icon={ScanSearch} title={t("orig.notChecked")} action={{ label: t("orig.checkNow"), icon: RefreshCw, onClick: () => void checkNow() }} />
         : (
           <>
             <p className="fo-or-status">
-              {report.stale ? "The paper has been saved since this check; a new one runs after each save. " : null}
-              Checked {formatDateTime(new Date(report.computed_at))} (version {report.revision}) against {report.corpus.files} file{report.corpus.files === 1 ? "" : "s"} and {report.corpus.other_papers} other paper{report.corpus.other_papers === 1 ? "" : "s"}, in {report.duration_ms} ms; {report.passages_checked} passage{report.passages_checked === 1 ? "" : "s"} matched again, {report.passages_reused} unchanged.
+              {report.stale ? t("orig.stale") : null}
+              {t("orig.checked", { when: formatDateTime(new Date(report.computed_at)), revision: report.revision, files: report.corpus.files, papers: report.corpus.other_papers,
+                ms: report.duration_ms, checked: report.passages_checked, reused: report.passages_reused })}
             </p>
             <table className="fo-or-counts">
-              <caption>{report.matched_words} of the paper's {report.paper_words} words are in a match. Each word is counted once, under the most serious category that covers it.</caption>
-              <thead><tr><th scope="col">What the record shows</th><th scope="col">Words</th><th scope="col">Share of the paper</th><th scope="col">Matches</th></tr></thead>
+              <caption>{t("orig.caption", { matched: report.matched_words, total: report.paper_words })}</caption>
+              <thead><tr><th scope="col">{t("orig.colRecord")}</th><th scope="col">{t("orig.colWords")}</th><th scope="col">{t("orig.colShare")}</th><th scope="col">{t("orig.colMatches")}</th></tr></thead>
               <tbody>
                 {report.categories.map((c) => (
                   <tr key={c.judgement}>
                     <th scope="row"><span className="fo-or-dot" data-tone={JUDGEMENT[c.judgement].tone} aria-hidden="true" />{JUDGEMENT[c.judgement].label}</th>
-                    <td>{c.words}</td><td>{c.share_percent.toFixed(1)} %</td><td>{c.matches}</td>
+                    <td>{c.words}</td><td>{formatNumber(c.share_percent, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} %</td><td>{c.matches}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
             <details className="fo-or-details">
-              <summary>What these numbers are not</summary>
+              <summary>{t("orig.notNumbers")}</summary>
               <ul>{report.caveats.map((c, i) => <li key={i}>{c}</li>)}</ul>
             </details>
             <details className="fo-or-details">
-              <summary>How matches are found</summary>
+              <summary>{t("orig.howFound")}</summary>
               <ul>{report.measure.map((c, i) => <li key={i}>{c}</li>)}</ul>
             </details>
             <details className="fo-or-details">
-              <summary>How to paraphrase</summary>
+              <summary>{t("orig.howParaphrase")}</summary>
               <ol>{report.paraphrase_note.map((c, i) => <li key={i}>{c}</li>)}</ol>
             </details>
             <div className="fo-row-actions">
-              <button className="fo-link" onClick={() => void download("md")}>Save for your instructor (Markdown)</button>
-              <button className="fo-link" onClick={() => void download("html")}>Save for your instructor (HTML)</button>
+              <span className="fo-muted">{t("orig.saveFor")}</span>
+              <button type="button" className="fo-secondary" aria-label={t("orig.saveMdLong")} onClick={() => void download("md")}><Download size={14} aria-hidden="true" focusable="false" />{t("orig.saveMd")}</button>
+              <button type="button" className="fo-secondary" aria-label={t("orig.saveHtmlLong")} onClick={() => void download("html")}><Download size={14} aria-hidden="true" focusable="false" />{t("orig.saveHtml")}</button>
             </div>
 
-            <div role="tablist" aria-label="Originality views" className="fo-or-tabs">
-              {([["matches", `Matches (${report.matches.length})`], ["paper", "In the paper"], ["sources", `By source (${report.sources.length})`],
-                ["flags", `Also to check (${report.flags.length})`], ["meaning", "Similar in meaning"]] as [Tab, string][]).map(([t, l]) => (
-                <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>{l}</button>
+            <div role="tablist" aria-label={t("orig.views")} className="fo-or-tabs">
+              {([["matches", t("orig.tabMatches", { count: report.matches.length })], ["paper", t("orig.tabPaper")], ["sources", t("orig.tabSources", { count: report.sources.length })],
+                ["flags", t("orig.tabFlags", { count: report.flags.length })], ["meaning", t("orig.tabMeaning")]] as [Tab, string][]).map(([id, l]) => (
+                <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>{l}</button>
               ))}
             </div>
 
             {tab === "matches" ? (
-              report.matches.length === 0 ? <p className="fo-muted">No matches with your project's files.</p> : grouped.map(([j, ms]) => (
+              report.matches.length === 0 ? <EmptyState icon={CircleCheck} title={t("orig.noMatches")} /> : grouped.map(([j, ms]) => (
                 <div key={j}>
                   <h3>{JUDGEMENT[j].label} ({ms.length})</h3>
                   <ul className="fo-or-list">{ms.map((m) => <MatchCard key={m.id} m={m} onOpenSection={onOpenSection} onOpenPassage={onOpenPassage} />)}</ul>
                 </div>
               ))
             ) : tab === "paper" ? (
-              report.stale ? <p className="fo-muted">The highlights are shown once the check is up to date with the saved paper.</p>
-                : !body ? <p className="fo-muted">Reading the paper…</p>
+              report.stale ? <p className="fo-muted">{t("orig.paperStale")}</p>
+                : !body ? <p className="fo-muted">{t("orig.readingPaper")}</p>
                 : (
                   <div className="fo-or-paper">
                     <p className="fo-or-legend">
@@ -287,48 +291,46 @@ export function Originality({ api, projectId, paperBody, onClose, onOpenSection,
                   </div>
                 )
             ) : tab === "sources" ? (
-              report.sources.length === 0 ? <p className="fo-muted">No source matched.</p> : (
+              report.sources.length === 0 ? <p className="fo-muted">{t("orig.noSource")}</p> : (
                 <table className="fo-or-counts">
-                  <thead><tr><th scope="col">File or paper</th><th scope="col">Words matched</th><th scope="col">Matches</th><th scope="col">To review</th></tr></thead>
+                  <thead><tr><th scope="col">{t("orig.colFile")}</th><th scope="col">{t("orig.colMatched")}</th><th scope="col">{t("orig.colMatches")}</th><th scope="col">{t("orig.colReview")}</th></tr></thead>
                   <tbody>{report.sources.map((s) => (
-                    <tr key={`${s.place_kind}:${s.asset_id ?? s.document_id}`}><th scope="row">{s.place_kind === "paper" ? `Your paper “${s.name}”` : s.name}</th><td>{s.words}</td><td>{s.matches}</td><td>{s.to_review}</td></tr>
+                    <tr key={`${s.place_kind}:${s.asset_id ?? s.document_id}`}><th scope="row">{s.place_kind === "paper" ? t("orig.yourOtherPaper", { name: s.name }) : s.name}</th><td>{s.words}</td><td>{s.matches}</td><td>{s.to_review}</td></tr>
                   ))}</tbody>
                 </table>
               )
             ) : tab === "flags" ? (
-              report.flags.length === 0 ? <p className="fo-muted">Nothing else to check: cited pages hold the words, quotations match their sources, and figures are credited.</p> : (
+              report.flags.length === 0 ? <EmptyState icon={CircleCheck} title={t("orig.noFlags")} /> : (
                 <ul className="fo-or-list">{report.flags.map((f, i) => (
                   <li key={i} className="fo-or-match" data-tone="warn">
                     <p className="fo-or-why">{f.message}</p>
                     {f.paper.length || f.source.length ? (
                       <div className="fo-or-sides">
-                        {f.paper.length ? <figure><figcaption>Your paper</figcaption><blockquote><Marked pieces={f.paper} /></blockquote></figure> : null}
-                        {f.source.length ? <figure><figcaption>The source</figcaption><blockquote><Marked pieces={f.source} /></blockquote></figure> : null}
+                        {f.paper.length ? <figure><figcaption>{t("orig.yourPaper")}</figcaption><blockquote><Marked pieces={f.paper} /></blockquote></figure> : null}
+                        {f.source.length ? <figure><figcaption>{t("orig.theSource")}</figcaption><blockquote><Marked pieces={f.source} /></blockquote></figure> : null}
                       </div>
                     ) : null}
-                    <p className="fo-or-fix"><strong>What you can do: </strong>{f.fix}</p>
-                    {onOpenSection && f.segment_id ? <button className="fo-link" onClick={() => onOpenSection(f.segment_id!)}>Go to the passage</button> : null}
+                    <p className="fo-or-fix"><strong>{t("orig.whatToDo")} </strong>{f.fix}</p>
+                    {onOpenSection && f.segment_id ? <button type="button" className="fo-secondary" onClick={() => onOpenSection(f.segment_id!)}><FileText size={14} aria-hidden="true" focusable="false" />{t("orig.goTo")}</button> : null}
                   </li>
                 ))}</ul>
               )
             ) : (
               <div className="fo-or-meaning">
-                <p className="fo-muted">
-                  An embedding model (assigned in Models) can find sentences close in meaning to a source passage even when the words differ. This is the model's judgement, not Folio's word matching: it is shown here only and never counted above.
-                </p>
-                <button className="fo-secondary" onClick={() => void byMeaning()} disabled={busy}>{busy ? "Comparing…" : "Compare by meaning"}</button>
+                <p className="fo-or-meaning-head"><InfoTip title={t("orig.meaningTitle")} text={t("orig.meaningAbout")} anchor="originality" />
+                <button type="button" className="fo-secondary" onClick={() => void byMeaning()} disabled={busy}><Sparkles size={14} aria-hidden="true" focusable="false" />{busy ? t("orig.comparing") : t("orig.compare")}</button></p>
                 {meaning ? (
                   <>
-                    <p className="fo-or-status">{meaning.model ? `Judged by ${meaning.model}; similarity at least ${meaning.threshold.toFixed(2)} (cosine).` : null} {meaning.note}</p>
-                    {meaning.model && meaning.matches.length === 0 ? <p className="fo-muted">No sentence was that close to a source passage.</p> : null}
+                    <p className="fo-or-status">{meaning.model ? t("orig.judged", { model: meaning.model, threshold: meaning.threshold.toFixed(2) }) : null} {meaning.note}</p>
+                    {meaning.model && meaning.matches.length === 0 ? <p className="fo-muted">{t("orig.noClose")}</p> : null}
                     <ul className="fo-or-list">{meaning.matches.map((m, i) => (
                       <li key={i} className="fo-or-match" data-tone="info">
-                        <div className="fo-or-match-head"><span className="fo-or-badge" data-tone="info">Similar in meaning ({m.similarity.toFixed(2)})</span><span className="fo-muted">{placeWords(m.place)}</span></div>
+                        <div className="fo-or-match-head"><span className="fo-or-badge" data-tone="info">{t("orig.similar", { value: m.similarity.toFixed(2) })}</span><span className="fo-muted">{placeWords(m.place)}</span></div>
                         <div className="fo-or-sides">
-                          <figure><figcaption>Your paper</figcaption><blockquote>{m.sentence}</blockquote></figure>
+                          <figure><figcaption>{t("orig.yourPaper")}</figcaption><blockquote>{m.sentence}</blockquote></figure>
                           <figure><figcaption>{m.place.name}</figcaption><blockquote>{m.passage}</blockquote></figure>
                         </div>
-                        <p className="fo-or-fix">If the idea comes from this source, cite it, even in your own words.</p>
+                        <p className="fo-or-fix">{t("orig.citeIdea")}</p>
                       </li>
                     ))}</ul>
                   </>
