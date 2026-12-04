@@ -35,3 +35,66 @@ it). Folio reads the file only; it records nothing.
 
 What the reports can and cannot tell you: they show observed, recorded activity. They do not
 claim to prove who wrote a sentence, and Folio never runs style-based "AI detection".
+
+## Giving feedback {#feedback}
+
+In review mode, **Give feedback** in the banner (or **Review › Feedback**) opens the Feedback
+panel. What you write there is kept on your computer, for this submission only (the project and
+its record's fingerprint when you reviewed it), so you can close Folio and come back. The
+student's paper and record are never changed: your feedback reaches them only as a signed file.
+The panel names you and your key's fingerprint; give your name first in **File › Info**.
+
+## Comments and highlights {#feedback-comments}
+
+Select words in the paper. The **Feedback** bar above the page highlights them with a meaning
+(**Strong**, **Unclear**, **Needs a source**, **Check this**) or adds a **Comment** in the
+margin (Ctrl+Alt+M works too). Your comments are drawn in the margin in your colour, beside the
+student's own comments, which stay read-only. Edit or remove your own; rename the meanings, add
+your own (up to twelve) or change how each is shown under **Highlight meanings**.
+
+## Rubric {#feedback-rubric}
+
+**From the instructions** drafts criteria from the assignment's instructions: each bullet or
+numbered line, or each sentence that asks for something, becomes a criterion with four levels
+(4, 3, 2, 1 points). It is a plain split, the same every time; edit the criteria, levels and
+points. Add your own fields: text (an overall comment), a number (a late penalty; tick **Add to
+total** to count it) or a check box. **Link selection** ties a criterion to the words selected
+in the paper. **Save as template** keeps the rubric without any choices, to reuse for the whole
+class. You choose every level; Folio only adds up the points you chose and never scores a paper.
+
+## Questions for the student {#feedback-questions}
+
+Folio suggests questions from what the record shows, each marked as a suggestion with the facts
+it rests on: a conclusion that changed a lot near the end, a passage that came from an AI
+suggestion and reads almost as suggested, a source cited but never opened in Folio, a citation
+resting on evidence the student later rejected. **Keep**, **Edit** or **Discard** each one, and
+add your own. None is a verdict; they ask the student to explain.
+
+## Citation spot-check {#feedback-spot-check}
+
+In review mode every citation in the paper is a button. Click it (or press Enter on it) to see
+what it rests on: the evidence's words as they stand in the source, the page, whether Folio
+found them word for word, the picture for a figure, and the citation's six steps.
+
+## The feedback file {#feedback-file}
+
+**Send › Save feedback file** writes a `.folio-feedback` file signed with your key and bound to
+the submission. Seal it with a password (at least 8 characters) if it travels by e-mail, and tell
+the student the password separately. Folio records the file's SHA-256 in your own record.
+
+## Feedback PDF {#feedback-pdf}
+
+**Send › Save PDF** writes the paper with your comments in the margin, the rubric with levels,
+points and fields, your questions, and an overview: whether the record is intact, its
+fingerprint, whether the project's data agrees with it, and counts from the citation check.
+
+## Opening feedback (students) {#feedback-student}
+
+**Review › Open feedback** (or the Feedback panel) opens the file your instructor sent. Folio
+checks the signature, that the file is for this project, and that an instructor whose feedback
+you already have still uses the same key; a changed or misdirected file is refused with the
+reason. If you changed the paper since you submitted it, Folio says so and places each comment
+by its words where it can; the rest are listed as "couldn't place". Comments appear in the
+margin in your instructor's colour: reply and resolve them as usual. The rubric and questions
+are in the panel, with the passages you changed since. Opening the file is recorded in your
+project's record, with the instructor's key fingerprint.
