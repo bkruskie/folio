@@ -46,6 +46,7 @@
     "allow-member-replace-key",
     "allow-handoff-merge-plan",
     "allow-handoff-merge",
+    "allow-group-act",
     "core:event:allow-listen",
     "core:event:allow-unlisten",
     "core:window:allow-destroy"
