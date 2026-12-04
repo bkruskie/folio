@@ -153,7 +153,7 @@ function KeyHistoryTab({ api, people, history, breaks, members, projectId, revie
                 ) : null}
                 {e.kind === "break" && e.note ? <div className="fo-gw-warn">{t("gw.keys.reason", { reason: e.note })}</div> : null}
                 {e.kind === "replaced" && !e.confirmed_by && e.id ? (
-                  <ConfirmActions api={api} people={people} replacementId={e.id} name={h.name} fingerprint={e.fingerprint} me={me ?? null}
+                  <ConfirmActions api={api} people={people} replacementId={e.id} memberId={h.person_id} name={h.name} fingerprint={e.fingerprint} me={me ?? null}
                     members={members} projectId={projectId} review={review} onChanged={onChanged} onNotice={onNotice} onProblem={onProblem} />
                 ) : null}
               </li>
@@ -167,8 +167,8 @@ function KeyHistoryTab({ api, people, history, breaks, members, projectId, revie
 
 /** For someone else's replaced key: confirm here (a member holding the project) or sign a
  *  confirmation to give the student (an instructor, or anyone reviewing a copy). */
-function ConfirmActions({ api, people, replacementId, name, fingerprint, me, members, projectId, review, onChanged, onNotice, onProblem }: {
-  api: GroupworkApi; people: PeopleApi; replacementId: string; name: string; fingerprint: string; me: MemberView | null; members: MemberView[];
+function ConfirmActions({ api, people, replacementId, memberId, name, fingerprint, me, members, projectId, review, onChanged, onNotice, onProblem }: {
+  api: GroupworkApi; people: PeopleApi; replacementId: string; memberId: string; name: string; fingerprint: string; me: MemberView | null; members: MemberView[];
   projectId: string; review: boolean; onChanged: () => void; onNotice: (tx: string) => void; onProblem: (tx: string) => void;
 }) {
   const t = useT();
@@ -176,7 +176,8 @@ function ConfirmActions({ api, people, replacementId, name, fingerprint, me, mem
   const [busy, setBusy] = useState(false);
   const change = members.flatMap((m) => m.key_changes).find((k) => k.id === replacementId);
   // Nobody confirms their own new key, or a key replacing their own.
-  if (!me || !change || change.new_person_id === me.person_id || change.person_id === me.person_id) return null;
+  // Offered once, under the member whose key it replaces.
+  if (!me || !change || change.person_id !== memberId || change.new_person_id === me.person_id || change.person_id === me.person_id) return null;
   const sign = async () => {
     setBusy(true);
     try { const c = await api.confirmCode(replacementId); setCode(c); announce(t("gw.confirm.signed", { name })); }
