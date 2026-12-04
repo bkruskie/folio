@@ -31,6 +31,7 @@ pub mod compare;
 pub mod compute;
 pub mod documents;
 pub mod drafts;
+pub mod feedback;
 pub mod fileintel;
 pub mod find;
 pub mod group;

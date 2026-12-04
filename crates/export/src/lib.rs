@@ -31,6 +31,7 @@ use serde_json::Value;
 pub use cite::{CitationStyle, Source};
 
 mod docx;
+mod feedback;
 mod font;
 mod html;
 mod img;
@@ -43,6 +44,7 @@ mod report;
 mod text;
 mod zip;
 
+pub use feedback::{feedback_pdf, FeedbackFacts};
 pub use instructor::{instructor_pdf, instructor_pdf_in, ReportBlock, ReportFacts};
 pub use model::{
     date_label, find_links, iso_utc, Block, Borders, Cell, Code, CommentNote, CommentReplyNote, Doc,

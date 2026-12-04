@@ -19,6 +19,8 @@
 
 pub mod capture_server;
 pub mod extract;
+pub mod feedback_dialogs;
+use feedback_dialogs::*;
 pub mod host;
 pub mod models;
 pub mod ocr;
@@ -1426,7 +1428,7 @@ fn import(app: &tauri::AppHandle, paths: Vec<std::path::PathBuf>) {
     }
 }
 
-fn emit_all(app: &tauri::AppHandle, events: Vec<csm::EventDelivery>) {
+pub(crate) fn emit_all(app: &tauri::AppHandle, events: Vec<csm::EventDelivery>) {
     for d in events {
         if let Err(e) = app.emit(CORE_EVENT, &d) {
             tracing::warn!(error = %e, "could not emit core event");
@@ -1651,6 +1653,11 @@ pub fn run() {
             member_replace_key,
             handoff_merge_plan,
             handoff_merge,
+            feedback_export_dialog,
+            feedback_pdf_dialog,
+            feedback_open_dialog,
+            feedback_open_unlock,
+            feedback_open_cancel,
             class_review_dialog,
             class_review_cancel,
             class_review_close,
@@ -1743,6 +1750,7 @@ pub fn run() {
             app.manage(host);
             app.manage(PendingPackage::default());
             app.manage(PendingHandoffFile::default());
+            app.manage(feedback_dialogs::PendingFeedback::default());
             // Background work: recover interrupted tasks, then start the scheduler. Every change
             // it makes is delivered to the window as it happens.
             let handle = app.handle().clone();

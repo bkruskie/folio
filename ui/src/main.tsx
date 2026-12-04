@@ -29,6 +29,7 @@ import { integrityFrom, type IntegrityApi } from "./data/integrity.ts";
 import { insightFrom, setInsight } from "./data/insight.ts";
 import { searchFrom, type SearchApi } from "./data/search.ts";
 import { setSourceMgr, sourceMgrFrom } from "./data/sourcemgr.ts";
+import { feedbackFrom, setFeedback } from "./data/feedback.ts";
 import { watchStateMotion } from "./motion/watch.ts";
 import { startAppearance } from "./app/appearance.ts";
 import { installCloseGuard } from "./app/closeGuard.ts";
@@ -81,6 +82,7 @@ if (core.kind === "connected") {
   people = peopleFrom(tauriTransport);
   setPeople(people);
   setGroupwork(groupworkFrom(tauriTransport));
+  setFeedback(feedbackFrom(tauriTransport, true));
   integrity = integrityFrom(tauriTransport);
   setSourceMgr(sourceMgrFrom(tauriTransport));
   search = searchFrom(tauriTransport);

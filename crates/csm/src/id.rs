@@ -168,6 +168,7 @@ kinds! {
     Highlight = "hlt",
     CodeRun = "crn",
     Person = "psn", Handoff = "hof", Merge = "mrg", KeyChange = "kch",
+    FeedbackSubmission = "fbs", FeedbackItem = "fbi", FeedbackTemplate = "fbt", FeedbackImport = "fbm",
 }
 
 #[cfg(test)]

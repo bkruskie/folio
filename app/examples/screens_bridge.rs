@@ -412,6 +412,85 @@ fn invoke(cmd: &str, args: &Value, root: &Path) -> Result<Value, Value> {
             Ok(Value::Null)
         }
         "import_package_cancel" => Ok(Value::Null),
+        // Instructor feedback (ADR-0070), as the app's dialogs: a feedback file or PDF goes to
+        // `exports/`; opening takes the newest `.folio-feedback` in `fixtures/`.
+        "feedback_export_dialog" => {
+            let dir = root.join("exports");
+            std::fs::create_dir_all(&dir).map_err(|e| json!(e.to_string()))?;
+            let file = args["fileName"]
+                .as_str()
+                .map(safe_name)
+                .unwrap_or_else(|| "feedback".into());
+            let path = dir.join(format!("{file}.{}", domain::feedback::file::EXTENSION));
+            let password = args["password"].as_str().filter(|p| !p.is_empty());
+            let said = match host.export_feedback_to(&path, password) {
+                Ok((w, evs)) => {
+                    emit_all(evs);
+                    json!({ "ok": true, "kind": "file", "file_name": w.file_name, "sha256": w.sha256, "sealed": w.sealed, "instructor_fingerprint": w.instructor_fingerprint })
+                }
+                Err(e) => json!({ "ok": false, "summary": e.summary }),
+            };
+            emit(folio_app::feedback_dialogs::FEEDBACK_SAVED, said.clone());
+            Ok(said)
+        }
+        "feedback_pdf_dialog" => {
+            let dir = root.join("exports");
+            std::fs::create_dir_all(&dir).map_err(|e| json!(e.to_string()))?;
+            let lang = csm::ReportLang::from_tag(args["lang"].as_str().unwrap_or("en"));
+            let path = dir.join("feedback.pdf");
+            let said = match host.export_feedback_pdf_to_in(
+                args["documentId"].as_str().unwrap_or(""),
+                &path,
+                lang,
+            ) {
+                Ok(bytes) => {
+                    json!({ "ok": true, "kind": "pdf", "file_name": "feedback.pdf", "bytes": bytes })
+                }
+                Err(e) => json!({ "ok": false, "summary": e.summary }),
+            };
+            emit(folio_app::feedback_dialogs::FEEDBACK_SAVED, said.clone());
+            Ok(said)
+        }
+        "feedback_open_dialog" | "feedback_open_unlock" => {
+            let newest = std::fs::read_dir(root.join("fixtures"))
+                .map_err(|e| json!(e.to_string()))?
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| {
+                    p.extension()
+                        .is_some_and(|x| x == domain::feedback::file::EXTENSION)
+                })
+                .max_by_key(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok());
+            let Some(path) = newest else {
+                return Ok(Value::Null);
+            };
+            let file_name = path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let said = match host.import_feedback(&path, args["password"].as_str()) {
+                Ok((result, evs)) => {
+                    emit_all(evs);
+                    json!({ "ok": true, "file_name": file_name, "import": result })
+                }
+                Err(e) => {
+                    let pw = e
+                        .field_errors
+                        .iter()
+                        .find(|f| f.field == "password")
+                        .map(|f| f.message.clone());
+                    let mut v = json!({ "ok": false, "summary": e.summary, "password": pw });
+                    if pw.is_some() {
+                        v["token"] = json!("bridge");
+                        v["file_name"] = json!(file_name);
+                    }
+                    v
+                }
+            };
+            emit(folio_app::feedback_dialogs::FEEDBACK_IMPORTED, said.clone());
+            Ok(said)
+        }
+        "feedback_open_cancel" => Ok(Value::Null),
         // Group hand-offs (ADR-0059), as the app's commands: the file goes to `exports/` (pass)
         // or is the newest `.folio` in `fixtures/` (receive).
         "handoff_pass_dialog" => {

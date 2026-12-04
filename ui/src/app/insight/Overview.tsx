@@ -6,6 +6,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import {
   ArrowLeft, ArrowRight, Bot, ClipboardCheck, Eye, FileCheck2, Handshake, ShieldAlert, ShieldCheck, X, ChartColumn, ScrollText,
+  MessageSquareQuote,
 } from "lucide-react";
 import type { InsightApi, Overview as OverviewData, CheckSummary, Finding } from "../../data/insight.ts";
 import { grouped } from "../../data/integrity.ts";
@@ -26,8 +27,10 @@ export interface OverviewGo extends Go {
 const SECTIONS = ["record", "health", "ai", "handoffs", "statistics"] as const;
 type Section = (typeof SECTIONS)[number];
 
-export function Overview({ api, go, review, onClose, onBackToClass }: {
+export function Overview({ api, go, review, onClose, onBackToClass, onFeedback }: {
   api: InsightApi; go: OverviewGo; review: boolean; onClose: () => void; onBackToClass?: (() => void) | undefined;
+  /** Give feedback on this submission (ADR-0070). */
+  onFeedback?: (() => void) | undefined;
 }) {
   const T = useT();
   const [data, setData] = useState<OverviewData | null>(null);
@@ -45,6 +48,7 @@ export function Overview({ api, go, review, onClose, onBackToClass }: {
         <h2 id="fo-ov-title">{review ? T("insight.ov.title") : T("insight.ov.previewTitle")}</h2>
         <InfoTip title={T("insight.ov.title")} text={review ? T("insight.ov.tip") : T("insight.ov.previewTip")} anchor="overview" />
         <span className="fo-grow" />
+        {review && onFeedback ? <button type="button" className="fo-primary" onClick={onFeedback}><MessageSquareQuote size={14} aria-hidden="true" />{T("feedback.give")}</button> : null}
         <button type="button" className="fo-quiet" onClick={onClose}><X size={14} aria-hidden="true" />{review ? T("insight.ov.toPaper") : T("insight.close")}</button>
       </div>
       {!review ? <p className="fo-muted"><Eye size={14} aria-hidden="true" /> {T("insight.ov.previewLine")}</p> : null}

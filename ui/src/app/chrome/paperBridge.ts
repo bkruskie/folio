@@ -26,6 +26,8 @@ export interface PaperChrome {
   view: PaperView;
   onView: (v: PaperView) => void;
   readOnly: boolean;
+  /** Read-only, but the instructor may comment and highlight (review mode, ADR-0070). */
+  annotate?: boolean;
   panel: PaperPanel | null;
   setPanel: (p: PaperPanel | null) => void;
   /** Whether Folio's writing check and the thesaurus are available here. */

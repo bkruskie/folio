@@ -9,6 +9,7 @@ import {
   BookOpen, Clipboard, Columns3, Eye, FileSearch, GraduationCap, Highlighter, History, Image as ImageIcon, Library, Link, ListTree,
   MessageSquare, Network, PanelTop, PanelsTopLeft, Pilcrow, Quote, Search, SeparatorHorizontal, ShieldCheck, Sigma, SpellCheck, Table2,
   Type, Users, Bookmark, BookA, HelpCircle, Maximize2, SquareCheck, ZoomIn, Columns2, Omega, BadgeCheck, Radical, SquareFunction, Sigma as SigmaIcon, Divide, Triangle, Infinity as InfinityIcon, Superscript, Heading, Heading1, Heading2, Heading3, Languages, Sparkles, Play, CircleCheck,
+  MessageSquareQuote,
 } from "lucide-react";
 import type { RibbonItem, RibbonTab } from "./Ribbon.tsx";
 import { RS } from "./ribbonStrings.ts";
@@ -83,6 +84,8 @@ export function ribbonTabs({ paper, research }: { paper: PaperChrome | null; res
         { cmd: "provenance-report", short: RS.rb.provenance, row: true }, { cmd: "ai-statement", short: RS.rb.aiStatement, row: true },
         { cmd: "overview", short: t("insight.rb.overview"), row: true }, { cmd: "statistics", short: t("insight.rb.statistics"), row: true }] },
       { id: "group", label: G.group, icon: Users, launcher: { cmd: "group-details", label: t("gw.launcher") }, items: [{ cmd: "group", short: RS.rb.group, big: true }, { cmd: "pass-on", short: RS.rb.passOn, row: true }, { cmd: "receive", short: RS.rb.receive, row: true }] },
+      // Instructor feedback (ADR-0070): give it in review mode; open it as the student.
+      { id: "feedback", label: t("feedback.ribbon.group"), icon: MessageSquareQuote, items: [{ cmd: "feedback", short: t("feedback.ribbon.feedback"), big: true }, { cmd: "feedback-open", short: t("feedback.ribbon.open"), row: true }] },
     ] },
     // As Word's View tab: how you look at the paper, nothing else (settings are in File › Options).
     { id: "view", label: T.view.label, tip: T.view.tip, groups: [

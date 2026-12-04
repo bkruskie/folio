@@ -112,6 +112,7 @@ import type { WritingDialect } from "../contracts/WritingDialect";
 import { ZoomControl, openZoomMenu } from "./chrome/ZoomControl.tsx";
 import { useLayout } from "./WorkspaceLayout.tsx";
 import { SourceTools, sourceCommands } from "./sources/wiring.tsx";
+import { FeedbackSide, useFeedbackWiring } from "./feedback/wiring.tsx";
 import { t, useT } from "../i18n/index.ts";
 import { insightApi } from "../data/insight.ts";
 import { Overview } from "./insight/Overview.tsx";
@@ -178,7 +179,7 @@ function tabKeys(e: ReactKeyboardEvent<HTMLElement>) {
 export function App({ projects, sources, research, provenance, capture, packages, documents, citations, originality, assistant, vision, maps, annotations, writing, learning, people, integrity, search, unavailable }: AppProps) {
   const t = useT();
   const [centerTab, setCenterTab] = useState<"paper" | "source">("paper");
-  const [rightTab, setRightTab] = useState<"evidence" | "assistant" | "reference">("evidence");
+  const [rightTab, setRightTab] = useState<"evidence" | "assistant" | "reference" | "feedback">("evidence");
   useEffect(() => onLookup(() => setRightTab("reference")), []);
   const [list, setList] = useState<ProjectSummary[]>([]);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -513,6 +514,11 @@ export function App({ projects, sources, research, provenance, capture, packages
   // Research › Learning shows the concept layer as a check box (ADR-0062).
   commands.push(...learningCommands({ learning, needProject, showInsights: () => showView("insights"), showMaps: (tab) => { setMapsTab(tab); showView("maps"); } }).map((c) => (c.id === "concept-layer" ? { ...c, pressed: conceptLayer } : c)));
   commands.push(...sourceCommands({ needProject, review }));
+  // Instructor feedback (ADR-0070): given in review mode, opened by the student otherwise.
+  const feedbackWiring = useFeedbackWiring({ review, projectId: open?.id ?? null, documents, research, citations, onProblem: fail,
+    style: paper ? ({ apa7: "apa7", mla9: "mla9", chicago17: "chicago17_author_date", ieee: "ieee" } as const)[paper.settings.style] : projectStyle,
+    showPanel: () => { setRightTab("feedback"); setCollapsed("right", false); } });
+  commands.push(...feedbackWiring.commands);
   commands.push(...paperCommands(paper));
   // Contextual tabs (equation, code, Lean, table) while the cursor is in one.
   const context = contextual(paper, objectContext);
@@ -592,7 +598,7 @@ export function App({ projects, sources, research, provenance, capture, packages
   // With no project open, the ribbon offers only what needs none (help).
   const shownTabs = open ? tabs : tabs.filter((t) => t.id === "help");
   shownTabsRef.current = shownTabs;
-  const paperEl = open && documents ? <Paper readOnly={review} api={documents} projectId={open.id} evidence={evidence} claims={claims} onProblem={fail} writing={writing}
+  const paperEl = open && documents ? <Paper readOnly={review} review={feedbackWiring.paperReview} api={feedbackWiring.paperApi ?? documents} projectId={open.id} evidence={evidence} claims={claims} onProblem={fail} writing={writing}
     references={citations ? (s) => citations.references(s === "chicago17" ? "chicago17_author_date" : s, true) : undefined} /> : null;
   const sourceEl = open && reading ? <>
       {research && sourceDetails === reading.asset.id ? <SourceDetails api={research} projectId={open.id} asset={reading.asset} style={projectStyle}
@@ -643,7 +649,7 @@ export function App({ projects, sources, research, provenance, capture, packages
         onAnswer={async (m) => { await research.confirmOcr!(openId, comparing, m); await loadProject(); }} /> : null}
       {people ? <ReceiveHandoff api={people} onChanged={() => void loadProjects()} onNotice={setNotice} onProblem={setProblem} /> : null}
       {integrity && checkpointOpen && open ? <CheckpointDialog api={integrity} projectId={open.id} readOnly={review} onClose={() => setCheckpointOpen(false)} /> : null}
-      {review && open ? <ReviewBanner research={research} integrity={integrity} onShowCheckpoints={() => setCheckpointOpen(true)} onReplay={documents && groupworkApi() ? () => setReplayOpen(true) : undefined} onOpenNormally={() => void openProject(open.id)} onClose={() => void close()} /> : null}
+      {review && open ? <ReviewBanner research={research} integrity={integrity} onFeedback={() => { setRightTab("feedback"); setCollapsed("right", false); }} onShowCheckpoints={() => setCheckpointOpen(true)} onReplay={documents && groupworkApi() ? () => setReplayOpen(true) : undefined} onOpenNormally={() => void openProject(open.id)} onClose={() => void close()} /> : null}
       <div className="fo-body">
         {!open || layout.left.collapsed ? null : <nav className="fo-left" id="fo-left" aria-label={t("app.sources")}>
           {open ? (
@@ -700,7 +706,8 @@ export function App({ projects, sources, research, provenance, capture, packages
                 record: (id: string) => { if (id.startsWith("src_")) { setInsView(null); openSourceManager(); } else { setInsView(null); setRightTab("evidence"); setCollapsed("right", false); scrollToSegment(null, `fo-claim-${id}`); } },
                 aiStatement: provenance ? () => { requestInsightsTab("ai"); showView("insights"); } : undefined };
               return insView === "overview"
-                ? <Overview api={ins} go={go} review={review} onClose={() => { setInsView(null); goCenter("paper"); }} onBackToClass={fromClass ? () => setInsView("class") : undefined} />
+                ? <Overview api={ins} go={go} review={review} onClose={() => { setInsView(null); goCenter("paper"); }} onBackToClass={fromClass ? () => setInsView("class") : undefined}
+                  onFeedback={() => { setRightTab("feedback"); setCollapsed("right", false); }} />
                 : <section className="fo-insights" aria-label={t("insight.stats.title")}><div className="fo-ins-head"><span className="fo-grow" /><button type="button" className="fo-quiet" onClick={() => setInsView(null)}>{t("insight.close")}</button></div>
                   <div className="fo-ins-body"><Statistics api={ins} go={go} heading={2} /></div></section>;
             })()
@@ -749,11 +756,12 @@ export function App({ projects, sources, research, provenance, capture, packages
 
         {open && !layout.right.collapsed ? <PanelHandle side="right" /> : null}
         {open && !layout.right.collapsed ? (
-          <aside className="fo-right" id="fo-right" aria-label={rightTab === "assistant" ? t("app.assistantPanel") : rightTab === "reference" ? t("app.reference") : t("app.evidence")}>
-            <PanelFrame name={RS.panel.side} title={rightTab === "assistant" ? RS.panel.assistantTitle : rightTab === "reference" ? RS.panel.referenceTitle : RS.panel.evidenceTitle}
+          <aside className="fo-right" id="fo-right" aria-label={rightTab === "assistant" ? t("app.assistantPanel") : rightTab === "reference" ? t("app.reference") : rightTab === "feedback" ? t("feedback.panel") : t("app.evidence")}>
+            <PanelFrame name={RS.panel.side} title={rightTab === "assistant" ? RS.panel.assistantTitle : rightTab === "reference" ? RS.panel.referenceTitle : rightTab === "feedback" ? t("feedback.panel") : RS.panel.evidenceTitle}
               onClose={() => setCollapsed("right", true)} pinned={pins.right} onPin={(on) => setPinned("right", on)}
               tools={rightTab === "evidence" ? <InfoTip title={RS.panel.evidenceTitle} text={RS.info.evidence} anchor="evidence" /> : null}>
-            {rightTab === "reference" && referenceApi() ? <ReferencePanel api={referenceApi()!} projectId={openId} />
+            {rightTab === "feedback" ? <FeedbackSide review={review} onProblem={fail} onNotice={setNotice} />
+            : rightTab === "reference" && referenceApi() ? <ReferencePanel api={referenceApi()!} projectId={openId} />
             : assistant && rightTab === "assistant" && openId ? (
               <AssistantPanel api={assistant} projectId={openId} assets={assets} onOpenSource={(id) => { const a = assets.find((x) => x.id === id); if (a) void read(a); }} />
             ) : <>

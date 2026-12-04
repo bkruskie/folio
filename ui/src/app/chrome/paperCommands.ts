@@ -38,7 +38,7 @@ export function paperCommands(paper: PaperChrome | null): Command[] {
     { id: "p-cite", group: g, label: P.cite, icon: Quote, keywords: RS.kw["p-cite"], edits: true, unavailable: edit, run: () => paper?.act.cite() },
     { id: "p-footnote", group: g, label: P.footnote, icon: Asterisk, keywords: RS.kw["p-footnote"], edits: true, unavailable: edit, run: () => paper?.act.note() },
     { id: "p-figure", group: g, label: P.figure, icon: ImagePlus, keywords: RS.kw["p-figure"], edits: true, unavailable: edit, run: () => paper?.act.figure() },
-    { id: "p-comment", group: g, label: P.comment, shortcut: "Mod+Alt+M", global: true, icon: MessageSquarePlus, keywords: RS.kw["p-comment"], edits: true, unavailable: edit, run: () => paper?.act.comment() },
+    { id: "p-comment", group: g, label: P.comment, shortcut: "Mod+Alt+M", global: true, icon: MessageSquarePlus, keywords: RS.kw["p-comment"], edits: true, unavailable: paper?.annotate ? why : edit, run: () => paper?.act.comment() },
     { id: "p-equation", group: g, label: P.equation, icon: Radical, keywords: RS.kw["p-equation"], edits: true, unavailable: edit, run: () => paper?.act.equation() },
     { id: "p-eqref", group: g, label: P.eqref, icon: SquareFunction, keywords: RS.kw["p-eqref"], edits: true, unavailable: edit, run: () => paper?.act.equationRef() },
     { id: "p-code", group: g, label: P.code, icon: Braces, keywords: RS.kw["p-code"], edits: true, unavailable: edit, run: () => paper?.act.code() },

@@ -366,6 +366,11 @@ impl People {
             }
             names.insert(id, name);
         }
+        // Instructors whose signed feedback was opened here (ADR-0070) are named as their file
+        // names them; members keep their own names.
+        for (id, name) in crate::feedback::import::instructor_names(conn)? {
+            names.entry(id).or_insert(name);
+        }
         Ok(People {
             names,
             owner,

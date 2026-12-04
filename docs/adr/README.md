@@ -70,5 +70,7 @@
 | [0066](0066-margin-comments-threads-colours-exports.md) | Comments in the margin: threads, people, kinds and colours, edits and withdrawals on record, Word comments and PDF balloons in exports | accepted (built) |
 | [0067](0067-source-manager-style-change-preview-reading-made-visible.md) | Source Manager, citation-style change preview, reading made visible | accepted (built) |
 | [0068](0068-illustrated-guide-chaptered-tour-and-wording-pass.md) | The illustrated guide inside Folio, the chaptered tour, and the wording pass over the remaining screens | accepted (built) |
+| [0069](0069-group-dialog-instructor-role-key-breaks-replay.md) | The Group dialog, the instructor role, key breaks and replay | accepted (built) |
+| [0070](0070-instructor-feedback-layer.md) | The instructor feedback layer: signed feedback files, rubrics, questions from the record, citation spot-check, feedback PDF | accepted (built) |
 
 ADRs 0001–0022 and 0026 were written for Blueprint and carry over with its code. ADR-0001 says "Windows first"; Folio targets Windows, macOS and Linux (owner decision, 1 Dec 2026) and needs an amendment.

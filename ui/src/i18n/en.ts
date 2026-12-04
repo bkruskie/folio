@@ -6,11 +6,13 @@
 
 import { enGuide } from "./en.guide.ts";
 import { enScreens } from "./en.screens.ts";
+import { enFeedback } from "./en.feedback.ts";
 import { enInsight } from "./en.insight.ts";
 
 export const en = {
   ...enGuide,
   ...enScreens,
+  ...enFeedback,
   ...enInsight,
   // Words used in many places
   "common.evidenceKind": "{kind, select, quote {Quote} paraphrase {Paraphrase} statistic {Statistic} figure {Figure} other {Your observation}}",

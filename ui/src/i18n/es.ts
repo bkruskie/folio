@@ -5,11 +5,13 @@ import type { Catalog } from "./index.ts";
 
 import { esGuide } from "./es.guide.ts";
 import { esScreens } from "./es.screens.ts";
+import { esFeedback } from "./es.feedback.ts";
 import { esInsight } from "./es.insight.ts";
 
 export const es: Catalog = {
   ...esGuide,
   ...esScreens,
+  ...esFeedback,
   ...esInsight,
   // Words used in many places
   "common.evidenceKind": "{kind, select, quote {Cita textual} paraphrase {Paráfrasis} statistic {Dato estadístico} figure {Figura} other {Tu observación}}",
