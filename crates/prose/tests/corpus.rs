@@ -545,7 +545,9 @@ fn readability_is_information() {
 #[cfg(feature = "harper")]
 #[test]
 fn deep_pass_adds_harper_grammar_without_duplicates() {
-    let o = opts(DocumentStyle::Apa7, WritingDialect::Us);
+    // Harper is opt-in: the paper turns its second opinion on.
+    let mut o = opts(DocumentStyle::Apa7, WritingDialect::Us);
+    o.rules_on.insert(prose::HARPER_SWITCH.into());
     let s = seg(
         1,
         K::Paragraph,
@@ -684,7 +686,9 @@ fn paper(words: usize) -> Vec<WritingSegment> {
 fn a_5000_word_paper_is_checked_in_under_300_ms() {
     Checker::warm();
     let segs = paper(5000);
-    let o = opts(DocumentStyle::Apa7, WritingDialect::Auto);
+    let mut o = opts(DocumentStyle::Apa7, WritingDialect::Auto);
+    // Harper is opt-in; this test also measures its deep pass.
+    o.rules_on.insert(prose::HARPER_SWITCH.into());
     let checker = Checker::new(); // a cold cache (the dictionary is shared and already loaded)
     let r = checker.check(&segs, &o, false);
     assert_eq!(r.reused, 0);
@@ -752,6 +756,30 @@ fn folios_own_engine_checks_5000_words_in_under_300_ms() {
         segs.len()
     );
     eprintln!("own engine, 5,000 words with 20 slips: {} ms", r.elapsed_ms);
+}
+
+#[test]
+fn folios_own_engine_checks_alone_by_default() {
+    // Owner's decision (Dec 4 2026): Folio's own engine is the default; Harper is opt-in.
+    let o = opts(DocumentStyle::Apa7, WritingDialect::Us);
+    assert_eq!(o.effective_engine(), prose::Engine::Own);
+    let r = Checker::shared().check(
+        &[seg(1, K::Paragraph, "He go to the meeting every week.")],
+        &o,
+        true,
+    );
+    assert_eq!(r.engine, prose::ENGINE_OWN);
+    assert!(r.issues.iter().all(|i| !i.rule.starts_with("harper:")));
+    if prose::HARPER {
+        let mut on = opts(DocumentStyle::Apa7, WritingDialect::Us);
+        on.rules_on.insert(prose::HARPER_SWITCH.into());
+        assert_eq!(on.effective_engine(), prose::Engine::WithHarper);
+        let info = prose::catalogue(DocumentStyle::Apa7)
+            .into_iter()
+            .find(|r| r.id == prose::HARPER_SWITCH)
+            .expect("switch listed");
+        assert!(!info.default_on);
+    }
 }
 
 #[test]
