@@ -2894,11 +2894,11 @@ export const es: Catalog = {
   "ribbon.info2.minutes": "{m} min",
   "ribbon.info2.hoursMinutes": "{h} h {m} min",
   "ribbon.rb.level": "Nivel {n}",
-  // Source Manager and citation-style change (ADR-0066)
+  // Source Manager and citation-style change (ADR-0067)
   "ribbon.launcher.sources": "Administrador de fuentes: todas las fuentes, sus comprobaciones y dónde se usan",
   "ribbon.launcher.citeStyle": "Cambiar el estilo de cita: ver antes qué cambia",
   "srcmgr.title": "Administrador de fuentes",
-  "srcmgr.aboutTitle": "Acerca del Administrador de fuentes",
+  "srcmgr.aboutTitle": "el Administrador de fuentes",
   "srcmgr.about": "Todas las fuentes del proyecto con sus seis comprobaciones, dónde las usa el trabajo y lo que registraste al leerlas. Folio señala posibles duplicados; solo tú los fusionas, y se conservan ambos registros.",
   "srcmgr.count": "{count, plural, one {# fuente} other {# fuentes}}",
   "srcmgr.close": "Cerrar el Administrador de fuentes",
@@ -3023,7 +3023,7 @@ export const es: Catalog = {
   "stylechg.keywords": "apa mla chicago ieee cambiar vista previa referencias",
   "stylechg.openPaperFirst": "Primero abre un trabajo.",
   "stylechg.title": "Cambiar el estilo de cita",
-  "stylechg.aboutTitle": "Acerca del cambio de estilo",
+  "stylechg.aboutTitle": "el cambio de estilo de cita",
   "stylechg.about": "Ve cada cita y referencia tal como quedará antes de cambiar nada. El cambio se registra con el estilo anterior, así que puedes volver atrás.",
   "stylechg.style": "{style, select, apa7 {APA 7} mla9 {MLA 9} chicago17 {Chicago 17 (autor-fecha)} other {IEEE}}",
   "stylechg.to": "a",

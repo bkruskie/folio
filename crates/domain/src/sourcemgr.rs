@@ -1,4 +1,4 @@
-//! `sourcemgr` domain module (ADR-0066): the Source Manager's table, likely duplicates and the
+//! `sourcemgr` domain module (ADR-0067): the Source Manager's table, likely duplicates and the
 //! student's merges; highlight meanings; the reading summary per source and the research
 //! timeline.
 //!
@@ -678,11 +678,9 @@ pub fn repoint(node: &mut Value, from: &str, to: &str) -> (u32, u32) {
                 }
             }
         }
-        Some("image") => {
-            if node.pointer("/attrs/sourceId").and_then(Value::as_str) == Some(from) {
-                node["attrs"]["sourceId"] = json!(to);
-                n.1 += 1;
-            }
+        Some("image") if node.pointer("/attrs/sourceId").and_then(Value::as_str) == Some(from) => {
+            node["attrs"]["sourceId"] = json!(to);
+            n.1 += 1;
         }
         _ => {}
     }
@@ -1162,6 +1160,11 @@ impl Feeds {
     }
 }
 
+/// A kept highlight: when, file, page, colour, evidence.
+type HighlightRow = (i64, String, Option<u32>, String, Option<String>);
+/// Accepted evidence: id, when, kind, file, source, page.
+type EvidenceRow = (String, i64, String, Option<String>, Option<String>, Option<u32>);
+
 /// When what was read and highlighted, and what it fed. `only` limits it to one source.
 pub fn timeline(conn: &Connection, only: Option<Id<kinds::Source>>) -> rusqlite::Result<ResearchTimeline> {
     // Sources by file, and labels.
@@ -1240,7 +1243,7 @@ pub fn timeline(conn: &Connection, only: Option<Id<kinds::Source>>) -> rusqlite:
     let mut st = conn.prepare(
         "SELECT created_at, asset_id, page, colour, evidence_id FROM highlights WHERE removed_at IS NULL ORDER BY created_at",
     )?;
-    let rows: Vec<(i64, String, Option<u32>, String, Option<String>)> = st
+    let rows: Vec<HighlightRow> = st
         .query_map([], |r| {
             Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
         })?
@@ -1275,7 +1278,7 @@ pub fn timeline(conn: &Connection, only: Option<Id<kinds::Source>>) -> rusqlite:
     let mut st = conn.prepare(
         "SELECT id, created_at, kind, asset_id, source_id, page FROM evidence WHERE state = 'accepted' ORDER BY created_at",
     )?;
-    let rows: Vec<(String, i64, String, Option<String>, Option<String>, Option<u32>)> = st
+    let rows: Vec<EvidenceRow> = st
         .query_map([], |r| {
             Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?))
         })?

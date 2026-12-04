@@ -1,4 +1,4 @@
-//! `stylechange` domain module (ADR-0066): what changing a paper's citation style would change,
+//! `stylechange` domain module (ADR-0067): what changing a paper's citation style would change,
 //! the change itself (recorded with the style it replaced, so it can be switched back), and
 //! citations typed by hand turned into citations of a source when the student confirms.
 //!

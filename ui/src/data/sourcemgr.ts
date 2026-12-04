@@ -1,4 +1,4 @@
-// Source Manager, citation-style change preview and reading records (ADR-0066). Reads are core
+// Source Manager, citation-style change preview and reading records (ADR-0067). Reads are core
 // queries; every change is a recorded command the student makes (merging, checking details,
 // naming highlight meanings, changing the style, linking a typed citation).
 import type { HighlightColour } from "../contracts/HighlightColour";

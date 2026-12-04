@@ -1218,7 +1218,7 @@ pub(crate) fn write_combined(
 }
 
 /// Write the next version of a paper changed by another command on the student's behalf (a
-/// source merge re-pointing citations, a typed citation linked to its source; ADR-0066), in that
+/// source merge re-pointing citations, a typed citation linked to its source; ADR-0067), in that
 /// command's transaction. `kind` names the version (`document.<kind>` is emitted); the body is
 /// validated as any save. Returns the new revision.
 pub(crate) fn write_rewritten(
@@ -1253,7 +1253,7 @@ pub(crate) fn write_rewritten(
     Ok(revision)
 }
 
-/// Change a paper's settings for another command (the citation-style change, ADR-0066), recorded
+/// Change a paper's settings for another command (the citation-style change, ADR-0067), recorded
 /// as `document.settings_changed` like any settings change. Returns the result of the change.
 pub(crate) fn set_settings_for(
     ctx: &mut HandlerCtx<'_>,

@@ -151,8 +151,26 @@ try {
   await page.getByRole("button", { name: "Close this panel" }).click();
   await tab("Insert");
   await page.locator(".fo-prose p").first().click();
+  // Research › Sources is the Source Manager (ADR-0067), and so is its group's launcher.
   await tab("Research");
   await page.getByRole("button", { name: /^Sources: manage/ }).click();
+  await page.getByRole("dialog", { name: "Source Manager" }).waitFor({ timeout: 10000 });
+  await shot("05a-source-manager");
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: /^Source Manager: every source/ }).click();
+  if (!(await page.getByRole("dialog", { name: "Source Manager" }).waitFor({ timeout: 10000 }).then(() => true, () => false))) problems.push("Research › Sources ↘ does not open the Source Manager");
+  await page.keyboard.press("Escape");
+  // References › Citations ↘: the citation-style change preview; Style ▾ goes through it too.
+  await tab("References");
+  await page.getByRole("button", { name: /^Change citation style: see what changes/ }).click();
+  const preview = page.getByRole("dialog", { name: "Change citation style" });
+  if (await preview.waitFor({ timeout: 10000 }).then(() => true, () => false)) {
+    await preview.getByText(/places? changes?|Nothing changes/).first().waitFor({ timeout: 10000 }).catch(() => {});
+    await shot("05b-style-change-preview");
+    await page.keyboard.press("Escape");
+  } else problems.push("References › Citations ↘ does not open the style-change preview");
+  await tab("View");
+  await page.getByRole("button", { name: /^Sources panel/ }).click();
   await shot("05-panel-sources");
   await rulerOnPage("1440, sources panel open");
   await page.getByRole("button", { name: "Assistant", exact: true }).click();

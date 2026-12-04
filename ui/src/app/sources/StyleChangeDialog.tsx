@@ -1,4 +1,4 @@
-// "Change citation style" (ADR-0066), References › Citations ↘ and every Style ▾ choice (through
+// "Change citation style" (ADR-0067), References › Citations ↘ and every Style ▾ choice (through
 // `requestStyleChange()`): before the paper's style changes, every in-text citation and reference
 // as it reads now and as it will read, how many places change (each one a button to its place),
 // what the new style needs that sources lack, citations typed by hand that are not linked to a
@@ -75,12 +75,18 @@ export function StyleChangeDialog({ api, projectId, paper, initial, sources, onC
     } catch (e) { setProblem(failureText(e)); }
   };
   const go = (seg: string | null | undefined) => { onGoTo(seg ?? null); };
+  // Esc closes it wherever the focus is (a linked citation's row goes away under the focus).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); onClose(); } };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
   // The reference heading is the paper's own words; the other changes are said in the interface's language.
   const layoutWord = (key: string, v: string) => (key === "reference_heading" ? `“${v}”` : t("stylechg.layoutCode", { code: v }));
 
   if (applied) {
     return (
-      <div className="fo-dialog-backdrop" onKeyDown={(e) => { if (e.key === "Escape") onClose(); }}>
+      <div className="fo-dialog-backdrop">
         <div className="fo-dialog" role="dialog" aria-modal="true" aria-labelledby="fo-sc-done">
           <h2 id="fo-sc-done">{t("stylechg.changed", { style: styleName(to) })}</h2>
           <p>{t("stylechg.recorded", { from: styleName(applied) })}</p>
@@ -96,7 +102,7 @@ export function StyleChangeDialog({ api, projectId, paper, initial, sources, onC
   const shown = p ? (all ? p.citations : p.citations.filter((c) => c.changed)) : [];
   const refs = p ? (all ? p.references : p.references.filter((r) => r.changed)) : [];
   return (
-    <div className="fo-dialog-backdrop" onKeyDown={(e) => { if (e.key === "Escape") onClose(); }}>
+    <div className="fo-dialog-backdrop">
       <div className="fo-dialog fo-sc" role="dialog" aria-modal="true" aria-labelledby="fo-sc-title">
         <div className="fo-sm-head">
           <ArrowLeftRight size={18} aria-hidden="true" />
@@ -133,7 +139,7 @@ export function StyleChangeDialog({ api, projectId, paper, initial, sources, onC
                 {refs.map((r) => (
                   <li key={r.source_id}><p className="fo-sc-before"><Runs runs={r.before} /></p><p className="fo-sc-after"><ArrowRight size={12} aria-hidden="true" /> <Runs runs={r.after} /></p></li>
                 ))}
-              </ul> : <p className="fo-muted">{t("stylechg.noneChange")}</p>}
+              </ul> : <p className="fo-muted">{p.references.length ? t("stylechg.noneChange") : t("stylechg.noCitations")}</p>}
             </section>
             {p.needs.length ? (
               <section aria-labelledby="fo-sc-needs">

@@ -217,7 +217,7 @@ export interface ComputeQueries {
   "math.check": { ok: boolean; problem: string | null };
 }
 
-/** The Source Manager, the style-change preview and reading records (ADR-0066). */
+/** The Source Manager, the style-change preview and reading records (ADR-0067). */
 export interface SourceMgrQueries {
   "sources.manager": import("../contracts/SourceManagerView").SourceManagerView;
   "sources.export": { text: string; extension: string; lost: { source_id: string; lost: string[] }[] };
@@ -334,7 +334,7 @@ export interface CoreTransport {
   /** Open the system's save dialog and write a source's content there as structured JSON
    *  (desktop only). The window never names a folder; closing the dialog saves nothing. */
   exportSourceJsonDialog?(assetId: string): Promise<void>;
-  /** Save the project's sources as a reference file where the student chooses (ADR-0066). */
+  /** Save the project's sources as a reference file where the student chooses (ADR-0067). */
   exportSourcesDialog?(format: import("../contracts/SourceExportFormat").SourceExportFormat, style: string | null, ids: string[] | null): Promise<void>;
   onSourcesExported?(cb: (r: { ok: true; file_name: string; bytes: number } | { ok: false; summary: string }) => void): Subscription;
   /** How an export ended. Carries the file's name, never its folder. */

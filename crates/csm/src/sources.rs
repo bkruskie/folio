@@ -1,4 +1,4 @@
-//! The Source Manager, the citation-style change preview, and reading made visible (ADR-0066).
+//! The Source Manager, the citation-style change preview, and reading made visible (ADR-0067).
 //!
 //! * **Source Manager**: every source in one table with its six-step state, where it is used,
 //!   its evidence and when it was last read; likely duplicates (same DOI, same ISBN, or a very

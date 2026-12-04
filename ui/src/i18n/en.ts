@@ -2895,11 +2895,11 @@ export const en = {
   "ribbon.info2.minutes": "{m} min",
   "ribbon.info2.hoursMinutes": "{h} h {m} min",
   "ribbon.rb.level": "Level {n}",
-  // Source Manager and citation-style change (ADR-0066)
+  // Source Manager and citation-style change (ADR-0067)
   "ribbon.launcher.sources": "Source Manager: every source, its checks and where it is used",
   "ribbon.launcher.citeStyle": "Change citation style: see what changes first",
   "srcmgr.title": "Source Manager",
-  "srcmgr.aboutTitle": "About the Source Manager",
+  "srcmgr.aboutTitle": "the Source Manager",
   "srcmgr.about": "Every source in this project with its six checks, where the paper uses it and what you recorded while reading it. Folio offers likely duplicates; only you merge them, and both records are kept.",
   "srcmgr.count": "{count, plural, one {# source} other {# sources}}",
   "srcmgr.close": "Close the Source Manager",
@@ -3024,7 +3024,7 @@ export const en = {
   "stylechg.keywords": "apa mla chicago ieee switch preview references",
   "stylechg.openPaperFirst": "Open a paper first.",
   "stylechg.title": "Change citation style",
-  "stylechg.aboutTitle": "About changing the style",
+  "stylechg.aboutTitle": "changing the citation style",
   "stylechg.about": "See every citation and reference as it will read before anything changes. The change is recorded with the style it replaced, so you can switch back.",
   "stylechg.style": "{style, select, apa7 {APA 7} mla9 {MLA 9} chicago17 {Chicago 17 (author-date)} other {IEEE}}",
   "stylechg.to": "to",

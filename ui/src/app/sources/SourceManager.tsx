@@ -1,4 +1,4 @@
-// The Source Manager (ADR-0066), Research › Sources ↘ and File: every source in one sortable,
+// The Source Manager (ADR-0067), Research › Sources ↘ and File: every source in one sortable,
 // filterable grid with its six-step state, cautions, where it is used, evidence and when it was
 // last read; likely duplicates offered (never merged by Folio); several checked at once; import
 // and export of reference files; and the reading summary of the chosen source. The grid is a
@@ -76,6 +76,7 @@ export function SourceManager({ api, research, projectId, style, readOnly, onClo
   const grid = useRef<HTMLTableElement>(null);
   const dialog = useRef<HTMLDivElement>(null);
   const opener = useRef<Element | null>(null);
+  const exportBtn = useRef<HTMLButtonElement>(null);
 
   const load = useCallback(async () => {
     try { setView(await api.manager(style)); setProblem(null); } catch (e) { setProblem(failureText(e)); }
@@ -88,6 +89,14 @@ export function SourceManager({ api, research, projectId, style, readOnly, onClo
     setTimeout(() => dialog.current?.querySelector<HTMLElement>("#fo-sm-search")?.focus(), 0);
     return () => { (opener.current as HTMLElement | null)?.focus?.(); };
   }, []);
+
+  const inner = !!(merging || checking || editing || meanings || exportOpen);
+  useEffect(() => {
+    if (inner) return;
+    const onKey = (e: globalThis.KeyboardEvent) => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); onClose(); } };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [inner, onClose]);
 
   const dupIds = useMemo(() => new Set((view?.duplicates ?? []).flatMap((d) => [d.a, d.b])), [view]);
   const rows = useMemo(() => {
@@ -183,7 +192,7 @@ export function SourceManager({ api, research, projectId, style, readOnly, onClo
   const used = (m: ManagedSource) => m.used.length;
   const S = view?.sources.length ?? 0;
   return (
-    <div className="fo-dialog-backdrop fo-sm-backdrop" onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented && !merging && !checking && !editing && !meanings) onClose(); }}>
+    <div className="fo-dialog-backdrop fo-sm-backdrop">
       <div ref={dialog} className="fo-sm" role="dialog" aria-modal="true" aria-labelledby="fo-sm-title">
         <div className="fo-sm-head">
           <Library size={18} aria-hidden="true" />
@@ -207,11 +216,11 @@ export function SourceManager({ api, research, projectId, style, readOnly, onClo
           <span className="fo-grow" />
           {onImport && !readOnly ? <button type="button" className="fo-secondary" onClick={onImport}><FileUp size={14} aria-hidden="true" />{t("srcmgr.import")}</button> : null}
           <span className="fo-sm-menu">
-            <button type="button" className="fo-secondary" aria-haspopup="menu" aria-expanded={exportOpen} onClick={() => setExportOpen((o) => !o)} disabled={!S}>
+            <button ref={exportBtn} type="button" className="fo-secondary" aria-haspopup="menu" aria-expanded={exportOpen} onClick={() => setExportOpen((o) => !o)} disabled={!S}>
               <Download size={14} aria-hidden="true" />{picked.size ? t("srcmgr.exportSome", { count: picked.size }) : t("srcmgr.export")}
             </button>
             {exportOpen ? (
-              <span className="fo-sm-menulist" role="menu" onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setExportOpen(false); } }}>
+              <span className="fo-sm-menulist" role="menu" onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setExportOpen(false); exportBtn.current?.focus(); } }}>
                 {(["bibtex", "ris", "csl_json", "reference_list"] as const).map((f, i) => (
                   <button key={f} type="button" role="menuitem" autoFocus={i === 0} onClick={() => void doExport(f)}>{t("srcmgr.format", { format: f })}</button>
                 ))}

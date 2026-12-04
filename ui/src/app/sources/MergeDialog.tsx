@@ -1,4 +1,4 @@
-// Merge two sources (ADR-0066): the student chooses which record to keep and which of the other's
+// Merge two sources (ADR-0067): the student chooses which record to keep and which of the other's
 // details to take (only details the kept one lacks; taken details are checked again). Both
 // records stay in the project and in the record; evidence, citations, figure credits and concepts
 // move to the kept one. Folio never merges by itself.

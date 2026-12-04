@@ -1,4 +1,4 @@
-//! Writing sources out as reference files: BibTeX, RIS and CSL-JSON (ADR-0066).
+//! Writing sources out as reference files: BibTeX, RIS and CSL-JSON (ADR-0067).
 //!
 //! Only what the source holds is written; nothing is filled in. Each writer is the inverse of
 //! Folio's own reader for that format (`extractor::details`), so a file written here and read

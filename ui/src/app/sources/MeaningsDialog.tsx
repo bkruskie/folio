@@ -1,4 +1,4 @@
-// Highlight meanings (ADR-0066): what each of the five colours means in this project. Folio's
+// Highlight meanings (ADR-0067): what each of the five colours means in this project. Folio's
 // defaults are key point, agree, disagree, question and definition; the student renames any of
 // them (kept per project, recorded). An empty name goes back to the default.
 import { useEffect, useState } from "react";

@@ -40,7 +40,7 @@ export interface PaperChrome {
   painter: boolean;
   applyPainter: () => void;
   /** A change the core makes to this paper on the student's behalf (a style change, a typed
-   *  citation linked to its source; ADR-0066): the paper is saved first, `run` gets the revision
+   *  citation linked to its source; ADR-0067): the paper is saved first, `run` gets the revision
    *  the core must see, and the paper is read again after. */
   rewrite?: (run: (revision: number) => Promise<unknown>) => Promise<void>;
 }

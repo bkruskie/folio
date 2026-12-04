@@ -1,4 +1,4 @@
-//! ADR-0066: the Source Manager (duplicates offered, merges by the student that keep both records
+//! ADR-0067: the Source Manager (duplicates offered, merges by the student that keep both records
 //! and re-point what used the merged one), the citation-style change preview (before → after,
 //! needs, hand-typed citations, layout) and its recorded change, reference-file exports that read
 //! back the same, highlight meanings, the reading summary and the research timeline.
@@ -525,7 +525,7 @@ fn the_style_preview_shows_before_and_after_needs_typed_citations_and_layout() {
     assert_eq!(typed.len(), 2, "{typed:?}");
     assert_eq!(typed[0].0, "Okafor (2021)");
     assert!(typed[0].1);
-    assert_eq!(typed[0].2, [s2.clone()]);
+    assert_eq!(typed[0].2, std::slice::from_ref(&s2));
     assert_eq!(typed[1].0, "(Okafor, 2021, p. 9)");
     assert_eq!(p.typed[1].page.as_deref(), Some("9"));
     // Layout: the reference heading and the title page.

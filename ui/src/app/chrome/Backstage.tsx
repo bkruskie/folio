@@ -28,7 +28,7 @@ export interface BackstageProps {
   onImport?: (() => void) | undefined;
   onDetails?: (() => void) | undefined;
   onExport?: (() => void) | undefined;
-  /** The Source Manager (ADR-0066): manage, import and export sources. */
+  /** The Source Manager (ADR-0067): manage, import and export sources. */
   onSources?: (() => void) | undefined;
   onA11y: () => void;
   onKeys: () => void;

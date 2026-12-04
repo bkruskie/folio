@@ -1,4 +1,4 @@
-// Edit a source's details from the Source Manager (ADR-0066), for any source, with or without a
+// Edit a source's details from the Source Manager (ADR-0067), for any source, with or without a
 // file. A changed value becomes "typed by you" and unchecked (`source.update`); a checked value
 // cannot change until its check is taken back (the core refuses it in words).
 import { useState } from "react";

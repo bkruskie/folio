@@ -1,4 +1,4 @@
-// A source's reading summary (ADR-0066), in the Source Manager and in source details: counts and
+// A source's reading summary (ADR-0067), in the Source Manager and in source details: counts and
 // dates of recorded actions — times opened, pages viewed, highlights by meaning, notes, evidence
 // taken, claims resting on it — and, on request, its research timeline. Never a time spent
 // reading: a source being open says nothing about reading it.

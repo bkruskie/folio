@@ -1,5 +1,5 @@
 //! The Source Manager, the citation-style change preview and reading records on the host
-//! (ADR-0066): read-only queries for the window, and reference files written where the student
+//! (ADR-0067): read-only queries for the window, and reference files written where the student
 //! chose in the save dialog (the window never names a path).
 
 use std::path::Path;
@@ -16,7 +16,10 @@ fn bad(why: &str) -> ErrorEnvelope {
 }
 
 fn id_arg<K: csm::RecordKind>(args: &Value, key: &str, what: &str) -> Result<Id<K>, ErrorEnvelope> {
-    args[key].as_str().and_then(|s| s.parse().ok()).ok_or_else(|| bad(what))
+    args[key]
+        .as_str()
+        .and_then(|s| s.parse().ok())
+        .ok_or_else(|| bad(what))
 }
 
 /// The sources to write, in the registry's order: all of them, or the ones named.
@@ -25,8 +28,15 @@ fn chosen(conn: &rusqlite::Connection, ids: Option<&Vec<Value>>) -> Result<Vec<c
     let want: Option<Vec<&str>> = ids.map(|a| a.iter().filter_map(Value::as_str).collect());
     Ok(all
         .into_iter()
-        .filter(|s| want.as_ref().is_none_or(|w| w.contains(&s.id.to_string().as_str())))
-        .map(|s| cite::Source { key: s.id.to_string(), kind: s.kind, fields: s.fields })
+        .filter(|s| {
+            want.as_ref()
+                .is_none_or(|w| w.contains(&s.id.to_string().as_str()))
+        })
+        .map(|s| cite::Source {
+            key: s.id.to_string(),
+            kind: s.kind,
+            fields: s.fields,
+        })
         .collect())
 }
 
@@ -80,9 +90,10 @@ impl CoreHost {
         let conn = db.conn();
         match name {
             // Every source with its six steps, uses, evidence and last reading; duplicates offered.
-            "sources.manager" => {
-                encode(sourcemgr::manager(conn, style_arg(args)?).map_err(|_| internal("Could not read the sources."))?)
-            }
+            "sources.manager" => encode(
+                sourcemgr::manager(conn, style_arg(args)?)
+                    .map_err(|_| internal("Could not read the sources."))?,
+            ),
             // A reference file's text (shown before saving) and what the format cannot hold.
             "sources.export" => {
                 let format: SourceExportFormat =
@@ -90,15 +101,21 @@ impl CoreHost {
                 let (text, ext, lost) = export_text(conn, format, style_arg(args)?, args["ids"].as_array())?;
                 Ok(json!({ "text": text, "extension": ext, "lost": lost }))
             }
-            "highlight.meanings" => {
-                encode(sourcemgr::meanings(conn).map_err(|_| internal("Could not read the highlight meanings."))?)
-            }
+            "highlight.meanings" => encode(
+                sourcemgr::meanings(conn).map_err(|_| internal("Could not read the highlight meanings."))?,
+            ),
             "source.reading" => {
                 let id: Id<kinds::Source> = id_arg(args, "source_id", "Which source?")?;
                 encode(
                     sourcemgr::reading(conn, id)
                         .map_err(|_| internal("Could not read the reading record."))?
-                        .ok_or_else(|| ErrorEnvelope::new(ErrorCode::NotFoundRecord, "That source is not in this project.", "query"))?,
+                        .ok_or_else(|| {
+                            ErrorEnvelope::new(
+                                ErrorCode::NotFoundRecord,
+                                "That source is not in this project.",
+                                "query",
+                            )
+                        })?,
                 )
             }
             "research.timeline" => {
@@ -106,7 +123,10 @@ impl CoreHost {
                     None => None,
                     Some(s) => Some(s.parse().map_err(|_| bad("Which source?"))?),
                 };
-                encode(sourcemgr::timeline(conn, only).map_err(|_| internal("Could not read the research timeline."))?)
+                encode(
+                    sourcemgr::timeline(conn, only)
+                        .map_err(|_| internal("Could not read the research timeline."))?,
+                )
             }
             "citations.style_preview" => {
                 let id: Id<kinds::Document> = id_arg(args, "document_id", "Which paper?")?;
@@ -115,12 +135,21 @@ impl CoreHost {
                 encode(
                     stylechange::preview(conn, id, to)
                         .map_err(|_| internal("Could not prepare the preview."))?
-                        .ok_or_else(|| ErrorEnvelope::new(ErrorCode::NotFoundRecord, "That paper does not exist.", "query"))?,
+                        .ok_or_else(|| {
+                            ErrorEnvelope::new(
+                                ErrorCode::NotFoundRecord,
+                                "That paper does not exist.",
+                                "query",
+                            )
+                        })?,
                 )
             }
             "document.style_changes" => {
                 let id: Id<kinds::Document> = id_arg(args, "document_id", "Which paper?")?;
-                encode(stylechange::style_changes(conn, id).map_err(|_| internal("Could not read the style changes."))?)
+                encode(
+                    stylechange::style_changes(conn, id)
+                        .map_err(|_| internal("Could not read the style changes."))?,
+                )
             }
             _ => Err(bad("Unknown query.")),
         }

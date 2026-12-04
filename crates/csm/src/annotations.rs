@@ -21,7 +21,7 @@ pub enum HighlightColour {
     Sage,
     Sky,
     Rose,
-    /// The fifth colour (ADR-0066 highlight meanings: by default "definition").
+    /// The fifth colour (ADR-0067 highlight meanings: by default "definition").
     Lilac,
 }
 

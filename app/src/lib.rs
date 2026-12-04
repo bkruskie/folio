@@ -480,10 +480,15 @@ fn export_source_json_dialog(app: tauri::AppHandle, asset_id: String) {
 pub const SOURCES_EXPORTED: &str = "sources://exported";
 
 /// Opens the system's save dialog and writes the project's sources (all, or the ones named) as a
-/// BibTeX, RIS or CSL-JSON file, or the formatted reference list, where the user chose (ADR-0066).
+/// BibTeX, RIS or CSL-JSON file, or the formatted reference list, where the user chose (ADR-0067).
 /// The window never supplies a path. Closing the dialog exports nothing and says nothing.
 #[tauri::command]
-fn export_sources_dialog(app: tauri::AppHandle, format: String, style: Option<String>, ids: Option<Vec<String>>) {
+fn export_sources_dialog(
+    app: tauri::AppHandle,
+    format: String,
+    style: Option<String>,
+    ids: Option<Vec<String>>,
+) {
     use tauri_plugin_dialog::DialogExt;
     let Ok(fmt) = serde_json::from_value::<csm::SourceExportFormat>(json!(format)) else {
         return;

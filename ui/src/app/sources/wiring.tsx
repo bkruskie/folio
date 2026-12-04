@@ -1,4 +1,4 @@
-// Where the Source Manager and the style-change preview meet the window (ADR-0066): the hooks
+// Where the Source Manager and the style-change preview meet the window (ADR-0067): the hooks
 // the ribbon calls (`openSourceManager()`, `requestStyleChange()`), the commands for the ribbon's
 // launchers and the palette, and the two windows themselves.
 import { useEffect, useState } from "react";

@@ -1,4 +1,4 @@
-// Check several sources at once (ADR-0066): for each chosen source, the details not checked yet,
+// Check several sources at once (ADR-0067): for each chosen source, the details not checked yet,
 // each a box the student ticks after comparing it with the original. Nothing is ticked for them;
 // each source is marked with `source.verify` (recorded), one after another.
 import { useState } from "react";

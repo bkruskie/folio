@@ -1,4 +1,4 @@
-// The Source Manager and the style-change preview (ADR-0066): a real grid (one Tab stop, arrow
+// The Source Manager and the style-change preview (ADR-0067): a real grid (one Tab stop, arrow
 // keys, sortable headers), duplicates offered and merged only when the student says so, several
 // sources checked at once with nothing ticked for them, exports, the reading summary in counts and
 // dates, and a style change previewed before it is applied and switched back. Every screen is
