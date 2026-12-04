@@ -197,7 +197,7 @@ export function SourceManager({ api, research, projectId, style, readOnly, onClo
         <div className="fo-sm-head">
           <Library size={18} aria-hidden="true" />
           <h2 id="fo-sm-title">{t("srcmgr.title")}</h2>
-          <InfoTip title={t("srcmgr.aboutTitle")} text={t("srcmgr.about")} anchor="sources" />
+          <InfoTip title={t("srcmgr.aboutTitle")} text={t("srcmgr.about")} anchor="source-manager" />
           <span className="fo-muted">{t("srcmgr.count", { count: S })}</span>
           <span className="fo-grow" />
           <button type="button" className="fo-quiet" aria-label={t("srcmgr.close")} onClick={onClose}><X size={16} aria-hidden="true" /></button>
@@ -236,7 +236,7 @@ export function SourceManager({ api, research, projectId, style, readOnly, onClo
           <div className="fo-sm-dups" role="region" aria-label={t("srcmgr.duplicates")}>
             <Copy size={14} aria-hidden="true" />
             <span>{t("srcmgr.duplicatesFound", { count: view.duplicates.length })}</span>
-            <InfoTip title={t("srcmgr.duplicates")} text={t("srcmgr.duplicatesAbout")} anchor="sources" />
+            <InfoTip title={t("srcmgr.duplicates")} text={t("srcmgr.duplicatesAbout")} anchor="duplicates" />
             {view.duplicates.slice(0, 3).map((d) => (
               <button key={`${d.a}-${d.b}`} type="button" className="fo-secondary" onClick={() => setMerging(d)}>
                 <MergeIcon size={14} aria-hidden="true" />{t("srcmgr.reviewPair", { a: titleOf(byId(d.a)), b: titleOf(byId(d.b)) })}

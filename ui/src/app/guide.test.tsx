@@ -14,6 +14,7 @@ import { axeFindings } from "../test/setup.ts";
 import { filterCommands, keyLabel, matchesShortcut, type Command } from "./commands.ts";
 import { A11Y_KEY, parsePrefs, reloadA11y, setA11y, stepScale, UI_SCALES } from "./a11y.ts";
 import { GUIDE_KEY, NextSteps, reloadGuide } from "./Guide.tsx";
+import { TOUR_KEY, reloadTour } from "./guide/Tour.tsx";
 import { Badge } from "../components/guide.tsx";
 import type { DocumentsApi } from "../data/documents.ts";
 import type { CitationsApi } from "../data/citations.ts";
@@ -57,6 +58,7 @@ function renderApp(withAsset = true) {
 function fresh() {
   localStorage.clear();
   reloadGuide();
+  reloadTour();
   reloadA11y();
 }
 
@@ -152,24 +154,25 @@ describe("first run", () => {
     fresh();
   });
 
-  test("the tour points at one part at a time, never blocks, and Esc ends it for good", async () => {
+  test("the tour lights one real control at a time, never blocks, and Esc pauses it", async () => {
     fresh();
     const user = userEvent.setup();
     renderApp();
     await user.click(await screen.findByRole("button", { name: "Take the 1-minute tour" }));
-    // With no project open, the start page (ADR-0065: no ribbon there yet).
-    const tour = await screen.findByRole("dialog", { name: "Projects and sources" });
+    // With no project open, Getting started begins on the start page (ADR-0068).
+    const tour = await screen.findByRole("dialog", { name: "Your projects" });
     expect(tour).toHaveAttribute("aria-modal", "false");
-    expect(document.querySelector(".fo-start")).toHaveAttribute("data-tour-active");
+    expect(tour).toHaveAttribute("data-chapter", "start");
+    expect(screen.getByTestId("tour-spot")).toBeInTheDocument();
     expect(await axeFindings()).toEqual([]);
     await user.click(within(tour).getByRole("button", { name: /Next/ }));
-    expect(await screen.findByRole("dialog", { name: "The page" })).toBeInTheDocument();
-    expect(document.querySelector(".fo-start")).not.toHaveAttribute("data-tour-active");
+    expect(await screen.findByRole("dialog", { name: "Find any action" })).toBeInTheDocument();
     // The rest of the window still works while it is showing.
     await user.click(screen.getByRole("button", { name: "Autonomous Cyber Defense" }));
+    act(() => { screen.getByRole("dialog", { name: "Find any action" }).focus(); });
     await user.keyboard("{Escape}");
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: /The page|Projects/ })).toBeNull());
-    expect(JSON.parse(localStorage.getItem(GUIDE_KEY)!).tourDone).toBe(true);
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Find any action" })).toBeNull());
+    expect(JSON.parse(localStorage.getItem(TOUR_KEY)!).paused).toEqual({ chapter: "start", step: 1 });
     fresh();
   });
 });

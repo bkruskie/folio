@@ -9,7 +9,8 @@
 import { useState } from "react";
 import { MessageSquareQuote } from "lucide-react";
 import { Badge, PanelHeader } from "../components/guide.tsx";
-import { Why } from "./Guide.tsx";
+import { InfoTip } from "./chrome/InfoTip.tsx";
+import { concept as conceptText } from "./concepts.ts";
 import type { ClaimKind } from "../contracts/ClaimKind";
 import type { ClaimLinkView } from "../contracts/ClaimLinkView";
 import type { ClaimRelation } from "../contracts/ClaimRelation";
@@ -82,7 +83,7 @@ export function ClaimsPanel({ claims, evidence, onCreate, api, projectId, onProb
   } : null;
   return (
     <section className="fo-claims" aria-label={t("claims.claims")}>
-      <PanelHeader icon={MessageSquareQuote} title={t("claims.claims")} level={3} help={<Why concept="claims" />} />
+      <PanelHeader icon={MessageSquareQuote} title={t("claims.claims")} level={3} help={<InfoTip title={t("claims.claims")} text={conceptText("claims").body[0] ?? ""} anchor="claims" />} />
       {live.length === 0 ? <p className="fo-muted fo-claims-empty">{t("claims.noClaimsYetAClaim")}</p> : null}
       <ul className="fo-evidence">
         {live.map((c) => (
@@ -174,9 +175,9 @@ function ClaimItem({ c, claims, evidence, act }: { c: ClaimView; claims: ClaimVi
               {t("claims.acceptTheSuggestedKind", { claimLabelCSuggested: claimLabel(c.suggested_kind ?? c.kind) })}
             </button>
           ) : null}
-          <button type="button" className="fo-link" aria-expanded={linking} onClick={() => setLinking((v) => !v)}>{t("claims.link")}</button>
-          <button type="button" className="fo-link" aria-expanded={kindOpen} onClick={() => { setNewKind(c.kind); setKindOpen((v) => !v); }}>{t("claims.changeKind")}</button>
-          <button type="button" className="fo-link" onClick={() => setConfirmWithdraw(true)}>{t("claims.withdraw")}</button>
+          <button type="button" className="fo-quiet" aria-expanded={linking} onClick={() => setLinking((v) => !v)}>{t("claims.link")}</button>
+          <button type="button" className="fo-quiet" aria-expanded={kindOpen} onClick={() => { setNewKind(c.kind); setKindOpen((v) => !v); }}>{t("claims.changeKind")}</button>
+          <button type="button" className="fo-quiet" onClick={() => setConfirmWithdraw(true)}>{t("claims.withdraw")}</button>
         </div>
       ) : null}
       {act && kindOpen ? (
@@ -187,7 +188,7 @@ function ClaimItem({ c, claims, evidence, act }: { c: ClaimView; claims: ClaimVi
             </select>
           </label>
           <div className="fo-dialog-actions">
-            <button type="button" className="fo-link" onClick={() => setKindOpen(false)}>{t("claims.cancel")}</button>
+            <button type="button" className="fo-quiet" onClick={() => setKindOpen(false)}>{t("claims.cancel")}</button>
             <button type="submit" className="fo-primary" disabled={newKind === c.kind && c.kind_basis === "declared"}>{t("claims.setKind")}</button>
           </div>
         </form>
@@ -197,7 +198,7 @@ function ClaimItem({ c, claims, evidence, act }: { c: ClaimView; claims: ClaimVi
         <div className="fo-claim-inline" role="group" aria-label={t("claims.withdrawThisClaim")}>
           <p>{t("claims.withdrawThisClaimItStays")}</p>
           <div className="fo-dialog-actions">
-            <button type="button" className="fo-link" onClick={() => setConfirmWithdraw(false)}>{t("claims.keepIt")}</button>
+            <button type="button" className="fo-quiet" onClick={() => setConfirmWithdraw(false)}>{t("claims.keepIt")}</button>
             <button type="button" className="fo-primary" onClick={() => void act((a, p) => a.withdrawClaim(p, c)).then(() => setConfirmWithdraw(false))}>{t("claims.withdrawClaim")}</button>
           </div>
         </div>
@@ -250,7 +251,7 @@ function LinkItem({ c, l, claims, evidence, act }: { c: ClaimView; l: ClaimLinkV
             <input value={reason} maxLength={1000} onChange={(e) => setReason(e.target.value)} autoFocus /></label>
           <p className="fo-muted">{changing === "relation" ? t("claims.theLinkStaysReplaced") : t("claims.theLinkStaysInThe")}</p>
           <div className="fo-dialog-actions">
-            <button type="button" className="fo-link" onClick={() => setChanging(null)}>{t("claims.cancel")}</button>
+            <button type="button" className="fo-quiet" onClick={() => setChanging(null)}>{t("claims.cancel")}</button>
             <button type="submit" className="fo-primary" disabled={!reason.trim()}>{changing === "withdraw" ? t("claims.withdrawLink") : t("claims.changeLink")}</button>
           </div>
         </form>
@@ -261,14 +262,14 @@ function LinkItem({ c, l, claims, evidence, act }: { c: ClaimView; l: ClaimLinkV
             <label className="fo-field"><span>{t("claims.whyRejectIt")}</span>
               <input value={why} maxLength={1000} onChange={(e) => setWhy(e.target.value)} autoFocus /></label>
             <div className="fo-dialog-actions">
-              <button type="button" className="fo-link" onClick={() => setRejecting(false)}>{t("claims.cancel")}</button>
+              <button type="button" className="fo-quiet" onClick={() => setRejecting(false)}>{t("claims.cancel")}</button>
               <button type="submit" className="fo-primary" disabled={!why.trim()}>{t("claims.rejectLink")}</button>
             </div>
           </form>
         ) : (
           <span className="fo-claim-decide">
             <button type="button" className="fo-secondary" aria-label={t("claims.accept", { sentence })} onClick={() => void act((a, p) => a.decideLink(p, l.id, true))}>{t("claims.accept2")}</button>
-            <button type="button" className="fo-link" aria-label={t("claims.reject", { sentence })} onClick={() => setRejecting(true)}>{t("claims.reject2")}</button>
+            <button type="button" className="fo-quiet" aria-label={t("claims.reject", { sentence })} onClick={() => setRejecting(true)}>{t("claims.reject2")}</button>
           </span>
         )
       ) : null}
@@ -306,7 +307,7 @@ function LinkForm({ c, claims, evidence, act, onDone }: { c: ClaimView; claims: 
         <input value={reason} maxLength={1000} onChange={(e) => setReason(e.target.value)} /></label>
       <p className="fo-claim-reads" aria-live="polite">{target ? <>{t("claims.reads")}{" "}{linkSentence(c, relation, target, claims, evidence)}</> : t("claims.chooseWhatBearsOnThis")}</p>
       <div className="fo-dialog-actions">
-        <button type="button" className="fo-link" onClick={onDone}>{t("claims.cancel")}</button>
+        <button type="button" className="fo-quiet" onClick={onDone}>{t("claims.cancel")}</button>
         <button type="submit" className="fo-primary" disabled={!target}>{t("claims.addLink")}</button>
       </div>
     </form>

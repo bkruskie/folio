@@ -73,8 +73,8 @@ export function EdgeControls({ e, label, api, onProblem }: { e: MapEdge; label: 
   return (
     <span className="fo-map-edge-tools">
       {a.decide ? <>
-        <button className="fo-link" onClick={() => go(() => a.decide!(api, true), t("maplinks.acceptedLabel", { label }))}>{t("maplinks.accept")}</button>
-        <button className="fo-link" onClick={() => (a.rejectNeedsReason ? setAsking({ kind: "reject" }) : go(() => a.decide!(api, false), t("maplinks.rejectedNoLongerDrawn", { label })))}>{t("maplinks.reject")}</button>
+        <button className="fo-quiet" onClick={() => go(() => a.decide!(api, true), t("maplinks.acceptedLabel", { label }))}>{t("maplinks.accept")}</button>
+        <button className="fo-quiet" onClick={() => (a.rejectNeedsReason ? setAsking({ kind: "reject" }) : go(() => a.decide!(api, false), t("maplinks.rejectedNoLongerDrawn", { label })))}>{t("maplinks.reject")}</button>
       </> : null}
       {a.relabel.length ? <>
         <label className="fo-sr-only" htmlFor={selectId}>{t("maplinks.changeHowItLinks", { label })}</label>
@@ -82,7 +82,7 @@ export function EdgeControls({ e, label, api, onProblem }: { e: MapEdge; label: 
           <option value="">{t("maplinks.changeTo")}</option>
           {a.relabel.map((r) => <option key={r.key} value={r.key}>{r.word}</option>)}
         </select>
-        <button className="fo-link" disabled={!relabel} onClick={() => relabel && (relabel.reasonRequired ? setAsking({ kind: "relabel", key: relabel.key })
+        <button className="fo-quiet" disabled={!relabel} onClick={() => relabel && (relabel.reasonRequired ? setAsking({ kind: "relabel", key: relabel.key })
           : go(() => relabel.run(api, ""), t("maplinks.changedTo", { word: relabel.word })))}>{t("maplinks.change")}</button>
       </> : null}
       {a.remove ? <button className="fo-iconbtn" aria-label={t("maplinks.removeTheLink", { label })} onClick={() => setAsking({ kind: "remove" })}><Unlink size={13} aria-hidden="true" /></button> : null}

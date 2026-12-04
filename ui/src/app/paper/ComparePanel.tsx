@@ -125,7 +125,7 @@ export function ComparePanel({ api, documentId, revision, onRestorePassage }: {
                   </div>
                 )}
                 {canRestore && restoreAction(p) ? (
-                  <button className="fo-link" disabled={restoring != null} onClick={() => void restore(p)}
+                  <button className="fo-quiet" disabled={restoring != null} onClick={() => void restore(p)}
                     aria-label={t("paper.fromVersion", { restoreActionP: restoreAction(p), from: c.from })}>
                     {restoring === p.segment_id ? t("paper.restoring") : restoreAction(p)}
                   </button>

@@ -59,12 +59,12 @@ export function ProjectActions({ projects, api, onChanged, onProblem, onNotice }
     <section className="fo-pkg" aria-label={t("library.filesAndBackups")}>
       <div className="fo-label">{t("library.filesAndBackups")}</div>
       {api.canUseFiles ? (
-        <button className="fo-link" onClick={() => { setBusy("open"); api.openPackage().catch((e) => { setBusy(null); onProblem(failureText(e)); }); }}>
+        <button className="fo-quiet" onClick={() => { setBusy("open"); api.openPackage().catch((e) => { setBusy(null); onProblem(failureText(e)); }); }}>
           {t("library.openAFolioFile")}
         </button>
       ) : null}
       {api.canUseFiles && api.reviewPackage ? (
-        <button className="fo-link" onClick={() => { setBusy("open"); api.reviewPackage!().catch((e) => { setBusy(null); onProblem(failureText(e)); }); }}>
+        <button className="fo-quiet" onClick={() => { setBusy("open"); api.reviewPackage!().catch((e) => { setBusy(null); onProblem(failureText(e)); }); }}>
           {t("library.reviewAFolioFileRead")}
         </button>
       ) : <p className="fo-muted">{t("library.savingAndOpeningProjectFiles")}</p>}
@@ -79,9 +79,9 @@ export function ProjectActions({ projects, api, onChanged, onProblem, onNotice }
           <li key={p.id} className="fo-pkg-row">
             <div className="fo-pkg-name">{p.name}</div>
             <div className="fo-pkg-actions">
-              {api.canUseFiles ? <button className="fo-link" aria-expanded={exporting === p.id} onClick={() => setExporting(exporting === p.id ? null : p.id)}>{t("library.saveAsFolio")}</button> : null}
-              <button className="fo-link" onClick={() => void duplicate(p)}>{t("library.duplicate")}</button>
-              <button className="fo-link" aria-expanded={backupsFor === p.id} onClick={() => setBackupsFor(backupsFor === p.id ? null : p.id)}>{t("library.backups")}</button>
+              {api.canUseFiles ? <button className="fo-quiet" aria-expanded={exporting === p.id} onClick={() => setExporting(exporting === p.id ? null : p.id)}>{t("library.saveAsFolio")}</button> : null}
+              <button className="fo-quiet" onClick={() => void duplicate(p)}>{t("library.duplicate")}</button>
+              <button className="fo-quiet" aria-expanded={backupsFor === p.id} onClick={() => setBackupsFor(backupsFor === p.id ? null : p.id)}>{t("library.backups")}</button>
             </div>
             {exporting === p.id ? (
               <ExportForm name={p.name} busy={busy === p.id} onCancel={() => setExporting(null)}
@@ -130,7 +130,7 @@ export function ExportForm({ name, busy, onSubmit, onCancel }: {
       ) : null}
       <div className="fo-pkg-actions">
         <button type="submit" className="fo-primary" disabled={!ready}>{t("library.chooseWhereToSave")}</button>
-        <button type="button" className="fo-link" onClick={onCancel}>{t("library.cancel")}</button>
+        <button type="button" className="fo-quiet" onClick={onCancel}>{t("library.cancel")}</button>
       </div>
     </form>
   );
@@ -148,7 +148,7 @@ function UnlockForm({ locked, onSubmit, onCancel }: { locked: Locked; onSubmit: 
       <input id="fo-unlock-pw" type="password" autoComplete="current-password" value={pw} maxLength={1024} onChange={(e) => setPw(e.target.value)} />
       <div className="fo-pkg-actions">
         <button type="submit" className="fo-primary" disabled={!pw}>{t("library.open")}</button>
-        <button type="button" className="fo-link" onClick={onCancel}>{t("library.cancel")}</button>
+        <button type="button" className="fo-quiet" onClick={onCancel}>{t("library.cancel")}</button>
       </div>
     </form>
   );

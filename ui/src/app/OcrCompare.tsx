@@ -55,7 +55,7 @@ export function OcrCompare({ e, picture, crop, onAnswer, onClose }: {
             : url ? <img src={url} alt={(e.locator?.page ? t("ocr.thePictureOnPage", { page: e.locator.page }) : t("ocr.thePictureTheWordsWere"))} /> : <p className="fo-muted">{problem ?? t("ocr.loadingThePicture")}</p>}
           <figcaption className="fo-muted">
             {showCut ? t("ocr.exactlyWhereOcrFoundThese") : t("ocr.whatThePictureShows")}{e.locator?.page ? t("ocr.pageLine", { page: e.locator.page, eLocatorLine: e.locator.line_start + 1 }) : ""}
-            {cut?.data_url ? <> · <button type="button" className="fo-link" onClick={() => setWhole((w) => !w)}>{whole ? t("ocr.showOnlyTheLine") : t("ocr.showTheWholePicture")}</button></> : null}
+            {cut?.data_url ? <> · <button type="button" className="fo-quiet" onClick={() => setWhole((w) => !w)}>{whole ? t("ocr.showOnlyTheLine") : t("ocr.showTheWholePicture")}</button></> : null}
           </figcaption>
           {cut && !cut.data_url && cut.reason ? <p className="fo-muted">{cut.reason}</p> : null}
         </figure>

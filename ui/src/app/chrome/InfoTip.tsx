@@ -7,8 +7,9 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { BookOpen, Info } from "lucide-react";
 import { RS } from "./ribbonStrings.ts";
 
-/** Guide anchors used so far (the illustrated guide is written later). */
-export type GuideAnchor = "sources" | "evidence" | "claims" | "record" | "next-steps" | "ribbon" | "keytips" | "panels" | "outline" | "assistant" | "reference" | "writing-check";
+/** A section of the guide (docs/guide/en/*.md, `{#id}` on a heading). guide/anchors.test.ts
+ *  checks that every anchor named in the code is in the guide. */
+export type GuideAnchor = string;
 
 export const GUIDE_EVENT = "folio-guide";
 /** Ask the window to open the guide at an anchor. */
@@ -44,9 +45,9 @@ export function InfoTip({ title, text, anchor }: { title: string; text: string; 
           <strong className="fo-infotip-title">{title}</strong>
           <span className="fo-infotip-text">{text}</span>
           {open ? (
-            <a className="fo-link fo-infotip-more" href={`#guide-${anchor}`} onClick={(e) => { e.preventDefault(); close(); openGuide(anchor); }}>
+            <button type="button" className="fo-quiet fo-infotip-more" onClick={() => { close(); openGuide(anchor); }}>
               <BookOpen size={13} aria-hidden="true" focusable="false" />{RS.info.more}
-            </a>
+            </button>
           ) : null}
         </span>
       ) : null}

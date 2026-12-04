@@ -107,7 +107,7 @@ export function StyleChangeDialog({ api, projectId, paper, initial, sources, onC
         <div className="fo-sm-head">
           <ArrowLeftRight size={18} aria-hidden="true" />
           <h2 id="fo-sc-title">{t("stylechg.title")}</h2>
-          <InfoTip title={t("stylechg.aboutTitle")} text={t("stylechg.about")} anchor="sources" />
+          <InfoTip title={t("stylechg.aboutTitle")} text={t("stylechg.about")} anchor="style-change" />
         </div>
         <div className="fo-sc-pick">
           <span>{styleName(from)}</span><ArrowRight size={14} aria-label={t("stylechg.to")} />

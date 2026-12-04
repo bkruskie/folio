@@ -22,7 +22,7 @@ export function ReceiveButton({ api, onProblem }: { api: PeopleApi; onProblem: (
   const t = useT();
   if (!api.canUseFiles) return null;
   return (
-    <button className="fo-link fo-people-receive" onClick={() => { announce(t("people.checkingTheFile")); api.receive().catch((e) => onProblem(failureText(e))); }}>
+    <button type="button" className="fo-secondary fo-people-receive" onClick={() => { announce(t("people.checkingTheFile")); api.receive().catch((e) => onProblem(failureText(e))); }}>
       <FolderInput size={14} aria-hidden="true" />{" "}{t("people.receiveAProjectFromA")}
     </button>
   );

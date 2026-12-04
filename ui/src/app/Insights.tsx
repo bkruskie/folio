@@ -30,67 +30,69 @@ import type { LearningApi } from "../data/learning.ts";
 import { LearningPanel, type LinkSources } from "./learning/LearningPanel.tsx";
 import { LearningReviewPanel } from "./learning/LearningReview.tsx";
 import { learningRequests } from "./learning/bus.ts";
-import { formatDate } from "../i18n/index.ts";
-import { useT } from "../i18n/index.ts";
+import { formatDate, t, useT } from "../i18n/index.ts";
+import { words } from "../i18n/words.ts";
+import { InfoTip } from "./chrome/InfoTip.tsx";
+import { ChartColumn, ArrowLeft, Archive, ArchiveRestore, Check, Download, Flag, Plus, Route, Save, X } from "lucide-react";
 
 type Tab = "timeline" | "research" | "learning" | "review" | "work" | "ai" | "writing";
-const TABS: { id: Tab; label: string }[] = [
-  { id: "timeline", label: "Activity timeline" },
-  { id: "research", label: "Research & evidence" },
-  { id: "learning", label: "Learning" },
-  { id: "work", label: "Work sessions" },
-  { id: "ai", label: "AI statement" },
-];
+const TAB_WORD = words<Tab>({ timeline: "insights.tab.timeline", research: "insights.tab.research", learning: "insights.tab.learning", work: "insights.tab.work",
+  ai: "insights.tab.ai", review: "insights.tab.review", writing: "insights.tab.writing" });
+const TABS: { id: Tab; label: string }[] = (["timeline", "research", "learning", "work", "ai"] as Tab[]).map((id) => ({ id, get label() { return TAB_WORD[id]; } }));
 
-const STRAND_WORD: Record<Strand, string> = {
-  research: "Research", writing: "Writing", ai: "Assistant", claims: "Claims", learning: "Learning", work: "Work", project: "Project",
-};
+const STRAND_WORD = words<Strand>({
+  research: "insights.strand.research", writing: "insights.strand.writing", ai: "insights.strand.ai", claims: "insights.strand.claims",
+  learning: "insights.strand.learning", work: "insights.strand.work", project: "insights.strand.project",
+});
 
 const when = (ms: number) => formatDate(new Date(ms), { dateStyle: "medium", timeStyle: "short" });
 
 /** A readable line for one recorded event. Unknown event types are shown by their name. */
-export function eventWords(t: string, payload: unknown): string {
+export function eventWords(type: string, payload: unknown): string {
   const p = (payload ?? {}) as Record<string, unknown>;
-  const map: Record<string, string> = {
-    "work.session_started": "Started working",
-    "work.session_ended": `Stopped working (${duration(Number(p.active_ms ?? 0))} active)`,
-    "recording.paused": `Recording paused${p.reason ? ` — ${String(p.reason)}` : ""}`,
-    "recording.resumed": `Recording resumed after ${duration(Number(p.paused_ms ?? 0))}`,
-    "milestone.marked": `Marked: ${MILESTONE_WORD[p.kind as MilestoneKind] ?? String(p.kind)}`,
-    "research.source_opened": "Opened a source",
-    "research.page_viewed": `Viewed page ${String(p.page ?? "")}`,
-    "research.passage_highlighted": "Highlighted a passage",
-    "research.source_set_aside": `Set a source aside${p.reason ? ` — ${String(p.reason)}` : ""}`,
-    "research.source_restored": "Put a source back in use",
-    "research.sources_compared": "Compared sources side by side",
-    "research.highlight_added": `Highlighted a passage${p.page ? ` on page ${String(p.page)}` : ""}`,
-    "research.highlight_recoloured": "Changed a highlight's colour",
-    "research.highlight_removed": "Removed a highlight (kept in the record)",
-    "research.highlight_made_evidence": "Saved a highlight as evidence",
-    "research.note_added": `Wrote a note on a source${p.page ? `, page ${String(p.page)}` : ""}`,
-    "research.note_removed": "Removed a note (kept in the record)",
-    "evidence.captured": "Saved evidence from a source",
-    "evidence.observed": "Wrote an observation",
-    "evidence.proposed": "Assistant proposed evidence",
-    "evidence.decided": "Decided on proposed evidence",
-    "claim.created": "Wrote a claim",
-    "learning.position_recorded": "Recorded a position",
-    "learning.reflection_recorded": "Wrote a reflection",
-    "learning.misconception_recorded": "Corrected an understanding",
-    "learning.self_check_recorded": "Wrote a self-check",
-    "learning.concept_added": `Defined a concept${p.term ? `: ${String(p.term)}` : ""}`,
-    "learning.concept_updated": `Revised a definition${p.term ? `: ${String(p.term)}` : ""}`,
-    "learning.question_added": "Asked a question",
-    "learning.position_change_suggested": "Assistant suggested your position may have changed",
-    "learning.position_change_decided": p.accepted ? "Agreed your position changed" : "Said your position did not change",
-    "learning.uncertainty_added": "Noted something you are unsure about",
-    "learning.link_added": "Linked a concept or question",
-    "learning.link_removed": `Removed a link${p.reason ? ` — ${String(p.reason)}` : ""} (kept in the record)`,
-    "learning.connection_suggested": "Assistant suggested a connection",
-    "learning.connection_decided": p.accepted ? "Accepted a suggested connection" : "Rejected a suggested connection",
-    "learning.review_sharing_set": p.include ? "Chose to include the learning review in reports" : "Chose to leave the learning review out of reports",
+  const reason = p.reason ? String(p.reason) : null;
+  const page = p.page ? String(p.page) : null;
+  const term = p.term ? String(p.term) : null;
+  const map: Record<string, () => string> = {
+    "work.session_started": () => t("insights.ev.started"),
+    "work.session_ended": () => t("insights.ev.ended", { time: duration(Number(p.active_ms ?? 0)) }),
+    "recording.paused": () => (reason ? t("insights.ev.pausedWhy", { reason }) : t("insights.ev.paused")),
+    "recording.resumed": () => t("insights.ev.resumed", { time: duration(Number(p.paused_ms ?? 0)) }),
+    "milestone.marked": () => t("insights.ev.marked", { milestone: MILESTONE_WORD[p.kind as MilestoneKind] ?? String(p.kind) }),
+    "research.source_opened": () => t("insights.ev.opened"),
+    "research.page_viewed": () => t("insights.ev.viewed", { page: String(p.page ?? "") }),
+    "research.passage_highlighted": () => t("insights.ev.highlighted"),
+    "research.source_set_aside": () => (reason ? t("insights.ev.asideWhy", { reason }) : t("insights.ev.aside")),
+    "research.source_restored": () => t("insights.ev.restored"),
+    "research.sources_compared": () => t("insights.ev.compared"),
+    "research.highlight_added": () => (page ? t("insights.ev.highlightedPage", { page }) : t("insights.ev.highlighted")),
+    "research.highlight_recoloured": () => t("insights.ev.recoloured"),
+    "research.highlight_removed": () => t("insights.ev.hlRemoved"),
+    "research.highlight_made_evidence": () => t("insights.ev.hlEvidence"),
+    "research.note_added": () => (page ? t("insights.ev.notePage", { page }) : t("insights.ev.note")),
+    "research.note_removed": () => t("insights.ev.noteRemoved"),
+    "evidence.captured": () => t("insights.ev.captured"),
+    "evidence.observed": () => t("insights.ev.observed"),
+    "evidence.proposed": () => t("insights.ev.proposed"),
+    "evidence.decided": () => t("insights.ev.decided"),
+    "claim.created": () => t("insights.ev.claim"),
+    "learning.position_recorded": () => t("insights.ev.position"),
+    "learning.reflection_recorded": () => t("insights.ev.reflection"),
+    "learning.misconception_recorded": () => t("insights.ev.misconception"),
+    "learning.self_check_recorded": () => t("insights.ev.selfCheck"),
+    "learning.concept_added": () => (term ? t("insights.ev.conceptTerm", { term }) : t("insights.ev.concept")),
+    "learning.concept_updated": () => (term ? t("insights.ev.revisedTerm", { term }) : t("insights.ev.revised")),
+    "learning.question_added": () => t("insights.ev.question"),
+    "learning.position_change_suggested": () => t("insights.ev.changeSuggested"),
+    "learning.position_change_decided": () => (p.accepted ? t("insights.ev.changeYes") : t("insights.ev.changeNo")),
+    "learning.uncertainty_added": () => t("insights.ev.uncertainty"),
+    "learning.link_added": () => t("insights.ev.linked"),
+    "learning.link_removed": () => (reason ? t("insights.ev.unlinkedWhy", { reason }) : t("insights.ev.unlinked")),
+    "learning.connection_suggested": () => t("insights.ev.connSuggested"),
+    "learning.connection_decided": () => (p.accepted ? t("insights.ev.connYes") : t("insights.ev.connNo")),
+    "learning.review_sharing_set": () => (p.include ? t("insights.ev.shareYes") : t("insights.ev.shareNo")),
   };
-  return map[t] ?? t;
+  return map[type]?.() ?? type;
 }
 
 export interface InsightsLearningProps {
@@ -104,13 +106,14 @@ export interface InsightsLearningProps {
 }
 
 export function Insights({ api, projectId, onClose, writing, learning, research, onOpenPassage, onOpenClaim, onOpenSection }: { api: ProvenanceApi; projectId: string; onClose: () => void; writing?: WritingApi | null | undefined } & InsightsLearningProps) {
+  useT();
   const [tab, setTab] = useState<Tab>(() => {
     const r = learning ? learningRequests.take() : null;
     return r ? r.tab : "timeline";
   });
   const [focusId, setFocusId] = useState<string | null>(null);
   // Review › Integrity opens a report tab (ADR-0062).
-  useEffect(() => { const t = takeInsightsTab(); if (t) setTab(t as Tab); return onInsightsTab((x) => { takeInsightsTab(); setTab(x as Tab); }); }, []);
+  useEffect(() => { const asked = takeInsightsTab(); if (asked) setTab(asked as Tab); return onInsightsTab((x) => { takeInsightsTab(); setTab(x as Tab); }); }, []);
   useEffect(() => learning ? learningRequests.on((r) => { learningRequests.take(); setTab(r.tab); setFocusId(r.focusId ?? null); }) : undefined, [learning]);
   const [timeline, setTimeline] = useState<Timeline | null>(null);
   const [work, setWork] = useState<WorkSummary | null>(null);
@@ -136,19 +139,20 @@ export function Insights({ api, projectId, onClose, writing, learning, research,
   const act = async (f: () => Promise<unknown>) => { try { await f(); await load(); return true; } catch (e) { fail(e); return false; } };
 
   return (
-    <section className="fo-insights" aria-label="Project insights">
+    <section className="fo-insights" aria-label={t("insights.title")}>
       <div className="fo-ins-head">
-        <h2>Project insights</h2>
-        <span className="fo-muted">From this project's record only. Time is a record of activity, not a measure of effort.</span>
+        <ChartColumn size={18} aria-hidden="true" focusable="false" />
+        <h2>{t("insights.title")}</h2>
+        <InfoTip title={t("insights.title")} text={t("insights.about")} anchor="insights" />
         <span className="fo-grow" />
-        <button className="fo-link" onClick={onClose}>Back to sources</button>
+        <button type="button" className="fo-secondary" onClick={onClose}><ArrowLeft size={14} aria-hidden="true" focusable="false" />{t("insights.back")}</button>
       </div>
-      <div role="tablist" aria-label="Insights" className="fo-tabs">
-        {[...TABS.flatMap((t) => (t.id === "learning" && learning ? [t, { id: "review" as Tab, label: "Learning review" }] : [t])), ...(writing ? [{ id: "writing" as Tab, label: "Writing" }] : [])].map((t) => (
-          <button key={t.id} role="tab" aria-selected={tab === t.id} className="fo-tab" onClick={() => setTab(t.id)}>{t.label}</button>
+      <div role="tablist" aria-label={t("insights.tabs")} className="fo-tabs">
+        {[...TABS.flatMap((x) => (x.id === "learning" && learning ? [x, { id: "review" as Tab, label: TAB_WORD.review }] : [x])), ...(writing ? [{ id: "writing" as Tab, label: TAB_WORD.writing }] : [])].map((x) => (
+          <button key={x.id} role="tab" aria-selected={tab === x.id} className="fo-tab" onClick={() => setTab(x.id)}>{x.label}</button>
         ))}
       </div>
-      {problem ? <div className="fo-banner" role="alert">{problem} <button className="fo-link" onClick={() => setProblem(null)}>Dismiss</button></div> : null}
+      {problem ? <div className="fo-banner" role="alert">{problem} <button type="button" className="fo-iconbtn" aria-label={t("insights.dismiss")} data-tip={t("insights.dismiss")} onClick={() => setProblem(null)}><X size={14} aria-hidden="true" focusable="false" /></button></div> : null}
       <div className="fo-ins-body" role="tabpanel">
         {tab === "timeline" ? <TimelineTab timeline={timeline} milestones={milestones}
           onMark={(k, n) => act(() => api.mark(projectId, k, n))} onTrace={(id) => void api.trace(id).then(setTrace, fail)} /> : null}
@@ -179,7 +183,7 @@ function TimelineTab({ timeline, milestones, onMark, onTrace }: {
   const [members, setMembers] = useState<MemberView[]>([]);
   const [who, setWho] = useState("");
   useEffect(() => { peopleApi()?.members().then(setMembers, () => setMembers([])); }, [timeline]);
-  if (!timeline) return <p className="fo-muted">Reading the record…</p>;
+  if (!timeline) return <p className="fo-muted">{t("insights.reading")}</p>;
   const owner = members.find((m) => m.role === "owner")?.person_id;
   const personOf = (a: TimelineEntry["entry"]["actor"]): string | null => a.type === "user" ? (a.person ?? owner ?? "owner") : null;
   const shown = [...timeline.entries].reverse()
@@ -188,53 +192,53 @@ function TimelineTab({ timeline, milestones, onMark, onTrace }: {
   return (
     <div className="fo-ins-cols">
       <div>
-        <label className="fo-muted" htmlFor="fo-strand">Show</label>{" "}
+        <label className="fo-muted" htmlFor="fo-strand">{t("insights.show")}</label>{" "}
         <select id="fo-strand" value={strand} onChange={(e) => setStrand(e.target.value as Strand | "all")}>
-          <option value="all">Everything</option>
+          <option value="all">{t("insights.everything")}</option>
           {(Object.keys(STRAND_WORD) as Strand[]).map((s) => <option key={s} value={s}>{STRAND_WORD[s]}</option>)}
         </select>
         {members.length > 1 ? (<>
-          {" "}<label className="fo-muted" htmlFor="fo-who">by</label>{" "}
+          {" "}<label className="fo-muted" htmlFor="fo-who">{t("insights.by")}</label>{" "}
           <select id="fo-who" value={who} onChange={(e) => setWho(e.target.value)}>
-            <option value="">Everyone</option>
-            {members.map((m) => <option key={m.person_id} value={m.person_id}>{m.display_name || `Unnamed member (${m.fingerprint})`}</option>)}
+            <option value="">{t("insights.everyone")}</option>
+            {members.map((m) => <option key={m.person_id} value={m.person_id}>{m.display_name || t("insights.unnamed", { fingerprint: m.fingerprint })}</option>)}
           </select>
         </>) : null}
-        {shown.length === 0 ? <p className="fo-muted">Nothing recorded here yet.</p> : null}
+        {shown.length === 0 ? <p className="fo-muted">{t("insights.nothing")}</p> : null}
         <ol className="fo-tl">
           {shown.map((e) => (
             <li key={e.entry.seq} data-strand={e.strand}>
               <span className="fo-tl-time">{when(e.entry.at)}</span>
               <span className="fo-tag">{STRAND_WORD[e.strand]}</span>
               <span>{eventWords(e.entry.event_type, e.entry.payload)}</span>
-              {e.entry.actor.type === "assistant" ? <span className="fo-tag" data-tone="warn">Assistant</span> : null}
+              {e.entry.actor.type === "assistant" ? <span className="fo-tag" data-tone="warn">{t("insights.assistant")}</span> : null}
               {members.length > 1 && personOf(e.entry.actor) ? <span className="fo-muted">{nameOf(members, personOf(e.entry.actor))}</span> : null}
               {e.entry.record_id && /^(evd|clm|ast|src|seg)_/.test(e.entry.record_id)
-                ? <button className="fo-link" onClick={() => onTrace(e.entry.record_id!)}>Trace</button> : null}
+                ? <button type="button" className="fo-quiet" data-tip={t("insights.traceLong")} onClick={() => onTrace(e.entry.record_id!)}><Route size={13} aria-hidden="true" focusable="false" />{t("insights.trace")}</button> : null}
             </li>
           ))}
         </ol>
-        {timeline.truncated ? <p className="fo-muted">Showing the first 500 events.</p> : null}
+        {timeline.truncated ? <p className="fo-muted">{t("insights.first500")}</p> : null}
       </div>
       <div className="fo-ins-side">
-        <div className="fo-label">Milestones</div>
-        {milestones.length === 0 ? <p className="fo-muted">None yet.</p> : null}
+        <div className="fo-label">{t("insights.milestones")}</div>
+        {milestones.length === 0 ? <p className="fo-muted">{t("insights.none")}</p> : null}
         <ul className="fo-ms">
           {milestones.map((m, i) => (
             <li key={i}>
               <strong>{MILESTONE_WORD[m.kind]}</strong>
-              <span className="fo-muted">{when(m.at)} · {m.basis === "observed" ? "found in the record" : "marked by you"}</span>
+              <span className="fo-muted">{when(m.at)} · {m.basis === "observed" ? t("insights.found") : t("insights.markedByYou")}</span>
               {m.note ? <span>{m.note}</span> : null}
             </li>
           ))}
         </ul>
         <form className="fo-claim-form" onSubmit={(e) => { e.preventDefault(); void onMark(kind, note.trim() || undefined).then((ok) => ok && setNote("")); }}>
-          <label htmlFor="fo-ms-kind" className="fo-muted">Mark where you are</label>
+          <label htmlFor="fo-ms-kind" className="fo-muted">{t("insights.markWhere")}</label>
           <select id="fo-ms-kind" value={kind} onChange={(e) => setKind(e.target.value as MilestoneKind)}>
             {MARKABLE.map((k) => <option key={k} value={k}>{MILESTONE_WORD[k]}</option>)}
           </select>
-          <input aria-label="Note (optional)" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note (optional)" maxLength={500} />
-          <button type="submit" className="fo-primary">Mark milestone</button>
+          <input aria-label={t("insights.noteOptional")} value={note} onChange={(e) => setNote(e.target.value)} placeholder={t("insights.noteOptional")} maxLength={500} />
+          <button type="submit" className="fo-primary"><Flag size={14} aria-hidden="true" focusable="false" />{t("insights.mark")}</button>
         </form>
       </div>
     </div>
@@ -245,26 +249,26 @@ function ResearchTab({ uses, onTrace, onAside }: {
   uses: SourceUse[]; onTrace: (id: string) => void; onAside: (asset: string, reason: string | null) => Promise<boolean>;
 }) {
   const [asking, setAsking] = useState<SourceUse | null>(null);
-  if (uses.length === 0) return <p className="fo-muted">No sources imported yet.</p>;
+  if (uses.length === 0) return <p className="fo-muted">{t("insights.noSources")}</p>;
   return (
     <>
-    <ReasonDialog title={`Set “${asking?.name ?? ""}” aside?`} label="Why set this source aside?" required
-      description="For example: irrelevant, unreliable, a duplicate. The reason is kept in the record; you can bring it back at any time."
-      confirm="Set aside" isOpen={!!asking} onCancel={() => setAsking(null)}
+    <ReasonDialog title={t("insights.asideTitle", { name: asking?.name ?? "" })} label={t("insights.asideWhy")} required
+      description={t("insights.asideAbout")}
+      confirm={t("insights.setAside")} isOpen={!!asking} onCancel={() => setAsking(null)}
       onConfirm={(r) => { const u = asking; setAsking(null); if (u) void onAside(u.asset_id, r); }} />
     <table className="fo-table">
-      <caption className="fo-muted">How each source was used, counted from the record.</caption>
-      <thead><tr><th>File</th><th>Opened</th><th>Pages viewed</th><th>Highlights</th><th>Evidence</th><th>Claims resting on it</th><th>Status</th><th><span className="fo-sr-only">Actions</span></th></tr></thead>
+      <caption className="fo-muted">{t("insights.usage")}</caption>
+      <thead><tr><th>{t("insights.colFile")}</th><th>{t("insights.colOpened")}</th><th>{t("insights.colPages")}</th><th>{t("insights.colHighlights")}</th><th>{t("insights.colEvidence")}</th><th>{t("insights.colClaims")}</th><th>{t("insights.colStatus")}</th><th><span className="fo-sr-only">{t("insights.colActions")}</span></th></tr></thead>
       <tbody>
         {uses.map((u) => (
           <tr key={u.asset_id}>
             <td>{u.name}</td><td>{u.opened}</td><td>{u.pages_viewed}</td><td>{u.highlights}</td><td>{u.evidence}</td><td>{u.claims}</td>
-            <td>{u.set_aside ? <span className="fo-tag" data-tone="warn">Set aside: {u.set_aside}</span> : "In use"}</td>
+            <td>{u.set_aside ? <span className="fo-tag" data-tone="warn">{t("insights.asideTag", { why: u.set_aside })}</span> : t("insights.inUse")}</td>
             <td className="fo-row-actions">
-              <button className="fo-link" onClick={() => onTrace(u.asset_id)}>Trace</button>
+              <button type="button" className="fo-quiet" data-tip={t("insights.traceLong")} onClick={() => onTrace(u.asset_id)}><Route size={13} aria-hidden="true" focusable="false" />{t("insights.trace")}</button>
               {u.set_aside
-                ? <button className="fo-link" onClick={() => void onAside(u.asset_id, null)}>Bring back</button>
-                : <button className="fo-link" aria-label={`Set ${u.name} aside`} onClick={() => setAsking(u)}>Set aside</button>}
+                ? <button type="button" className="fo-quiet" onClick={() => void onAside(u.asset_id, null)}><ArchiveRestore size={13} aria-hidden="true" focusable="false" />{t("insights.bringBack")}</button>
+                : <button type="button" className="fo-quiet" aria-label={t("insights.setAsideLong", { name: u.name })} onClick={() => setAsking(u)}><Archive size={13} aria-hidden="true" focusable="false" />{t("insights.setAside")}</button>}
             </td>
           </tr>
         ))}
@@ -274,9 +278,9 @@ function ResearchTab({ uses, onTrace, onAside }: {
   );
 }
 
-const LEARNING_WORD: Record<LearningKind, string> = {
-  position: "Where I stand now", reflection: "Reflection", misconception: "What I used to think", self_check: "Explain it in my own words",
-};
+const LEARNING_WORD = words<LearningKind>({
+  position: "lpanel.entry.position", reflection: "lpanel.entry.reflection", misconception: "lpanel.entry.misconception", self_check: "lpanel.entry.selfCheck",
+});
 
 function LearningTab({ view, api, projectId, act }: {
   view: LearningView | null; api: ProvenanceApi; projectId: string; act: (f: () => Promise<unknown>) => Promise<boolean>;
@@ -287,26 +291,28 @@ function LearningTab({ view, api, projectId, act }: {
   const [term, setTerm] = useState("");
   const [definition, setDefinition] = useState("");
   const [question, setQuestion] = useState("");
-  if (!view) return <p className="fo-muted">Reading the record…</p>;
+  if (!view) return <p className="fo-muted">{t("insights.reading")}</p>;
   const waiting = view.suggestions.filter((s) => s.decided == null);
   return (
     <div className="fo-ins-cols">
       <div>
         {waiting.map((s) => (
           <div key={s.id} className="fo-suggest" role="note">
-            <strong>The assistant noticed:</strong> {s.note}
-            <div className="fo-muted">Only a suggestion. You decide whether it is right.</div>
-            <button className="fo-link" onClick={() => void act(() => api.decide(projectId, s.id, true))}>Yes, my position changed</button>{" "}
-            <button className="fo-link" onClick={() => void act(() => api.decide(projectId, s.id, false))}>No, it did not</button>
+            <strong>{t("lpanel.noticed")}</strong> {s.note}
+            <div className="fo-muted">{t("lpanel.onlySuggestion")}</div>
+            <div className="fo-row-actions">
+              <button type="button" className="fo-secondary" onClick={() => void act(() => api.decide(projectId, s.id, true))}><Check size={14} aria-hidden="true" focusable="false" />{t("lpanel.yesChanged")}</button>
+              <button type="button" className="fo-quiet" onClick={() => void act(() => api.decide(projectId, s.id, false))}><X size={14} aria-hidden="true" focusable="false" />{t("lpanel.noChange")}</button>
+            </div>
           </div>
         ))}
-        <div className="fo-label">Your record of learning</div>
-        {view.entries.length === 0 ? <p className="fo-muted">Nothing written yet. These entries are yours; Folio never grades them.</p> : null}
+        <div className="fo-label">{t("lpanel.record")} <InfoTip title={t("lpanel.record")} text={t("lpanel.entriesAbout")} anchor="learning" /></div>
+        {view.entries.length === 0 ? <p className="fo-muted">{t("lpanel.noEntries")}</p> : null}
         <ul className="fo-evidence">
           {[...view.entries].reverse().map((e) => (
             <li key={e.id} className="fo-ev">
               <div className="fo-ev-meta"><span className="fo-tag" data-tone="info">{LEARNING_WORD[e.kind]}</span><span className="fo-muted">{when(e.created_at)}</span></div>
-              {e.kind === "misconception" && e.before ? <div className="fo-muted">Before: {e.before}</div> : null}
+              {e.kind === "misconception" && e.before ? <div className="fo-muted">{t("lpanel.before", { text: e.before })}</div> : null}
               <div className="fo-ev-words">{e.text}</div>
             </li>
           ))}
@@ -315,51 +321,51 @@ function LearningTab({ view, api, projectId, act }: {
           ev.preventDefault();
           void act(() => api.record(projectId, kind, text.trim(), before.trim() || undefined)).then((ok) => { if (ok) { setText(""); setBefore(""); } });
         }}>
-          <label htmlFor="fo-learn-kind" className="fo-label">Write an entry</label>
+          <label htmlFor="fo-learn-kind" className="fo-label">{t("lpanel.writeEntry")}</label>
           <select id="fo-learn-kind" value={kind} onChange={(e) => setKind(e.target.value as LearningKind)}>
             {(Object.keys(LEARNING_WORD) as LearningKind[]).map((k) => <option key={k} value={k}>{LEARNING_WORD[k]}</option>)}
           </select>
           {kind === "misconception" ? (
-            <textarea aria-label="What you used to think" value={before} onChange={(e) => setBefore(e.target.value)} rows={2} placeholder="What I used to think" />
+            <textarea aria-label={t("lpanel.usedToThink")} value={before} onChange={(e) => setBefore(e.target.value)} rows={2} placeholder={t("lpanel.usedToThinkPlaceholder")} />
           ) : null}
-          <textarea aria-label="Entry" value={text} onChange={(e) => setText(e.target.value)} rows={3}
-            placeholder={kind === "misconception" ? "What I think now, and why" : "In your own words"} />
-          <button type="submit" className="fo-primary" disabled={!text.trim() || (kind === "misconception" && !before.trim())}>Save entry</button>
+          <textarea aria-label={t("lpanel.entry")} value={text} onChange={(e) => setText(e.target.value)} rows={3}
+            placeholder={kind === "misconception" ? t("lpanel.thinkNow") : t("lpanel.ownWordsPlaceholder")} />
+          <button type="submit" className="fo-primary" disabled={!text.trim() || (kind === "misconception" && !before.trim())}><Save size={14} aria-hidden="true" focusable="false" />{t("lpanel.saveEntry")}</button>
         </form>
       </div>
       <div className="fo-ins-side">
-        <div className="fo-label">Concepts</div>
+        <div className="fo-label">{t("insights.concepts")}</div>
         <ul className="fo-ms">
           {view.concepts.map((c) => (
             <li key={c.id}>
               <strong>{c.term}</strong><span>{c.definition}</span>
-              {c.earlier.length ? <span className="fo-muted">Revised {c.earlier.length} time{c.earlier.length === 1 ? "" : "s"}; earlier: “{c.earlier[c.earlier.length - 1]}”</span> : null}
+              {c.earlier.length ? <span className="fo-muted">{t("insights.revisedEarlier", { count: c.earlier.length, earlier: c.earlier[c.earlier.length - 1] ?? "" })}</span> : null}
             </li>
           ))}
         </ul>
         <form className="fo-claim-form" onSubmit={(e) => { e.preventDefault(); void act(() => api.addConcept(projectId, term.trim(), definition.trim())).then((ok) => { if (ok) { setTerm(""); setDefinition(""); } }); }}>
-          <input aria-label="Term" value={term} onChange={(e) => setTerm(e.target.value)} placeholder="Term" maxLength={200} />
-          <textarea aria-label="Definition in your own words" value={definition} onChange={(e) => setDefinition(e.target.value)} rows={2} placeholder="Definition in your own words" />
-          <button type="submit" className="fo-primary" disabled={!term.trim() || !definition.trim()}>Add concept</button>
+          <input aria-label={t("insights.term")} value={term} onChange={(e) => setTerm(e.target.value)} placeholder={t("insights.term")} maxLength={200} />
+          <textarea aria-label={t("insights.definition")} value={definition} onChange={(e) => setDefinition(e.target.value)} rows={2} placeholder={t("insights.definition")} />
+          <button type="submit" className="fo-primary" disabled={!term.trim() || !definition.trim()}><Plus size={14} aria-hidden="true" focusable="false" />{t("insights.addConcept")}</button>
         </form>
-        <div className="fo-label">Open questions</div>
+        <div className="fo-label">{t("insights.openQuestions")}</div>
         <ul className="fo-ms">
           {view.questions.map((q) => (
             <li key={q.id}>
               <span>{q.text}</span>
-              <span className="fo-muted">{q.status === "open" ? "Open" : q.status === "answered" ? "Answered" : "Dropped"}</span>
+              <span className="fo-muted">{q.status === "open" ? t("lpanel.statusOpen") : q.status === "answered" ? t("lpanel.statusAnswered") : t("lpanel.statusDropped")}</span>
               {q.status === "open" ? (
-                <span>
-                  <button className="fo-link" onClick={() => void act(() => api.setQuestion(projectId, q.id, q.revision, "answered"))}>Answered</button>{" "}
-                  <button className="fo-link" onClick={() => void act(() => api.setQuestion(projectId, q.id, q.revision, "dropped"))}>Drop</button>
+                <span className="fo-row-actions">
+                  <button type="button" className="fo-secondary" onClick={() => void act(() => api.setQuestion(projectId, q.id, q.revision, "answered"))}><Check size={13} aria-hidden="true" focusable="false" />{t("lpanel.answered")}</button>
+                  <button type="button" className="fo-quiet" onClick={() => void act(() => api.setQuestion(projectId, q.id, q.revision, "dropped"))}><X size={13} aria-hidden="true" focusable="false" />{t("lpanel.drop")}</button>
                 </span>
               ) : null}
             </li>
           ))}
         </ul>
         <form className="fo-claim-form" onSubmit={(e) => { e.preventDefault(); void act(() => api.addQuestion(projectId, question.trim())).then((ok) => ok && setQuestion("")); }}>
-          <input aria-label="New question" value={question} onChange={(e) => setQuestion(e.target.value)} placeholder="A question you want to answer" />
-          <button type="submit" className="fo-primary" disabled={!question.trim()}>Add question</button>
+          <input aria-label={t("lpanel.newQuestion")} value={question} onChange={(e) => setQuestion(e.target.value)} placeholder={t("lpanel.questionPlaceholder")} />
+          <button type="submit" className="fo-primary" disabled={!question.trim()}><Plus size={14} aria-hidden="true" focusable="false" />{t("lpanel.addQuestion")}</button>
         </form>
       </div>
     </div>
@@ -367,19 +373,19 @@ function LearningTab({ view, api, projectId, act }: {
 }
 
 function WorkTab({ work }: { work: WorkSummary | null }) {
-  if (!work) return <p className="fo-muted">Reading the record…</p>;
-  if (work.sessions.length === 0) return <p className="fo-muted">No activity recorded yet.</p>;
+  if (!work) return <p className="fo-muted">{t("insights.reading")}</p>;
+  if (work.sessions.length === 0) return <p className="fo-muted">{t("insights.noActivity")}</p>;
   const longest = Math.max(...work.sessions.map((s) => s.elapsed_ms), 1);
   const sessions = [...work.sessions].sort((a, b) => a.started_at - b.started_at);
   return (
     <div>
       <p>
-        <strong>{duration(work.active_ms)}</strong> of recorded activity over {work.sessions.length} session{work.sessions.length === 1 ? "" : "s"}.
-        Gaps longer than {duration(work.idle_threshold_ms)} are not counted.
-        {work.pauses.length ? ` Recording was paused ${work.pauses.length} time${work.pauses.length === 1 ? "" : "s"} (${duration(work.paused_ms)}).` : " Recording was never paused."}
+        <strong>{duration(work.active_ms)}</strong> {t("insights.workSummary", { count: work.sessions.length })}{" "}
+        {t("insights.gaps", { time: duration(work.idle_threshold_ms) })}{" "}
+        {work.pauses.length ? t("insights.paused", { count: work.pauses.length, time: duration(work.paused_ms) }) : t("insights.neverPaused")}
       </p>
-      <div className="fo-label">By kind of activity</div>
-      <ul className="fo-bars" aria-label="Active time by kind">
+      <div className="fo-label">{t("insights.byKind")}</div>
+      <ul className="fo-bars" aria-label={t("insights.byKindLabel")}>
         {work.by_kind.map((k) => (
           <li key={k.kind}>
             <span className="fo-bar-label">{ACTIVITY_WORD[k.kind as ActivityKind]}</span>
@@ -388,17 +394,17 @@ function WorkTab({ work }: { work: WorkSummary | null }) {
           </li>
         ))}
       </ul>
-      <div className="fo-label">Sessions — active time, and gaps between sessions (not counted)</div>
+      <div className="fo-label">{t("insights.sessions")}</div>
       <ol className="fo-sessions">
         {sessions.map((s, i) => {
           const gap = i > 0 ? s.started_at - sessions[i - 1]!.last_at : null;
           return (
             <li key={s.id}>
-              {gap != null ? <div className="fo-gap">Idle {duration(gap)} — not counted</div> : null}
+              {gap != null ? <div className="fo-gap">{t("insights.idle", { time: duration(gap) })}</div> : null}
               <div className="fo-session">
                 <span className="fo-tl-time">{when(s.started_at)}</span>
                 <span className="fo-bar"><span className="fo-bar-fill" style={{ width: `${(100 * s.active_ms) / longest}%` }} /></span>
-                <span>{duration(s.active_ms)} active{s.ended_at == null ? " · now" : ""}</span>
+                <span>{t("insights.active", { time: duration(s.active_ms) })}{s.ended_at == null ? t("insights.now") : ""}</span>
               </div>
             </li>
           );
@@ -421,16 +427,17 @@ function ReportTab({ report, api, fail }: { report: RenderedReport | null; api: 
       URL.revokeObjectURL(a.href);
     } catch (e) { fail(e); }
   };
-  if (!report) return <p className="fo-muted">Writing the statement from the record…</p>;
+  if (!report) return <p className="fo-muted">{t("insights.writingStatement")}</p>;
   return (
     <div>
       <div className="fo-ev-meta">
-        <span className="fo-tag" data-tone={report.record_intact ? "ok" : "danger"}>{report.record_intact ? "Record intact" : "Record altered"}</span>
-        <span className="fo-muted">Fingerprint {report.fingerprint.slice(0, 16)}… · written by Folio from recorded events, no AI</span>
+        <span className="fo-tag" data-tone={report.record_intact ? "ok" : "danger"}>{report.record_intact ? t("insights.intact") : t("insights.altered")}</span>
+        <span className="fo-muted">{t("insights.fingerprint", { fp: report.fingerprint.slice(0, 16) })}</span>
         <span className="fo-grow" />
-        <button className="fo-link" onClick={() => void download("ai", "md")}>Save statement (Markdown)</button>
-        <button className="fo-link" onClick={() => void download("ai", "html")}>Save statement (HTML)</button>
-        <button className="fo-link" onClick={() => void download("full", "html")}>Save full provenance report</button>
+        <span className="fo-muted">{t("insights.saveStatement")}</span>
+        <button type="button" className="fo-secondary" aria-label={t("insights.saveMdLong")} onClick={() => void download("ai", "md")}><Download size={14} aria-hidden="true" focusable="false" />{t("insights.saveMd")}</button>
+        <button type="button" className="fo-secondary" aria-label={t("insights.saveHtmlLong")} onClick={() => void download("ai", "html")}><Download size={14} aria-hidden="true" focusable="false" />{t("insights.saveHtml")}</button>
+        <button type="button" className="fo-secondary" aria-label={t("insights.saveFullLong")} onClick={() => void download("full", "html")}><Download size={14} aria-hidden="true" focusable="false" />{t("insights.saveFull")}</button>
       </div>
       <iframe ref={frame} className="fo-report" title={report.title} sandbox="" srcDoc={report.html} />
     </div>
@@ -440,19 +447,20 @@ function ReportTab({ report, api, fail }: { report: RenderedReport | null; api: 
 function TracePanel({ trace, onClose }: { trace: Trace; onClose: () => void }) {
   const label = (id: string) => trace.nodes.find((n) => n.id === id)?.label ?? id;
   return (
-    <div className="fo-trace" role="dialog" aria-label="Trace">
-      <div className="fo-ins-head"><strong>Trace</strong><span className="fo-grow" /><button className="fo-link" onClick={onClose}>Close</button></div>
+    <div className="fo-trace" role="dialog" aria-label={t("insights.traceTitle")}>
+      <div className="fo-ins-head"><Route size={16} aria-hidden="true" focusable="false" /><strong>{t("insights.traceTitle")}</strong><span className="fo-grow" />
+        <button type="button" className="fo-iconbtn" aria-label={t("insights.closeTrace")} data-tip={t("insights.close")} onClick={onClose}><X size={14} aria-hidden="true" focusable="false" /></button></div>
       <ul className="fo-ms">
         {trace.edges.map((e, i) => (
           <li key={i}>
             <span>{label(e.from)} → <em>{e.relation.replace(/_/g, " ")}</em> → {label(e.to)}</span>
-            <span className="fo-muted">{e.basis === "observed" ? "checked by Folio" : e.basis === "declared" ? "said by you" : "suggested"}</span>
+            <span className="fo-muted">{e.basis === "observed" ? t("insights.checked") : e.basis === "declared" ? t("insights.said") : t("insights.suggested")}</span>
           </li>
         ))}
         {trace.edges.length === 0 ? trace.nodes.map((n) => <li key={n.id}><span>{n.kind}: {n.label}</span></li>) : null}
       </ul>
       {trace.not_available.map((n) => <p key={n} className="fo-muted">{n}</p>)}
-      <div className="fo-label">Events</div>
+      <div className="fo-label">{t("insights.events")}</div>
       <ol className="fo-tl">
         {trace.events.map((e) => <li key={e.seq}><span className="fo-tl-time">{when(e.at)}</span><span>{eventWords(e.event_type, e.payload)}</span></li>)}
       </ol>

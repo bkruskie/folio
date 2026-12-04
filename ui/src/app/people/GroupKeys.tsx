@@ -63,7 +63,7 @@ export function KeySection({ api, me, members, start, onChanged, onNotice, onPro
           <p id="fo-key-new-q">{t("people.makeANewKeyFolio")}</p>
           <div className="fo-pkg-actions">
             <button type="button" className="fo-primary" onClick={() => void make()} disabled={busy}>{t("people.makeTheNewKey")}</button>
-            <button type="button" className="fo-link" onClick={() => setAsking(false)}>{t("people.cancel")}</button>
+            <button type="button" className="fo-quiet" onClick={() => setAsking(false)}>{t("people.cancel")}</button>
           </div>
         </div>
       )}
@@ -132,7 +132,7 @@ export function MemberExtras({ api, projectId, member, me, isOwner, onChanged, o
         </div>
       ) : null}
       {canLeave && !leaving ? (
-        <button type="button" className="fo-link" onClick={() => setLeaving(true)}>
+        <button type="button" className="fo-secondary" onClick={() => setLeaving(true)}>
           <UserMinus size={14} aria-hidden="true" /> {" "}{t("people.recordThatLeft", { name })}</button>
       ) : null}
       {canLeave && leaving ? (
@@ -147,7 +147,7 @@ export function MemberExtras({ api, projectId, member, me, isOwner, onChanged, o
           <p className="fo-muted">{t("people.theirRecordedWorkStaysUnder")}</p>
           <div className="fo-pkg-actions">
             <button type="submit" className="fo-primary" disabled={busy}>{t("people.recordIt")}</button>
-            <button type="button" className="fo-link" onClick={() => setLeaving(false)}>{t("people.cancel")}</button>
+            <button type="button" className="fo-quiet" onClick={() => setLeaving(false)}>{t("people.cancel")}</button>
           </div>
         </form>
       ) : null}

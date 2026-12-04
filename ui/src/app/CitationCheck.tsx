@@ -4,7 +4,9 @@
 // shown as a suggestion and never completes it.
 import { MarkBadges } from "./SourceMarks.tsx";
 import { useCallback, useEffect, useState } from "react";
-import { Why } from "./Guide.tsx";
+import { InfoTip } from "./chrome/InfoTip.tsx";
+import { EmptyState } from "../components/guide.tsx";
+import { BookOpenCheck, Check as CheckIcon, Copy, FileOutput, Quote, Save, X } from "lucide-react";
 import type { CitationCheck as Check } from "../contracts/CitationCheck";
 import type { CitationStyle } from "../contracts/CitationStyle";
 import type { DocumentSummary } from "../contracts/DocumentSummary";
@@ -15,21 +17,22 @@ import { failureText, type ExportFormat } from "../data/transport.ts";
 import type { DocumentStyle } from "../contracts/DocumentStyle";
 import { citationStyleOf } from "./SourceDetails.tsx";
 import "./citations.css";
-import { formatNumber, t } from "../i18n/index.ts";
+import { useT } from "../i18n/index.ts";
 import { commentPrefs } from "./comments/prefs.ts";
 
 const DOC_STYLE_LABEL: Record<DocumentStyle, string> = { apa7: "APA 7", mla9: "MLA 9", chicago17: "Chicago 17", ieee: "IEEE" };
 const styleLabel = (s: DocumentStyle) => DOC_STYLE_LABEL[s] ?? s;
 
 export function StepMarks({ unit }: { unit: CitationUnit }) {
+  const t = useT();
   return (
-    <ol className="fo-steps" aria-label="Six steps">
+    <ol className="fo-steps" aria-label={t("citecheck.sixSteps")}>
       {unit.steps.map((s) => {
         const m = STEP_MARK[s.status];
         return (
-          <li key={s.step} data-tone={m.tone} title={`${s.step}. ${s.name}: ${m.word}. ${s.detail}`}>
+          <li key={s.step} data-tone={m.tone} title={t("citecheck.stepTitle", { step: s.step, name: s.name, word: m.word, detail: s.detail })}>
             <span className="fo-step-mark" aria-hidden="true">{m.mark}</span>
-            <span className="fo-sr">{`Step ${s.step}, ${s.name}: ${m.word}.`}</span>
+            <span className="fo-sr">{t("citecheck.stepSr", { step: s.step, name: s.name, word: m.word })}</span>
           </li>
         );
       })}
@@ -38,26 +41,27 @@ export function StepMarks({ unit }: { unit: CitationUnit }) {
 }
 
 function Relevance({ unit, onDecide }: { unit: CitationUnit; onDecide: (supports: boolean, note?: string) => Promise<void> }) {
+  const t = useT();
   const [rejecting, setRejecting] = useState(false);
   const [note, setNote] = useState("");
   const suggestion = unit.relevance_suggested && !unit.relevance
-    ? `The assistant suggests it ${unit.relevance_suggested === "supports" ? "supports" : "may not support"} the claim. Only you decide.`
+    ? (unit.relevance_suggested === "supports" ? t("citecheck.suggestsYes") : t("citecheck.suggestsNo"))
     : null;
   return (
     <div className="fo-relevance">
       {suggestion ? <p className="fo-cc-suggest">{suggestion}</p> : null}
-      <span className="fo-muted">Does this evidence really support the claim?</span>
+      <span className="fo-muted">{t("citecheck.question")}</span>
       {!rejecting ? (
         <div className="fo-row-actions">
-          <button className="fo-primary" onClick={() => void onDecide(true)}>It supports it</button>
-          <button className="fo-secondary" onClick={() => setRejecting(true)}>It does not</button>
+          <button className="fo-primary" onClick={() => void onDecide(true)}><CheckIcon size={14} aria-hidden="true" focusable="false" />{t("citecheck.supports")}</button>
+          <button className="fo-secondary" onClick={() => setRejecting(true)}><X size={14} aria-hidden="true" focusable="false" />{t("citecheck.doesNot")}</button>
         </div>
       ) : (
         <form className="fo-row-actions" onSubmit={(e) => { e.preventDefault(); if (note.trim()) void onDecide(false, note.trim()); }}>
-          <label className="fo-sr" htmlFor={`why-${unit.claim_id}-${unit.evidence_id}`}>Why not</label>
-          <input id={`why-${unit.claim_id}-${unit.evidence_id}`} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Why not, briefly" maxLength={2000} />
-          <button type="submit" className="fo-primary" disabled={!note.trim()}>Record</button>
-          <button type="button" className="fo-link" onClick={() => setRejecting(false)}>Cancel</button>
+          <label className="fo-sr" htmlFor={`why-${unit.claim_id}-${unit.evidence_id}`}>{t("citecheck.whyNot")}</label>
+          <input id={`why-${unit.claim_id}-${unit.evidence_id}`} value={note} onChange={(e) => setNote(e.target.value)} placeholder={t("citecheck.whyNotPlaceholder")} maxLength={2000} />
+          <button type="submit" className="fo-primary" disabled={!note.trim()}><Save size={14} aria-hidden="true" focusable="false" />{t("citecheck.record")}</button>
+          <button type="button" className="fo-quiet" onClick={() => setRejecting(false)}>{t("citecheck.cancel")}</button>
         </form>
       )}
     </div>
@@ -65,26 +69,30 @@ function Relevance({ unit, onDecide }: { unit: CitationUnit; onDecide: (supports
 }
 
 export function ReferenceList({ refs }: { refs: ReferenceEntry[] }) {
+  const t = useT();
   const listed = refs.filter((r) => r.listed);
-  if (listed.length === 0) return <p className="fo-muted">No sources yet.</p>;
+  if (listed.length === 0) return <p className="fo-muted">{t("citecheck.noSources")}</p>;
   return (
     <ul className="fo-refs">
       {listed.map((r) => (
         <li key={r.source_id}>
           {r.number != null ? `[${r.number}] ` : null}
           {r.runs.map((run, i) => (run.italic ? <em key={i}>{run.text}</em> : <span key={i}>{run.text}</span>))}
-          {r.missing.length ? <span className="fo-ref-missing"> Missing: {r.missing.join(", ")}.</span> : null}
+          {r.missing.length ? <span className="fo-ref-missing"> {t("citecheck.missing", { fields: r.missing.join(", ") })}</span> : null}
           {r.marks?.length ? <span className="fo-ref-marks"> <MarkBadges marks={r.marks} />
-            <span className="fo-muted"> {r.marks.includes("user_generated") ? "Cite it for what people write, not as an authority." : "Present it as one side of a dispute."}</span></span> : null}
+            <span className="fo-muted"> {r.marks.includes("user_generated") ? t("citecheck.ugAdvice") : t("citecheck.contestedAdvice")}</span></span> : null}
         </li>
       ))}
     </ul>
   );
 }
 
-export function CitationCheck({ api, projectId, projectName, documentId, onClose }: {
+export function CitationCheck({ api, projectId, projectName, documentId, onClose, onCite }: {
   api: CitationsApi; projectId: string; projectName: string; documentId?: string; onClose: () => void;
+  /** Insert a citation in the paper (the empty state's button). */
+  onCite?: (() => void) | undefined;
 }) {
+  const t = useT();
   const [style, setStyle] = useState<CitationStyle>("apa7");
   const [check, setCheck] = useState<Check | null>(null);
   const [refs, setRefs] = useState<ReferenceEntry[]>([]);
@@ -109,8 +117,8 @@ export function CitationCheck({ api, projectId, projectName, documentId, onClose
   useEffect(() => {
     if (!api.onExported) return;
     const stop = api.onExported((r) => setExported(r.ok
-      ? `Saved ${r.file_name} (${formatNumber(r.bytes)} bytes).`
-      : `The paper was not exported: ${r.summary}`));
+      ? t("citecheck.saved", { name: r.file_name, bytes: r.bytes })
+      : t("citecheck.notExported", { summary: r.summary })));
     return () => stop();
   }, [api]);
 
@@ -128,7 +136,7 @@ export function CitationCheck({ api, projectId, projectName, documentId, onClose
     return () => { live = false; };
   }, [api, paperId]);
   const mismatch = styles?.paper && styles.assignment && styles.paper !== styles.assignment
-    ? `Your assignment asks for ${styleLabel(styles.assignment)}, but this paper is set to ${styleLabel(styles.paper)}. Change it in the paper's Title page and style.`
+    ? t("citecheck.mismatch", { assignment: styleLabel(styles.assignment), paper: styleLabel(styles.paper) })
     : null;
 
   const load = useCallback(async () => {
@@ -161,50 +169,52 @@ export function CitationCheck({ api, projectId, projectName, documentId, onClose
     try {
       const text = await api.report(style, "markdown", projectName);
       await navigator.clipboard?.writeText(text);
-      setNotice("The citation report was copied as Markdown.");
+      setNotice(t("citecheck.copied"));
     } catch (e) { setNotice(failureText(e)); }
   };
 
   return (
     <section className="fo-cc" aria-labelledby="fo-cc-title">
       <div className="fo-ins-head">
-        <h2 id="fo-cc-title">Citation check</h2>
-        <Why concept="citationCheck" />
-        <label className="fo-muted" htmlFor="fo-cc-style">Style</label>
+        <BookOpenCheck size={18} aria-hidden="true" focusable="false" />
+        <h2 id="fo-cc-title">{t("citecheck.title")}</h2>
+        <InfoTip title={t("citecheck.title")} text={t("citecheck.about")} anchor="citation-check" />
+        <label className="fo-muted" htmlFor="fo-cc-style">{t("citecheck.style")}</label>
         <select id="fo-cc-style" value={style} onChange={(e) => setStyle(e.target.value as CitationStyle)}>
           {STYLES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
         </select>
-        <button className="fo-link" onClick={() => void copyReport()}>Copy report</button>
-        <button className="fo-link" onClick={onClose}>Close</button>
+        <button type="button" className="fo-quiet" data-tip={t("citecheck.copyLong")} onClick={() => void copyReport()}><Copy size={14} aria-hidden="true" focusable="false" />{t("citecheck.copy")}</button>
+        <span className="fo-grow" />
+        <button type="button" className="fo-iconbtn" aria-label={t("citecheck.close")} data-tip={t("citecheck.close")} onClick={onClose}><X size={16} aria-hidden="true" focusable="false" /></button>
       </div>
-      <p className="fo-muted">{"✓"} done · ! needs attention or a fix · {"○"} waiting. Steps: 1 source identified, 2 metadata verified, 3 evidence extracted, 4 linked to a claim, 5 relevance reviewed (yours alone), 6 formatting validated.</p>
+      <p className="fo-muted" aria-hidden="true">{t("citecheck.legend")}</p>
       {problem ? <p className="fo-banner" role="alert">{problem}</p> : null}
       {mismatch ? <p className="fo-cc-notice" role="status" data-testid="style-mismatch">{mismatch}</p> : null}
       {notice ? <p className="fo-cc-notice" role="status">{notice}</p> : null}
       {check ? (
         <>
           <p className="fo-cc-summary">
-            {check.units.length} citation{check.units.length === 1 ? "" : "s"} · {check.fully_checked} fully checked · {check.waiting_for_you} waiting for your decision
+            {t("citecheck.summary", { count: check.units.length, checked: check.fully_checked, waiting: check.waiting_for_you })}
           </p>
           {check.findings.length ? (
             <div className="fo-cc-findings">
-              <h3>What to fix</h3>
+              <h3>{t("citecheck.toFix")}</h3>
               <ul>
                 {check.findings.map((f, i) => (
                   <li key={i} data-tone={f.severity === "problem" ? "danger" : "warn"}>
-                    <strong>{f.severity === "problem" ? "Problem" : "Attention"}:</strong> {f.message} <span className="fo-cc-fix">Fix: {f.fix}</span>
+                    <strong>{f.severity === "problem" ? t("citecheck.problem") : t("citecheck.attention")}:</strong> {f.message} <span className="fo-cc-fix">{t("citecheck.fix", { fix: f.fix })}</span>
                   </li>
                 ))}
               </ul>
             </div>
           ) : null}
-          <h3>Citations</h3>
-          {check.units.length === 0 ? <p className="fo-muted">No citations yet. Link evidence to a claim, or cite a source in your paper.</p> : null}
+          <h3>{t("citecheck.citations")}</h3>
+          {check.units.length === 0 ? <EmptyState icon={Quote} title={t("citecheck.none")} action={onCite ? { label: t("citecheck.cite"), icon: Quote, onClick: onCite } : undefined} /> : null}
           <ul className="fo-cc-units">
             {check.units.map((u, i) => (
               <li key={i} className="fo-cc-unit">
                 <div className="fo-cc-unit-head">
-                  <span className="fo-cc-claim">{u.claim_text ?? u.evidence_text ?? "Citation in the paper"}</span>
+                  <span className="fo-cc-claim">{u.claim_text ?? u.evidence_text ?? t("citecheck.inPaper")}</span>
                   {u.in_text ? <span className="fo-cc-intext">{u.in_text}</span> : null}
                 </div>
                 <StepMarks unit={u} />
@@ -218,12 +228,12 @@ export function CitationCheck({ api, projectId, projectName, documentId, onClose
               </li>
             ))}
           </ul>
-          <h3>References preview</h3>
+          <h3>{t("citecheck.references")}</h3>
           <ReferenceList refs={refs} />
           {api.exportDocument && paperId ? (
-            <div className="fo-row-actions" role="group" aria-label="Export your paper">
+            <div className="fo-row-actions" role="group" aria-label={t("citecheck.exportGroup")}>
               {papers.length > 1 ? <>
-                <label className="fo-muted" htmlFor="fo-cc-paper">Paper</label>
+                <label className="fo-muted" htmlFor="fo-cc-paper">{t("citecheck.paper")}</label>
                 <select id="fo-cc-paper" value={paperId} onChange={(e) => setPaperId(e.target.value)}>
                   {papers.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
                 </select>
@@ -231,12 +241,12 @@ export function CitationCheck({ api, projectId, projectName, documentId, onClose
               <label className="fo-cc-with-comments" title={t("comments.export.tip")}>
                 <input type="checkbox" checked={withComments} onChange={(e) => setWithComments(e.target.checked)} />{t("comments.export.with")}
               </label>
-              {EXPORT_FORMATS.map((f) => <button key={f.id} className="fo-secondary" onClick={() => void doExport(f.id)}>Export {f.label}</button>)}
+              {EXPORT_FORMATS.map((f) => <button key={f.id} className="fo-secondary" onClick={() => void doExport(f.id)}><FileOutput size={14} aria-hidden="true" focusable="false" />{t("citecheck.export", { format: f.label })}</button>)}
               <span className="fo-cc-exported" role="status">{exported}</span>
             </div>
-          ) : api.exportDocument && !documentId && api.papers ? <p className="fo-muted">Start a paper to export it.</p> : null}
+          ) : api.exportDocument && !documentId && api.papers ? <p className="fo-muted">{t("citecheck.startPaper")}</p> : null}
         </>
-      ) : !problem ? <p className="fo-muted">Checking…</p> : null}
+      ) : !problem ? <p className="fo-muted">{t("citecheck.checking")}</p> : null}
     </section>
   );
 }

@@ -56,7 +56,7 @@ export function ReviewBanner({ research, integrity, onShowCheckpoints, onOpenNor
             <label htmlFor={fieldId}>{t("review.earlierFingerprintFromACheckpoint")}</label>
             <input id={fieldId} value={earlier} spellCheck={false} autoComplete="off"
               onChange={(e) => { setEarlier(e.target.value); setAnchor(null); }} placeholder={t("review.64Characters")} />
-            <button className="fo-link" type="submit" disabled={!wellFormed}>{t("review.compare")}</button>
+            <button className="fo-secondary" type="submit" disabled={!wellFormed}>{t("review.compare")}</button>
             {anchor && anchor.fp === fp ? (
               <span role="status">
                 {anchor.a.found_at != null
@@ -67,11 +67,11 @@ export function ReviewBanner({ research, integrity, onShowCheckpoints, onOpenNor
           </form>
         ) : null}
         {integrity ? <SubmittedFileCheck api={integrity} /> : null}
-        {integrity && onShowCheckpoints ? <button className="fo-link" onClick={onShowCheckpoints}>{t("review.checkpointsRecordedInThisProject")}</button> : null}
+        {integrity && onShowCheckpoints ? <button type="button" className="fo-quiet" onClick={onShowCheckpoints}>{t("review.checkpointsRecordedInThisProject")}</button> : null}
       </div>
       <span className="fo-grow" />
-      <button className="fo-link" onClick={onOpenNormally}>{t("review.openNormally")}</button>
-      <button className="fo-link" onClick={onClose}>{t("review.close")}</button>
+      <button type="button" className="fo-secondary" onClick={onOpenNormally}>{t("review.openNormally")}</button>
+      <button type="button" className="fo-quiet" onClick={onClose}>{t("review.close")}</button>
     </section>
   );
 }

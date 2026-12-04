@@ -94,6 +94,7 @@ export default async function run(s) {
   s.expect(await page.getByRole("button", { name: /Check a submitted file/ }).isVisible().catch(() => false), "the banner offers to check a submitted file");
   await page.getByRole("button", { name: /Checkpoints recorded in this project/ }).click();
   const dialog = page.getByRole("dialog", { name: /Checkpoints in this project/ });
+  await dialog.getByText(/handed in with the outline/).waitFor({ timeout: 10000 }).catch(() => {});
   const dtext = await dialog.innerText({ timeout: 10000 }).catch(() => "");
   s.expect(/handed in with the outline/.test(dtext) && /no checkpoint can be made here/.test(dtext), "the checkpoints dialog lists hers and makes none in review");
   await s.shot(page, "review-checkpoints");

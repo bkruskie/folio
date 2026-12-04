@@ -3,6 +3,7 @@
 // words moved or are gone, it says so instead of moving silently. Nothing is deleted: comments
 // are resolved, suggestions dismissed, and a writer's own comment is withdrawn (kept on record).
 // Clicking a comment scrolls to its words. Each card is the same as a margin balloon (ADR-0066).
+import { InfoTip } from "../chrome/InfoTip.tsx";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Editor } from "@tiptap/core";
 import type { DocumentsApi } from "../../data/documents.ts";
@@ -103,8 +104,7 @@ export function CommentsPanel({ api, projectId, documentId, editor, refresh, onP
   );
   return (
     <aside className="fo-side" aria-label={t("paper.comments")}>
-      <div className="fo-label">{t("paper.comments")}</div>
-      <p className="fo-muted">{t("paper.selectWordsInThePaper")}</p>
+      <div className="fo-label">{t("paper.comments")} <InfoTip title={t("paper.comments")} text={t("paper.selectWordsInThePaper")} anchor="comments" /></div>
       {suggested.length ? <>
         <div className="fo-label">{t("paper.suggestedByTheAssistant")}</div>
         <p className="fo-muted">{t("paper.notYoursUntilYouKeep")}</p>

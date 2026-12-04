@@ -94,7 +94,7 @@ export function ConceptTip({ editor }: { editor: Editor }) {
     <div className="fo-concept-status" role="status" aria-live="polite">
       {caretConcept ? <>
         <span className="fo-concept-status-words">{t("paper.concept2")}{" "}{card(caretConcept.id)}</span>
-        <button className="fo-link" onMouseDown={(e) => e.preventDefault()} onClick={() => openConcept(caretConcept.id)}>{t("paper.openTheConcept")}</button>
+        <button className="fo-quiet" onMouseDown={(e) => e.preventDefault()} onClick={() => openConcept(caretConcept.id)}>{t("paper.openTheConcept")}</button>
       </> : null}
     </div>
   </>;

@@ -125,7 +125,7 @@ export function ShortcutSheet({ commands, open, onClose, onTour }: { commands: C
   );
 }
 
-function KeyTable({ caption, rows }: { caption: string; rows: [string, string][] }) {
+export function KeyTable({ caption, rows }: { caption: string; rows: [string, string][] }) {
   const t = useT();
   return (
     <table className="fo-keytable">

@@ -5,6 +5,8 @@
    The interface is drawn at --fo-ui-scale (zoom), and the window still fits the screen. The paper
    sheet and the source page also take --fo-paper-scale, on top of the paper's own zoom. */
 .shell.fo-app { zoom: var(--fo-ui-scale, 1); height: calc(100vh / var(--fo-ui-scale, 1)); }
+/* Dialogs drawn at the interface's zoom keep their height inside the screen (100vh is zoomed too). */
+:is(.shell.fo-app, .bp-modal) .bp-dialog { max-height: calc(100vh / var(--fo-ui-scale, 1) - 48px); }
 .fo-page { zoom: var(--fo-paper-scale, 1); }
 
 /* ------------------------------------------------------- Typeface, links, targets */
@@ -62,15 +64,6 @@
 .fo-welcome-steps svg { flex: none; margin-top: 2px; color: var(--fo-accent); }
 .fo-welcome-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0; }
 
-/* -------------------------------------------------------------------- Tour */
-.fo-tour { position: fixed; left: 50%; bottom: 44px; translate: -50% 0; z-index: 70; width: min(420px, calc(100vw - 32px)); box-sizing: border-box;
-  padding: 14px 16px; background: var(--fo-panel); color: var(--fo-ink); border: 2px solid var(--fo-accent); border-radius: var(--fo-radius-lg); box-shadow: var(--fo-elev-popover); }
-.fo-tour:focus { outline: 2px solid var(--fo-focus); outline-offset: 2px; }
-.fo-tour h2 { margin: 4px 0; font-size: var(--fo-type-heading-size); }
-.fo-tour p { margin: 0 0 10px; }
-.fo-tour-head, .fo-tour-actions { display: flex; align-items: center; gap: 8px; }
-.fo-tour-head { justify-content: space-between; }
-[data-tour-active] { outline: 3px solid var(--fo-accent) !important; outline-offset: -3px; }
 
 /* ------------------------------------------------------------- Next steps */
 .fo-next { margin: 4px 0 8px; padding: 6px 8px; border: 1px solid var(--fo-line); border-radius: var(--fo-radius-lg); background: var(--fo-panel); }
@@ -126,8 +119,8 @@ p.fo-next-now { background: none; }
 .fo-keytable td { padding: 4px; border-bottom: 1px solid var(--fo-line-faint); text-align: end; white-space: nowrap; }
 
 /* ---------------------------------------------------------- Accessibility */
-.fo-a11y { width: min(560px, calc(100vw - 32px)); max-height: 88vh; display: flex; flex-direction: column; }
-.fo-a11y-body { overflow: auto; display: flex; flex-direction: column; gap: 10px; }
+.fo-a11y { width: min(560px, calc(100vw - 32px)); max-height: calc(88vh / var(--fo-ui-scale, 1)); display: flex; flex-direction: column; }
+.fo-a11y-body { flex: 1 1 auto; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 10px; }
 .fo-a11y-body > p { margin: 0; }
 .fo-a11y-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .fo-a11y-row label { font-weight: 600; }
@@ -146,7 +139,6 @@ p.fo-next-now { background: none; }
 @media (forced-colors: active) {
   .fo-palette-item[aria-selected="true"] { outline: 2px solid Highlight; }
   .fo-next-now { outline: 1px solid CanvasText; }
-  [data-tour-active] { outline-color: Highlight !important; }
 }
 
 /* Headings and tabs with icons. */
@@ -182,5 +174,6 @@ h1.fo-wordmark { margin: 0; }
 .fo-review { display: flex; gap: 10px; align-items: center; padding: 8px 16px; background: var(--fo-info-bg); color: var(--fo-ink); border-bottom: 1px solid var(--fo-line); }
 .fo-review > svg { flex: none; }
 .fo-review code { font-size: var(--fo-type-body-sm-size); }
+.fo-review > button { flex: none; white-space: nowrap; }
 .fo-review-anchor { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; }
 .fo-review-anchor input { width: 34ch; max-width: 100%; }

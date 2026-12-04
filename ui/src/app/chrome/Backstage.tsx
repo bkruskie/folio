@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import {
   ArrowLeft, CircleHelp, FilePlus2, FileOutput, FolderOpen, FolderPlus, Info, Printer, Settings, Package, ClipboardList, Accessibility,
-  Keyboard, Command as CommandIcon, Sparkles, FileUp, Archive, ArchiveRestore, Library, type LucideIcon,
+  Keyboard, Command as CommandIcon, BookOpen, Sparkles, FileUp, Archive, ArchiveRestore, Library, type LucideIcon,
 } from "lucide-react";
 import type { ProjectSummary } from "../../contracts/ProjectSummary";
 import { RS } from "./ribbonStrings.ts";
@@ -34,6 +34,8 @@ export interface BackstageProps {
   onKeys: () => void;
   onPalette: () => void;
   onTour: () => void;
+  /** Help › Guide (ADR-0068). */
+  onGuide?: (() => void) | undefined;
   /** Drawn by the window: next steps, the record, files and backups, the theme, Capture. */
   nextSteps?: ReactNode;
   /** File › Info as the window draws it (InfoPage); without it, details, next steps and the record. */
@@ -160,6 +162,7 @@ export function Backstage(p: BackstageProps) {
         </> : null}
         {section === "help" ? (
           <div className="fo-bs-actions">
+            {act(RS.cmd.guide, undefined, p.onGuide, BookOpen)}
             {act(F.palette, undefined, p.onPalette, CommandIcon)}
             {act(F.keys, undefined, p.onKeys, Keyboard)}
             {act(F.tour, undefined, p.onTour, Sparkles)}

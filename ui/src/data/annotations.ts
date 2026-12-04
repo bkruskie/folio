@@ -1,6 +1,7 @@
 // Source viewer client: highlights and notes in a source. The core cuts a highlight's words from
 // the stored text by position (like evidence), keeps everything (removing only hides it, with an
 // event), and turns a highlight into evidence only when the student asks, at the same place.
+import { t } from "../i18n/index.ts";
 import type { EvidenceKind } from "../contracts/EvidenceKind";
 import type { EvidenceView } from "../contracts/EvidenceView";
 import type { HighlightColour } from "../contracts/HighlightColour";
@@ -28,11 +29,11 @@ export interface AnnotationsApi {
 
 /** The highlight colours, by role; each is drawn with its own token (`--fo-mark-<role>`). */
 export const COLOURS: { colour: HighlightColour; label: string }[] = [
-  { colour: "gold", label: "Gold" },
-  { colour: "sage", label: "Sage" },
-  { colour: "sky", label: "Sky" },
-  { colour: "rose", label: "Rose" },
-  { colour: "lilac", label: "Lilac" },
+  { colour: "gold", get label() { return t("viewer.gold"); } },
+  { colour: "sage", get label() { return t("viewer.sage"); } },
+  { colour: "sky", get label() { return t("viewer.sky"); } },
+  { colour: "rose", get label() { return t("viewer.rose"); } },
+  { colour: "lilac", get label() { return t("viewer.lilac"); } },
 ];
 
 const EVENT = /^research\.(highlight|note)_/;

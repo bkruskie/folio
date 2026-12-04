@@ -50,7 +50,7 @@ describe("Spanish catalogue", () => {
   });
   test("Spanish texts are translations, not English left in place", () => {
     // Messages that are the same in both languages (names, formats, codes) are allowed.
-    const names = new Set(["shell.folioCapture", "guide.concept.glass.title", "settings.atkinsonHyperlegible"]);
+    const names = new Set(["shell.folioCapture", "guide.concept.glass.title", "settings.atkinsonHyperlegible", "glass.title"]);
     const same = ids.filter((id) => !names.has(id) && es[id] === en[id] && /[a-z]{4,} [a-z]{3,}/i.test(en[id]));
     expect(same).toEqual([]);
   });

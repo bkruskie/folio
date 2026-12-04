@@ -186,7 +186,7 @@ await details().getByLabel("Given names (1)").fill("S.");
 await details().getByLabel("Date", { exact: true }).fill("2026-11-12");
 await details().getByLabel("What it is").fill("Interview notes");
 await saveDetails();
-await details().getByRole("button", { name: "Close" }).click();
+await details().getByRole("button", { name: "Close source details" }).click();
 
 // ---------------------------------------------------------------------------------------------
 step("more formats: Word, a web page, a reference file");
@@ -230,7 +230,7 @@ await details().getByText(/^Added “Who Answers for the Machine/).waitFor();
 await entries.evaluate((e) => e.scrollIntoView({ block: "center", behavior: "instant" }));
 await shot("103-reference-file-entries-one-added");
 await contrast("reference file entries");
-await details().getByRole("button", { name: "Close" }).click();
+await details().getByRole("button", { name: "Close source details" }).click();
 if (process.env.STOP === "formats") { await browser.close(); process.exit(0); }
 
 // ---------------------------------------------------------------------------------------------
@@ -242,7 +242,7 @@ await page.getByRole("region", { name: "Page 2" }).waitFor();
 // Highlight a passage (not evidence yet), then note on page 1.
 await dragOver("Responsibility need not be located at the moment of execution");
 await pickbar().waitFor();
-await pickbar().getByRole("button", { name: "Highlight gold" }).click();
+await pickbar().getByRole("button", { name: "Highlight: Key point" }).click();
 await page.locator("mark.fo-mark").first().waitFor();
 await page.locator("details.fo-marks > summary").click();
 await page.locator("details.fo-marks .fo-note-form select").selectOption("1");
@@ -257,7 +257,7 @@ await page.getByText("Found word for word").first().waitFor();
 await dragOver("62 of 80 automated responses ran before an analyst saw an alert");
 await pickbar().getByRole("button", { name: "Statistic" }).click();
 await page.locator(".fo-ev").nth(1).waitFor();
-await page.getByRole("button", { name: "Close", exact: true }).first().click().catch(() => {});
+await page.getByRole("button", { name: "Close the highlight", exact: true }).first().click().catch(() => {});
 await page.locator("details.fo-marks").evaluate((e) => e.scrollIntoView({ block: "start", behavior: "instant" }));
 await shot("71-pdf-highlight-note-quote-statistic");
 await contrast("pdf reader");
@@ -400,10 +400,9 @@ const cr = await page.evaluate((w) => {
 await page.mouse.move(cr.x1, cr.y1); await page.mouse.down(); await page.mouse.move(cr.x2, cr.y2, { steps: 12 }); await page.mouse.up();
 await page.waitForTimeout(200);
 await tool(page, "Comment on the selected words");
-await page.getByLabel("Comment", { exact: true }).fill("Say where it moves to. Is the reviewer the same person as the engineer?");
-await page.getByRole("button", { name: "Add comment" }).click();
-// Adding opens the comments beside the page.
-await page.getByRole("complementary", { name: "Comments" }).waitFor();
+// The comment is written in a draft balloon in the margin (ADR-0066), or the bar above the page.
+await page.getByLabel("New comment", { exact: true }).fill("Say where it moves to. Is the reviewer the same person as the engineer?");
+await page.keyboard.press("Control+Enter");
 await page.getByText("Say where it moves to.").first().waitFor();
 await page.getByRole("status").getByRole("button", { name: "Dismiss" }).click().catch(() => {});
 // The page and the comments beside it need the room the side panel takes: it folds away.
@@ -994,8 +993,8 @@ await shot("135-learning-concepts-questions-connections");
 await contrast("learning");
 await page.getByRole("tab", { name: "Learning review" }).click();
 await page.getByRole("region", { name: "What have I learned so far?" }).waitFor();
-await page.getByLabel("Include this review in my provenance and instructor reports").check();
-await page.getByText("Included. Your reflections are included too.").waitFor();
+await page.getByRole("checkbox", { name: "Include in my reports" }).check();
+await page.waitForFunction(() => document.querySelector(".fo-learn-share input")?.checked === true);
 await shot("136-learning-review");
 await contrast("learning review");
 await tool(page, "Maps");
@@ -1102,11 +1101,11 @@ await setTheme(page, "light");
 await page.getByRole("button", { name: "Accessibility settings" }).click();
 await page.getByRole("dialog", { name: "Accessibility" }).getByRole("button", { name: "Reset to defaults" }).click();
 await page.getByRole("dialog", { name: "Accessibility" }).getByRole("button", { name: "Done" }).click();
-// The tour, which points at one part at a time and never covers the window.
+// The tour (ADR-0068): Getting started lights one real control at a time and never covers the window.
 await page.keyboard.press("Control+K");
 await page.getByRole("combobox", { name: "Search actions" }).fill("tour");
 await page.keyboard.press("Enter");
-await page.getByRole("dialog", { name: "Tools on top" }).waitFor();
+await page.getByRole("dialog", { name: "Find any action" }).waitFor();
 await page.getByRole("button", { name: "Next", exact: true }).click();
 await page.getByRole("button", { name: "Next", exact: true }).click();
 await shot("134-tour-step");

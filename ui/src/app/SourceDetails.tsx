@@ -27,9 +27,12 @@ import { failureText } from "../data/transport.ts";
 import { MoreMenu } from "./MoreMenu.tsx";
 import "./sourcedetails.css";
 import { SourceMarks } from "./SourceMarks.tsx";
+import { formatDateTime, t, useT, type MessageId } from "../i18n/index.ts";
+import { words } from "../i18n/words.ts";
+import { InfoTip } from "./chrome/InfoTip.tsx";
+import { CircleCheck, CornerDownLeft, Info, Plus, RefreshCw, Save, Trash2, UserPlus, X } from "lucide-react";
 import { ReadingSummaryView } from "./sources/ReadingSummary.tsx";
 import { sourceMgrApi } from "../data/sourcemgr.ts";
-import { formatDateTime } from "../i18n/index.ts";
 
 export type FieldName = keyof SourceFields;
 type TextField = Exclude<FieldName, "authors">;
@@ -39,19 +42,12 @@ export const EMPTY_FIELDS: SourceFields = {
   issue: null, pages: null, doi: null, isbn: null, url: null, retrieved: null,
 };
 
-export const KINDS: { kind: SourceKind; label: string }[] = [
-  { kind: "journal_article", label: "Journal article" },
-  { kind: "book", label: "Book" },
-  { kind: "book_chapter", label: "Chapter in a book" },
-  { kind: "report", label: "Report" },
-  { kind: "web_page", label: "Web page" },
-  { kind: "image", label: "Image, chart or figure" },
-  { kind: "personal", label: "Your own notes or interview" },
-  { kind: "dictionary_entry", label: "Dictionary or thesaurus entry (slang dictionaries too)" },
-  { kind: "encyclopedia_entry", label: "Encyclopedia article (Wikipedia and others)" },
-  { kind: "social_post", label: "Social-media post" },
-  { kind: "other", label: "Something else" },
+const KIND_IDS: [SourceKind, MessageId][] = [
+  ["journal_article", "srcdet.kind.journalArticle"], ["book", "srcdet.kind.book"], ["book_chapter", "srcdet.kind.bookChapter"], ["report", "srcdet.kind.report"],
+  ["web_page", "srcdet.kind.webPage"], ["image", "srcdet.kind.image"], ["personal", "srcdet.kind.personal"], ["dictionary_entry", "srcdet.kind.dictionary"],
+  ["encyclopedia_entry", "srcdet.kind.encyclopedia"], ["social_post", "srcdet.kind.social"], ["other", "srcdet.kind.other"],
 ];
+export const KINDS: { kind: SourceKind; label: string }[] = KIND_IDS.map(([kind, id]) => ({ kind, get label() { return t(id); } }));
 export const kindLabel = (k: SourceKind): string => KINDS.find((x) => x.kind === k)?.label ?? k;
 
 /** The fields offered for each kind, in the order a reference reads them. A field that already
@@ -75,34 +71,32 @@ const ENTRY_KINDS: SourceKind[] = ["dictionary_entry", "encyclopedia_entry"];
 /** A field's name for this kind of source, as a student would call it. */
 export function fieldLabel(kind: SourceKind, f: FieldName): string {
   switch (f) {
-    case "authors": return kind === "image" ? "Creators" : kind === "personal" ? "Who (you or the person you spoke to)" : kind === "social_post" ? "Name of the person or group (if known)" : ENTRY_KINDS.includes(kind) ? "Authors (only if the entry names them)" : "Authors";
-    case "issued": return kind === "personal" ? "Date" : kind === "social_post" ? "Date posted" : ENTRY_KINDS.includes(kind) ? "Date of the entry or revision" : "Publication date";
-    case "title": return kind === "book_chapter" ? "Chapter title" : kind === "personal" ? "What it is" : kind === "social_post" ? "The post's words (the first 20 are used)" : kind === "dictionary_entry" ? "Word or phrase (headword)" : kind === "encyclopedia_entry" ? "Article title" : "Title";
+    case "authors": return t(kind === "image" ? "srcdet.f.creators" : kind === "personal" ? "srcdet.f.who" : kind === "social_post" ? "srcdet.f.postAuthor" : ENTRY_KINDS.includes(kind) ? "srcdet.f.entryAuthors" : "srcdet.f.authors");
+    case "issued": return t(kind === "personal" ? "srcdet.f.date" : kind === "social_post" ? "srcdet.f.datePosted" : ENTRY_KINDS.includes(kind) ? "srcdet.f.entryDate" : "srcdet.f.published");
+    case "title": return t(kind === "book_chapter" ? "srcdet.f.chapterTitle" : kind === "personal" ? "srcdet.f.whatItIs" : kind === "social_post" ? "srcdet.f.postWords" : kind === "dictionary_entry" ? "srcdet.f.headword" : kind === "encyclopedia_entry" ? "srcdet.f.articleTitle" : "srcdet.f.title");
     case "container_title":
-      return kind === "social_post" ? "Platform (X, Instagram, TikTok…)" : kind === "journal_article" ? "Journal" : kind === "book_chapter" ? "Book title" : kind === "web_page" ? "Website name" : kind === "image" ? "Where it appeared"
-        : kind === "dictionary_entry" ? "Dictionary (e.g. Wiktionary, Urban Dictionary)" : kind === "encyclopedia_entry" ? "Encyclopedia (e.g. Wikipedia)" : "Journal, book or site name";
-    case "edition": return "Edition, version or revision";
-    case "publisher": return kind === "report" ? "Publisher or organisation" : kind === "image" ? "Published by" : "Publisher";
-    case "volume": return "Volume";
-    case "issue": return "Issue";
-    case "pages": return "Pages";
+      return t(kind === "social_post" ? "srcdet.f.platform" : kind === "journal_article" ? "srcdet.f.journal" : kind === "book_chapter" ? "srcdet.f.bookTitle" : kind === "web_page" ? "srcdet.f.website" : kind === "image" ? "srcdet.f.appeared"
+        : kind === "dictionary_entry" ? "srcdet.f.dictionary" : kind === "encyclopedia_entry" ? "srcdet.f.encyclopedia" : "srcdet.f.container");
+    case "edition": return t("srcdet.f.edition");
+    case "publisher": return t(kind === "report" ? "srcdet.f.publisherOrg" : kind === "image" ? "srcdet.f.publishedBy" : "srcdet.f.publisher");
+    case "volume": return t("srcdet.f.volume");
+    case "issue": return t("srcdet.f.issue");
+    case "pages": return t("srcdet.f.pages");
     case "doi": return "DOI";
     case "isbn": return "ISBN";
-    case "url": return "Web address";
-    case "retrieved": return kind === "social_post" ? "Date captured" : "Date retrieved";
-    case "handle": return "Account handle (@name)";
+    case "url": return t("srcdet.f.url");
+    case "retrieved": return t(kind === "social_post" ? "srcdet.f.captured" : "srcdet.f.retrieved");
+    case "handle": return t("srcdet.f.handle");
   }
 }
 
 const HINT: Partial<Record<FieldName, string>> = {
-  issued: "YYYY, YYYY-MM or YYYY-MM-DD", pages: "e.g. 112-138", doi: "10.xxxx/…", isbn: "10 or 13 digits",
-  url: "https://…", retrieved: "YYYY-MM-DD", edition: "e.g. 11th ed. or 3.1", handle: "@name",
+  get issued() { return t("srcdet.hint.issued"); }, get pages() { return t("srcdet.hint.pages"); }, doi: "10.xxxx/…", get isbn() { return t("srcdet.hint.isbn"); },
+  url: "https://…", get retrieved() { return t("srcdet.hint.retrieved"); }, get edition() { return t("srcdet.hint.edition"); }, handle: "@name",
 };
 
 const ORIGIN_BADGE: Record<FieldOrigin, BadgeKind> = { file: "fromFile", fetched: "fromFile", typed: "typed", assistant: "ai" };
-const ORIGIN_WORD: Record<FieldOrigin, string> = {
-  file: "From the file", fetched: "Fetched online", typed: "Typed by you", assistant: "Suggested by the assistant",
-};
+const ORIGIN_WORD = words<FieldOrigin>({ file: "srcdet.origin.file", fetched: "srcdet.origin.fetched", typed: "srcdet.origin.typed", assistant: "srcdet.origin.assistant" });
 
 /** The project's required style as a citation style (Chicago is author-date unless notes). */
 export function citationStyleOf(d: DocumentStyle | null | undefined): CitationStyle {
@@ -141,18 +135,16 @@ export function sameAsDetected(form: SourceFields, v: Pick<DetectedValue, "field
   return want !== "" && valueKey(cleanFields(form), name) === want;
 }
 /** Words for a detected value Folio has no source field for (shown for information). */
-const INFO_LABEL: Record<string, string> = {
-  issn: "ISSN", arxiv: "arXiv identifier", pmid: "PubMed ID (PMID)", pmcid: "PubMed Central ID (PMCID)",
-  rights: "Rights", credit: "Credit", created: "Date the file or picture was made", received: "Received",
-  accepted: "Accepted", keywords: "Keywords", subject: "Subject", description: "Description", language: "Language",
-  company: "Organisation in the file's properties",
+const INFO_IDS: Record<string, MessageId> = {
+  arxiv: "srcdet.info.arxiv", pmid: "srcdet.info.pmid", pmcid: "srcdet.info.pmcid", rights: "srcdet.info.rights", credit: "srcdet.info.credit",
+  created: "srcdet.info.created", received: "srcdet.info.received", accepted: "srcdet.info.accepted", keywords: "srcdet.info.keywords",
+  subject: "srcdet.info.subject", description: "srcdet.info.description", language: "srcdet.info.language", company: "srcdet.info.company",
 };
-const CONFIDENCE_WORD: Record<DetectConfidence, string> = {
-  high: "Declared for citing", medium: "Stated in the file", low: "A guess by a stated rule",
-};
+const infoLabel = (f: string): string | undefined => (f === "issn" ? "ISSN" : INFO_IDS[f] ? t(INFO_IDS[f]!) : undefined);
+const CONFIDENCE_WORD = words<DetectConfidence>({ high: "srcdet.conf.high", medium: "srcdet.conf.medium", low: "srcdet.conf.low" });
 const isField = (f: string): f is FieldName => (ALL_FIELDS as string[]).includes(f);
-export const detectedLabel = (kind: SourceKind, f: string): string => (isField(f) ? fieldLabel(kind, f) : INFO_LABEL[f] ?? f);
-const showValue = (v: string | null | undefined) => (v == null || v === "" ? "(empty)" : v.startsWith("[{") ? authorsWord(JSON.parse(v) as Author[]) : v);
+export const detectedLabel = (kind: SourceKind, f: string): string => (isField(f) ? fieldLabel(kind, f) : infoLabel(f) ?? f);
+const showValue = (v: string | null | undefined) => (v == null || v === "" ? t("srcdet.empty") : v.startsWith("[{") ? authorsWord(JSON.parse(v) as Author[]) : v);
 
 const authorsWord = (a: Author[]) => a.map((x) => (x.given ? `${x.family}, ${x.given}` : x.family)).join("; ");
 
@@ -166,6 +158,7 @@ export function SourceDetails({ api, projectId, asset, style: initialStyle, onCl
   onClose: () => void;
   onProblem?: (e: unknown) => void;
 }) {
+  useT();
   const [saved, setSaved] = useState<SourceView | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [kind, setKind] = useState<SourceKind>(asset.media_type.startsWith("image/") ? "image" : "journal_article");
@@ -242,7 +235,7 @@ export function SourceDetails({ api, projectId, asset, style: initialStyle, onCl
         ? await api.updateSource(projectId, saved, kind, clean, fromFile)
         : await api.createSource(projectId, kind, clean, asset.id, fromFile);
       adopt(v);
-      setNote("Saved. Fields you changed are marked not verified until you check them.");
+      setNote(t("srcdet.savedNote"));
     } catch (e) { setError(failureText(e)); } finally { setBusy(false); }
   };
   const verify = async (f: FieldName, yes: boolean) => {
@@ -252,7 +245,7 @@ export function SourceDetails({ api, projectId, asset, style: initialStyle, onCl
       const v = await api.verifySource(projectId, saved, [f], yes);
       // Keep anything the student is typing; take the saved record's checks.
       if (dirty) setSaved(v); else adopt(v);
-      if (!yes) setNote(`Check taken back for ${fieldLabel(kind, f).toLowerCase()}: you can change it now. Both steps are kept in the record.`);
+      if (!yes) setNote(t("srcdet.unverifiedNote", { field: fieldLabel(kind, f).toLowerCase() }));
     } catch (e) { setError(failureText(e)); } finally { setBusy(false); }
   };
   const showHistory = async (f: FieldName) => {
@@ -265,21 +258,21 @@ export function SourceDetails({ api, projectId, asset, style: initialStyle, onCl
   const lookAgain = async () => {
     if (!api.lookAgain) return;
     setError(null);
-    try { await api.lookAgain(projectId, asset.id); setDetectTick((n) => n + 1); setNote("Folio is reading the file's details again from its stored original. What you typed or verified is not changed."); }
+    try { await api.lookAgain(projectId, asset.id); setDetectTick((n) => n + 1); setNote(t("srcdet.lookingNote")); }
     catch (e) { setError(failureText(e)); }
   };
   const addReference = async (r: DetectedReference) => {
     if (!api.addReference) return;
     setBusy(true); setError(null);
-    try { await api.addReference(projectId, r.kind, r.fields, asset.id, r.index); setDetectTick((n) => n + 1); setNote(`Added “${r.fields.title ?? r.label}” to your sources. Its details are from the file and not verified yet.`); }
+    try { await api.addReference(projectId, r.kind, r.fields, asset.id, r.index); setDetectTick((n) => n + 1); setNote(t("srcdet.addedNote", { title: r.fields.title ?? r.label })); }
     catch (e) { setError(failureText(e)); } finally { setBusy(false); }
   };
   const isVerified = (f: FieldName) => !!saved?.field_states.find((s) => s.field === f)?.verified && valueKey(saved.fields, f) === valueKey(clean, f);
   /** The rare changes to a saved field: take back its check, see its history. */
   const fieldMenu = (f: FieldName) => saved && saved.field_states.some((s) => s.field === f) ? (
-    <MoreMenu label={`More for ${fieldLabel(kind, f).toLowerCase()}`} items={[
-      ...(isVerified(f) ? [{ label: "Un-verify to change it", onSelect: () => void verify(f, false) }] : []),
-      ...(api.sourceHistory ? [{ label: "History of this detail", onSelect: () => void showHistory(f) }] : []),
+    <MoreMenu label={t("srcdet.moreFor", { field: fieldLabel(kind, f).toLowerCase() })} items={[
+      ...(isVerified(f) ? [{ label: t("srcdet.unverify"), onSelect: () => void verify(f, false) }] : []),
+      ...(api.sourceHistory ? [{ label: t("srcdet.historyOf"), onSelect: () => void showHistory(f) }] : []),
     ]} />
   ) : null;
 
@@ -293,48 +286,49 @@ export function SourceDetails({ api, projectId, asset, style: initialStyle, onCl
         <span className="fo-sd-status">
           <Badge kind={ORIGIN_BADGE[state.origin]}>{ORIGIN_WORD[state.origin]}</Badge>
           {state.verified
-            ? <Badge kind="verified">Verified by you</Badge>
-            : <><Badge kind="unverified">Not verified</Badge> <button type="button" className="fo-link" disabled={busy}
-                aria-label={`Mark ${fieldLabel(kind, f).toLowerCase()} verified`} onClick={() => void verify(f, true)}>Mark verified</button></>}
+            ? <Badge kind="verified">{t("srcdet.verified")}</Badge>
+            : <><Badge kind="unverified">{t("srcdet.notVerified")}</Badge> <button type="button" className="fo-quiet" disabled={busy}
+                aria-label={t("srcdet.markVerifiedLong", { field: fieldLabel(kind, f).toLowerCase() })} onClick={() => void verify(f, true)}><CircleCheck size={14} aria-hidden="true" focusable="false" />{t("srcdet.markVerified")}</button></>}
           {fieldMenu(f)}
         </span>
       );
     }
     if (now === before) return null;
-    if (!now) return <span className="fo-sd-status fo-muted">Removed when you save</span>;
+    if (!now) return <span className="fo-sd-status fo-muted">{t("srcdet.removedOnSave")}</span>;
     const fileValue = used.includes(f) && (found?.values ?? []).some((v) => v.field === f && v.usable && sameAsDetected(fields, v));
-    return <span className="fo-sd-status fo-muted">{fileValue ? "From the file" : "Typed by you"} · not saved yet</span>;
+    return <span className="fo-sd-status fo-muted">{t("srcdet.notSaved", { origin: fileValue ? ORIGIN_WORD.file : ORIGIN_WORD.typed })}</span>;
   };
 
   const offers = found?.values ?? [];
   return (
     <section className="fo-sd" aria-labelledby="fo-sd-h">
       <div className="fo-sd-head">
-        <h2 id="fo-sd-h">Source details</h2>
+        <Info size={16} aria-hidden="true" focusable="false" />
+        <h2 id="fo-sd-h">{t("srcdet.title")}</h2>
+        <InfoTip title={t("srcdet.title")} text={t("srcdet.about")} anchor="source-details" />
         <span className="fo-muted">{asset.name}</span>
         <span className="fo-grow" />
-        <button type="button" className="fo-link" onClick={onClose}>Close</button>
+        <button type="button" className="fo-iconbtn" aria-label={t("srcdet.close")} data-tip={t("srcdet.close")} onClick={onClose}><X size={16} aria-hidden="true" focusable="false" /></button>
       </div>
-      {!loaded ? <p className="fo-muted">Loading…</p> : <>
+      {!loaded ? <p className="fo-muted">{t("srcdet.loading")}</p> : <>
         {saved && api.markSource ? <SourceMarks source={saved} onSave={async (m, n) => {
           try { adopt(await api.markSource!(projectId, saved, m, n)); } catch (e) { setError(failureText(e)); }
         }} /> : null}
-        <p className="fo-muted">
-          {saved ? "What a reference to this file needs. Check each detail against the original and mark it verified." : "No source details yet. Folio does not guess them: type what the original says, or use what Folio found in the file."}
-        </p>
+        {!saved ? <p className="fo-muted">{t("srcdet.none")}</p> : null}
         {found ? (
-          <div className="fo-sd-found" role="group" aria-label="Found in the file">
+          <div className="fo-sd-found" role="group" aria-label={t("srcdet.found")}>
             <div className="fo-sd-found-head">
-              <span className="fo-label">Found in the file</span>
+              <span className="fo-label">{t("srcdet.found")}</span>
+              <InfoTip title={t("srcdet.found")} text={t("srcdet.suggestionAbout")} anchor="source-details" />
               <span className="fo-muted">
-                {found.looking ? "Reading the file again…" : found.detected_at != null ? `Read ${formatDateTime(new Date(Number(found.detected_at)))}` : "Not read with the current detection yet"}
+                {found.looking ? t("srcdet.reading") : found.detected_at != null ? t("srcdet.read", { when: formatDateTime(new Date(Number(found.detected_at))) }) : t("srcdet.notRead")}
               </span>
               <span className="fo-grow" />
-              {api.lookAgain ? <button type="button" className="fo-link" disabled={found.looking} onClick={() => void lookAgain()}>Look again</button> : null}
+              {api.lookAgain ? <button type="button" className="fo-quiet" disabled={found.looking} onClick={() => void lookAgain()}><RefreshCw size={14} aria-hidden="true" focusable="false" />{t("srcdet.lookAgain")}</button> : null}
             </div>
             {(found.conflicts ?? []).map((c) => (
               <p key={c.field} className="fo-sd-conflict" role="note">
-                The file gives different {detectedLabel(kind, c.field).toLowerCase()} values in different places ({c.values.map((v) => `“${v}”`).join(", ")}). Folio does not pick one: check the original.
+                {t("srcdet.conflict", { field: detectedLabel(kind, c.field).toLowerCase(), values: c.values.map((v) => `“${v}”`).join(", ") })}
               </p>
             ))}
             {offers.length ? (
@@ -345,51 +339,50 @@ export function SourceDetails({ api, projectId, asset, style: initialStyle, onCl
                   return (
                     <li key={`${v.field}-${i}`}>
                       <span><strong>{label}:</strong> {v.value}
-                        {v.field === "authors" ? <span className="fo-muted"> (read as {authorsWord(v.authors)})</span> : null}
-                        {v.raw ? <span className="fo-muted"> (written “{v.raw}”)</span> : null}
+                        {v.field === "authors" ? <span className="fo-muted"> {t("srcdet.readAs", { authors: authorsWord(v.authors) })}</span> : null}
+                        {v.raw ? <span className="fo-muted"> {t("srcdet.written", { raw: v.raw })}</span> : null}
                         <span className="fo-muted"> · {v.found_in}</span>
                         {" "}<span className="fo-tag" data-tone={v.confidence === "high" ? "ok" : v.confidence === "low" ? "warn" : undefined}>{CONFIDENCE_WORD[v.confidence]}</span></span>
-                      {!v.usable ? <span className="fo-muted">For information</span>
-                        : inForm ? <span className="fo-tag" data-tone="info">In the details</span>
-                        : <button type="button" className="fo-secondary" aria-label={`Use the ${label.toLowerCase()} found in ${v.found_in}`} onClick={() => use(v)}>Use</button>}
+                      {!v.usable ? <span className="fo-muted">{t("srcdet.forInfo")}</span>
+                        : inForm ? <span className="fo-tag" data-tone="info">{t("srcdet.inDetails")}</span>
+                        : <button type="button" className="fo-secondary" aria-label={t("srcdet.useLong", { field: label.toLowerCase(), where: v.found_in })} onClick={() => use(v)}><CornerDownLeft size={14} aria-hidden="true" focusable="false" />{t("srcdet.use")}</button>}
                     </li>
                   );
                 })}
               </ul>
             ) : null}
             {found.references?.length ? (
-              <div className="fo-sd-refs" role="group" aria-label="Entries in this reference file">
-                <div className="fo-label">{found.references.length === 1 ? "1 entry" : `${found.references.length} entries`} in this reference file</div>
+              <div className="fo-sd-refs" role="group" aria-label={t("srcdet.entriesGroup")}>
+                <div className="fo-label">{t("srcdet.entries", { count: found.references.length })}</div>
                 <ul>
                   {found.references.map((r) => (
                     <li key={r.index}>
                       <span><strong>{r.fields.title ?? r.label}</strong>
-                        <span className="fo-muted"> · {authorsWord(r.fields.authors) || "no author"} · {r.fields.issued ?? "no date"} · {kindLabel(r.kind)} · {r.found_in}</span>
-                        {r.skipped.length ? <span className="fo-muted"> · not used: {r.skipped.join("; ")}</span> : null}</span>
-                      {r.already ? <span className="fo-tag" data-tone="info">In your sources</span>
-                        : api.addReference ? <button type="button" className="fo-secondary" disabled={busy} aria-label={`Add “${r.fields.title ?? r.label}” as a source`} onClick={() => void addReference(r)}>Add as a source</button> : null}
+                        <span className="fo-muted"> · {authorsWord(r.fields.authors) || t("srcdet.noAuthor")} · {r.fields.issued ?? t("srcdet.noDate")} · {kindLabel(r.kind)} · {r.found_in}</span>
+                        {r.skipped.length ? <span className="fo-muted"> {t("srcdet.notUsed", { fields: r.skipped.join("; ") })}</span> : null}</span>
+                      {r.already ? <span className="fo-tag" data-tone="info">{t("srcdet.inSources")}</span>
+                        : api.addReference ? <button type="button" className="fo-secondary" disabled={busy} aria-label={t("srcdet.addSourceLong", { title: r.fields.title ?? r.label })} onClick={() => void addReference(r)}><Plus size={14} aria-hidden="true" focusable="false" />{t("srcdet.addSource")}</button> : null}
                     </li>
                   ))}
                 </ul>
               </div>
             ) : null}
             {found.notes.map((n) => <p key={n} className="fo-muted">{n}</p>)}
-            <p className="fo-muted">A suggestion is not part of the source until you use it, and it stays not verified until you check it.</p>
           </div>
         ) : null}
         {history ? (
-          <div className="fo-sd-history" role="group" aria-label={`History of ${fieldLabel(kind, history.field).toLowerCase()}`}>
+          <div className="fo-sd-history" role="group" aria-label={t("srcdet.historyTitle", { field: fieldLabel(kind, history.field).toLowerCase() })}>
             <div className="fo-sd-found-head">
-              <span className="fo-label">History of {fieldLabel(kind, history.field).toLowerCase()}</span>
+              <span className="fo-label">{t("srcdet.historyTitle", { field: fieldLabel(kind, history.field).toLowerCase() })}</span>
               <span className="fo-grow" />
-              <button type="button" className="fo-link" onClick={() => setHistory(null)}>Close history</button>
+              <button type="button" className="fo-iconbtn" aria-label={t("srcdet.closeHistory")} data-tip={t("srcdet.closeHistory")} onClick={() => setHistory(null)}><X size={14} aria-hidden="true" focusable="false" /></button>
             </div>
             <ul className="fo-history">
               {history.changes.map((c, i) => c.changes.filter((x) => x.field === history.field).map((x) => (
                 <li key={`${i}-${x.field}`}>
-                  {formatDateTime(new Date(Number(c.at)))} · {c.actor === "user" ? "you" : c.actor === "system" ? "Folio" : "the assistant"}:{" "}
+                  {formatDateTime(new Date(Number(c.at)))} · {c.actor === "user" ? t("srcdet.you") : c.actor === "system" ? "Folio" : t("srcdet.assistant")}:{" "}
                   {x.before !== x.after ? <>{x.before != null ? <><del>{showValue(x.before)}</del> → </> : null}{showValue(x.after)}</> : null}
-                  {x.verified_before !== x.verified_after ? (x.verified_after ? " marked verified" : " check taken back") : null}
+                  {x.verified_before !== x.verified_after ? (x.verified_after ? t("srcdet.markedVerified") : t("srcdet.checkTakenBack")) : null}
                 </li>
               )))}
             </ul>
@@ -397,7 +390,7 @@ export function SourceDetails({ api, projectId, asset, style: initialStyle, onCl
         ) : null}
         <form className="fo-sd-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
           <label className="fo-field">
-            <span>What kind of work is it?</span>
+            <span>{t("srcdet.whatKind")}</span>
             <select value={kind} onChange={(e) => setKind(e.target.value as SourceKind)}>
               {KINDS.map((k) => <option key={k.kind} value={k.kind}>{k.label}</option>)}
             </select>
@@ -407,16 +400,16 @@ export function SourceDetails({ api, projectId, asset, style: initialStyle, onCl
               <legend>{fieldLabel(kind, f)} {status(f)}</legend>
               {fields.authors.map((a, i) => (
                 <div key={i} className="fo-sd-author">
-                  <label className="fo-field"><span>Family name or organisation ({i + 1})</span>
+                  <label className="fo-field"><span>{t("srcdet.family", { n: i + 1 })}</span>
                     <input value={a.family} maxLength={1000} readOnly={isVerified("authors")} onChange={(e) => setAuthor(i, "family", e.target.value)} /></label>
-                  <label className="fo-field"><span>Given names ({i + 1})</span>
+                  <label className="fo-field"><span>{t("srcdet.given", { n: i + 1 })}</span>
                     <input value={a.given ?? ""} maxLength={1000} readOnly={isVerified("authors")} onChange={(e) => setAuthor(i, "given", e.target.value)} /></label>
-                  <button type="button" className="fo-link" disabled={isVerified("authors")} aria-label={`Remove author ${i + 1}`}
-                    onClick={() => setFields((x) => ({ ...x, authors: x.authors.filter((_, j) => j !== i) }))}>Remove</button>
+                  <button type="button" className="fo-iconbtn" disabled={isVerified("authors")} aria-label={t("srcdet.removeAuthor", { n: i + 1 })} data-tip={t("srcdet.remove")}
+                    onClick={() => setFields((x) => ({ ...x, authors: x.authors.filter((_, j) => j !== i) }))}><Trash2 size={14} aria-hidden="true" focusable="false" /></button>
                 </div>
               ))}
-              <button type="button" className="fo-link" disabled={isVerified("authors")} onClick={() => setFields((x) => ({ ...x, authors: [...x.authors, { family: "", given: null }] }))}>
-                {fields.authors.length ? "Add another author" : "Add an author"}
+              <button type="button" className="fo-quiet" disabled={isVerified("authors")} onClick={() => setFields((x) => ({ ...x, authors: [...x.authors, { family: "", given: null }] }))}>
+                <UserPlus size={14} aria-hidden="true" focusable="false" />{fields.authors.length ? t("srcdet.addAnother") : t("srcdet.addAuthor")}
               </button>
             </fieldset>
           ) : (
@@ -430,39 +423,39 @@ export function SourceDetails({ api, projectId, asset, style: initialStyle, onCl
             </div>
           ))}
           {preview && (preview.required_missing.length || preview.missing.length) ? (
-            <div className="fo-sd-missing" role="note" aria-label="Missing details">
-              {preview.required_missing.length ? <p>A reference to a {kindLabel(kind).toLowerCase()} needs: {preview.required_missing.join(", ")}. Missing details stay missing until you add them.</p> : null}
+            <div className="fo-sd-missing" role="note" aria-label={t("srcdet.missing")}>
+              {preview.required_missing.length ? <p>{t("srcdet.needs", { kind: kindLabel(kind).toLowerCase(), fields: preview.required_missing.join(", ") })}</p> : null}
               {preview.missing.filter((m) => !preview.required_missing.includes(m)).length
-                ? <p>{STYLES.find((s) => s.id === style)?.label} also asks for: {preview.missing.filter((m) => !preview.required_missing.includes(m)).join(", ")}.</p> : null}
+                ? <p>{t("srcdet.alsoAsks", { style: STYLES.find((s) => s.id === style)?.label ?? style, fields: preview.missing.filter((m) => !preview.required_missing.includes(m)).join(", ") })}</p> : null}
             </div>
           ) : null}
           <div className="fo-sd-preview" aria-live="polite">
             <div className="fo-sd-preview-head">
-              <span className="fo-label">Reference preview</span>
-              <label className="fo-sd-style"><span className="fo-muted">Style</span>
-                <select value={style} onChange={(e) => setStyle(e.target.value as CitationStyle)} aria-label="Preview style">
+              <span className="fo-label">{t("srcdet.preview")}</span>
+              <label className="fo-sd-style"><span className="fo-muted">{t("srcdet.style")}</span>
+                <select value={style} onChange={(e) => setStyle(e.target.value as CitationStyle)} aria-label={t("srcdet.previewStyle")}>
                   {STYLES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
                 </select>
               </label>
             </div>
-            {!preview ? <p className="fo-muted">Drawing…</p>
+            {!preview ? <p className="fo-muted">{t("srcdet.drawing")}</p>
               : preview.problem ? <p className="fo-sd-problem" role="alert">{preview.problem}</p>
               : <>
                 <p className="fo-sd-entry" data-testid="reference-preview">{preview.runs.map((r, i) => (r.italic ? <em key={i}>{r.text}</em> : <span key={i}>{r.text}</span>))}</p>
-                <p className="fo-muted">In the text: {preview.in_text || "—"}{preview.listed ? "" : " · cited in the text only, not listed in the references"}</p>
+                <p className="fo-muted">{t("srcdet.inText", { text: preview.in_text || "—" })}{preview.listed ? "" : t("srcdet.textOnly")}</p>
               </>}
-            <p className="fo-muted">As typed{saved && dirty ? ", not saved yet" : ""}. Nothing is filled in for you.</p>
+            <p className="fo-muted">{saved && dirty ? t("srcdet.asTypedUnsaved") : t("srcdet.asTyped")}</p>
           </div>
           {saved?.field_states.some((x) => x.verified) ? (
-            <p id="fo-sd-verified-hint" className="fo-muted">A verified detail is kept as checked. To change one (rarely needed), choose ⋯ then “Un-verify to change it”; both steps are kept in the record.</p>
+            <p id="fo-sd-verified-hint" className="fo-muted">{t("srcdet.verifiedHint")}</p>
           ) : null}
           {error ? <p className="fo-sd-problem" role="alert">{error}</p> : null}
           {note ? <p className="fo-muted" role="status">{note}</p> : null}
           <div className="fo-dialog-actions">
-            <button type="submit" className="fo-primary" disabled={busy || (!!saved && !dirty)}>{busy ? "Saving…" : saved ? "Save changes" : "Save source details"}</button>
+            <button type="submit" className="fo-primary" disabled={busy || (!!saved && !dirty)}><Save size={14} aria-hidden="true" focusable="false" />{busy ? t("srcdet.saving") : saved ? t("srcdet.saveChanges") : t("srcdet.save")}</button>
           </div>
         </form>
-        {saved && sourceMgrApi() ? <ReadingSummaryView api={sourceMgrApi()!} sourceId={saved.id} /> : null}
+        {saved && sourceMgrApi() ? <ReadingSummaryView api={sourceMgrApi()!} sourceId={saved.id} level={3} /> : null}
       </>}
     </section>
   );

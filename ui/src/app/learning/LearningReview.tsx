@@ -3,7 +3,7 @@
 // mastery grade. The student writes reflections here and chooses whether the review goes into the
 // provenance and instructor reports.
 import { useCallback, useEffect, useState } from "react";
-import { ClipboardCheck, NotebookPen } from "lucide-react";
+import { ChevronDown, ChevronUp, ClipboardCheck, FileText, NotebookPen, Save } from "lucide-react";
 import { PanelHeader, announce } from "../../components/guide.tsx";
 import type { LearningReview as Review } from "../../contracts/LearningReview";
 import type { ReviewItem } from "../../contracts/ReviewItem";
@@ -13,9 +13,9 @@ import type { ProvenanceApi } from "../../data/provenance.ts";
 import { claimLabel } from "../../data/research.ts";
 import { failureText } from "../../data/transport.ts";
 import { peopleApi } from "../../data/people.ts";
-import { Why } from "../Guide.tsx";
+import { InfoTip } from "../chrome/InfoTip.tsx";
 import "./learning.css";
-import { formatDate } from "../../i18n/index.ts";
+import { formatDate, useT } from "../../i18n/index.ts";
 
 export interface LearningReviewProps {
   learning: LearningApi;
@@ -33,6 +33,7 @@ const MORE = 8;
 const when = (ms: number) => formatDate(new Date(ms), { dateStyle: "medium", timeStyle: "short" });
 
 export function LearningReviewPanel({ learning, provenance, projectId, onOpenLearning, onOpenClaim, onOpenPassage, onOpenSection }: LearningReviewProps) {
+  const t = useT();
   const [r, setR] = useState<Review | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [text, setText] = useState("");
@@ -47,20 +48,20 @@ export function LearningReviewPanel({ learning, provenance, projectId, onOpenLea
   useEffect(() => { void load(); }, [load]);
   useEffect(() => { const stop = learning.watch(() => void load()); return () => stop(); }, [learning, load]);
 
-  if (!r) return problem ? <p className="fo-map-problem" role="alert">{problem}</p> : <p className="fo-muted">Reading the record…</p>;
+  if (!r) return problem ? <p className="fo-map-problem" role="alert">{problem}</p> : <p className="fo-muted">{t("lreview.reading")}</p>;
   const share = async (include: boolean) => {
     setProblem(null);
     setChoosing(include);
     try {
       await learning.shareReview(projectId, include);
-      announce(include ? "The learning review will be included in your reports." : "The learning review is left out of your reports.");
+      announce(include ? t("lreview.included") : t("lreview.leftOut"));
       await load();
     } catch (e) { setProblem(failureText(e)); }
     setChoosing(null);
   };
   const reflect = async () => {
     setProblem(null);
-    try { await provenance.record(projectId, "reflection", text.trim()); setText(""); announce("Reflection saved."); await load(); }
+    try { await provenance.record(projectId, "reflection", text.trim()); setText(""); announce(t("lreview.reflectionSaved")); await load(); }
     catch (e) { setProblem(failureText(e)); }
   };
   const open = (i: ReviewItem): (() => void) | null => {
@@ -82,27 +83,26 @@ export function LearningReviewPanel({ learning, provenance, projectId, onOpenLea
     i.segment_id && onOpenSection ? () => onOpenSection(i.segment_id!) : null;
   return (
     <div className="fo-learn-review">
-      <PanelHeader icon={ClipboardCheck} title="Learning review" level={3} help={<Why concept="learningReview" />} />
-      <p className="fo-muted">Answered from your own records and links, with the rule for each. A learning aid: Folio never scores or grades what you have learned.</p>
+      <PanelHeader icon={ClipboardCheck} title={t("lreview.title")} level={3} help={<InfoTip title={t("lreview.title")} text={t("lreview.about")} anchor="learning-review" />} />
       {problem ? <p className="fo-map-problem" role="alert">{problem}</p> : null}
       {(r.people ?? []).length > 1 && peopleApi() ? (
         <div className="fo-field fo-tl-person">
-          <label htmlFor="fo-learn-person" className="fo-label">Whose learning</label>
+          <label htmlFor="fo-learn-person" className="fo-label">{t("lreview.whose")}</label>
           <select id="fo-learn-person" value={person ?? ""} onChange={(e) => setPerson(e.target.value || null)}>
-            <option value="">Everyone in the group</option>
+            <option value="">{t("lreview.everyone")}</option>
             {(r.people ?? []).map((x) => <option key={x.key} value={x.key}>{x.name}</option>)}
           </select>
-          <span className="fo-muted">Each person's part is what their own Folio recorded. Not a comparison and not a grade.</span>
+          <InfoTip title={t("lreview.whose")} text={t("lreview.whoseAbout")} anchor="group" />
         </div>
       ) : null}
       <div className="fo-learn-share">
-        <label><input type="checkbox" checked={choosing ?? r.shared_in_reports} aria-describedby="fo-learn-share-hint" onChange={(e) => void share(e.target.checked)} /> Include this review in my provenance and instructor reports</label>
-        <p className="fo-muted" id="fo-learn-share-hint">{(choosing ?? r.shared_in_reports) ? "Included. Your reflections are included too." : "Left out unless you choose. The choice is kept in the record."}</p>
+        <label><input type="checkbox" checked={choosing ?? r.shared_in_reports} onChange={(e) => void share(e.target.checked)} /> {t("lreview.share")}</label>
+        <InfoTip title={t("lreview.share")} text={t("lreview.shareAbout")} anchor="reports" />
       </div>
       {r.sections.map((s) => <Section key={s.topic} topic={s.topic} question={s.question} summary={s.summary} rule={s.rule} items={s.items} open={open} where={where} />)}
       <section aria-labelledby="fo-learn-refl-title">
-        <PanelHeader icon={NotebookPen} title="Your reflections" level={3} id="fo-learn-refl-title" />
-        {r.reflections.length === 0 ? <p className="fo-muted">None yet. What surprised you? What would you look into next?</p> : (
+        <PanelHeader icon={NotebookPen} title={t("lreview.reflections")} level={3} id="fo-learn-refl-title" />
+        {r.reflections.length === 0 ? <p className="fo-muted">{t("lreview.noReflections")}</p> : (
           <ul className="fo-evidence">
             {[...r.reflections].reverse().map((e) => (
               <li key={e.id} className="fo-ev"><div className="fo-muted">{when(e.created_at)}</div><div className="fo-ev-words">{e.text}</div></li>
@@ -110,9 +110,9 @@ export function LearningReviewPanel({ learning, provenance, projectId, onOpenLea
           </ul>
         )}
         <form className="fo-claim-form" onSubmit={(e) => { e.preventDefault(); void reflect(); }}>
-          <label className="fo-field"><span>Write a reflection</span>
-            <textarea value={text} rows={3} maxLength={8000} onChange={(e) => setText(e.target.value)} placeholder="In your own words" /></label>
-          <button type="submit" className="fo-primary" disabled={!text.trim()}>Save reflection</button>
+          <label className="fo-field"><span>{t("lreview.write")}</span>
+            <textarea value={text} rows={3} maxLength={8000} onChange={(e) => setText(e.target.value)} placeholder={t("lreview.placeholder")} /></label>
+          <button type="submit" className="fo-primary" disabled={!text.trim()}><Save size={14} aria-hidden="true" focusable="false" />{t("lreview.save")}</button>
         </form>
       </section>
     </div>
@@ -123,29 +123,30 @@ function Section({ topic, question, summary, rule, items, open, where }: {
   topic: ReviewTopic; question: string; summary: string; rule: string; items: ReviewItem[]; open: (i: ReviewItem) => (() => void) | null;
   where?: ((i: ReviewItem) => (() => void) | null) | undefined;
 }) {
+  const t = useT();
   const [all, setAll] = useState(false);
   const shown = all ? items : items.slice(0, MORE);
   return (
     <section className="fo-learn-section" aria-labelledby={`fo-review-${topic}`} data-topic={topic}>
       <h4 id={`fo-review-${topic}`}>{question}</h4>
       <p>{summary}</p>
-      <p className="fo-muted">How Folio answered: {rule}</p>
+      <details className="fo-learn-rule"><summary className="fo-muted">{t("lreview.how")}</summary><p className="fo-muted">{rule}</p></details>
       {items.length ? (
         <ul className="fo-learn-items">
           {shown.map((i) => {
             const go = open(i);
             return (
               <li key={`${i.kind}-${i.id}`}>
-                {go ? <button className="fo-link" onClick={go}>{i.text}</button> : <span>{i.text}</span>}
+                {go ? <button type="button" className="fo-item-btn" onClick={go}>{i.text}</button> : <span>{i.text}</span>}
                 {i.claim_kind ? <span className="fo-tag">{claimLabel(i.claim_kind)}</span> : null}
                 {i.detail ? <div className="fo-muted">{i.detail}</div> : null}
-                {where?.(i) ? <button className="fo-link fo-learn-where" onClick={where(i)!} aria-label={`Show “${i.text}” in your paper`}>Show in your paper</button> : null}
+                {where?.(i) ? <button type="button" className="fo-quiet fo-learn-where" onClick={where(i)!} aria-label={t("lreview.showInPaperLong", { text: i.text })}><FileText size={13} aria-hidden="true" focusable="false" />{t("lreview.showInPaper")}</button> : null}
               </li>
             );
           })}
         </ul>
       ) : null}
-      {items.length > MORE ? <button className="fo-link" aria-expanded={all} onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${items.length}`}</button> : null}
+      {items.length > MORE ? <button type="button" className="fo-quiet" aria-expanded={all} onClick={() => setAll(!all)}>{all ? <ChevronUp size={14} aria-hidden="true" focusable="false" /> : <ChevronDown size={14} aria-hidden="true" focusable="false" />}{all ? t("lreview.fewer") : t("lreview.all", { count: items.length })}</button> : null}
     </section>
   );
 }

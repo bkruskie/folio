@@ -30,6 +30,9 @@
 .fo-code-caption { flex: 1 1 200px; font: italic 13px/1.4 var(--fo-font-document); padding: 2px 6px; border: 1px solid var(--fo-line); border-radius: var(--fo-radius-sm); background: var(--fo-sheet); color: var(--fo-ink); }
 .fo-code-head select, .fo-code-head button { font: inherit; padding: 2px 8px; border: 1px solid var(--fo-field-line); border-radius: var(--fo-radius-sm); background: var(--fo-paper); color: var(--fo-ink); }
 .fo-code-head .fo-primary { background: var(--fo-accent); border-color: var(--fo-accent); color: var(--fo-accent-ink); }
+/* A little over 24 px, so the targets stay large enough when Auto zoom shrinks the page for the margin. */
+.fo-app .ProseMirror .fo-code-head :is(select, button) { min-height: 26px; }
+.fo-app .ProseMirror .fo-code-head input[type="checkbox"] { width: 26px; height: 26px; }
 .fo-prose .fo-code pre { display: flex; margin: 0; padding: 8px 10px; background: var(--fo-sunken); border: 1px solid var(--fo-line); border-radius: var(--fo-radius-md); font: 13px/1.5 var(--fo-font-mono); white-space: pre; overflow-x: auto; color: var(--fo-ink); }
 .fo-code-gutter { display: flex; flex-direction: column; padding-inline-end: 10px; margin-inline-end: 10px; border-inline-end: 1px solid var(--fo-line); color: var(--fo-muted); text-align: end; user-select: none; }
 .fo-code-text { flex: 1; outline: none; white-space: pre; }

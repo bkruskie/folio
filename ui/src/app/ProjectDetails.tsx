@@ -84,7 +84,7 @@ export function ProjectDetailsDialog({ api, projectId, onClose, onProblem }: {
         </>}
         {error ? <p className="fo-muted" role="alert">{error}</p> : null}
         <div className="fo-dialog-actions">
-          <button type="button" className="fo-link" onClick={onClose}>{t("details.cancel")}</button>
+          <button type="button" className="fo-quiet" onClick={onClose}>{t("details.cancel")}</button>
           <button type="submit" className="fo-primary" disabled={saving || !d}>{saving ? t("details.saving") : t("details.save")}</button>
         </div>
       </form>

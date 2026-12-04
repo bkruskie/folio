@@ -113,7 +113,7 @@ export function Findings({ findings, paper, onShowPassage, shown, onComment }: {
                 <button key={n} className="fo-passref" aria-pressed={shown === n} aria-label={t("assistant.passage", { n })} onClick={() => onShowPassage(n)}>[{n}]</button>
               ))}
               {onComment && f.segment_id ? (
-                <button className="fo-link" disabled={busy} onClick={() => void propose([i])}>{t("assistant.suggestAsAComment")}</button>
+                <button className="fo-quiet" disabled={busy} onClick={() => void propose([i])}>{t("assistant.suggestAsAComment")}</button>
               ) : null}
             </div>
             {f.problems.length ? <ul className="fo-gaps">{f.problems.map((p) => <li key={p}>{p}</li>)}</ul> : null}

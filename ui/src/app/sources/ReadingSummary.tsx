@@ -24,7 +24,8 @@ export function pageRanges(pages: number[]): string {
   return out.join(", ");
 }
 
-export function ReadingSummaryView({ api, sourceId }: { api: SourceMgrApi; sourceId: string }) {
+export function ReadingSummaryView({ api, sourceId, level = 4 }: { api: SourceMgrApi; sourceId: string; level?: 3 | 4 }) {
+  const H = level === 3 ? "h3" : "h4";
   const t = useT();
   const [r, setR] = useState<ReadingSummary | null>(null);
   const [meanings, setMeanings] = useState<HighlightMeaning[]>([]);
@@ -43,7 +44,7 @@ export function ReadingSummaryView({ api, sourceId }: { api: SourceMgrApi; sourc
   const nothing = !r.opened && !r.pages_viewed.length && !r.highlights.length && !r.notes && !r.evidence.length;
   return (
     <section className="fo-sm-reading" aria-label={t("srcmgr.reading")}>
-      <h4>{t("srcmgr.reading")}</h4>
+      <H>{t("srcmgr.reading")}</H>
       {nothing ? <p className="fo-muted">{r.has_file ? t("srcmgr.nothingRecorded") : t("srcmgr.noFile")}</p> : (
         <dl className="fo-sm-facts">
           <dt>{t("srcmgr.opened")}</dt><dd>{t("srcmgr.times", { count: r.opened })}</dd>

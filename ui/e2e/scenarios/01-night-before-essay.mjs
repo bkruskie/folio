@@ -69,7 +69,7 @@ export default async function run(s) {
     await details.getByLabel("Publication date").fill("2023");
     await details.getByRole("button", { name: "Save source details" }).click();
     await details.getByText(/^Saved\./).waitFor();
-    await details.getByRole("button", { name: "Close" }).click();
+    await details.getByRole("button", { name: "Close source details" }).click();
     s.step("gave the PDF its details (title and author from the file, year typed)");
     await toPaper(page);
     await prose.waitFor();

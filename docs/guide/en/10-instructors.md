@@ -1,0 +1,37 @@
+# Instructors {#instructors}
+
+A student can give you their paper, a `.folio` project file, a checkpoint fingerprint, and the
+reports. You can check them in Folio without adding anything to your own projects.
+
+## Review mode {#review-mode}
+
+![A project open for review: read-only, with the record's check in the banner.](img/instructor-review.webp)
+
+**File › Open › Review a .folio file** opens a project read-only. The banner says it is in review
+mode and whether the record is intact. Every tool that reads stays: the paper, sources, evidence,
+passage history, versions, compare, maps and reports. Nothing can be changed, and your notes are
+not added to the student's record. Closing the review leaves nothing on your computer.
+
+## Checking a fingerprint {#fingerprint}
+
+If the student gave you a checkpoint earlier, paste it into **Earlier fingerprint** in the banner
+and choose **Compare**. Folio says whether the project continues from it ("Found at event N:
+everything up to it is the record you saw then") or not. **Checkpoints recorded in this project**
+lists every checkpoint the student made and whether each is still in the record.
+
+## Checking a submitted file {#submitted-file}
+
+**Check a submitted file** in the banner compares a Word or PDF file the student submitted with
+every export Folio recorded in the project. An exact match says which paper, when, in which format
+and which version. A file changed after it was exported matches nothing (re-saving a file changes
+it). Folio reads the file only; it records nothing.
+
+## Reports for instructors {#instructor-reports}
+
+- **Provenance report** and **AI usage statement** (Review tab): what was recorded, including
+  contributions by person in group projects.
+- The **instructor report** (File › Export): one PDF with the paper, the record's check, the
+  checkpoints and how to use them, and the reports.
+
+What the reports can and cannot tell you: they show observed, recorded activity. They do not
+claim to prove who wrote a sentence, and Folio never runs style-based "AI detection".

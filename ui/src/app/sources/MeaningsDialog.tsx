@@ -9,6 +9,7 @@ import { failureText } from "../../data/transport.ts";
 import { useT } from "../../i18n/index.ts";
 import { Dialog } from "../paper/LayoutBar.tsx";
 import { COLOURS } from "./words.ts";
+import { InfoTip } from "../chrome/InfoTip.tsx";
 
 export function MeaningsDialog({ api, projectId, onClose, onSaved }: {
   api: SourceMgrApi; projectId: string; onClose: () => void; onSaved?: (m: HighlightMeaning[]) => void;
@@ -29,7 +30,7 @@ export function MeaningsDialog({ api, projectId, onClose, onSaved }: {
   };
   return (
     <Dialog title={t("srcmgr.meaningsTitle")} onClose={onClose} onSubmit={submit} submit={t("srcmgr.save")} error={problem}>
-      <p className="fo-muted">{t("srcmgr.meaningsIntro")}</p>
+      <p className="fo-muted">{t("srcmgr.meaningsIntro")} <InfoTip title={t("srcmgr.meaningsTitle")} text={t("srcmgr.meaningsIntro")} anchor="highlight-meanings" /></p>
       {list ? (
         <div className="fo-sm-meanings">
           {COLOURS.map((c, i) => {

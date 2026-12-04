@@ -8,7 +8,7 @@ import { t } from "../../i18n/index.ts";
 import {
   BookOpen, Clipboard, Columns3, Eye, FileSearch, GraduationCap, Highlighter, History, Image as ImageIcon, Library, Link, ListTree,
   MessageSquare, Network, PanelTop, PanelsTopLeft, Pilcrow, Quote, Search, SeparatorHorizontal, ShieldCheck, Sigma, SpellCheck, Table2,
-  Type, Users, Bookmark, BookA, HelpCircle, Maximize2, SquareCheck, ZoomIn, Columns2, Omega, BadgeCheck, Radical, SquareFunction, Sigma as SigmaIcon, Divide, Triangle, Infinity as InfinityIcon, Superscript, Heading, Heading1, Heading2, Heading3, Languages,
+  Type, Users, Bookmark, BookA, HelpCircle, Maximize2, SquareCheck, ZoomIn, Columns2, Omega, BadgeCheck, Radical, SquareFunction, Sigma as SigmaIcon, Divide, Triangle, Infinity as InfinityIcon, Superscript, Heading, Heading1, Heading2, Heading3, Languages, Sparkles, Play, CircleCheck,
 } from "lucide-react";
 import type { RibbonItem, RibbonTab } from "./Ribbon.tsx";
 import { RS } from "./ribbonStrings.ts";
@@ -16,6 +16,7 @@ import { FontTool, IndentSpacingTool, ParagraphTool, StyleTool, TableTool, paper
 import type { PaperChrome } from "./paperBridge.ts";
 import { SYMBOLS } from "../paper/LayoutBar.tsx";
 import { insertBlockAtCaret } from "../paper/mathcode.ts";
+import { TOUR_CHAPTERS, resumeTour, startTour, tourChapterName, tourState } from "../guide/Tour.tsx";
 import { commentsMenu } from "../comments/commentsRibbon.tsx";
 
 const G = RS.groups;
@@ -91,10 +92,21 @@ export function ribbonTabs({ paper, research }: { paper: PaperChrome | null; res
       { id: "window", label: G.window, icon: Columns2, items: [{ cmd: "split", short: RS.rb.split, big: true }, { cmd: "sources-panel", short: RS.rb.sourcesPanel, row: true }, { cmd: "right", short: RS.rb.sidePanel, row: true }] },
     ] },
     { id: "help", label: T.help.label, tip: T.help.tip, groups: [
-      { id: "help", label: G.help, icon: HelpCircle, items: [{ cmd: "guide", short: RS.rb.guide, big: true }, { cmd: "palette", short: RS.rb.actions, big: true }, { cmd: "keys", short: RS.rb.shortcuts, big: true }, { cmd: "tour", short: RS.rb.tour, big: true }, { cmd: "keytips-list", short: RS.rb.keytips, big: true }] },
+      { id: "help", label: G.help, icon: HelpCircle, items: [{ cmd: "guide", short: RS.rb.guide, big: true }, { cmd: "palette", short: RS.rb.actions, big: true }, { cmd: "keys", short: RS.rb.shortcuts, big: true }, tourMenu(), { cmd: "keytips-list", short: RS.rb.keytips, big: true }] },
     ] },
   ];
   return tabs;
+}
+
+/** Help › Tour ▾: each chapter of the tour (ADR-0068), and Resume when one was paused. */
+function tourMenu(): RibbonItem {
+  return { menu: "tour", label: t("tour.menuLong"), short: RS.rb.tour, icon: Sparkles, big: true, entries: () => {
+    const s = tourState();
+    return [
+      ...(s.paused ? [{ label: t("tour.resume", { chapter: tourChapterName(s.paused.chapter) }), icon: Play, run: resumeTour }, { sep: true, label: "", run: () => {} }] : []),
+      ...TOUR_CHAPTERS.map((c) => ({ label: s.done.includes(c.id) ? t("tour.chapterDone", { chapter: tourChapterName(c.id) }) : tourChapterName(c.id), icon: s.done.includes(c.id) ? CircleCheck : Sparkles, run: () => startTour(c.id) })),
+    ];
+  } };
 }
 
 /** Insert › Symbols: Equation ▾ (display, inline, a reference, common formulas) and Symbol ▾. */

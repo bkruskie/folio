@@ -3,7 +3,12 @@
 // Register: neutral academic Spanish, addressed as "tú" as the English addresses "you".
 import type { Catalog } from "./index.ts";
 
+import { esGuide } from "./es.guide.ts";
+import { esScreens } from "./es.screens.ts";
+
 export const es: Catalog = {
+  ...esGuide,
+  ...esScreens,
   // Words used in many places
   "common.evidenceKind": "{kind, select, quote {Cita textual} paraphrase {Paráfrasis} statistic {Dato estadístico} figure {Figura} other {Tu observación}}",
   // The window: projects, sources, evidence, status bar, commands

@@ -119,7 +119,7 @@ export function SynonymsPanel({ editor, api }: { editor: Editor; api: ReferenceA
           {r.class_here ? <span className="fo-muted"> {" "}{t("reference.usedHereAsA", { class_here: r.class_here })}</span> : null}</p>
         {r.refusal ? <p className={r.quoted ? "fo-ref-caution" : "fo-muted"} role={r.quoted ? "alert" : undefined}>
           {r.quoted ? <AlertTriangle size={14} aria-hidden="true" /> : null}<span>{r.refusal}</span></p> : null}
-        <button type="button" className="fo-link" onClick={() => requestLookup({ term: r.lemma ?? r.word, from: "paper" })}>{t("reference.lookItUpInThe")}</button>
+        <button type="button" className="fo-quiet" onClick={() => requestLookup({ term: r.lemma ?? r.word, from: "paper" })}>{t("reference.lookItUpInThe")}</button>
         {r.groups.map((g) => (
           <section key={g.sense_id} className="fo-syn-group" data-fits={g.fits} aria-label={`${g.class}: ${g.definition}`}>
             <p className="fo-ref-def">{g.definition} <span className="fo-ref-tag">{g.class}</span></p>

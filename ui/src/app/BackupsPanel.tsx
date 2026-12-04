@@ -60,7 +60,7 @@ export function BackupsPanel({ project, api, onChanged, onProblem, onNotice }: B
         try { setSettings(await api.saveSettings(settings, next)); onNotice(t("library.backupScheduleSaved")); } catch (e) { onProblem(failureText(e)); void load(); }
       }} /> : null}
       <div className="fo-pkg-actions">
-        <button className="fo-link" disabled={working !== null} onClick={() => {
+        <button className="fo-quiet" disabled={working !== null} onClick={() => {
           setWorking("now");
           api.backUpNow(project.id).catch((e) => { setWorking(null); onProblem(failureText(e)); });
         }}>{t("library.backUpNow")}</button>
@@ -73,8 +73,8 @@ export function BackupsPanel({ project, api, onChanged, onProblem, onNotice }: B
               <span>{when(b.created_at)}</span>
               <span className="fo-muted">{size(b.bytes)}</span>
               <span className="fo-pkg-actions">
-                <button className="fo-link" onClick={() => void verify(b)}>{t("library.check")}</button>
-                <button className="fo-link" disabled={working !== null} onClick={() => {
+                <button className="fo-quiet" onClick={() => void verify(b)}>{t("library.check")}</button>
+                <button className="fo-quiet" disabled={working !== null} onClick={() => {
                   setWorking(b.file);
                   api.restore(project.id, b.file).catch((e) => { setWorking(null); onProblem(failureText(e)); });
                 }}>{t("library.restoreAsANewProject")}</button>
