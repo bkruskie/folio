@@ -2536,8 +2536,11 @@ fn wrap(text: &str, f: Font, size: f64, max: f64) -> Vec<String> {
     out
 }
 
-/// A balloon's lines: (text, bold, indent).
-fn balloon_lines(c: &crate::model::CommentNote, inner: f64) -> Vec<(String, bool, f64)> {
+/// A balloon's line: text, bold, indent.
+type BalloonLine = (String, bool, f64);
+
+/// A balloon's lines.
+fn balloon_lines(c: &crate::model::CommentNote, inner: f64) -> Vec<BalloonLine> {
     let bold = Font {
         family: FontFamily::Arial,
         bold: true,
@@ -2602,7 +2605,8 @@ fn balloons(pt_: &mut Painter, doc: &Doc) {
             .collect();
         here.sort_by(|a, b| b.2.total_cmp(&a.2).then(a.0.cmp(&b.0)));
         // Place: tops wanted at each anchor line, pushed down so none overlap.
-        let mut boxes: Vec<(u32, f64, f64, f64, Vec<(String, bool, f64)>)> = Vec::new(); // n, x, anchor y, top, lines
+        // n, x, anchor y, top, lines
+        let mut boxes: Vec<(u32, f64, f64, f64, Vec<BalloonLine>)> = Vec::new();
         let mut floor = ph - 24.0;
         for (n, x, y) in here {
             let Some(c) = by_number.get(&n) else { continue };
