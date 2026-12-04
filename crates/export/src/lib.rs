@@ -45,8 +45,8 @@ mod zip;
 
 pub use instructor::{instructor_pdf, instructor_pdf_in, ReportBlock, ReportFacts};
 pub use model::{
-    find_links, Block, Borders, Cell, Code, Doc, ListMark, PKind, Para, ParaFmt, Run, Section, Start, Style,
-    Table, Toc, TocEntry, Vert,
+    date_label, find_links, iso_utc, Block, Borders, Cell, Code, CommentNote, CommentReplyNote, Doc,
+    ListMark, PKind, Para, ParaFmt, Run, Section, Start, Style, Table, Toc, TocEntry, Vert,
 };
 pub use report::{
     citation_report, citation_report_blocks, citation_report_blocks_in, citation_report_in, ReportFormat,
@@ -222,7 +222,55 @@ pub fn render(
     assets: &Assets,
     format: Format,
 ) -> Result<Vec<u8>, ExportError> {
+    render_with_comments(body, settings, sources, assets, format, &[])
+}
+
+/// As [`render`], with the paper's comments (ADR-0066): the body's words carry `folioComment`
+/// marks with the comments' numbers. DOCX writes real Word comments (anchors, replies, authors,
+/// dates, resolved ones marked done); PDF draws open comments as balloons in a margin added to
+/// the right of each page; HTML writes margin notes. Markdown and plain text stay clean. With no
+/// comments every format is exactly the clean export.
+pub fn render_with_comments(
+    body: &Value,
+    settings: &Settings,
+    sources: &[Source],
+    assets: &Assets,
+    format: Format,
+    comments: &[CommentNote],
+) -> Result<Vec<u8>, ExportError> {
     let mut doc = model::build(body, settings, sources)?;
+    // Only the comments handed in mark words; PDF and HTML show open ones only (a DOCX keeps
+    // resolved ones, marked done, as Word does).
+    let shown: Vec<CommentNote> = comments
+        .iter()
+        .filter(|c| format == Format::Docx || !c.resolved)
+        .cloned()
+        .collect();
+    if !matches!(format, Format::Docx | Format::Pdf | Format::Html) {
+        doc.comments.clear();
+    } else {
+        doc.comments = shown;
+    }
+    let keep: Vec<u32> = doc.comments.iter().map(|c| c.number).collect();
+    let tidy = |runs: &mut Vec<Run>| {
+        for r in runs.iter_mut() {
+            r.comments.retain(|n| keep.contains(n));
+        }
+    };
+    for b in &mut doc.blocks {
+        match b {
+            Block::P(p) => tidy(&mut p.runs),
+            Block::Table(t) => {
+                for c in t.rows.iter_mut().flatten() {
+                    tidy(&mut c.runs);
+                }
+            }
+            _ => {}
+        }
+    }
+    for n in &mut doc.notes {
+        tidy(n);
+    }
     // Contents lists and page cross-references need the pages: lay the paper out, write the
     // pages in, and again until they settle (a longer number can move a line).
     if doc.needs_pages() {

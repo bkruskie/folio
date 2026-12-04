@@ -114,6 +114,8 @@ struct Piece {
     gap: bool,
     /// An inline equation, laid out (its width is the piece's width; ADR-0049).
     math: Option<Arc<math::MathBox>>,
+    /// The comments (numbers) this text is under, in an export with comments (ADR-0066).
+    comments: Vec<u32>,
 }
 
 impl Piece {
@@ -239,6 +241,7 @@ fn words(runs: &[Run], base: &Base) -> Vec<Word> {
                 tab: 0.0,
                 gap: false,
                 math: None,
+                comments: r.comments.clone(),
             });
             last_note = true;
             continue;
@@ -248,6 +251,7 @@ fn words(runs: &[Run], base: &Base) -> Vec<Word> {
             // An inline equation is one unbreakable piece; LaTeX the exporter cannot read is
             // printed as its source.
             let mut p = Piece {
+                comments: r.comments.clone(),
                 text: format!("${latex}$"),
                 font: Font::roman(base.family),
                 size,
@@ -294,6 +298,7 @@ fn words(runs: &[Run], base: &Base) -> Vec<Word> {
             tab: 0.0,
             gap: false,
             math: None,
+            comments: r.comments.clone(),
         };
         let caps = base.small_caps || r.small_caps;
         let push = |text: String, cur: &mut Word| {
@@ -1251,6 +1256,7 @@ impl<'a> Writer<'a> {
                         tab: 0.0,
                         gap: false,
                         math: None,
+                        comments: Vec::new(),
                     };
                     draws.push(Draw::Line {
                         pieces: vec![mp],
@@ -1338,6 +1344,7 @@ impl<'a> Writer<'a> {
                     tab: 0.0,
                     gap: false,
                     math: None,
+                    comments: Vec::new(),
                 }],
                 x: col_w - width(n, f, base.size),
                 base: above,
@@ -1410,6 +1417,7 @@ impl<'a> Writer<'a> {
             tab: 0.0,
             gap: false,
             math: None,
+            comments: Vec::new(),
         };
         let total: usize = lines
             .iter()
@@ -1525,6 +1533,7 @@ impl<'a> Writer<'a> {
                 tab: 0.0,
                 gap: false,
                 math: None,
+                comments: Vec::new(),
             };
             let nw = num.width();
             let ls = lines(
@@ -2029,6 +2038,16 @@ struct Painter {
     mfonts: MathUse,
     pages: Vec<Drawn>,
     dests: Vec<(String, usize, f64)>,
+    /// Open comments' colours by number, in an export with comments in the margin (ADR-0066).
+    comment_colors: HashMap<u32, [u8; 3]>,
+    /// Where each comment's words begin: (number, page, x, baseline y), first place only.
+    spots: Vec<(u32, usize, f64, f64)>,
+}
+
+/// A colour mixed with white (`k` of the colour), for highlights and balloon fills.
+fn tint(c: [u8; 3], k: f64) -> [u8; 3] {
+    let m = |v: u8| (255.0 - (255.0 - v as f64) * k).round().clamp(0.0, 255.0) as u8;
+    [m(c[0]), m(c[1]), m(c[2])]
 }
 
 impl Painter {
@@ -2121,6 +2140,25 @@ impl Painter {
             }
             let w = p.width();
             let tw = p.trimmed_width();
+            if let Some(c) = p
+                .comments
+                .iter()
+                .find_map(|n| self.comment_colors.get(n).map(|c| (*n, *c)))
+            {
+                back.push_str(&format!(
+                    "{} {:.2} {:.2} {:.2} {:.2} re f\n",
+                    colour_op(tint(c.1, 0.28), false),
+                    x,
+                    y - p.size * 0.28 + p.rise,
+                    if k + 1 < n { w } else { tw },
+                    p.size * 1.16
+                ));
+                for m in &p.comments {
+                    if self.comment_colors.contains_key(m) && !self.spots.iter().any(|s| s.0 == *m) {
+                        self.spots.push((*m, page, x, y));
+                    }
+                }
+            }
             if let Some(h) = p.highlight {
                 back.push_str(&format!(
                     "{} {:.2} {:.2} {:.2} {:.2} re f\n",
@@ -2197,6 +2235,13 @@ fn paint(w: &Writer) -> Painter {
             })
             .collect(),
         dests: Vec::new(),
+        comment_colors: doc
+            .comments
+            .iter()
+            .filter(|c| !c.resolved)
+            .map(|c| (c.number, c.color))
+            .collect(),
+        spots: Vec::new(),
     };
     let normal = w.normal();
     // The document's footer line (an instructor report's fingerprint), centred on every page.
@@ -2434,8 +2479,193 @@ pub fn page_map(doc: &Doc, assets: &Assets) -> HashMap<String, String> {
 pub fn write(doc: &Doc, assets: &Assets) -> Vec<u8> {
     let mut w = Writer::new(doc, assets);
     w.run();
-    let painted = paint(&w);
+    let mut painted = paint(&w);
+    if !painted.comment_colors.is_empty() {
+        balloons(&mut painted, doc);
+    }
     assemble(&w, painted, &doc.title)
+}
+
+/// Width of the comment margin added to the right of every page (ADR-0066).
+pub(crate) const PANE: f64 = 210.0;
+const BALLOON_SIZE: f64 = 8.5;
+const BALLOON_LEAD: f64 = 10.5;
+const BALLOON_PAD: f64 = 6.0;
+const BALLOON_GAP: f64 = 6.0;
+/// Longest balloon, in lines (a longer comment ends with "…"; the DOCX keeps every word).
+const BALLOON_MAX_LINES: usize = 24;
+const INK: [u8; 3] = [0x22, 0x22, 0x22];
+
+/// Words wrapped to `max` points in `f` at `size` (a word longer than a line is cut).
+fn wrap(text: &str, f: Font, size: f64, max: f64) -> Vec<String> {
+    let mut out = Vec::new();
+    for para in text.split('\n') {
+        let mut line = String::new();
+        for word in para.split_whitespace() {
+            let cand = if line.is_empty() {
+                word.to_string()
+            } else {
+                format!("{line} {word}")
+            };
+            if width(&cand, f, size) <= max {
+                line = cand;
+                continue;
+            }
+            if !line.is_empty() {
+                out.push(std::mem::take(&mut line));
+            }
+            // The word alone; cut it while it is wider than a line.
+            let mut rest = word.to_string();
+            while width(&rest, f, size) > max && rest.chars().count() > 1 {
+                let mut head = String::new();
+                for ch in rest.chars() {
+                    let mut next = head.clone();
+                    next.push(ch);
+                    if width(&next, f, size) > max && !head.is_empty() {
+                        break;
+                    }
+                    head = next;
+                }
+                rest = rest[head.len()..].to_string();
+                out.push(head);
+            }
+            line = rest;
+        }
+        out.push(line);
+    }
+    out
+}
+
+/// A balloon's lines: (text, bold, indent).
+fn balloon_lines(c: &crate::model::CommentNote, inner: f64) -> Vec<(String, bool, f64)> {
+    let bold = Font {
+        family: FontFamily::Arial,
+        bold: true,
+        italic: false,
+    };
+    let roman = Font::roman(FontFamily::Arial);
+    let mut out = Vec::new();
+    let head = match &c.kind {
+        Some(k) => format!("Comment [{}] {} \u{b7} {k}", c.number, c.author),
+        None => format!("Comment [{}] {}", c.number, c.author),
+    };
+    for l in wrap(&head, bold, BALLOON_SIZE, inner) {
+        out.push((l, true, 0.0));
+    }
+    for l in wrap(&c.text, roman, BALLOON_SIZE, inner) {
+        out.push((l, false, 0.0));
+    }
+    for r in &c.replies {
+        for l in wrap(
+            &format!("Reply \u{2014} {}:", r.author),
+            bold,
+            BALLOON_SIZE,
+            inner - 8.0,
+        ) {
+            out.push((l, true, 8.0));
+        }
+        for l in wrap(&r.text, roman, BALLOON_SIZE, inner - 8.0) {
+            out.push((l, false, 8.0));
+        }
+    }
+    if out.len() > BALLOON_MAX_LINES {
+        out.truncate(BALLOON_MAX_LINES);
+        if let Some(last) = out.last_mut() {
+            last.0.push('\u{2026}');
+        }
+    }
+    out
+}
+
+/// Draw each open comment as a balloon in a margin added to the right of its page, beside the
+/// line its words begin on, stacked without overlapping (pushed down, then up from the foot, as
+/// Word does), joined to its words by a thin line in its colour.
+fn balloons(pt_: &mut Painter, doc: &Doc) {
+    let by_number: HashMap<u32, &crate::model::CommentNote> =
+        doc.comments.iter().map(|c| (c.number, c)).collect();
+    let inner = PANE - 24.0 - 2.0 * BALLOON_PAD;
+    let spots = std::mem::take(&mut pt_.spots);
+    for k in 0..pt_.pages.len() {
+        let mut content = String::new();
+        let (edge, ph) = (pt_.pages[k].w, pt_.pages[k].h);
+        let pg = &mut content;
+        // The margin's own ground and its rule.
+        pg.push_str(&format!(
+            "{} {edge:.2} 0 {PANE:.2} {ph:.2} re f {} 0.5 w {edge:.2} 0 m {edge:.2} {ph:.2} l S 0 0 0 rg 0 0 0 RG\n",
+            colour_op([0xF7, 0xF5, 0xF0], false),
+            colour_op([0xD8, 0xD3, 0xC8], true),
+        ));
+        let mut here: Vec<(u32, f64, f64)> = spots
+            .iter()
+            .filter(|s| s.1 == k)
+            .map(|s| (s.0, s.2, s.3))
+            .collect();
+        here.sort_by(|a, b| b.2.total_cmp(&a.2).then(a.0.cmp(&b.0)));
+        // Place: tops wanted at each anchor line, pushed down so none overlap.
+        let mut boxes: Vec<(u32, f64, f64, f64, Vec<(String, bool, f64)>)> = Vec::new(); // n, x, anchor y, top, lines
+        let mut floor = ph - 24.0;
+        for (n, x, y) in here {
+            let Some(c) = by_number.get(&n) else { continue };
+            let lines = balloon_lines(c, inner);
+            let h = lines.len() as f64 * BALLOON_LEAD + 2.0 * BALLOON_PAD;
+            let top = (y + BALLOON_SIZE + 2.0).min(floor);
+            floor = top - h - BALLOON_GAP;
+            boxes.push((n, x, y, top, lines));
+        }
+        // Too low: push up from the foot.
+        let mut limit = 24.0;
+        for b in boxes.iter_mut().rev() {
+            let h = b.4.len() as f64 * BALLOON_LEAD + 2.0 * BALLOON_PAD;
+            if b.3 - h < limit {
+                b.3 = limit + h;
+            }
+            limit = b.3 + BALLOON_GAP;
+        }
+        let bx = edge + 12.0;
+        let bw = PANE - 24.0;
+        for (n, x, y, top, lines) in boxes {
+            let Some(c) = by_number.get(&n) else { continue };
+            let h = lines.len() as f64 * BALLOON_LEAD + 2.0 * BALLOON_PAD;
+            // The connector: from the words, along the line to the page's edge, to the balloon.
+            pg.push_str(&format!(
+                "{} 0.6 w [2 1.5] 0 d {:.2} {:.2} m {:.2} {:.2} l {bx:.2} {:.2} l S [] 0 d\n",
+                colour_op(c.color, true),
+                x,
+                y - 2.0,
+                edge - 4.0,
+                y - 2.0,
+                top - 8.0
+            ));
+            pg.push_str(&format!(
+                "{} {} 0.9 w {bx:.2} {:.2} {bw:.2} {h:.2} re B 0 0 0 rg 0 0 0 RG\n",
+                colour_op(tint(c.color, 0.16), false),
+                colour_op(c.color, true),
+                top - h
+            ));
+            let mut ly = top - BALLOON_PAD - BALLOON_SIZE;
+            for (text, bold, indent) in &lines {
+                let f = Font {
+                    family: FontFamily::Arial,
+                    bold: *bold,
+                    italic: false,
+                };
+                if !text.is_empty() {
+                    let s = format!(
+                        "BT {} /F{} {BALLOON_SIZE} Tf {:.2} {ly:.2} Td {} Tj ET\n",
+                        colour_op(INK, false),
+                        f.idx(),
+                        bx + BALLOON_PAD + indent,
+                        pt_.fonts.encode(text, f)
+                    );
+                    pg.push_str(&s);
+                }
+                ly -= BALLOON_LEAD;
+            }
+        }
+        let p = &mut pt_.pages[k];
+        p.w += PANE;
+        p.content.push_str(&content);
+    }
 }
 
 /// An image XObject from samples decoded in the extractor child: grey or RGB, alpha as a mask.
@@ -2591,6 +2821,7 @@ fn assemble(w: &Writer, painted: Painter, title: &str) -> Vec<u8> {
         mfonts,
         pages,
         dests,
+        ..
     } = painted;
     let mut objs = Objs::default();
     let catalog = objs.reserve();

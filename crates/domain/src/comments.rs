@@ -17,8 +17,21 @@
 //!   makes a *suggested* comment that counts for nothing until the student keeps it
 //!   (`comment.keep`) or dismisses it (`comment.dismiss`, kept on record as dismissed).
 //!
+//! * **People and kinds (ADR-0066).** Each comment and reply names the person who wrote it (the
+//!   actor's person; none: the project's owner, as before people were recorded) and where it
+//!   comes from (`source`: the `student` who owns the paper, a group `member`, or — reserved for
+//!   a later, signed layer — `instructor_feedback`, which no command here can write). A comment
+//!   may say what kind it is (`praise`, `suggestion`, `question`, `must_fix`) and name group
+//!   members it is meant for (@mentions, checked against the record's members).
+//! * **Edited and withdrawn, never silently.** Only the person who wrote a comment can change its
+//!   words (`comment.edit`: the original stays, every edit is kept in `paper_comment_edits` and
+//!   recorded with the words before and after) or withdraw it (`comment.withdraw`: it leaves the
+//!   margin, and stays in the record and the list as withdrawn).
+//! * **Never the paper.** No comment command touches the paper's text or its segment history.
+//!
 //! Events: `comment.added`, `comment.proposed`, `comment.kept`, `comment.dismissed`,
-//! `comment.replied`, `comment.resolved`, `comment.reopened`.
+//! `comment.replied`, `comment.resolved`, `comment.reopened`, `comment.edited`,
+//! `comment.withdrawn`.
 
 use std::collections::HashMap;
 
@@ -39,6 +52,13 @@ pub const DISMISS: &str = "comment.dismiss";
 pub const REPLY: &str = "comment.reply";
 pub const RESOLVE: &str = "comment.resolve";
 pub const REOPEN: &str = "comment.reopen";
+pub const EDIT: &str = "comment.edit";
+pub const WITHDRAW: &str = "comment.withdraw";
+
+/// The kinds a comment can be (chosen when writing it).
+pub const KINDS: [&str; 4] = ["praise", "suggestion", "question", "must_fix"];
+/// Most people one comment or reply can mention.
+const MAX_MENTIONS: usize = 20;
 
 const MAX_TEXT: usize = 4_000;
 
@@ -97,16 +117,54 @@ pub const REVIEW_COMMENTS_V2: Migration = Migration {
     ",
 };
 
+/// Project-database migration (ADR-0066): who wrote each comment and reply, the comment's kind,
+/// where it comes from, whom it mentions, its kept edits and its withdrawal. Older comments
+/// belong to the owner (`person_id` NULL) and come from the student.
+pub const COMMENTS_V3: Migration = Migration {
+    version: 37,
+    name: "paper_comments_people_kinds_edits",
+    sql: "
+        ALTER TABLE paper_comments ADD COLUMN person_id TEXT;
+        ALTER TABLE paper_comments ADD COLUMN kind TEXT
+            CHECK (kind IS NULL OR kind IN ('praise','suggestion','question','must_fix'));
+        ALTER TABLE paper_comments ADD COLUMN source TEXT NOT NULL DEFAULT 'student'
+            CHECK (source IN ('student','member','instructor_feedback'));
+        ALTER TABLE paper_comments ADD COLUMN mentions TEXT NOT NULL DEFAULT '[]';
+        ALTER TABLE paper_comments ADD COLUMN withdrawn_at INTEGER;
+        ALTER TABLE paper_comment_replies ADD COLUMN person_id TEXT;
+        ALTER TABLE paper_comment_replies ADD COLUMN mentions TEXT NOT NULL DEFAULT '[]';
+        CREATE TABLE paper_comment_edits (
+            comment_id TEXT NOT NULL REFERENCES paper_comments (id),
+            seq        INTEGER NOT NULL,
+            text       TEXT NOT NULL,
+            at         INTEGER NOT NULL,
+            person_id  TEXT,
+            PRIMARY KEY (comment_id, seq)
+        );
+        CREATE TRIGGER paper_comments_people_fixed BEFORE UPDATE OF person_id, kind, source, mentions ON paper_comments
+            BEGIN SELECT RAISE(ABORT, 'who wrote a comment, and its kind, are never changed'); END;
+        CREATE TRIGGER paper_comments_withdrawn_kept BEFORE UPDATE OF withdrawn_at ON paper_comments
+            WHEN OLD.withdrawn_at IS NOT NULL
+            BEGIN SELECT RAISE(ABORT, 'a withdrawn comment stays withdrawn'); END;
+        CREATE TRIGGER paper_comment_edits_fixed BEFORE UPDATE ON paper_comment_edits
+            BEGIN SELECT RAISE(ABORT, 'comment edits are never changed'); END;
+        CREATE TRIGGER paper_comment_edits_kept BEFORE DELETE ON paper_comment_edits
+            BEGIN SELECT RAISE(ABORT, 'comment edits are never deleted'); END;
+    ",
+};
+
 pub fn grant(policy: &mut Policy) {
-    for c in [ADD, KEEP, DISMISS, REPLY, RESOLVE, REOPEN] {
+    for c in [ADD, KEEP, DISMISS, REPLY, RESOLVE, REOPEN, EDIT, WITHDRAW] {
         policy.grant(c, &[ActorClass::User]);
     }
     policy.grant(PROPOSE, &[ActorClass::Assistant]);
 }
 
 pub fn register(core: &mut Core) {
-    let handlers: [(&'static str, crate::Handler); 7] = [
+    let handlers: [(&'static str, crate::Handler); 9] = [
         (ADD, add),
+        (EDIT, edit),
+        (WITHDRAW, withdraw),
         (PROPOSE, propose),
         (KEEP, keep),
         (DISMISS, dismiss),
@@ -151,8 +209,31 @@ pub struct Anchor {
     pub note: Option<String>,
 }
 
+/// A group member a comment or reply is meant for (an @mention), named as the record names them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Mention {
+    pub person_id: String,
+    pub name: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Reply {
+    pub seq: u32,
+    pub text: String,
+    pub at: i64,
+    /// Who wrote it (none: the project's owner).
+    #[serde(default)]
+    pub person_id: Option<String>,
+    /// Their name in the record's members (none when the record names no one).
+    #[serde(default)]
+    pub author_name: Option<String>,
+    #[serde(default)]
+    pub mentions: Vec<Mention>,
+}
+
+/// One kept edit of a comment's words.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CommentEdit {
     pub seq: u32,
     pub text: String,
     pub at: i64,
@@ -168,6 +249,7 @@ pub struct CommentView {
     pub end: u32,
     pub quote: String,
     pub anchored_revision: u64,
+    /// The comment's words now (the latest edit, or as first written).
     pub text: String,
     /// `student`, or `assistant` (a proposal, which the student keeps or dismisses).
     pub author: String,
@@ -179,6 +261,32 @@ pub struct CommentView {
     pub updated_at: i64,
     pub replies: Vec<Reply>,
     pub anchor: Anchor,
+    /// Who wrote it (none: the project's owner, or the assistant).
+    #[serde(default)]
+    pub person_id: Option<String>,
+    /// Their name in the record's members.
+    #[serde(default)]
+    pub author_name: Option<String>,
+    /// Written by the person asking (they may edit or withdraw it).
+    #[serde(default)]
+    pub mine: bool,
+    /// `praise`, `suggestion`, `question` or `must_fix`; none when the writer did not say.
+    #[serde(default)]
+    pub kind: Option<String>,
+    /// `student`, `member` or `instructor_feedback` (reserved: a later, signed feedback layer).
+    #[serde(default)]
+    pub source: String,
+    #[serde(default)]
+    pub mentions: Vec<Mention>,
+    /// When its writer withdrew it (it leaves the margin; it stays on record).
+    #[serde(default)]
+    pub withdrawn_at: Option<i64>,
+    /// The words as first written (equal to `text` when never edited).
+    #[serde(default)]
+    pub original_text: String,
+    /// Every edit, oldest first.
+    #[serde(default)]
+    pub edits: Vec<CommentEdit>,
 }
 
 struct Row {
@@ -196,11 +304,17 @@ struct Row {
     revision: u64,
     created_at: i64,
     updated_at: i64,
+    person_id: Option<String>,
+    kind: Option<String>,
+    source: String,
+    mentions: String,
+    withdrawn_at: Option<i64>,
 }
 
 const COLS: &str =
     "id, document_id, segment_id, char_start, char_end, quote, anchored_revision, text, author,
-                    ai_session_id, status, revision, created_at, updated_at";
+                    ai_session_id, status, revision, created_at, updated_at,
+                    person_id, kind, source, mentions, withdrawn_at";
 
 fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Row> {
     Ok(Row {
@@ -218,7 +332,68 @@ fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Row> {
         revision: r.get(11)?,
         created_at: r.get(12)?,
         updated_at: r.get(13)?,
+        person_id: r.get(14)?,
+        kind: r.get(15)?,
+        source: r.get(16)?,
+        mentions: r.get(17)?,
+        withdrawn_at: r.get(18)?,
     })
+}
+
+/// The record's members (person id → name) and the owner, for naming who wrote what.
+struct People {
+    names: HashMap<String, String>,
+    owner: Option<String>,
+    /// The person asking (none: the owner).
+    me: Option<String>,
+}
+
+impl People {
+    fn read(conn: &Connection, me: Option<&str>) -> rusqlite::Result<People> {
+        let mut st = conn.prepare("SELECT person_id, display_name, role FROM members")?;
+        let mut names = HashMap::new();
+        let mut owner = None;
+        for r in st.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        })? {
+            let (id, name, role) = r?;
+            if role == "owner" {
+                owner = Some(id.clone());
+            }
+            names.insert(id, name);
+        }
+        Ok(People {
+            names,
+            owner,
+            me: me.map(str::to_string),
+        })
+    }
+    /// A person as the record counts them: none is the owner.
+    fn norm(&self, p: Option<&str>) -> Option<String> {
+        p.map(str::to_string).or_else(|| self.owner.clone())
+    }
+    fn name(&self, p: Option<&str>) -> Option<String> {
+        self.norm(p)
+            .and_then(|id| self.names.get(&id).cloned())
+            .filter(|n| !n.trim().is_empty())
+    }
+    fn same(&self, a: Option<&str>, b: Option<&str>) -> bool {
+        self.norm(a) == self.norm(b)
+    }
+    fn mentions(&self, json_list: &str) -> Vec<Mention> {
+        serde_json::from_str::<Vec<String>>(json_list)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|id| Mention {
+                name: self.names.get(&id).cloned().unwrap_or_default(),
+                person_id: id,
+            })
+            .collect()
+    }
 }
 
 fn chars(s: &str, start: usize, end: usize) -> String {
@@ -327,11 +502,37 @@ fn anchor(conn: &Connection, c: &Row, segs: &HashMap<String, String>) -> rusqlit
     })
 }
 
-fn replies(conn: &Connection, id: &str) -> rusqlite::Result<Vec<Reply>> {
-    let mut st =
-        conn.prepare("SELECT seq, text, at FROM paper_comment_replies WHERE comment_id = ?1 ORDER BY seq")?;
+fn replies(conn: &Connection, id: &str, people: &People) -> rusqlite::Result<Vec<Reply>> {
+    let mut st = conn.prepare(
+        "SELECT seq, text, at, person_id, mentions FROM paper_comment_replies WHERE comment_id = ?1 ORDER BY seq",
+    )?;
     let rows = st.query_map([id], |r| {
-        Ok(Reply {
+        Ok((
+            r.get::<_, u32>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, i64>(2)?,
+            r.get::<_, Option<String>>(3)?,
+            r.get::<_, String>(4)?,
+        ))
+    })?;
+    rows.map(|r| {
+        r.map(|(seq, text, at, person_id, mentions)| Reply {
+            seq,
+            text,
+            at,
+            author_name: people.name(person_id.as_deref()),
+            mentions: people.mentions(&mentions),
+            person_id,
+        })
+    })
+    .collect()
+}
+
+fn edits(conn: &Connection, id: &str) -> rusqlite::Result<Vec<CommentEdit>> {
+    let mut st =
+        conn.prepare("SELECT seq, text, at FROM paper_comment_edits WHERE comment_id = ?1 ORDER BY seq")?;
+    let rows = st.query_map([id], |r| {
+        Ok(CommentEdit {
             seq: r.get(0)?,
             text: r.get(1)?,
             at: r.get(2)?,
@@ -340,10 +541,28 @@ fn replies(conn: &Connection, id: &str) -> rusqlite::Result<Vec<Reply>> {
     rows.collect()
 }
 
-fn view(conn: &Connection, c: Row, segs: &HashMap<String, String>) -> rusqlite::Result<CommentView> {
+fn view(
+    conn: &Connection,
+    c: Row,
+    segs: &HashMap<String, String>,
+    people: &People,
+) -> rusqlite::Result<CommentView> {
     let anchor = anchor(conn, &c, segs)?;
-    let replies = replies(conn, &c.id)?;
+    let replies = replies(conn, &c.id, people)?;
+    let edits = edits(conn, &c.id)?;
+    let text = edits
+        .last()
+        .map(|e| e.text.clone())
+        .unwrap_or_else(|| c.text.clone());
+    let student = c.author == "student";
     Ok(CommentView {
+        mine: student && people.same(c.person_id.as_deref(), people.me.as_deref()),
+        author_name: if student {
+            people.name(c.person_id.as_deref())
+        } else {
+            None
+        },
+        mentions: people.mentions(&c.mentions),
         id: c.id,
         document_id: c.document_id,
         segment_id: c.segment_id,
@@ -351,7 +570,8 @@ fn view(conn: &Connection, c: Row, segs: &HashMap<String, String>) -> rusqlite::
         end: c.end,
         quote: c.quote,
         anchored_revision: c.anchored_revision,
-        text: c.text,
+        original_text: c.text,
+        text,
         author: c.author,
         ai_session_id: c.ai_session_id,
         status: c.status,
@@ -360,6 +580,11 @@ fn view(conn: &Connection, c: Row, segs: &HashMap<String, String>) -> rusqlite::
         updated_at: c.updated_at,
         replies,
         anchor,
+        person_id: c.person_id,
+        kind: c.kind,
+        source: c.source,
+        withdrawn_at: c.withdrawn_at,
+        edits,
     })
 }
 
@@ -378,6 +603,16 @@ fn body_segments(
 /// Every comment on a document (resolved and dismissed ones too), in the order they appear in
 /// the paper; comments whose words are gone come last, oldest first.
 pub fn list(conn: &Connection, doc: Id<kinds::Document>) -> rusqlite::Result<Vec<CommentView>> {
+    list_for(conn, doc, None)
+}
+
+/// As [`list`], with `mine` set for the comments `me` wrote (none: the owner).
+pub fn list_for(
+    conn: &Connection,
+    doc: Id<kinds::Document>,
+    me: Option<&str>,
+) -> rusqlite::Result<Vec<CommentView>> {
+    let people = People::read(conn, me)?;
     let (order, segs) = body_segments(conn, doc)?;
     let pos: HashMap<&str, usize> = order.iter().enumerate().map(|(i, s)| (s.as_str(), i)).collect();
     let mut st = conn.prepare(&format!(
@@ -386,7 +621,7 @@ pub fn list(conn: &Connection, doc: Id<kinds::Document>) -> rusqlite::Result<Vec
     let rows: Vec<Row> = st.query_map([doc.to_string()], row)?.collect::<Result<_, _>>()?;
     let mut out = rows
         .into_iter()
-        .map(|r| view(conn, r, &segs))
+        .map(|r| view(conn, r, &segs, &people))
         .collect::<rusqlite::Result<Vec<_>>>()?;
     out.sort_by_key(|c| match (&c.anchor.segment_id, c.anchor.start) {
         (Some(s), Some(start)) => (
@@ -402,6 +637,11 @@ pub fn list(conn: &Connection, doc: Id<kinds::Document>) -> rusqlite::Result<Vec
 
 /// One comment, anchored against its document as it is now.
 pub fn get(conn: &Connection, id: &str) -> rusqlite::Result<Option<CommentView>> {
+    get_for(conn, id, None)
+}
+
+/// As [`get`], with `mine` set for `me` (none: the owner).
+pub fn get_for(conn: &Connection, id: &str, me: Option<&str>) -> rusqlite::Result<Option<CommentView>> {
     let Some(r) = conn
         .query_row(
             &format!("SELECT {COLS} FROM paper_comments WHERE id = ?1"),
@@ -416,7 +656,8 @@ pub fn get(conn: &Connection, id: &str) -> rusqlite::Result<Option<CommentView>>
         rusqlite::Error::FromSqlConversionFailure(1, rusqlite::types::Type::Text, e.to_string().into())
     })?;
     let (_, segs) = body_segments(conn, doc)?;
-    view(conn, r, &segs).map(Some)
+    let people = People::read(conn, me)?;
+    view(conn, r, &segs, &people).map(Some)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -432,12 +673,52 @@ struct NewComment {
     start: u32,
     end: u32,
     text: String,
+    /// `praise`, `suggestion`, `question` or `must_fix` (optional).
+    #[serde(default)]
+    kind: Option<String>,
+    /// Group members the comment is meant for (person ids from the record's members).
+    #[serde(default)]
+    mentions: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ReplyText {
     text: String,
+    #[serde(default)]
+    mentions: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EditText {
+    text: String,
+}
+
+/// The person acting, as text (none: the owner, or the assistant).
+fn me(ctx: &HandlerCtx<'_>) -> Option<String> {
+    ctx.actor().person_id().map(|p| p.to_string())
+}
+
+/// Mentions checked against the record's members, without repeats, as stored (a JSON list).
+fn checked_mentions(ctx: &HandlerCtx<'_>, list: &[String]) -> Result<String, ErrorEnvelope> {
+    if list.len() > MAX_MENTIONS {
+        return Err(invalid(ctx, "A comment can mention up to 20 group members."));
+    }
+    let people = People::read(ctx.tx(), None).map_err(|e| storage(ctx, e))?;
+    let mut out: Vec<&str> = Vec::new();
+    for p in list {
+        if !people.names.contains_key(p) {
+            return Err(invalid(
+                ctx,
+                "Only members of this project's group can be mentioned.",
+            ));
+        }
+        if !out.contains(&p.as_str()) {
+            out.push(p);
+        }
+    }
+    Ok(serde_json::to_string(&out).unwrap_or_else(|_| "[]".into()))
 }
 
 fn invalid(ctx: &HandlerCtx<'_>, why: &str) -> ErrorEnvelope {
@@ -467,15 +748,17 @@ fn clean_text(ctx: &HandlerCtx<'_>, t: &str) -> Result<String, ErrorEnvelope> {
 }
 
 fn emit(ctx: &mut HandlerCtx<'_>, event: &str, id: &str) -> Result<Value, ErrorEnvelope> {
-    let v = get(ctx.tx(), id)
+    emit_with(ctx, event, id, json!({}))
+}
+
+/// Emit `event` for comment `id`, with `extra` fields added to the payload.
+fn emit_with(ctx: &mut HandlerCtx<'_>, event: &str, id: &str, extra: Value) -> Result<Value, ErrorEnvelope> {
+    let who = me(ctx);
+    let v = get_for(ctx.tx(), id, who.as_deref())
         .map_err(|e| storage(ctx, e))?
         .ok_or_else(|| ctx.error(ErrorCode::InternalInvariant, "comment vanished"))?;
     let body = serde_json::to_value(&v).map_err(|_| ctx.error(ErrorCode::InternalInvariant, "encode"))?;
-    ctx.emit(
-        event,
-        Some(id.to_string()),
-        Some(Revision(v.revision)),
-        json!({
+    let mut payload = json!({
             "comment_id": v.id,
             "document_id": v.document_id,
             "segment_id": v.segment_id,
@@ -487,8 +770,17 @@ fn emit(ctx: &mut HandlerCtx<'_>, event: &str, id: &str) -> Result<Value, ErrorE
             "ai_session_id": v.ai_session_id,
             "status": v.status,
             "replies": v.replies.len(),
-        }),
-    );
+            "person_id": v.person_id,
+            "kind": v.kind,
+            "source": v.source,
+            "mentions": v.mentions.iter().map(|m| m.person_id.clone()).collect::<Vec<_>>(),
+            "edits": v.edits.len(),
+            "withdrawn": v.withdrawn_at.is_some(),
+    });
+    if let (Some(p), Value::Object(x)) = (payload.as_object_mut(), extra) {
+        p.extend(x);
+    }
+    ctx.emit(event, Some(id.to_string()), Some(Revision(v.revision)), payload);
     Ok(body)
 }
 
@@ -510,6 +802,9 @@ struct Insert {
     text: String,
     assistant: Option<String>,
     review: Option<(String, u32)>,
+    kind: Option<String>,
+    /// Checked mentions, as stored (a JSON list).
+    mentions: String,
 }
 
 fn session_live(ctx: &HandlerCtx<'_>, session: &str) -> Result<(), ErrorEnvelope> {
@@ -541,12 +836,23 @@ fn insert(ctx: &mut HandlerCtx<'_>, c: Insert) -> Result<Value, ErrorEnvelope> {
         Some((m, f)) => (Some(m.clone()), Some(*f)),
         None => (None, None),
     };
+    let person = if c.assistant.is_some() { None } else { me(ctx) };
+    // The student who owns the paper, or another member of the group. Instructor feedback is
+    // never written by a command here (a later, signed layer).
+    let source = {
+        let people = People::read(ctx.tx(), None).map_err(|e| storage(ctx, e))?;
+        if person.is_some() && people.owner.is_some() && !people.same(person.as_deref(), None) {
+            "member"
+        } else {
+            "student"
+        }
+    };
     ctx.tx()
         .execute(
-            &format!(
-                "INSERT INTO paper_comments ({COLS}, review_message_id, review_finding)
-                      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 1, ?12, ?12, ?13, ?14)"
-            ),
+            "INSERT INTO paper_comments (id, document_id, segment_id, char_start, char_end, quote,
+                    anchored_revision, text, author, ai_session_id, status, revision, created_at,
+                    updated_at, review_message_id, review_finding, person_id, kind, source, mentions)
+                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 1, ?12, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
             params![
                 id.to_string(),
                 c.doc.to_string(),
@@ -569,7 +875,11 @@ fn insert(ctx: &mut HandlerCtx<'_>, c: Insert) -> Result<Value, ErrorEnvelope> {
                 },
                 now,
                 review_message,
-                review_finding
+                review_finding,
+                person,
+                c.kind,
+                source,
+                c.mentions,
             ],
         )
         .map_err(|e| storage(ctx, e))?;
@@ -592,6 +902,15 @@ fn create(
     let p: NewComment = serde_json::from_value(payload.clone())
         .map_err(|_| invalid(ctx, "That comment was not understood."))?;
     let text = clean_text(ctx, &p.text)?;
+    if let Some(k) = &p.kind {
+        if !KINDS.contains(&k.as_str()) {
+            return Err(invalid(
+                ctx,
+                "A comment is praise, a suggestion, a question or a must-fix.",
+            ));
+        }
+    }
+    let mentions = checked_mentions(ctx, &p.mentions)?;
     let doc: Id<kinds::Document> = p
         .document_id
         .parse()
@@ -639,6 +958,8 @@ fn create(
             text,
             assistant,
             review: None,
+            kind: p.kind,
+            mentions,
         },
     )
 }
@@ -772,6 +1093,8 @@ fn propose_from_review(
             text,
             assistant: Some(session),
             review: Some((p.message_id, p.finding)),
+            kind: None,
+            mentions: "[]".into(),
         },
     )
 }
@@ -798,7 +1121,8 @@ fn current(ctx: &HandlerCtx<'_>) -> Result<CommentView, ErrorEnvelope> {
     if t.record_id.parse::<Id<kinds::Comment>>().is_err() {
         return Err(invalid(ctx, "That is not a comment."));
     }
-    let c = get(ctx.tx(), &t.record_id)
+    let who = me(ctx);
+    let c = get_for(ctx.tx(), &t.record_id, who.as_deref())
         .map_err(|e| storage(ctx, e))?
         .ok_or_else(|| {
             ctx.error(
@@ -823,6 +1147,9 @@ fn set_status(
     refusal: &str,
 ) -> Result<Value, ErrorEnvelope> {
     let c = current(ctx)?;
+    if c.withdrawn_at.is_some() {
+        return Err(invalid(ctx, "This comment was withdrawn by its writer."));
+    }
     if !from.contains(&c.status.as_str()) {
         return Err(invalid(ctx, refusal));
     }
@@ -887,15 +1214,21 @@ fn reply(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvelo
     let p: ReplyText = serde_json::from_value(payload.clone())
         .map_err(|_| invalid(ctx, "That reply was not understood."))?;
     let text = clean_text(ctx, &p.text)?;
+    let mentions = checked_mentions(ctx, &p.mentions)?;
     let c = current(ctx)?;
+    if c.withdrawn_at.is_some() {
+        return Err(invalid(ctx, "This comment was withdrawn by its writer."));
+    }
     if !matches!(c.status.as_str(), "open" | "resolved") {
         return Err(invalid(ctx, "Keep the suggested comment before replying to it."));
     }
     let now = csm::now_ms();
+    let next = c.replies.iter().map(|r| r.seq).max().unwrap_or(0) + 1;
     ctx.tx()
         .execute(
-            "INSERT INTO paper_comment_replies (comment_id, seq, text, at) VALUES (?1, ?2, ?3, ?4)",
-            params![c.id, c.replies.len() as u32 + 1, text, now],
+            "INSERT INTO paper_comment_replies (comment_id, seq, text, at, person_id, mentions)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![c.id, next, text, now, me(ctx), mentions],
         )
         .map_err(|e| storage(ctx, e))?;
     let n = ctx
@@ -911,7 +1244,88 @@ fn reply(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvelo
             "This comment changed. Nothing was changed.",
         ));
     }
-    emit(ctx, "comment.replied", &c.id)
+    emit_with(
+        ctx,
+        "comment.replied",
+        &c.id,
+        json!({ "reply_text": text, "reply_seq": next }),
+    )
+}
+
+/// The comment the command targets, when the person acting wrote it.
+fn own(ctx: &HandlerCtx<'_>, what: &str) -> Result<CommentView, ErrorEnvelope> {
+    let c = current(ctx)?;
+    if !c.mine {
+        return Err(ctx.error(
+            ErrorCode::AuthDenied,
+            &format!("Only the person who wrote a comment can {what} it. Nothing was changed."),
+        ));
+    }
+    if c.withdrawn_at.is_some() {
+        return Err(invalid(ctx, "This comment was already withdrawn."));
+    }
+    Ok(c)
+}
+
+fn bump(ctx: &HandlerCtx<'_>, c: &CommentView, now: i64, withdraw: bool) -> Result<(), ErrorEnvelope> {
+    let n = ctx
+        .tx()
+        .execute(
+            if withdraw {
+                "UPDATE paper_comments SET withdrawn_at = ?1, revision = revision + 1, updated_at = ?1
+                 WHERE id = ?2 AND revision = ?3"
+            } else {
+                "UPDATE paper_comments SET revision = revision + 1, updated_at = ?1 WHERE id = ?2 AND revision = ?3"
+            },
+            params![now, c.id, c.revision],
+        )
+        .map_err(|e| storage(ctx, e))?;
+    if n != 1 {
+        return Err(ctx.error(
+            ErrorCode::ConflictStaleRevision,
+            "This comment changed. Nothing was changed.",
+        ));
+    }
+    Ok(())
+}
+
+/// `comment.edit`: the writer changes their comment's words. The words before stay on record
+/// (the original in the comment, every edit in `paper_comment_edits`), and the event carries
+/// both, so an edit is never silent.
+fn edit(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvelope> {
+    let p: EditText =
+        serde_json::from_value(payload.clone()).map_err(|_| invalid(ctx, "That edit was not understood."))?;
+    let text = clean_text(ctx, &p.text)?;
+    let c = own(ctx, "edit")?;
+    if c.author != "student" || !matches!(c.status.as_str(), "open" | "resolved") {
+        return Err(invalid(ctx, "Only an open or resolved comment can be edited."));
+    }
+    if text == c.text {
+        return Err(invalid(ctx, "The words are the same as before."));
+    }
+    let now = csm::now_ms();
+    let next = c.edits.iter().map(|e| e.seq).max().unwrap_or(0) + 1;
+    ctx.tx()
+        .execute(
+            "INSERT INTO paper_comment_edits (comment_id, seq, text, at, person_id) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![c.id, next, text, now, me(ctx)],
+        )
+        .map_err(|e| storage(ctx, e))?;
+    bump(ctx, &c, now, false)?;
+    emit_with(
+        ctx,
+        "comment.edited",
+        &c.id,
+        json!({ "before": c.text, "edit_seq": next }),
+    )
+}
+
+/// `comment.withdraw`: the writer takes their comment back. It leaves the margin and the
+/// exports; it stays in the record and in the list, marked withdrawn.
+fn withdraw(ctx: &mut HandlerCtx<'_>, _p: &Value) -> Result<Value, ErrorEnvelope> {
+    let c = own(ctx, "withdraw")?;
+    bump(ctx, &c, csm::now_ms(), true)?;
+    emit(ctx, "comment.withdrawn", &c.id)
 }
 
 #[cfg(test)]
