@@ -267,7 +267,7 @@ describe("Learning review", () => {
       onOpenClaim={openClaim} onOpenPassage={openPassage} onOpenLearning={openLearning} />);
     const s = await screen.findByRole("region", { name: "What assumptions still need examination?" });
     expect(within(s).getByText("1 of 1 assumption has nothing linked yet.")).toBeTruthy();
-    expect(within(s).getByText("How Folio answered: Assumptions with no link.")).toBeTruthy();
+    expect(within(s).getByText("Assumptions with no link.")).toBeTruthy();
     await user.click(within(s).getByRole("button", { name: "Engineers know where the threshold matters." }));
     expect(openClaim).toHaveBeenCalledWith("clm_9");
     const f = screen.getByRole("region", { name: "What areas should I study further?" });
@@ -278,7 +278,7 @@ describe("Learning review", () => {
     expect(container.textContent).not.toMatch(/\d\s*%|score:|mastery level|grade:/i);
     expect(screen.getByText("Thresholds are decisions.")).toBeTruthy();
 
-    await user.click(screen.getByLabelText("Include this review in my provenance and instructor reports"));
+    await user.click(screen.getByLabelText("Include in my reports"));
     expect(sent.find((c) => c.command_type === "learning.review.share")!.payload).toEqual({ include: true });
     await user.type(screen.getByLabelText("Write a reflection"), "I would read more on attribution.");
     await user.click(screen.getByRole("button", { name: "Save reflection" }));

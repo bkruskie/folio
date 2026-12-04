@@ -75,6 +75,12 @@
 .fo-danger-link, .fo-link.fo-danger-link { color: var(--fo-danger); }
 .fo-banner .fo-link, .fo-import-problems .fo-link { color: inherit; }
 
+/* A record named in a list that opens when chosen (ADR-0066): its own words, not underlined, with
+   the hover and focus of a button. */
+.fo-item-btn { display: inline; background: none; border: 0; padding: 1px 3px; margin: 0 -3px; border-radius: var(--fo-radius-sm); color: var(--fo-ink);
+  font: inherit; text-align: start; cursor: pointer; }
+.fo-item-btn:hover { background: var(--fo-sunken); color: var(--fo-accent); }
+
 /* Rows of actions: the same gap everywhere. */
 .fo-dialog-actions, .fo-row-actions, .fo-pkg-actions, .fo-claim-actions, .fo-comment-actions, .fo-wc-actions,
 .fo-glass-actions, .fo-welcome-actions, .fo-tour-actions, .fo-oldfig-actions, .fo-composer-row {

@@ -659,7 +659,8 @@ export function App({ projects, sources, research, provenance, capture, packages
               paperBody={documents ? async (id) => (await documents.get(id)).body : undefined}
               onOpenSection={(segment) => { setOrigView(false); setCenterTab("paper"); scrollToSegment(segment); }}
               onOpenPassage={(assetId, at) => { const a = assets.find((x) => x.id === assetId); if (a) { setOrigView(false); void read(a).then(() => scrollToPassage(at)); } }} />
-            : open && citeView && citations ? <CitationCheck api={citations} projectId={open.id} projectName={open.name} onClose={() => setCiteView(false)} />
+            : open && citeView && citations ? <CitationCheck api={citations} projectId={open.id} projectName={open.name} onClose={() => setCiteView(false)}
+              onCite={documents && !review ? () => { setCiteView(false); goCenter("paper"); setTimeout(() => paperSnapshot()?.act.cite(), 50); } : undefined} />
             : open && insights && provenance ? <Insights api={provenance} projectId={open.id} onClose={() => setInsights(false)} writing={writing}
               learning={learning} research={research}
               onOpenSection={(segment) => { setInsights(false); setCenterTab("paper"); scrollToSegment(segment); }}

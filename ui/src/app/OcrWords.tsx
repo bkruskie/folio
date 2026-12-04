@@ -4,8 +4,10 @@
 import { useEffect, useState } from "react";
 import type { FigureArea } from "../contracts/FigureArea";
 import type { RegionWords, VisionApi } from "../data/vision.ts";
+import { useT } from "../i18n/index.ts";
 
 export function RegionWordsLine({ api, assetId, area }: { api: VisionApi; assetId: string; area: FigureArea }) {
+  const t = useT();
   const [r, setR] = useState<RegionWords | null>(null);
   useEffect(() => {
     if (!api.regionWords) return;
@@ -19,8 +21,8 @@ export function RegionWordsLine({ api, assetId, area }: { api: VisionApi; assetI
   return (
     <p className="fo-ocrwords" role="status">
       {r.words && r.text
-        ? <>In the source's OCR text, this region holds {r.words === 1 ? "1 word" : `${r.words} words`} (characters {r.char_start}–{r.char_end}): <q>{r.text.length > 240 ? `${r.text.slice(0, 240)}…` : r.text}</q></>
-        : "OCR found no words in this region."}
+        ? <>{t("ocrw.holds", { count: r.words, start: r.char_start ?? 0, end: r.char_end ?? 0 })} <q>{r.text.length > 240 ? `${r.text.slice(0, 240)}…` : r.text}</q></>
+        : t("ocrw.none")}
     </p>
   );
 }

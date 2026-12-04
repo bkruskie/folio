@@ -34,5 +34,6 @@
 .fo-srcfilter-count { margin: 0; font-size: var(--fo-type-body-sm-size); }
 .fo-sd-marks { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; padding: 6px 10px; border: 1px solid var(--fo-line); border-radius: var(--fo-radius-sm); }
 .fo-sd-marks label { display: flex; gap: 6px; align-items: flex-start; }
+.fo-sd-mark-row { display: flex; align-items: center; gap: 4px; }
 .fo-sd-marks-note input { flex: 1; min-width: 0; }
 .fo-sd-marks button { align-self: flex-start; }

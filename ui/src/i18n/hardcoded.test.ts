@@ -10,9 +10,9 @@ const SRC = join(__dirname, "..");
 
 /** Screens still in English only (see docs/translating.md, "What is not translated yet"). */
 const NOT_YET_TRANSLATED = new Set([
-  "app/CitationCheck.tsx", "app/GlassScreen.tsx", "app/Insights.tsx", "app/Maps.tsx", "app/OcrWords.tsx",
-  "app/Originality.tsx", "app/RoleTest.tsx", "app/SourceDetails.tsx", "app/SourceMarks.tsx", "app/SourceViewer.tsx",
-  "app/learning/LearningPanel.tsx", "app/learning/LearningReview.tsx",
+  "app/GlassScreen.tsx", "app/Insights.tsx", "app/Maps.tsx",
+  "app/Originality.tsx", "app/SourceDetails.tsx", "app/SourceViewer.tsx",
+  "app/learning/LearningPanel.tsx",
 ]);
 
 function components(dir: string): string[] {
