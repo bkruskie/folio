@@ -49,6 +49,7 @@ pub const APP: &[Migration] = &[
     crate::people::PEOPLE_APP_V1,
     crate::group::GROUP_APP_V2,
     crate::find::FIND_APP_V1,
+    crate::problems::PROBLEMS_APP_V1,
     crate::feedback::FEEDBACK_APP_V1,
 ];
 
@@ -92,6 +93,7 @@ pub const PROJECT: &[Migration] = &[
     crate::assets::ASSETS_V4_TYPES,
     crate::sourcemgr::SOURCE_MANAGER_V1,
     crate::comments::COMMENTS_V3,
+    crate::roles::ROLES_PROJECT_V1,
     crate::feedback::import::FEEDBACK_PROJECT_V1,
 ];
 

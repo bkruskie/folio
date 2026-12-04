@@ -198,6 +198,14 @@ export interface Queries extends ComputeQueries, SourceMgrQueries, FeedbackQueri
   "handoff.pending": import("../contracts/HandoffInspection").HandoffInspection | null;
   /** The learning review of one person in a group project (`person`: a person id or "owner"). */
   "learning.review.person": import("../contracts/LearningReview").LearningReview;
+  // ADR-0069: the Group dialog (key history, problems and fixes, instructors) and replay.
+  "people.key_card": { card: string };
+  "group.key_history": import("../contracts/MemberKeyHistory").MemberKeyHistory[];
+  "group.key_breaks": import("../contracts/KeyBreakView").KeyBreakView[];
+  "group.problems": import("../contracts/GroupProblem").GroupProblem[];
+  "group.lost_key_options": { students: string[]; instructors: string[] };
+  "replay.timeline": import("../contracts/ReplayTimeline").ReplayTimeline;
+  "passage.story": import("../contracts/PassageStory").PassageStory;
 }
 
 /** `models.doctor`: each check (ok / warn / fail / unknown) and what will and will not work. */
@@ -294,6 +302,10 @@ export interface QueryArgs extends FeedbackQueryArgs {
   "writing.rules": { document_id: string };
   "draft.pending": { document_id: string };
   "learning.review.person": { person: string | null };
+  "group.problems": { all?: boolean };
+  "group.lost_key_options": { member: string };
+  "replay.timeline": { document_id: string };
+  "passage.story": { document_id: string; segment_id: string };
   "sources.manager": { style?: CitationStyle };
   "sources.export": { format: import("../contracts/SourceExportFormat").SourceExportFormat; style?: CitationStyle; ids?: string[] };
   "source.reading": { source_id: string };
@@ -420,6 +432,8 @@ export interface CoreTransport {
   handoffMergePlan?(token: string): Promise<import("../contracts/MergePlan").MergePlan>;
   /** Combine them, with a decision for every passage and item changed in both. */
   handoffMerge?(token: string, decisions: import("../contracts/MergeDecision").MergeDecision[]): Promise<{ project_id: string; merge: { merge_id: string; papers: number; decisions: number } }>;
+  /** One Group dialog action (ADR-0069): add an instructor, continue under a new key, sign a confirmation. */
+  groupAct?(action: "add_instructor" | "key_break" | "confirm_code", args: Record<string, unknown>): Promise<Record<string, unknown>>;
   /** Core events (at-least-once, per-stream sequence). Call the result to unsubscribe. */
   subscribe?(onDelivery: (d: EventDelivery) => void): Subscription;
 }

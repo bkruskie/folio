@@ -1,4 +1,4 @@
-// How the instructor feedback layer (ADR-0069) joins the window: in review mode the paper's
+// How the instructor feedback layer (ADR-0070) joins the window: in review mode the paper's
 // comments go to the instructor's store and citations can be spot-checked; the side panel shows the
 // instructor's Feedback panel in review and the student's received feedback otherwise; two
 // commands (Feedback, Open feedback…) for the ribbon and the palette.

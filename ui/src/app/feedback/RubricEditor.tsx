@@ -1,4 +1,4 @@
-// The rubric (ADR-0069): criteria with levels and points, the instructor's own fields (an overall
+// The rubric (ADR-0070): criteria with levels and points, the instructor's own fields (an overall
 // comment, a late penalty, a custom score), templates reused across a class, and links from a
 // criterion to where the paper addresses it. A draft comes from the assignment's instructions by a
 // plain split the instructor edits. The instructor chooses every level; Folio adds up the points

@@ -51,6 +51,7 @@
     "allow-feedback-open-dialog",
     "allow-feedback-open-unlock",
     "allow-feedback-open-cancel",
+    "allow-group-act",
     "core:event:allow-listen",
     "core:event:allow-unlisten",
     "core:window:allow-destroy"

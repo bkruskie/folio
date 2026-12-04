@@ -412,7 +412,7 @@ fn invoke(cmd: &str, args: &Value, root: &Path) -> Result<Value, Value> {
             Ok(Value::Null)
         }
         "import_package_cancel" => Ok(Value::Null),
-        // Instructor feedback (ADR-0069), as the app's dialogs: a feedback file or PDF goes to
+        // Instructor feedback (ADR-0070), as the app's dialogs: a feedback file or PDF goes to
         // `exports/`; opening takes the newest `.folio-feedback` in `fixtures/`.
         "feedback_export_dialog" => {
             let dir = root.join("exports");
@@ -583,6 +583,14 @@ fn invoke(cmd: &str, args: &Value, root: &Path) -> Result<Value, Value> {
                 .and_then(|s| s.parse().ok())
                 .ok_or_else(|| json!("Which member?"))?;
             let (r, evs) = host.replace_lost_key(member).map_err(env)?;
+            emit_all(evs);
+            Ok(r)
+        }
+        // The Group dialog's actions (ADR-0069), as the app's command.
+        "group_act" => {
+            let (r, evs) = host
+                .group_act(args["action"].as_str().unwrap_or(""), &args["args"])
+                .map_err(env)?;
             emit_all(evs);
             Ok(r)
         }

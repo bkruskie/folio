@@ -1,4 +1,4 @@
-// Comentarios del profesor (ADR-0069). Parte del catálogo en español (es.ts lo incluye).
+// Comentarios del profesor (ADR-0070). Parte del catálogo en español (es.ts lo incluye).
 import type { enFeedback } from "./en.feedback.ts";
 
 export const esFeedback: Record<keyof typeof enFeedback, string> = {

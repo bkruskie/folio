@@ -1,4 +1,4 @@
-//! The feedback PDF (ADR-0069): for the instructor's grade book. A cover, the paper with the
+//! The feedback PDF (ADR-0070): for the instructor's grade book. A cover, the paper with the
 //! instructor's comments and highlights as balloons in the margin (as the PDF with comments,
 //! ADR-0066), then the instructor's sections (rubric with levels, points and fields; questions
 //! for the student; an overview of the record and the document's health), with the submission's

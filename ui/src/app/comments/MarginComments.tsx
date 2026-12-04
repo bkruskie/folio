@@ -60,7 +60,7 @@ export function MarginComments({ api, projectId, documentId, editor, refresh, pa
   onAdd: (text: string, kind: CommentKind | null, mentions: string[]) => void;
   onCancelNew: () => void;
   readOnly?: boolean | undefined;
-  /** Only the person's own comments take actions (an instructor's feedback in review, ADR-0069). */
+  /** Only the person's own comments take actions (an instructor's feedback in review, ADR-0070). */
   onlyOwn?: boolean | undefined;
   onProblem: (e: unknown) => void;
   /** How many comments are shown (the paper offers the margin only when there are some). */

@@ -1,4 +1,4 @@
-// Instructor feedback (ADR-0069). Part of the English catalogue (en.ts spreads it).
+// Instructor feedback (ADR-0070). Part of the English catalogue (en.ts spreads it).
 export const enFeedback = {
   "feedback.panel": "Feedback",
   "feedback.give": "Give feedback",

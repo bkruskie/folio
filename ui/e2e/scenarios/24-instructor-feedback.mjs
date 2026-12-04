@@ -3,7 +3,7 @@
 // the assignment's instructions and chooses levels, keeps a question, spot-checks a citation, and
 // saves a signed .folio-feedback file and a feedback PDF. Nothing in the reviewed project changes.
 // Ana opens the feedback: Folio checks it, puts the comments in the margin under Dr Rivera's name,
-// shows the rubric and the question, and records the import; she replies and resolves (ADR-0069).
+// shows the rubric and the question, and records the import; she replies and resolves (ADR-0070).
 import { copyFileSync, mkdirSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { command, doc, heading, para, UI } from "./lib.mjs";

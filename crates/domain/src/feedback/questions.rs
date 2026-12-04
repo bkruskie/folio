@@ -1,4 +1,4 @@
-//! Questions for the student (ADR-0069): suggestions drawn from the record of a submission, each a
+//! Questions for the student (ADR-0070): suggestions drawn from the record of a submission, each a
 //! neutral question with the recorded facts it rests on. They are always shown as suggestions;
 //! the instructor keeps, edits or discards each one. Nothing here judges who wrote what: a
 //! question asks the student to explain something the record shows.

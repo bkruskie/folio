@@ -1,4 +1,4 @@
-// Instructor feedback in the paper's margin (ADR-0069): the paper's own comments API, wrapped so
+// Instructor feedback in the paper's margin (ADR-0070): the paper's own comments API, wrapped so
 // that in review mode the margin shows the student's comments (read-only) and the instructor's
 // feedback (their own comments and highlights, editable by them), and a new comment goes to the
 // instructor's store — never to the student's project.

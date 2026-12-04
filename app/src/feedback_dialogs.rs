@@ -1,4 +1,4 @@
-//! The instructor feedback layer's system dialogs (ADR-0069): saving a signed `.folio-feedback`
+//! The instructor feedback layer's system dialogs (ADR-0070): saving a signed `.folio-feedback`
 //! file and the feedback PDF (the instructor), and opening a feedback file into a project (the
 //! student; a sealed file asks for its password with a token, as `.folio` packages do). Paths
 //! come from the system's dialogs only; the window learns file names.

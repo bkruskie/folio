@@ -770,3 +770,7 @@ common words ("congress agreed", "bacon played"), first sentences whose main cla
 read (appositive subjects, free relatives, gerund subjects), and elliptical clauses ("only 9 percent
 of whites do"). A trained tagger would help the first kind; it needs a permissively licensed gold
 corpus, which remains the open question. Real student writing remains the missing test.
+
+## 19. Folio's own engine is the default; Harper is opt-in (owner's decision, 2026-12-04)
+
+On ~10,000 held-out sentences Folio's engine alone found 69% of errors with 91% precision, while Folio + Harper found 71% with 83% precision. The owner chose fewer wrong flags: `prose::Engine::default()` is now `Engine::Own`. Harper stays available as a second opinion that a student turns on per paper (`HARPER_SWITCH` in `rules_on`; the switch's `default_on` is false). Turning it off in `rules_off` still wins. Tests: `folios_own_engine_checks_alone_by_default`, and the deep-pass tests now turn Harper on explicitly. Harper remains a candidate for retirement once Folio's engine matches its recall.

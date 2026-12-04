@@ -62,7 +62,7 @@ export interface DocumentsApi {
   members?(): Promise<{ person_id: string; display_name: string; role: string }[]>;
   /** This computer's person id (to tell "mine" and leave me out of mentions). */
   me?(): Promise<string | null>;
-  /** Comments changed elsewhere (instructor feedback, ADR-0069): the margin reloads. */
+  /** Comments changed elsewhere (instructor feedback, ADR-0070): the margin reloads. */
   onCommentsChanged?(cb: () => void): () => void;
   /** resolve / reopen (open ↔ resolved); keep / dismiss (an assistant's suggestion). */
   setCommentState(projectId: string, c: CommentView, action: "resolve" | "reopen" | "keep" | "dismiss"): Promise<CommentView>;
@@ -101,7 +101,7 @@ export interface DocumentsApi {
 }
 
 const commentListeners = new Set<() => void>();
-/** Comments were added outside the paper (instructor feedback opened, ADR-0069): margins reload. */
+/** Comments were added outside the paper (instructor feedback opened, ADR-0070): margins reload. */
 export function notifyCommentsChanged(): void { for (const l of commentListeners) l(); }
 
 export function documentsFrom(t: CoreTransport): DocumentsApi {

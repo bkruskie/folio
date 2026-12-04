@@ -1,4 +1,4 @@
-// The instructor feedback layer (ADR-0069). In review mode the instructor's comments, highlights,
+// The instructor feedback layer (ADR-0070). In review mode the instructor's comments, highlights,
 // rubric and questions go to the instructor's own store (never the student's project); a signed
 // `.folio-feedback` file carries them to the student, whose Folio checks it and records the import.
 // Files are chosen in the system's dialogs; the window sees names, tokens and fingerprints only.

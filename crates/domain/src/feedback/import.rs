@@ -1,4 +1,4 @@
-//! The student's side (ADR-0069): opening a `.folio-feedback` file into the project.
+//! The student's side (ADR-0070): opening a `.folio-feedback` file into the project.
 //!
 //! The handler checks everything again inside the project's transaction, whatever the host
 //! already read: the signature over the content with the key the content names; that the file is
@@ -32,7 +32,7 @@ pub const IMPORT: &str = "feedback.import";
 /// Project-database migration: imported feedback (kept for good) and the margin comments it
 /// placed, which name their import.
 pub const FEEDBACK_PROJECT_V1: Migration = Migration {
-    version: 39,
+    version: 40,
     name: "instructor_feedback_imports",
     sql: "
         CREATE TABLE feedback_imports (
@@ -377,6 +377,31 @@ pub fn handle(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorE
             "This file is signed with a different key from the earlier feedback by the same instructor. Ask your instructor to confirm their key fingerprint. Nothing was changed.",
         ));
     }
+    // An instructor already in this project's group (ADR-0069, added with their key card) is the
+    // same person when the keys match; a member named by the file with another key is refused.
+    let member: Option<(String, String, String)> = tx
+        .query_row(
+            "SELECT person_id, public_key, role FROM members WHERE person_id = ?1
+             UNION ALL SELECT person_id, public_key, role FROM members WHERE public_key = ?2 AND role = 'instructor'
+             LIMIT 1",
+            params![content.instructor.person_id, content.instructor.public_key],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()
+        .map_err(|e| storage(ctx, e))?;
+    if let Some((_, key, _)) = &member {
+        if key != &content.instructor.public_key {
+            return Err(invalid(
+                ctx,
+                "This file is signed with a different key from the one this project's group records for that person. Ask your instructor to confirm their key fingerprint. Nothing was changed.",
+            ));
+        }
+    }
+    let writer = member
+        .as_ref()
+        .map(|(p, _, _)| p.clone())
+        .unwrap_or_else(|| content.instructor.person_id.clone());
+    let in_group = member.as_ref().map(|(_, _, role)| role.clone());
     let anchor = crate::audit::find_anchor(tx, &content.fingerprint).map_err(|e| storage(ctx, e))?;
     let record = record_word(anchor.found_at, anchor.events);
     let instructor_fp = crate::people::fingerprint(&content.instructor.public_key);
@@ -459,7 +484,7 @@ pub fn handle(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorE
                             person_id, kind, source, mentions, feedback_import)
                          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'student', NULL, 'open', 1, ?9, ?9, ?10, ?11,
                             'instructor_feedback', '[]', ?12)",
-                        params![cid, doc, seg_now, s, e, quote, rev as i64, text, now, content.instructor.person_id, ckind, import_id],
+                        params![cid, doc, seg_now, s, e, quote, rev as i64, text, now, writer, ckind, import_id],
                     )
                     .map_err(|e| storage(ctx, e))?;
                 placement.push(Placed {
@@ -494,7 +519,7 @@ pub fn handle(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorE
             params![
                 import_id,
                 p.file_sha256,
-                content.instructor.person_id,
+                writer,
                 content.instructor.name.chars().take(60).collect::<String>(),
                 content.instructor.public_key,
                 instructor_fp,
@@ -516,7 +541,8 @@ pub fn handle(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorE
         Some(Revision(1)),
         json!({
             "file_sha256": p.file_sha256,
-            "instructor_person": content.instructor.person_id,
+            "instructor_person": writer,
+            "instructor_in_group": in_group,
             "instructor_name": content.instructor.name,
             "instructor_fingerprint": instructor_fp,
             "submission_fingerprint": content.fingerprint,

@@ -915,6 +915,19 @@ async fn member_replace_key(app: tauri::AppHandle, person_id: String) -> Result<
     .map_err(|_| blocking_failed())?
 }
 
+/// One Group dialog action (ADR-0069): add an instructor from their key card, continue a member
+/// under a new key with a visible break, or sign a confirmation of a replaced key as text.
+#[tauri::command]
+async fn group_act(app: tauri::AppHandle, action: String, args: Value) -> Result<Value, ErrorEnvelope> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let (r, events) = app.state::<CoreHost>().group_act(&action, &args)?;
+        emit_all(&app, events);
+        Ok(r)
+    })
+    .await
+    .map_err(|_| blocking_failed())?
+}
+
 /// What combining the inspected hand-off file with this copy would do (nothing changes yet).
 #[tauri::command]
 async fn handoff_merge_plan(app: tauri::AppHandle, token: String) -> Result<csm::MergePlan, ErrorEnvelope> {
@@ -1546,7 +1559,8 @@ pub fn run() {
             feedback_dialogs::feedback_pdf_dialog,
             feedback_dialogs::feedback_open_dialog,
             feedback_dialogs::feedback_open_unlock,
-            feedback_dialogs::feedback_open_cancel
+            feedback_dialogs::feedback_open_cancel,
+            group_act
         ])
         .on_window_event(|window, event| {
             // Files dropped on the window go to the core from here; the window only learns that

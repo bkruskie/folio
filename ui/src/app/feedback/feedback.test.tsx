@@ -1,4 +1,4 @@
-// Instructor feedback (ADR-0069) against a fake API: the Feedback panel's tabs (comments with
+// Instructor feedback (ADR-0070) against a fake API: the Feedback panel's tabs (comments with
 // highlight meanings, the rubric drafted from the instructions and saved with the instructor's
 // choices, suggested questions kept or discarded, sending), the student's received feedback with a
 // sealed file and what couldn't be placed, the instructor's own items in the margin; axe finds

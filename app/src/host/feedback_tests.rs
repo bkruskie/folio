@@ -1,4 +1,4 @@
-//! Instructor feedback through the host, as two computers (ADR-0069): the student's and the
+//! Instructor feedback through the host, as two computers (ADR-0070): the student's and the
 //! instructor's. The instructor reviews a `.folio` file, gives feedback that never touches the
 //! reviewed project, closes and comes back to it, writes a signed `.folio-feedback` file and a
 //! feedback PDF; the student opens the file, sees it in the margin, replies and resolves.
@@ -324,9 +324,20 @@ fn feedback_goes_from_the_instructor_to_the_student_without_touching_the_submiss
         .import_feedback(&sealed_file, Some("wrong password"))
         .expect_err("wrong");
     assert_eq!(e.field_errors[0].message, "wrong");
+    // The student added Dr Rivera to the group with their key card (ADR-0069): the same person.
+    let me_i = instructor.query("people.me", &Value::Null).expect("me");
+    let rivera = me_i["id"].as_str().expect("id").to_string();
+    student
+        .run(&csm::CommandEnvelope::new(
+            domain::roles::ADD_INSTRUCTOR,
+            Some(pid.parse().expect("pid")),
+            json!({ "person_id": rivera, "display_name": "Dr Rivera", "public_key": me_i["public_key"] }),
+        ))
+        .expect("instructor added");
     let (imported, ev) = student
         .import_feedback(&sealed_file, Some("correct horse"))
         .expect("import");
+    assert_eq!(imported["instructor_person"], json!(rivera));
     assert_eq!(imported["record"], "continued");
     assert_eq!(imported["instructor_name"], "Dr Rivera");
     let how: Vec<&str> = imported["placement"]
@@ -341,6 +352,7 @@ fn feedback_goes_from_the_instructor_to_the_student_without_touching_the_submiss
         .find(|e| e.event.event_type == "feedback.imported")
         .expect("recorded");
     assert_eq!(rec.event.payload["instructor_fingerprint"], json!(ifp));
+    assert_eq!(rec.event.payload["instructor_in_group"], "instructor");
     assert_eq!(imported["rubric"]["criteria"][0]["chosen"], "good");
     assert_eq!(imported["questions"].as_array().map(Vec::len), Some(1));
 
@@ -508,4 +520,43 @@ fn feedback_on_a_library_project_in_review_never_writes_to_it() {
     h.execute(cmd(CLOSE_PROJECT, None, json!({}), None))
         .expect("close");
     assert_eq!(tree(&pdir), before);
+}
+
+#[test]
+fn an_instructor_whose_key_differs_from_the_groups_record_is_refused() {
+    let root = tempfile::tempdir().expect("tmp");
+    let (_sd, student) = computer(root.path(), "Ana Lima");
+    let (_idirs, instructor) = computer(root.path(), "Dr Rivera");
+    let (pid, did, _) = student_paper(&student);
+    let package = root.path().join("essay.folio");
+    student
+        .export_package(pid.parse().expect("pid"), &package, None)
+        .expect("package");
+    instructor.review_package(&package, None).expect("review");
+    let (opened, _) = instructor
+        .execute(cmd(OPEN, None, json!({}), None))
+        .expect("open");
+    instructor
+        .execute(cmd(
+            feedback::COMMENT_ADD,
+            None,
+            json!({ "submission_id": opened["id"], "document_id": did, "segment_id": S2, "start": 0, "end": 9, "quote": "", "text": "Clear." }),
+            None,
+        ))
+        .expect("comment");
+    let file = root.path().join("f.folio-feedback");
+    instructor.export_feedback_to(&file, None).expect("file");
+    // The group records Dr Rivera's person with another key (here: a third computer's).
+    let (_odirs, other) = computer(root.path(), "Someone Else");
+    let wrong = other.query("people.me", &Value::Null).expect("me")["public_key"].clone();
+    let rivera = instructor.query("people.me", &Value::Null).expect("me")["id"].clone();
+    student
+        .run(&csm::CommandEnvelope::new(
+            domain::roles::ADD_INSTRUCTOR,
+            Some(pid.parse().expect("pid")),
+            json!({ "person_id": rivera, "display_name": "Dr Rivera", "public_key": wrong }),
+        ))
+        .expect("instructor added");
+    let e = student.import_feedback(&file, None).expect_err("refused");
+    assert!(e.summary.contains("group records"), "{}", e.summary);
 }

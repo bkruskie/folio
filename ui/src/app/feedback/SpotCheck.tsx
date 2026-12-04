@@ -1,4 +1,4 @@
-// Citation spot-check in review mode (ADR-0069): click a citation in the paper and see exactly
+// Citation spot-check in review mode (ADR-0070): click a citation in the paper and see exactly
 // what it rests on — the evidence's words as they stand in the source, the page, whether Folio
 // found them word for word, the picture for a figure — and the citation's six steps. Read-only.
 import { useEffect, useId, useRef, useState } from "react";

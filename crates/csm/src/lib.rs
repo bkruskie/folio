@@ -16,6 +16,7 @@ pub mod document;
 pub mod envelope;
 pub mod error;
 pub mod fileintel;
+pub mod groupwork;
 pub mod id;
 pub mod knowledge;
 pub mod lang;
@@ -64,6 +65,11 @@ pub use envelope::{
 };
 pub use error::{ErrorCode, ErrorEnvelope, FieldError};
 pub use fileintel::{CapabilityLevel, EvidenceGrade, FileFact, FileIdentity, LevelClaim};
+pub use groupwork::{
+    GroupProblem, KeyBreakView, KeyEvent, KeyEventKind, MarkerKind, MemberKeyHistory, NextStep,
+    PassageEvidence, PassageSource, PassageStory, PassageSuggestion, ProblemKind, ReplayMarker,
+    ReplayTimeline, ReplayVersion,
+};
 pub use id::{kinds, Id, IdError, RecordKind};
 pub use knowledge::{
     AddLearningLink, ConceptOrigin, ConceptRelation, ConnectionEnd, ConnectionKind, ConnectionSuggestionView,

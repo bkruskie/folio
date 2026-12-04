@@ -34,6 +34,7 @@ mod compute;
 mod doctor;
 pub mod feedback;
 mod glass;
+mod groupwork;
 mod handoff;
 mod merge;
 mod originality;
@@ -99,6 +100,9 @@ const HOST_ONLY: &[&str] = &[
     domain::group::REKEY,
     domain::group::REPLACE_KEY,
     domain::merge::APPLY,
+    domain::roles::ADD_INSTRUCTOR,
+    domain::roles::KEY_BREAK,
+    domain::problems::RECORD,
     project::IMPORT_UNPACKED,
     project::PACKAGE_WRITTEN,
     domain::compute::LAKE_SET,
@@ -308,6 +312,8 @@ impl CoreHost {
         domain::find::grant(&mut policy);
         domain::sourcemgr::grant(&mut policy);
         domain::stylechange::grant(&mut policy);
+        domain::roles::grant(&mut policy);
+        domain::problems::grant(&mut policy);
         domain::feedback::grant(&mut policy);
         let mut core = Core::new(db, policy).with_data_root(&dirs.data);
         settings::register(&mut core);
@@ -338,6 +344,8 @@ impl CoreHost {
         domain::find::register(&mut core);
         domain::sourcemgr::register(&mut core);
         domain::stylechange::register(&mut core);
+        domain::roles::register(&mut core);
+        domain::problems::register(&mut core);
         domain::feedback::register(&mut core);
         // This computer's person, made on first use; every change the window asks for is theirs.
         let me = handoff::ensure_person(&mut core).map_err(|e| {
@@ -710,7 +718,7 @@ impl CoreHost {
                 &cmd.correlation_id,
             ));
         }
-        // The instructor's feedback writes only to their own app database (ADR-0069).
+        // The instructor's feedback writes only to their own app database (ADR-0070).
         if self.in_review()
             && !REVIEW_ALLOWED.contains(&cmd.command_type.as_str())
             && !domain::feedback::REVIEW_COMMANDS.contains(&cmd.command_type.as_str())
@@ -1673,6 +1681,9 @@ impl CoreHost {
     /// Read-only queries the window may make. Unknown names are refused.
     pub fn query(&self, name: &str, args: &Value) -> Result<Value, ErrorEnvelope> {
         if let Some(r) = self.package_query(name, args) {
+            return r;
+        }
+        if let Some(r) = self.groupwork_query(name, args) {
             return r;
         }
         if let Some(r) = self.feedback_query(name, args) {

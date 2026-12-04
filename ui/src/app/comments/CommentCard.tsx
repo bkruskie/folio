@@ -60,7 +60,7 @@ export function CommentCard(p: CommentCardProps) {
   const KindIcon = kind ? KIND_ICON[kind] : NO_KIND_ICON;
   const edited = (c.edits?.length ?? 0) > 0;
   const gone = c.anchor.state === "detached";
-  // An instructor's own feedback, still being written in review mode, has no thread yet (ADR-0069).
+  // An instructor's own feedback, still being written in review mode, has no thread yet (ADR-0070).
   const draft = !!c.mine && c.source === "instructor_feedback";
   const headId = useId();
   return (

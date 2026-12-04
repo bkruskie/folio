@@ -1,4 +1,4 @@
-/* Instructor feedback (ADR-0069): the feedback bar above the paper, the Feedback panel (comments,
+/* Instructor feedback (ADR-0070): the feedback bar above the paper, the Feedback panel (comments,
    rubric, questions, send), the citation spot-check and the student's received feedback. Tokens
    only; text stays in ink on paper or a light tint. */
 .fo-fbbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 12px; border-bottom: 1px solid var(--fo-line); background: var(--fo-canvas); }

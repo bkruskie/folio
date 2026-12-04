@@ -1,4 +1,4 @@
-// Feedback from an instructor, on the student's side (ADR-0069): "Open feedback…" checks a signed
+// Feedback from an instructor, on the student's side (ADR-0070): "Open feedback…" checks a signed
 // `.folio-feedback` file (signature, this project, the instructor's key) before anything is
 // added, says plainly whether the paper changed since the instructor reviewed it, and lists what
 // could not be placed. Placed comments are in the margin in the instructor's colour, to reply to

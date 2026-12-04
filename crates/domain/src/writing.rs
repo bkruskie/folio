@@ -410,8 +410,8 @@ pub fn options(
         .query_map([doc.to_string()], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
         .collect::<rusqlite::Result<HashSet<_>>>()?;
     Ok(prose::Options {
-        // Harper's second opinion is on unless the paper turned off `prose::HARPER_SWITCH`
-        // (a rule id in `rules_off`), which leaves Folio's own engine alone (ADR-0050).
+        // Folio's own engine alone unless the paper turned on `prose::HARPER_SWITCH` (a rule id
+        // in `rules_on`), which adds Harper's second opinion (ADR-0050 §19).
         engine: prose::Engine::default(),
         style,
         dialect: s.dialect,

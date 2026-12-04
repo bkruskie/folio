@@ -71,6 +71,8 @@ import { ConceptTip, ConceptTools } from "./ConceptTools.tsx";
 import { MathCodeTools } from "./MathCodeViews.tsx";
 import "./mathcode.css";
 import "./review.css";
+import { groupworkApi } from "../../data/groupwork.ts";
+import { StoryFactsFor } from "../groupwork/PassageStory.tsx";
 import { referenceApi, setCurrentPaper } from "../../data/reference.ts";
 import { SynonymsPanel } from "../reference/Synonyms.tsx";
 import { createPortal } from "react-dom";
@@ -102,11 +104,11 @@ export interface PaperProps {
   writing?: WritingApi | null | undefined;
   /** Review mode (ADR-0053): the paper is shown, never changed. */
   readOnly?: boolean | undefined;
-  /** In review mode (ADR-0069): the instructor's feedback in the margin, and the citation spot-check. */
+  /** In review mode (ADR-0070): the instructor's feedback in the margin, and the citation spot-check. */
   review?: PaperReview | undefined;
 }
 
-/** What review mode adds to the read-only paper (ADR-0069). */
+/** What review mode adds to the read-only paper (ADR-0070). */
 export interface PaperReview {
   /** The instructor gives feedback: comments and highlights with meanings, kept in their own store. */
   feedback?: { meanings: Meaning[]; highlight: (documentId: string, sel: Selected, meaning: string) => Promise<void> } | undefined;
@@ -342,7 +344,7 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
   const [commenting, setCommenting] = useState<Selected | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [commentsKey, setCommentsKey] = useState(0);
-  // Review mode (ADR-0069): the instructor comments and highlights; a citation can be spot-checked.
+  // Review mode (ADR-0070): the instructor comments and highlights; a citation can be spot-checked.
   const annotate = !!readOnly && !!review?.feedback;
   const [spot, setSpot] = useState<{ cite: CitationClick; at: { top: number; left: number } } | null>(null);
   const commentPrefs = useCommentPrefs();
@@ -408,7 +410,7 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
   });
   editorRef.current = editor;
 
-  // Review mode with feedback (ADR-0069): the paper takes a caret and a selection, never a change.
+  // Review mode with feedback (ADR-0070): the paper takes a caret and a selection, never a change.
   useEffect(() => {
     if (!annotate || !editor || editor.isDestroyed) return;
     const key = new PluginKey("folioReadOnlyText");
@@ -416,7 +418,7 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
     return () => { if (!editor.isDestroyed) editor.unregisterPlugin(key); };
   }, [annotate, editor]);
 
-  // Citation spot-check (ADR-0069): in review mode each citation is a button (click, Enter or
+  // Citation spot-check (ADR-0070): in review mode each citation is a button (click, Enter or
   // Space) that shows what it rests on, beside it in the page.
   const spotOn = !!readOnly && !!review?.spotCheck;
   useEffect(() => {
@@ -1038,7 +1040,8 @@ function PassageHistory({ api, documentId, segment, revision }: { api: Documents
       <div className="fo-label">{t("paper.passageHistory")}</div>
       {!segment ? <p className="fo-muted">{t("paper.clickAParagraphToSee")}</p>
         : error ? <p className="fo-muted">{error}</p>
-        : !h || !h.versions.length ? <p className="fo-muted">{t("paper.notSavedYetItsHistory")}</p> : (
+        : !h || !h.versions.length ? <p className="fo-muted">{t("paper.notSavedYetItsHistory")}</p> : (<>
+          {groupworkApi() ? <StoryFactsFor api={groupworkApi()!} documentId={documentId} segmentId={segment} revision={revision} /> : null}
           <ol className="fo-hist">
             {[...h.versions].reverse().map((v) => (
               <li key={`${v.revision}:${v.change}`}>
@@ -1052,7 +1055,7 @@ function PassageHistory({ api, documentId, segment, revision }: { api: Documents
               </li>
             ))}
           </ol>
-        )}
+        </>)}
     </aside>
   );
 }

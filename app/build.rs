@@ -63,6 +63,7 @@ fn main() {
             "feedback_open_dialog",
             "feedback_open_unlock",
             "feedback_open_cancel",
+            "group_act",
         ]),
     ))
     .expect("tauri build script");

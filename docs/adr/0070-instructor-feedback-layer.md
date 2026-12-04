@@ -1,4 +1,4 @@
-# ADR-0069: The instructor feedback layer — signed feedback files, rubrics, questions from the record
+# ADR-0070: The instructor feedback layer — signed feedback files, rubrics, questions from the record
 
 Status: accepted (built). Implements sections 4 and 6 of the approved instructor workspace plan
 (Dec 3, 2026). Builds on ADR-0066 (margin comments and their `source: instructor_feedback` seam),
@@ -13,7 +13,7 @@ without touching the student's paper or record, and that the student's Folio can
 
 ## Decision
 
-1. **The instructor's store (app migration 16, `domain::feedback`).** Feedback lives in the
+1. **The instructor's store (app migration 17, `domain::feedback`).** Feedback lives in the
    instructor's own app database, per submission: the project id and the record's fingerprint
    (its last hash) when reviewed (`feedback_submissions`, unique on both). Items
    (`feedback_items`: comments, highlights with a meaning, kept questions; removed ones are kept
@@ -51,7 +51,7 @@ without touching the student's paper or record, and that the student's Folio can
    submission, the instructor (person id, name, public key), comments, highlights with their
    meanings, the rubric and the chosen questions. Optionally sealed: Argon2id (64 MiB, 3 passes)
    and ChaCha20-Poly1305, as packages.
-5. **Opening it (project migration 39, `feedback::import`).** Host-only `feedback.import` runs in
+5. **Opening it (project migration 40, `feedback::import`).** Host-only `feedback.import` runs in
    the student's project transaction and checks again: the signature against the key the content
    names; the project id; that the same file (SHA-256) was not opened before; that an instructor
    whose feedback is already here signs with the same key. Refused files say why. The submission's

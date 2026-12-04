@@ -1,4 +1,4 @@
-// The instructor's Feedback panel in review mode (ADR-0069): comments and highlights (with the
+// The instructor's Feedback panel in review mode (ADR-0070): comments and highlights (with the
 // instructor's meanings), the rubric, questions for the student, and sending — a signed
 // `.folio-feedback` file for the student and a feedback PDF for the grade book. Everything here is
 // kept in the instructor's own store, per submission (project and record fingerprint), so closing

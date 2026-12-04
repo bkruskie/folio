@@ -1,4 +1,4 @@
-//! The instructor feedback layer in the host (ADR-0069).
+//! The instructor feedback layer in the host (ADR-0070).
 //!
 //! * In review mode the instructor's feedback actions run as app-scope commands: they write only
 //!   to the instructor's app database, never to the project under review or its record (tested
@@ -127,6 +127,7 @@ const ES: &[(&str, &str)] = &[
         "Comentarios: {} comentarios, {} resaltados, {} preguntas.",
     ),
     ("No rubric was used.", "No se usó rúbrica."),
+    ("Key break: {} continued under a new key on {} (fingerprint {} replaced by {}); nobody else could confirm it. {}", "Ruptura de clave: {} continuó con una clave nueva el {} (huella {} sustituida por {}); nadie más pudo confirmarla. {}"),
 ];
 
 fn tr(l: ReportLang, en: &'static str) -> &'static str {
@@ -669,6 +670,22 @@ impl CoreHost {
             ov.push(export::ReportBlock::Paragraph {
                 text: fill(l, "Record fingerprint of the submission: {}.", &[&f.fingerprint]),
             });
+            // Key breaks (ADR-0069) are part of the record's status: never hidden.
+            let breaks = domain::roles::key_breaks(conn);
+            if !breaks.is_empty() {
+                ov.push(export::ReportBlock::Bullets {
+                    items: breaks
+                        .iter()
+                        .map(|b| {
+                            fill(
+                                l,
+                                "Key break: {} continued under a new key on {} (fingerprint {} replaced by {}); nobody else could confirm it. {}",
+                                &[&b.name, &domain::provreport::when(b.at), &b.old_fingerprint, &b.new_fingerprint, &b.reason],
+                            )
+                        })
+                        .collect(),
+                });
+            }
             ov.push(export::ReportBlock::Paragraph {
                 text: if data.agrees() {
                     tr(l, "The project's data agrees with its record.").into()

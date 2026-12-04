@@ -1,4 +1,4 @@
-//! Rubrics (instructor feedback, ADR-0069): criteria with levels and points, custom fields, and
+//! Rubrics (instructor feedback, ADR-0070): criteria with levels and points, custom fields, and
 //! templates. The instructor chooses every level and types every value; Folio only checks the
 //! shape, adds up the points the instructor chose and drafts criteria from the assignment's
 //! instructions by a plain, deterministic split that the instructor then edits. Folio never

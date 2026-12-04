@@ -1,4 +1,4 @@
-// The instructor's feedback on the submission under review (ADR-0069), shared by the margin, the
+// The instructor's feedback on the submission under review (ADR-0070), shared by the margin, the
 // highlight bar and the Feedback panel: who the instructor is, their highlight meanings, and the
 // submission's feedback as the core has it. Reloaded after every change; nothing is kept here
 // that the core does not have.

@@ -506,7 +506,7 @@ pub fn members(conn: &Connection, me: Option<Id<kinds::Person>>) -> Result<Vec<M
     let mut st = conn
         .prepare(
             "SELECT person_id, display_name, public_key, role, joined_at FROM members
-             ORDER BY role = 'member', joined_at, person_id",
+             ORDER BY CASE role WHEN 'owner' THEN 0 WHEN 'member' THEN 1 ELSE 2 END, joined_at, person_id",
         )
         .map_err(|_| read_err())?;
     let rows: Vec<_> = st
@@ -542,11 +542,7 @@ pub fn members(conn: &Connection, me: Option<Id<kinds::Person>>) -> Result<Vec<M
                 display_name: name,
                 fingerprint: fingerprint(&key),
                 public_key: key,
-                role: if role == "owner" {
-                    MemberRole::Owner
-                } else {
-                    MemberRole::Member
-                },
+                role: crate::roles::member_role(&role),
                 joined_at: at,
                 is_you: me == Some(person_id),
                 last_handoff,
@@ -693,6 +689,10 @@ fn pass(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvelop
             ErrorCode::AuthDenied,
             &format!("{words} A member who left cannot pass the project on. Nothing was passed on."),
         ));
+    }
+    if crate::roles::is_instructor(ctx.tx(), &from.to_string()) {
+        let name = member_name(ctx.tx(), &from.to_string()).unwrap_or_default();
+        return Err(ctx.error(ErrorCode::AuthDenied, &crate::roles::instructor_pass_words(&name)));
     }
     if p.note.chars().count() > NOTE_MAX {
         return Err(ctx.error(
@@ -1129,7 +1129,7 @@ pub fn owner(conn: &Connection) -> rusqlite::Result<Option<Id<kinds::Person>>> {
 /// person", so a report never lists the same student twice.
 /// A person who continues a member whose key was lost (confirmed in person, ADR-0060) is that
 /// member: their work is counted under the member's name.
-fn normalise(
+pub(crate) fn normalise(
     c: Contributor,
     owner: Option<Id<kinds::Person>>,
     cont: &HashMap<String, String>,
@@ -1182,6 +1182,20 @@ pub fn name_of(conn: &Connection, c: &Contributor) -> (String, Option<String>) {
                 };
                 return (format!("{n} (new key, not yet confirmed as {member})"), k);
             }
+            // A member continued after a key break: the break is named with them (ADR-0069).
+            if let (Some(b), Some((n, k))) = (
+                crate::roles::break_for(conn, &person_id.to_string()),
+                row.as_ref(),
+            ) {
+                let n = if n.is_empty() { "A member" } else { n.as_str() };
+                return (
+                    format!(
+                        "{n} (continued under a new key on {} after a key break; no one confirmed it)",
+                        crate::provreport::when(b.at)
+                    ),
+                    Some(fingerprint(k)),
+                );
+            }
             match row {
                 Some((n, k)) if !n.is_empty() => (n, Some(fingerprint(&k))),
                 Some((_, k)) => (
@@ -1214,8 +1228,13 @@ pub fn contributions_excluding(
     let mut order: Vec<Contributor> = Vec::new();
     let mut by: HashMap<Contributor, PersonContribution> = HashMap::new();
     let mut areas: HashMap<Contributor, BTreeMap<ContributionArea, u32>> = HashMap::new();
+    // Instructors review; they are not authors, so their actions are not counted (ADR-0069).
+    let instructors = crate::roles::instructors(conn);
     for e in attributed_excluding(conn, skip, exclude)? {
         let c = normalise(e.contributor.clone(), owner, &cont);
+        if matches!(&c, Contributor::Person { person_id } if instructors.contains(&person_id.to_string())) {
+            continue;
+        }
         let entry = by.entry(c.clone()).or_insert_with(|| {
             order.push(c.clone());
             let (name, fingerprint) = name_of(conn, &c);
@@ -1544,6 +1563,8 @@ pub fn inspect(
     file_name: String,
 ) -> Result<HandoffInspection, String> {
     let (handoff, key) = closing_handoff(staged, &project_id.to_string())?;
+    // An instructor never passes the project on (ADR-0069).
+    crate::roles::refuse_instructor_handoff(staged, &handoff.from_person.to_string(), &handoff.from_name)?;
     // Combinations of two copies in the record must check (ADR-0060).
     crate::merge::verify(staged, &project_id.to_string())?;
     let members_now = members(staged, None).map_err(|e| e.summary)?;
@@ -1867,6 +1888,35 @@ pub fn report_blocks(conn: &Connection, ai_only: bool) -> rusqlite::Result<Vec<c
 fn group_blocks(conn: &Connection) -> Vec<crate::provreport::Block> {
     use crate::provreport::{when, Block};
     let mut b = Vec::new();
+    // Key breaks first, never hidden (ADR-0069).
+    let breaks = crate::roles::key_breaks(conn);
+    if !breaks.is_empty() {
+        b.push(Block::H(3, "Key breaks".into()));
+        b.push(Block::P(
+            "A student lost their key and no other member or instructor could confirm the new one, so they continued under a new key. The record before and after is intact; what is missing is anyone vouching that the new key is the same person.".into(),
+        ));
+        b.push(Block::Bullets(breaks.iter().map(|k| k.words.clone()).collect()));
+    }
+    let teachers: Vec<String> = members(conn, None)
+        .unwrap_or_default()
+        .iter()
+        .filter(|m| m.role == MemberRole::Instructor)
+        .map(|m| {
+            format!(
+                "{} (key {}), added on {}",
+                or_unnamed(&m.display_name),
+                m.fingerprint,
+                when(m.joined_at)
+            )
+        })
+        .collect();
+    if !teachers.is_empty() {
+        b.push(Block::H(3, "Instructors".into()));
+        b.push(Block::P(
+            "Instructors review, comment and confirm keys. They are not authors: their actions are not counted in the contributions above, and they cannot pass the project on.".into(),
+        ));
+        b.push(Block::Bullets(teachers));
+    }
     let changes = crate::group::key_changes(conn, None);
     if !changes.is_empty() {
         b.push(Block::H(3, "Key changes".into()));

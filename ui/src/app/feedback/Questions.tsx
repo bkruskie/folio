@@ -1,4 +1,4 @@
-// Questions for the student (ADR-0069): suggestions Folio draws from the submission's record —
+// Questions for the student (ADR-0070): suggestions Folio draws from the submission's record —
 // always labelled suggestions, each with what the record shows — that the instructor keeps (as
 // they are or edited) or discards, and questions of the instructor's own.
 import { useEffect, useState } from "react";

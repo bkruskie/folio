@@ -1,4 +1,4 @@
-//! `feedback`: the instructor feedback layer (ADR-0069).
+//! `feedback`: the instructor feedback layer (ADR-0070).
 //!
 //! * **The student's work is never touched.** An instructor reads a submission in review mode
 //!   (ADR-0053/0055). Their comments, highlights, rubric and chosen questions live in the
@@ -78,7 +78,7 @@ pub const KINDS: [&str; 4] = ["praise", "suggestion", "question", "must_fix"];
 
 /// App-database migration: the instructor's feedback, per submission, and their templates.
 pub const FEEDBACK_APP_V1: Migration = Migration {
-    version: 16,
+    version: 17,
     name: "instructor_feedback",
     sql: "
         CREATE TABLE feedback_submissions (

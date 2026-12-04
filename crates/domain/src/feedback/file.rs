@@ -1,4 +1,4 @@
-//! The `.folio-feedback` file (ADR-0069): the instructor's feedback on one submission, signed with
+//! The `.folio-feedback` file (ADR-0070): the instructor's feedback on one submission, signed with
 //! the instructor's Ed25519 key and bound to the submission's project id and record fingerprint,
 //! optionally sealed with a password.
 //!

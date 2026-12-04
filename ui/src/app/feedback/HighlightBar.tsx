@@ -1,4 +1,4 @@
-// The instructor's feedback bar above the paper in review mode (ADR-0069): highlight the selected
+// The instructor's feedback bar above the paper in review mode (ADR-0070): highlight the selected
 // words with a meaning (strong, unclear, needs a source, check this — the instructor's own list),
 // or comment on them in the margin. Everything goes to the instructor's own store; the student's
 // paper and record are never touched.
