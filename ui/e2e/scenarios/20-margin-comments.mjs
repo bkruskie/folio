@@ -12,7 +12,7 @@ import { command, doc, para, UI } from "./lib.mjs";
 import { ribbon, ribbonMenu, theme } from "../ui.mjs";
 export const persona = "A student who gets feedback from a group member in the margin, replies, resolves and exports it";
 
-const SHOTS = process.env.SHOTS || "/home/claude/shots-comments";
+const SHOTS = process.env.SHOTS || join(process.env.OUT || "/tmp/folio-scenarios", "shots-comments");
 const axe = readFileSync(join(UI, "node_modules", "axe-core", "axe.min.js"), "utf8");
 async function audit(s, page, label) {
   await page.evaluate(axe);

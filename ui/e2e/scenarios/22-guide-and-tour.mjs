@@ -19,7 +19,7 @@ async function axeCheck(s, page, label) {
 // Steps that legitimately have no control on a project window: the start page's project list
 // (no project open), and review mode's banner (falls back to the title row, so it is shown).
 const EXPECTED_SKIPS = new Set(["start/projects"]);
-const SHOTS = "/home/claude/shots-guide";
+const SHOTS = process.env.SHOTS || join(process.env.OUT || "/tmp/folio-scenarios", "shots-guide");
 
 export default async function run(s) {
   const b = await s.computer();

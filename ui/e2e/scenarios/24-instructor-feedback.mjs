@@ -10,7 +10,7 @@ import { command, doc, heading, para, UI } from "./lib.mjs";
 import { ribbon } from "../ui.mjs";
 export const persona = "An instructor who reviews a submission, gives signed feedback with a rubric, and the student who opens it";
 
-const SHOTS = process.env.SHOTS || "/home/claude/shots-feedback";
+const SHOTS = process.env.SHOTS || join(process.env.OUT || "/tmp/folio-scenarios", "shots-feedback");
 const axe = readFileSync(join(UI, "node_modules", "axe-core", "axe.min.js"), "utf8");
 async function audit(s, page, label) {
   await page.evaluate(axe);

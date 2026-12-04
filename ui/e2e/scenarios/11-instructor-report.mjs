@@ -84,8 +84,22 @@ export default async function run(s) {
   const said = await banner.innerText().catch(() => "");
   s.expect(/read-only/.test(said) && /intact/.test(said), `with the record's check (“${said.replace(/\s+/g, " ").slice(0, 120)}”)`);
   await toPaper(page);
-  const editable = await page.locator(".fo-prose").getAttribute("contenteditable", { timeout: 10000 }).catch(() => null);
-  s.expect(editable === "false", "the paper cannot be typed into");
+  // Review mode gives the paper a caret and selection for keyboard users (to comment on words),
+  // but refuses every change: typing must leave the text exactly as it was.
+  // Review mode opens on the overview (ADR-0071); go to the paper first.
+  const goPaper = page.getByRole("button", { name: "Go to the paper" });
+  if (await goPaper.waitFor({ timeout: 10000 }).then(() => true, () => false)) await goPaper.click();
+  const prose = page.locator(".fo-prose");
+  await prose.waitFor({ timeout: 15000 });
+  // Compare the words only: the live page labels ("Page 2") may appear as layout finishes.
+  const words = async () => (await prose.innerText()).split("\n").filter((l) => !/^Page \d+$/.test(l.trim())).join("\n");
+  const textBefore = await words();
+  await prose.click();
+  await page.keyboard.type("zzq typed in review ");
+  await page.keyboard.press("Backspace");
+  await page.keyboard.press("Enter");
+  const textAfter = await words();
+  s.expect(textBefore === textAfter && !textAfter.includes("zzq"), "the paper cannot be typed into");
   // In the window: the earlier fingerprint, the submitted-file check, the recorded checkpoints.
   await page.getByLabel(/Earlier fingerprint/).fill(cp.fingerprint);
   await page.getByRole("button", { name: "Compare", exact: true }).click();
