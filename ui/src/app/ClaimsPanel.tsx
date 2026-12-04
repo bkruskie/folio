@@ -9,7 +9,8 @@
 import { useState } from "react";
 import { MessageSquareQuote } from "lucide-react";
 import { Badge, PanelHeader } from "../components/guide.tsx";
-import { Why } from "./Guide.tsx";
+import { InfoTip } from "./chrome/InfoTip.tsx";
+import { concept as conceptText } from "./concepts.ts";
 import type { ClaimKind } from "../contracts/ClaimKind";
 import type { ClaimLinkView } from "../contracts/ClaimLinkView";
 import type { ClaimRelation } from "../contracts/ClaimRelation";
@@ -82,7 +83,7 @@ export function ClaimsPanel({ claims, evidence, onCreate, api, projectId, onProb
   } : null;
   return (
     <section className="fo-claims" aria-label={t("claims.claims")}>
-      <PanelHeader icon={MessageSquareQuote} title={t("claims.claims")} level={3} help={<Why concept="claims" />} />
+      <PanelHeader icon={MessageSquareQuote} title={t("claims.claims")} level={3} help={<InfoTip title={t("claims.claims")} text={conceptText("claims").body[0] ?? ""} anchor="claims" />} />
       {live.length === 0 ? <p className="fo-muted fo-claims-empty">{t("claims.noClaimsYetAClaim")}</p> : null}
       <ul className="fo-evidence">
         {live.map((c) => (

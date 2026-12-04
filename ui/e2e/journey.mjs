@@ -186,7 +186,7 @@ await details().getByLabel("Given names (1)").fill("S.");
 await details().getByLabel("Date", { exact: true }).fill("2026-11-12");
 await details().getByLabel("What it is").fill("Interview notes");
 await saveDetails();
-await details().getByRole("button", { name: "Close" }).click();
+await details().getByRole("button", { name: "Close source details" }).click();
 
 // ---------------------------------------------------------------------------------------------
 step("more formats: Word, a web page, a reference file");
@@ -230,7 +230,7 @@ await details().getByText(/^Added “Who Answers for the Machine/).waitFor();
 await entries.evaluate((e) => e.scrollIntoView({ block: "center", behavior: "instant" }));
 await shot("103-reference-file-entries-one-added");
 await contrast("reference file entries");
-await details().getByRole("button", { name: "Close" }).click();
+await details().getByRole("button", { name: "Close source details" }).click();
 if (process.env.STOP === "formats") { await browser.close(); process.exit(0); }
 
 // ---------------------------------------------------------------------------------------------
@@ -257,7 +257,7 @@ await page.getByText("Found word for word").first().waitFor();
 await dragOver("62 of 80 automated responses ran before an analyst saw an alert");
 await pickbar().getByRole("button", { name: "Statistic" }).click();
 await page.locator(".fo-ev").nth(1).waitFor();
-await page.getByRole("button", { name: "Close", exact: true }).first().click().catch(() => {});
+await page.getByRole("button", { name: "Close the highlight", exact: true }).first().click().catch(() => {});
 await page.locator("details.fo-marks").evaluate((e) => e.scrollIntoView({ block: "start", behavior: "instant" }));
 await shot("71-pdf-highlight-note-quote-statistic");
 await contrast("pdf reader");

@@ -12,7 +12,7 @@ style findings, each with a short reason and, where there is one, a suggested fi
 before accepting. Folio's own grammar engine runs on this computer; it flags only what it is
 confident about, and says how confident it is.
 
-- **Accept** applies a fix. **Ignore** hides one finding. **Add to dictionary** teaches a word.
+- **Apply** makes a fix. **Ignore** hides one finding. **Add to dictionary** teaches a word.
 - **Review › Language** chooses US or UK English for spelling.
 - The ↘ launcher (Writing check settings) turns kinds of findings on and off.
 

@@ -40,7 +40,7 @@ describe("the guide's content", () => {
         used.set(a, relative(SRC, f));
       }
     }
-    expect(used.size).toBeGreaterThanOrEqual(5);
+    expect(used.size).toBeGreaterThanOrEqual(15);
     expect([...used].filter(([a]) => !anchors.has(a)).map(([a, f]) => `${a} (${f})`)).toEqual([]);
   });
 

@@ -164,6 +164,18 @@ a Word file someone renamed `.pdf`, a 300 MB scan, a 300-page book.
 
 ---
 
+## 22. Ama, new to Folio: the guide and the tours (`22-guide-and-tour`)
+
+**Goal.** Learn the window without guessing, in her own language. **Tries first.** F1, the ⓘ
+beside the record, Help › Tour.
+
+| Should | Today |
+|---|---|
+| Open a guide that works offline and find a section by searching | F1 opens the guide; "fingerprint compare" finds the section and Enter opens it with the focus on its heading; every picture has alt text and loads from the build (ADR-0066). |
+| Follow an ⓘ to the right place | The status bar's ⓘ › "Read more in the guide" opens the record's section. |
+| Take each tour while she keeps writing | All seven chapters run; every step lights its real control (only the start page's project list is passed over on a project window); text typed between steps goes into the paper; Esc pauses and Help › Tour › Resume picks it up; the spotlight does not animate. |
+| Read the guide in Spanish | Start here and The window are in Spanish; other chapters are in English with a notice. axe finds nothing on the guide, a tour step or the Spanish guide. |
+
 ## Measured numbers
 
 Debug build, 2-core Linux VM, Chrome; one run (see `$OUT/scenarios.md` for the latest). Release

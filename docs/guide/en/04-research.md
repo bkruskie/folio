@@ -36,8 +36,8 @@ passages it has, and filters by kind and state. Choose a source to read it.
 
 **Research › Source details** shows the details a citation needs: authors, title, date,
 publisher or journal, DOI, ISBN, pages and address. Folio fills in what it can detect from the
-file and says where each value came from (**From file**, **Typed**, **Suggested**). A missing or
-uncertain value is shown as missing, never invented. Correct a value and it becomes yours.
+file and says where each value came from (**From the file**, **Typed by you**, **Suggested by the assistant**). A missing or
+uncertain value is shown as missing, never invented. Check each value against the original and choose **Verify**; a value you change is marked not verified until you check it.
 
 ## Reading a source {#reading}
 

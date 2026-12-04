@@ -92,9 +92,19 @@ const tabOf = (page, id) => page.locator(`.fo-rb-tabs [data-tab="${id}"]`);
 async function tab(page, id) { await tabOf(page, id).click(); await sleep(150); }
 /** Click a ribbon tool (a command id, or m:<menu>) on the tab named. */
 async function tool(page, tabId, id) {
+  await dismissDialogs(page);
   await tab(page, tabId);
   await page.locator(`.fo-ribbon .fo-rb-row .fo-rb-btn[data-id="${id}"]`).first().click();
   await sleep(300);
+}
+/** Close any dialog left open (a stray click can open the title page's). */
+async function dismissDialogs(page) {
+  for (let i = 0; i < 4 && await page.locator(".fo-dialog-backdrop, [role=dialog][aria-modal=true]").count(); i++) {
+    await page.keyboard.press("Escape");
+    await sleep(200);
+    const cancel = page.locator(".fo-dialog-backdrop button", { hasText: /^(Cancel|Cancelar)$/ }).first();
+    if (await cancel.count()) await cancel.click().catch(() => {});
+  }
 }
 async function escape(page, n = 1) { for (let i = 0; i < n; i++) { await page.keyboard.press("Escape"); await sleep(120); } }
 async function closePanels(page) {
@@ -165,6 +175,8 @@ async function makeProject(s, b) {
       { type: "tableRow", attrs: { segmentId: seg() }, content: [cell("tableCell", "Fewer than 6"), cell("tableCell", "Fewer")] },
       { type: "tableRow", attrs: { segmentId: seg() }, content: [cell("tableCell", "8"), cell("tableCell", "More")] },
     ] },
+    para("The mean number of items recalled in each group is"),
+    { type: "mathBlock", attrs: { latex: "\\bar{x} = \\frac{1}{n} \\sum_{i=1}^{n} x_i", label: "eq:mean", numbered: true, segmentId: seg() } },
     heading(2, "Advice for students"),
     para("Plan revision across several days, and protect the night before the exam for sleep."),
   );
@@ -280,14 +292,10 @@ async function main() {
       await page.evaluate(() => { const sc = document.querySelector(".fo-paper-scroll"); if (sc) sc.scrollTop = 0; });
       await sleep(300);
       await shot(page, "writing-title-page", { callouts: [[".fo-titlesheet-edit", 1]] });
+      await dismissDialogs(page);
       // An equation and a code block at the end.
       await caretAtEnd(page);
       await page.keyboard.press("Enter");
-      await tab(page, "insert");
-      await page.locator('.fo-ribbon .fo-rb-row .fo-rb-btn[data-id="m:equation"]').first().click();
-      // The common formulas come after display, inline and reference: the mean.
-      await page.locator(".fo-rb-menu [role^=menuitem]").nth(6).click().catch(() => {});
-      await sleep(600);
       await caretAtEnd(page);
       await page.keyboard.press("Enter");
       await tool(page, "insert", "p-code");
