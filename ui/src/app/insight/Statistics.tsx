@@ -98,7 +98,8 @@ export function Statistics({ api, go, heading = 3 }: { api: InsightApi; go: Go; 
 
 function OriginChart({ people, everyone, pick, setPick, go }: { people: PersonStats[]; everyone: boolean; pick: Pick; setPick: (p: Pick) => void; go: Go }) {
   const T = useT();
-  const series = originSeries();
+  // The legend and the marks: only origins present (each keeps its own colour, never re-dealt).
+  const series = originSeries().filter((x) => people.some((p) => (p.origins.find((o) => o.origin === x.key)?.chars ?? 0) > 0));
   const rows: BarRow[] = people.map((p) => ({ key: p.key, label: personName(p), values: Object.fromEntries(p.origins.map((o) => [o.origin, o.chars])) }));
   if (everyone) {
     const all: Record<string, number> = {};
@@ -139,8 +140,8 @@ function OriginChart({ people, everyone, pick, setPick, go }: { people: PersonSt
 
 function ActivityChart({ api, people, pick, setPick, go }: { api: InsightApi; people: PersonStats[]; pick: Pick; setPick: (p: Pick) => void; go: Go }) {
   const T = useT();
-  const series = actSeries();
   const days = people.flatMap((p) => p.activity);
+  const series = actSeries().filter((x) => days.some((d) => d.kind === x.key));
   const first = days.length ? Math.min(...days.map((d) => d.day)) : 0;
   const last = days.length ? Math.max(...days.map((d) => d.day)) : 0;
   // Long projects: a column per week.
