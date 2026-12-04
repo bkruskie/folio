@@ -72,6 +72,22 @@ const REVIEWED: &[(&str, &str, bool)] = &[
     ("evidence.decide", "u", true),
     ("evidence.observe", "u", true),
     ("evidence.propose", "sa", false),
+    // ADR-0069: the instructor's feedback, app scope (the instructor's own database; allowed in
+    // review mode). Opening a submission, recording a written file and importing a file into the
+    // student's project are host-only: the host reads the reviewed record and the picked file.
+    ("feedback.comment.add", "u", true),
+    ("feedback.file_written", "u", false),
+    ("feedback.highlight.add", "u", true),
+    ("feedback.import", "u", false),
+    ("feedback.item.edit", "u", true),
+    ("feedback.item.remove", "u", true),
+    ("feedback.meanings.set", "u", true),
+    ("feedback.question.discard", "u", true),
+    ("feedback.question.keep", "u", true),
+    ("feedback.rubric.set", "u", true),
+    ("feedback.submission.open", "u", false),
+    ("feedback.template.remove", "u", true),
+    ("feedback.template.save", "u", true),
     ("figure.capture", "u", true),
     ("figure.confirm_number", "u", true),
     ("figure.describe", "u", true),

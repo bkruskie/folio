@@ -469,6 +469,133 @@ mod tests {
         assert!(conclusion(&json!({ "type": "doc", "content": [] })).is_empty());
     }
 
+    /// A crafted record: just the tables the suggestions read.
+    fn crafted() -> Connection {
+        let c = Connection::open_in_memory().expect("db");
+        c.execute_batch(
+            "CREATE TABLE documents (id TEXT, body TEXT, status TEXT, created_at INTEGER);
+             CREATE TABLE document_versions (document_id TEXT, revision INTEGER, at INTEGER);
+             CREATE TABLE segment_history (document_id TEXT, segment_id TEXT, revision INTEGER, at INTEGER,
+                change TEXT, text TEXT, previous_text TEXT, origins TEXT);
+             CREATE TABLE ai_suggestions (id TEXT, text TEXT, modified_text TEXT);
+             CREATE TABLE sources (id TEXT, asset_id TEXT, fields TEXT);
+             CREATE TABLE evidence (id TEXT, state TEXT, source_id TEXT, text TEXT, asset_id TEXT, author TEXT);
+             CREATE TABLE research_activity (asset_id TEXT, type TEXT);",
+        )
+        .expect("schema");
+        c
+    }
+
+    fn para(seg: &str, t: &str, cite: Option<Value>) -> Value {
+        let mut content = vec![json!({ "type": "text", "text": t })];
+        if let Some(c) = cite {
+            content.push(c);
+        }
+        json!({ "type": "paragraph", "attrs": { "segmentId": seg }, "content": content })
+    }
+
+    #[test]
+    fn suggestions_come_from_the_record_and_are_the_same_each_time() {
+        let c = crafted();
+        let ai_text = "Solar panels convert sunlight directly into electricity and have become far cheaper over the last decade";
+        let late = "In the end, the evidence shows that renewable energy is affordable, reliable when grids are planned well, and essential to meeting climate goals. Policy makers should invest in storage and transmission so that the benefits reach every community, and they should do so now rather than later.";
+        let cite_open = json!({ "type": "citation", "attrs": { "citationId": "cit_1", "claimId": null, "evidenceIds": ["evd_ok"], "sourceIds": [] } });
+        let cite_unread = json!({ "type": "citation", "attrs": { "citationId": "cit_2", "claimId": null, "evidenceIds": [], "sourceIds": ["src_unread"] } });
+        let cite_rejected = json!({ "type": "citation", "attrs": { "citationId": "cit_3", "claimId": null, "evidenceIds": ["evd_gone"], "sourceIds": [] } });
+        let body = json!({ "type": "doc", "content": [
+            para("seg_ai", &format!("{ai_text}."), Some(cite_open)),
+            para("seg_x", "Wind is variable.", Some(cite_unread)),
+            para("seg_y", "Costs fell.", Some(cite_rejected)),
+            { "type": "heading", "attrs": { "segmentId": "seg_h", "level": 2 }, "content": [{ "type": "text", "text": "Conclusion" }] },
+            para("seg_c", late, None),
+        ]});
+        c.execute(
+            "INSERT INTO documents VALUES ('doc_1', ?1, 'active', 0)",
+            [body.to_string()],
+        )
+        .expect("doc");
+        let day = DAY_MS;
+        for (rev, at) in [(1, 0), (2, 5 * day), (3, 10 * day)] {
+            c.execute(
+                "INSERT INTO document_versions VALUES ('doc_1', ?1, ?2)",
+                rusqlite::params![rev, at],
+            )
+            .expect("v");
+        }
+        let h =
+            |seg: &str, rev: i64, at: i64, change: &str, text: &str, prev: Option<&str>, origins: &str| {
+                c.execute(
+                    "INSERT INTO segment_history VALUES ('doc_1', ?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                    rusqlite::params![seg, rev, at, change, text, prev, origins],
+                )
+                .expect("h");
+            };
+        h("seg_h", 1, 0, "created", "Conclusion", None, "[]");
+        h("seg_c", 1, 0, "created", "Renewables are good.", None, "[]");
+        h(
+            "seg_ai",
+            2,
+            5 * day,
+            "created",
+            ai_text,
+            None,
+            r#"[{"type":"ai_inserted","suggestion_id":"sug_1"}]"#,
+        );
+        h(
+            "seg_c",
+            3,
+            10 * day,
+            "edited",
+            late,
+            Some("Renewables are good."),
+            "[]",
+        );
+        c.execute("INSERT INTO ai_suggestions VALUES ('sug_1', ?1, NULL)", [ai_text])
+            .expect("s");
+        c.execute_batch(
+            "INSERT INTO sources VALUES ('src_read', 'ast_read', '{\"title\":\"Read Book\"}');
+             INSERT INTO sources VALUES ('src_unread', 'ast_unread', '{\"title\":\"Never Opened Report\"}');
+             INSERT INTO evidence VALUES ('evd_ok', 'accepted', 'src_read', 'quoted words', 'ast_read', 'student');
+             INSERT INTO evidence VALUES ('evd_gone', 'rejected', 'src_read', 'a statistic set aside', 'ast_read', 'student');
+             INSERT INTO research_activity VALUES ('ast_read', 'source_opened');",
+        )
+        .expect("rows");
+        let s = suggest(&c).expect("suggest");
+        let kinds: Vec<&str> = s.iter().map(|x| x.kind.as_str()).collect();
+        assert_eq!(
+            kinds,
+            [
+                "late_conclusion",
+                "ai_little_change",
+                "cited_not_opened",
+                "evidence_withdrawn"
+            ],
+            "{s:#?}"
+        );
+        assert_eq!(s[0].key, "late_conclusion:doc_1");
+        assert_eq!(s[1].segment_id.as_deref(), Some("seg_ai"));
+        assert_eq!(s[2].params["source"], "Never Opened Report");
+        assert_eq!(s[3].key, "evidence_withdrawn:evd_gone");
+        assert_eq!(suggest(&c).expect("again"), s);
+
+        // A passage much changed after the suggestion, and an early conclusion: nothing to ask.
+        c.execute("UPDATE ai_suggestions SET text = 'Completely different words were offered by the assistant for this passage at that time today'", [])
+            .expect("u");
+        c.execute(
+            "UPDATE segment_history SET at = 1 WHERE segment_id = 'seg_c' AND revision = 3",
+            [],
+        )
+        .expect("u");
+        c.execute(
+            "INSERT INTO research_activity VALUES ('ast_unread', 'source_opened')",
+            [],
+        )
+        .expect("u");
+        let s = suggest(&c).expect("suggest");
+        let kinds: Vec<&str> = s.iter().map(|x| x.kind.as_str()).collect();
+        assert_eq!(kinds, ["evidence_withdrawn"]);
+    }
+
     #[test]
     fn measures_are_plain_counts() {
         assert_eq!(changed_chars("The cat sat.", "The dog sat."), 3);

@@ -524,7 +524,7 @@ mod tests {
     fn a_bad_shape_is_refused_with_a_reason() {
         let mut r = draft("- A\n- B");
         r.criteria[0].chosen = Some("nope".into());
-        assert!(r.clone().checked().unwrap_err().contains("chosen level"));
+        assert!(r.clone().checked().expect_err("refused").contains("chosen level"));
         r.criteria[0].chosen = None;
         r.criteria[1].id = r.criteria[0].id.clone();
         assert!(r.clone().checked().is_err());
@@ -536,7 +536,7 @@ mod tests {
             value: json!("yes"),
             counts: false,
         });
-        assert!(r.clone().checked().unwrap_err().contains("wrong kind"));
+        assert!(r.clone().checked().expect_err("refused").contains("wrong kind"));
         let mut r = draft("- A\n- B");
         r.criteria[0].levels[0].points = f64::INFINITY;
         assert!(r.checked().is_err());

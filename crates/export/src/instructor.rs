@@ -54,7 +54,7 @@ fn plain(text: &str) -> Block {
     Block::P(p)
 }
 
-fn front(text: &str, bold: bool) -> Block {
+pub(crate) fn front(text: &str, bold: bool) -> Block {
     let mut p = Para::new(
         PKind::Front,
         "normal",
@@ -70,7 +70,7 @@ fn front(text: &str, bold: bool) -> Block {
 }
 
 /// Report blocks to layout blocks; `list` numbers each bullet list apart.
-fn layout(blocks: &[ReportBlock], list: &mut u32, out: &mut Vec<Block>) {
+pub(crate) fn layout(blocks: &[ReportBlock], list: &mut u32, out: &mut Vec<Block>) {
     for b in blocks {
         match b {
             ReportBlock::Heading { level, text } => {

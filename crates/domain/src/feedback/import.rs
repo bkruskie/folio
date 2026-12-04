@@ -306,6 +306,22 @@ fn storage(ctx: &HandlerCtx<'_>, e: rusqlite::Error) -> ErrorEnvelope {
     )
 }
 
+/// A paper as it is now: its revision and its passages in order (none: not in this project).
+type Paper = Option<(u64, Vec<(String, String)>)>;
+
+/// One comment or highlight of the file, to place.
+struct Item {
+    id: String,
+    kind: &'static str,
+    doc: String,
+    seg: String,
+    start: u32,
+    end: u32,
+    quote: String,
+    text: String,
+    tone: Option<String>,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ImportPayload {
@@ -368,51 +384,36 @@ pub fn handle(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorE
     let now = csm::now_ms();
 
     // Place each comment and highlight on the paper as it is now.
-    let mut docs: HashMap<String, Option<(u64, Vec<(String, String)>)>> = HashMap::new();
+    let mut docs: HashMap<String, Paper> = HashMap::new();
     let mut placement = Vec::new();
-    let items: Vec<(
-        String,
-        &str,
-        String,
-        String,
-        u32,
-        u32,
-        String,
-        String,
-        Option<String>,
-    )> = content
+    let items: Vec<Item> = content
         .comments
         .iter()
-        .map(|c| {
-            (
-                c.id.clone(),
-                "comment",
-                c.document_id.clone(),
-                c.segment_id.clone(),
-                c.start,
-                c.end,
-                c.quote.clone(),
-                c.text.clone(),
-                c.kind.clone(),
-            )
+        .map(|c| Item {
+            id: c.id.clone(),
+            kind: "comment",
+            doc: c.document_id.clone(),
+            seg: c.segment_id.clone(),
+            start: c.start,
+            end: c.end,
+            quote: c.quote.clone(),
+            text: c.text.clone(),
+            tone: c.kind.clone(),
         })
-        .chain(content.highlights.iter().map(|h| {
-            let text = if h.note.trim().is_empty() {
+        .chain(content.highlights.iter().map(|h| Item {
+            id: h.id.clone(),
+            kind: "highlight",
+            doc: h.document_id.clone(),
+            seg: h.segment_id.clone(),
+            start: h.start,
+            end: h.end,
+            quote: h.quote.clone(),
+            text: if h.note.trim().is_empty() {
                 h.meaning.label.clone()
             } else {
                 format!("{} — {}", h.meaning.label, h.note.trim())
-            };
-            (
-                h.id.clone(),
-                "highlight",
-                h.document_id.clone(),
-                h.segment_id.clone(),
-                h.start,
-                h.end,
-                h.quote.clone(),
-                text,
-                Some(h.meaning.tone.clone()),
-            )
+            },
+            tone: Some(h.meaning.tone.clone()),
         }))
         .collect();
     if items.len() > super::MAX_ITEMS * 2 {
@@ -421,7 +422,18 @@ pub fn handle(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorE
             "This feedback file has too many comments to open. Nothing was changed.",
         ));
     }
-    for (item, kind, doc, seg, start, end, quote, text, ckind) in items {
+    for Item {
+        id: item,
+        kind,
+        doc,
+        seg,
+        start,
+        end,
+        quote,
+        text,
+        tone: ckind,
+    } in items
+    {
         let text: String = text.trim().chars().take(super::MAX_TEXT).collect();
         let ckind = ckind.filter(|k| super::KINDS.contains(&k.as_str()));
         if !docs.contains_key(&doc) {

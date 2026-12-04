@@ -32,6 +32,7 @@ mod capture_ingest;
 mod checkpoints;
 mod compute;
 mod doctor;
+pub mod feedback;
 mod glass;
 mod handoff;
 mod merge;
@@ -102,6 +103,9 @@ const HOST_ONLY: &[&str] = &[
     project::PACKAGE_WRITTEN,
     domain::compute::LAKE_SET,
     domain::reference::PACK_INSTALL,
+    domain::feedback::SUBMISSION_OPEN,
+    domain::feedback::FILE_WRITTEN,
+    domain::feedback::IMPORT,
 ];
 
 #[cfg(test)]
@@ -304,6 +308,7 @@ impl CoreHost {
         domain::find::grant(&mut policy);
         domain::sourcemgr::grant(&mut policy);
         domain::stylechange::grant(&mut policy);
+        domain::feedback::grant(&mut policy);
         let mut core = Core::new(db, policy).with_data_root(&dirs.data);
         settings::register(&mut core);
         project::register(&mut core);
@@ -333,6 +338,7 @@ impl CoreHost {
         domain::find::register(&mut core);
         domain::sourcemgr::register(&mut core);
         domain::stylechange::register(&mut core);
+        domain::feedback::register(&mut core);
         // This computer's person, made on first use; every change the window asks for is theirs.
         let me = handoff::ensure_person(&mut core).map_err(|e| {
             storage::StorageError::Io(std::io::Error::other(format!(
@@ -704,11 +710,19 @@ impl CoreHost {
                 &cmd.correlation_id,
             ));
         }
-        if self.in_review() && !REVIEW_ALLOWED.contains(&cmd.command_type.as_str()) {
+        // The instructor's feedback writes only to their own app database (ADR-0069).
+        if self.in_review()
+            && !REVIEW_ALLOWED.contains(&cmd.command_type.as_str())
+            && !domain::feedback::REVIEW_COMMANDS.contains(&cmd.command_type.as_str())
+            && cmd.command_type != feedback::OPEN
+        {
             return Err(review_refusal());
         }
         if cmd.command_type == DRAFT_JOURNAL || cmd.command_type == DRAFT_CLEAR {
             return self.draft_command(&cmd).map(|v| (v, Vec::new()));
+        }
+        if let Some(r) = self.feedback_command(&cmd) {
+            return r;
         }
         if let Some(r) = self.vision_command(&cmd) {
             return r;
@@ -1659,6 +1673,9 @@ impl CoreHost {
     /// Read-only queries the window may make. Unknown names are refused.
     pub fn query(&self, name: &str, args: &Value) -> Result<Value, ErrorEnvelope> {
         if let Some(r) = self.package_query(name, args) {
+            return r;
+        }
+        if let Some(r) = self.feedback_query(name, args) {
             return r;
         }
         if let Some(r) = self.people_query(name, args) {
