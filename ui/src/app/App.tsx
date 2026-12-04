@@ -113,6 +113,11 @@ import { ZoomControl, openZoomMenu } from "./chrome/ZoomControl.tsx";
 import { useLayout } from "./WorkspaceLayout.tsx";
 import { SourceTools, sourceCommands } from "./sources/wiring.tsx";
 import { t, useT } from "../i18n/index.ts";
+import { insightApi } from "../data/insight.ts";
+import { Overview } from "./insight/Overview.tsx";
+import { Statistics } from "./insight/Statistics.tsx";
+import { ClassReview } from "./insight/ClassReview.tsx";
+import { insightCommands, type InsightView } from "./insight/wiring.tsx";
 import "./app.css";
 
 export interface AppProps {
@@ -205,6 +210,11 @@ export function App({ projects, sources, research, provenance, capture, packages
   const guide = useGuide();
   const [sq, setSq] = useState<SourceQuery>(NO_QUERY);
   const [review, setReview] = useState(false);
+  // Statistics, the overview and the class review (ADR-0071).
+  const [insView, setInsView] = useState<InsightView>(null);
+  const [fromClass, setFromClass] = useState(false);
+  const ins = insightApi();
+  const overviewFor = useRef<string | null>(null);
   // A `.folio` file open for review without being added to the library (ADR-0055).
   const [reviewPkg, setReviewPkg] = useState<ProjectSummary | null>(null);
   const [comparing, setComparing] = useState<EvidenceView | null>(null);
@@ -352,11 +362,23 @@ export function App({ projects, sources, research, provenance, capture, packages
   /** Show one of the project's views in the middle (or go back to the paper when it is showing). */
   const toggleView = (v: CenterView) => {
     const now = { insights, maps: mapsView, cite: citeView, originality: origView }[v];
-    setInsights(v === "insights" && !now); setMapsView(v === "maps" && !now); setCiteView(v === "cite" && !now); setOrigView(v === "originality" && !now);
+    setInsights(v === "insights" && !now); setMapsView(v === "maps" && !now); setCiteView(v === "cite" && !now); setOrigView(v === "originality" && !now); setInsView(null);
   };
   const showView = (v: CenterView | null) => {
-    setInsights(v === "insights"); setMapsView(v === "maps"); setCiteView(v === "cite"); setOrigView(v === "originality");
+    setInsights(v === "insights"); setMapsView(v === "maps"); setCiteView(v === "cite"); setOrigView(v === "originality"); setInsView(null);
   };
+  const showInsight = (v: InsightView) => { showView(null); setInsView(v); };
+  const reviewSeveral = () => { if (!ins?.reviewSeveral) return; setFileOpen(false); showInsight("class"); void ins.reviewSeveral().catch(fail); };
+  // A project opened for review shows its overview first; a row of the class list opens there too.
+  useEffect(() => {
+    if (review && openId && overviewFor.current !== openId) { overviewFor.current = openId; showInsight("overview"); }
+    if (!review) overviewFor.current = null;
+  }, [review, openId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => packages?.onImported((r) => {
+    if (insView !== "class" && !fromClass) return;
+    if (r.ok && r.review) void loadProjects();
+    else if (!r.ok && !r.password) setProblem(r.summary);
+  }), [packages, insView, fromClass, loadProjects]);
   const goCenter = (tab: "paper" | "source") => { showView(null); setCenterTab(tab); };
   useEffect(() => { if (!reading) setSplit(false); }, [reading]);
   // Back on the paper, the reading is done: the sources and evidence panels close unless pinned.
@@ -484,6 +506,7 @@ export function App({ projects, sources, research, provenance, capture, packages
       run: () => { void chooseTheme(theme); announce(t("app.themeChosen", { theme })); },
     })),
   ];
+  commands.push(...insightCommands({ api: ins, needProject, review, view: insView, show: showInsight, reviewSeveral }));
   commands.push(...checkpointCommands({ integrity, needProject, open: () => setCheckpointOpen(true) }));
   commands.push(...groupCommands({ people, needProject, openGroup: (m) => setGroup(m === "key" ? "key" : m ? "passing" : "open"), onProblem: setProblem }));
   commands.push(...groupworkCommands({ api: people ? groupworkApi() : null, needProject, hasPaper: !!documents, openDetails: setGroupDetails, openReplay: () => setReplayOpen(true) }));
@@ -512,6 +535,7 @@ export function App({ projects, sources, research, provenance, capture, packages
       <Backstage open={fileOpen} onClose={() => setFileOpen(false)} initial={fileSection} project={open} projects={list}
         onOpenProject={(id) => void openProject(id)} onAllProjects={() => void close()}
         onReviewFile={packages?.reviewPackage ? () => void packages.reviewPackage!().catch(fail) : undefined}
+        onReviewSeveral={ins?.reviewSeveral ? reviewSeveral : undefined}
         onNewProject={() => { if (open) void close().then(focusNewProject); else focusNewProject(); }}
         onNewPaper={open && documents && !review ? () => { goCenter("paper"); setTimeout(() => requestNewPaper(), 0); } : undefined}
         onImport={importFiles} onSources={open ? () => { setFileOpen(false); openSourceManager(); } : undefined} onDetails={open && documents ? () => setDetailsOpen(true) : undefined} onExport={open && citations ? () => showView("cite") : undefined}
@@ -528,7 +552,9 @@ export function App({ projects, sources, research, provenance, capture, packages
             originality: originality ? () => { setFileOpen(false); showView("originality"); } : undefined,
             versions: paper ? () => { setFileOpen(false); goCenter("paper"); paper.setPanel("versions"); } : undefined,
             checkpoint: integrity && !review ? () => { setFileOpen(false); setCheckpointOpen(true); } : undefined,
-            group: people ? () => { setFileOpen(false); setGroup("open"); } : undefined }}
+            group: people ? () => { setFileOpen(false); setGroup("open"); } : undefined,
+            statistics: ins ? () => { setFileOpen(false); showInsight("statistics"); } : undefined,
+            overview: ins && !review ? () => { setFileOpen(false); showInsight("overview"); } : undefined }}
           nextSteps={<NextSteps projectId={open.id} sources={assets.length} evidence={evidence.filter((e) => e.state === "accepted").length}
             claims={claims.filter((c) => !c.withdrawn).length} pulse={record?.events ?? 0}
             documents={documents} citations={citations} originality={originality} provenance={provenance} onImport={importFiles}
@@ -667,7 +693,18 @@ export function App({ projects, sources, research, provenance, capture, packages
           ) : null}
           {open && learning ? <ConceptDialog api={learning} projectId={open.id} onSaved={(id) => openLearning(id)} /> : null}
           {open && learning ? <ConceptLayer api={learning} projectId={open.id} onOpenInsights={() => showView("insights")} /> : null}
-          {open && mapsView && maps ? <Maps api={maps} projectId={open.id} onClose={() => { setMapsView(false); setMapsTab(undefined); }} initialTab={mapsTab}
+          {insView === "class" && ins ? <ClassReview api={ins} onOpened={() => { setFromClass(true); }} onClose={() => { setInsView(null); setFromClass(false); }} />
+            : open && insView && insView !== "class" && ins ? (() => {
+              const go = { passage: (_doc: string, seg: string) => { setInsView(null); setCenterTab("paper"); scrollToSegment(seg); },
+                source: (assetId: string) => { const a = assets.find((x) => x.id === assetId); if (a) { setInsView(null); void read(a); } },
+                record: (id: string) => { if (id.startsWith("src_")) { setInsView(null); openSourceManager(); } else { setInsView(null); setRightTab("evidence"); setCollapsed("right", false); scrollToSegment(null, `fo-claim-${id}`); } },
+                aiStatement: provenance ? () => { requestInsightsTab("ai"); showView("insights"); } : undefined };
+              return insView === "overview"
+                ? <Overview api={ins} go={go} review={review} onClose={() => { setInsView(null); goCenter("paper"); }} onBackToClass={fromClass ? () => setInsView("class") : undefined} />
+                : <section className="fo-insights" aria-label={t("insight.stats.title")}><div className="fo-ins-head"><span className="fo-grow" /><button type="button" className="fo-quiet" onClick={() => setInsView(null)}>{t("insight.close")}</button></div>
+                  <div className="fo-ins-body"><Statistics api={ins} go={go} heading={2} /></div></section>;
+            })()
+            : open && mapsView && maps ? <Maps api={maps} projectId={open.id} onClose={() => { setMapsView(false); setMapsTab(undefined); }} initialTab={mapsTab}
               edit={review ? undefined : mapEditFrom(research, learning, open.id)}
               onOpenConcept={learning ? openLearning : undefined} onOpenQuestion={learning ? openLearning : undefined}
               onOpenClaim={(id) => { setRightTab("evidence"); scrollToSegment(null, `fo-claim-${id}`); }}
@@ -689,6 +726,7 @@ export function App({ projects, sources, research, provenance, capture, packages
                 onCreate={createWith}
                 onOpenFile={packages?.canUseFiles ? () => void packages.openPackage().catch(fail) : undefined}
                 onReviewFile={packages?.reviewPackage ? () => void packages.reviewPackage!().catch(fail) : undefined}
+                onReviewSeveral={ins?.reviewSeveral ? reviewSeveral : undefined}
                 onReceive={people?.canUseFiles ? () => void people.receive().catch(fail) : undefined}
                 onFiles={packages ? () => showFile("share") : undefined}
                 welcome={<Welcome hasProjects={list.some((p) => p.status === "active")} onStart={() => { const first = document.querySelector<HTMLElement>(".fo-start-list .fo-nav"); if (first) first.focus(); else focusNewProject(); }} />}

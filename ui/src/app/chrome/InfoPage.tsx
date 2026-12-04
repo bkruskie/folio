@@ -1,7 +1,7 @@
 // File › Info (ADR-0065), as Word's Info page: actions on the left, the project's properties on the
 // right. Everything comes from the core; what Folio does not know is left out, never estimated.
 import { useEffect, useState, type ReactNode } from "react";
-import { BookOpenCheck, ClipboardList, Copy, History, Lock, ShieldAlert, ShieldCheck, SpellCheck, ScanSearch, Users, type LucideIcon } from "lucide-react";
+import { BarChart3, LayoutDashboard, BookOpenCheck, ClipboardList, Copy, History, Lock, ShieldAlert, ShieldCheck, SpellCheck, ScanSearch, Users, type LucideIcon } from "lucide-react";
 import type { ProjectSummary } from "../../contracts/ProjectSummary";
 import type { DocumentsApi } from "../../data/documents.ts";
 import type { ProvenanceApi } from "../../data/provenance.ts";
@@ -9,6 +9,7 @@ import { announce } from "../../components/guide.tsx";
 import { usePaperChrome, usePaperList } from "./paperBridge.ts";
 import { formatDateTime } from "../../i18n/index.ts";
 import { RS } from "./ribbonStrings.ts";
+import { t } from "../../i18n/index.ts";
 
 const I = RS.info2;
 const when = (ms: number | null | undefined) => (ms ? formatDateTime(ms) : null);
@@ -24,7 +25,9 @@ export interface InfoPageProps {
   provenance?: ProvenanceApi | null | undefined;
   /** Each runs and closes the File page. */
   go: { details?: (() => void) | undefined; protect?: (() => void) | undefined; citations?: (() => void) | undefined; writing?: (() => void) | undefined;
-    originality?: (() => void) | undefined; versions?: (() => void) | undefined; checkpoint?: (() => void) | undefined; group?: (() => void) | undefined; record?: (() => void) | undefined };
+    originality?: (() => void) | undefined; versions?: (() => void) | undefined; checkpoint?: (() => void) | undefined; group?: (() => void) | undefined; record?: (() => void) | undefined;
+    /** Statistics and the overview an instructor sees (ADR-0071). */
+    statistics?: (() => void) | undefined; overview?: (() => void) | undefined };
   nextSteps?: ReactNode;
 }
 
@@ -88,6 +91,8 @@ export function InfoPage({ project, counts, record, documents, provenance, go, n
             {go.checkpoint ? <button type="button" className="fo-secondary" onClick={go.checkpoint}>{I.checkpoint}</button> : null}
           </section>
           {go.group ? card(Users, I.groupTitle, I.groupLine, [I.open, go.group]) : null}
+          {go.statistics ? card(BarChart3, t("insight.info.statsTitle"), t("insight.info.statsLine"), [t("insight.info.open"), go.statistics]) : null}
+          {go.overview ? card(LayoutDashboard, t("insight.info.overviewTitle"), t("insight.info.overviewLine"), [t("insight.info.open"), go.overview]) : null}
         </div>
         <section className="fo-info-props" aria-labelledby="fo-info-props-h">
           <h4 id="fo-info-props-h">{I.properties}</h4>

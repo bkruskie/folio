@@ -35,6 +35,8 @@ mod doctor;
 mod glass;
 mod groupwork;
 mod handoff;
+mod insight;
+pub use insight::Notify as InsightNotify;
 mod merge;
 mod originality;
 mod reference;
@@ -204,6 +206,8 @@ pub struct CoreHost {
     review_package: Mutex<Option<csm::ProjectSummary>>,
     /// A group member's hand-off file waiting for the student's decision (ADR-0059).
     pending_handoff: Mutex<Option<handoff::PendingHandoff>>,
+    /// The class review (ADR-0071): a folder of submissions read in the background.
+    class: insight::ClassReview,
 }
 
 /// The open project's projections: the search index follows its events.
@@ -381,6 +385,7 @@ impl CoreHost {
             review: std::sync::atomic::AtomicBool::new(false),
             review_package: Mutex::new(None),
             pending_handoff: Mutex::new(None),
+            class: Default::default(),
         };
         host.reference_load();
         Ok(host)
@@ -1688,6 +1693,9 @@ impl CoreHost {
             return r;
         }
         if let Some(r) = self.sources_query(name, args) {
+            return r;
+        }
+        if let Some(r) = self.insight_query(name, args) {
             return r;
         }
         let core = self.core.lock().map_err(|_| stopped())?;

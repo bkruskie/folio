@@ -689,6 +689,103 @@ fn review_package_dialog(app: tauri::AppHandle) {
         });
 }
 
+/// Events of the class review (ADR-0071): progress after each submission read
+/// (`{ running, done, total }`), and the result of matching a folder of submitted files
+/// (`{ ok, files, matched }` or `{ ok: false, summary }`). File names only, never folders.
+pub const CLASS_PROGRESS: &str = "class://progress";
+pub const CLASS_SUBMITTED: &str = "class://submitted";
+
+/// "Review several…": the system's folder dialog; every `.folio` file in the chosen folder is
+/// read in the background (each verified, unpacked into its own temporary copy, read, removed).
+/// Nothing is brought into the library and nothing is written back.
+#[tauri::command]
+fn class_review_dialog(app: tauri::AppHandle) {
+    use tauri_plugin_dialog::DialogExt;
+    let handle = app.clone();
+    app.dialog()
+        .file()
+        .set_title("Review several Folio project files (read-only): choose their folder")
+        .pick_folder(move |picked| {
+            let Some(path) = picked.and_then(|p| p.into_path().ok()) else {
+                return;
+            };
+            let Some(host) = handle.try_state::<CoreHost>() else {
+                return;
+            };
+            let h = handle.clone();
+            let notify: host::InsightNotify = std::sync::Arc::new(move |v| {
+                let _ = h.emit(CLASS_PROGRESS, v);
+            });
+            let said = match host.class_review_start(&path, notify) {
+                Ok(v) => v,
+                Err(e) => json!({ "running": false, "done": 0, "total": 0, "summary": e.summary }),
+            };
+            let _ = handle.emit(CLASS_PROGRESS, said);
+        });
+}
+
+/// Stop reading the class's folder (the rows read so far stay).
+#[tauri::command]
+fn class_review_cancel(app: tauri::AppHandle) {
+    if let Some(host) = app.try_state::<CoreHost>() {
+        host.class_review_cancel();
+    }
+}
+
+/// Close the class list.
+#[tauri::command]
+fn class_review_close(app: tauri::AppHandle) {
+    if let Some(host) = app.try_state::<CoreHost>() {
+        host.class_review_clear();
+    }
+}
+
+/// The folder of files the students submitted (the system's dialog): each is hashed and matched
+/// to the recorded exports of the submissions in the class list.
+#[tauri::command]
+fn class_submitted_dialog(app: tauri::AppHandle) {
+    use tauri_plugin_dialog::DialogExt;
+    let handle = app.clone();
+    app.dialog()
+        .file()
+        .set_title("Choose the folder of submitted papers to match")
+        .pick_folder(move |picked| {
+            let Some(path) = picked.and_then(|p| p.into_path().ok()) else {
+                return;
+            };
+            std::thread::spawn(move || {
+                let Some(host) = handle.try_state::<CoreHost>() else {
+                    return;
+                };
+                let said = match host.class_review_submitted(&path) {
+                    Ok(v) => json!({ "ok": true, "files": v["files"], "matched": v["matched"] }),
+                    Err(e) => json!({ "ok": false, "summary": e.summary }),
+                };
+                let _ = handle.emit(CLASS_SUBMITTED, said);
+            });
+        });
+}
+
+/// Open one submission of the class list for review (read-only, as "Review a .folio file").
+#[tauri::command]
+fn class_review_open(app: tauri::AppHandle, index: u32) {
+    let Some(host) = app.try_state::<CoreHost>() else {
+        return;
+    };
+    match host.class_review_path(index) {
+        Ok(path) => {
+            let handle = app.clone();
+            std::thread::spawn(move || bring_in(&handle, path, None, true));
+        }
+        Err(e) => {
+            let _ = app.emit(
+                PACKAGE_IMPORTED,
+                json!({ "ok": false, "summary": e.summary, "review": true }),
+            );
+        }
+    }
+}
+
 /// The password for the sealed file picked last. Wrong: the window is asked again.
 #[tauri::command]
 fn import_package_unlock(app: tauri::AppHandle, token: String, password: String) {
@@ -1554,6 +1651,11 @@ pub fn run() {
             member_replace_key,
             handoff_merge_plan,
             handoff_merge,
+            class_review_dialog,
+            class_review_cancel,
+            class_review_close,
+            class_submitted_dialog,
+            class_review_open,
             group_act
         ])
         .on_window_event(|window, event| {
