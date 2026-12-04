@@ -27,12 +27,12 @@
 .fo-cmt-who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fo-cmt-num { flex: none; color: var(--fo-ink-soft); font-variant-numeric: tabular-nums; }
 .fo-cmt-num::before { content: "#"; }
-.fo-cmt-when { flex: none; color: var(--fo-muted); font-size: 11px; }
+.fo-cmt-when { flex: none; color: var(--fo-ink-soft); font-size: 11px; }
 .fo-cmt-kind { display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; padding: 1px 6px; border-radius: 10px; border: 1px solid var(--fo-c); color: var(--fo-ink); font-size: 11px; font-weight: 600; }
-.fo-cmt-src { align-self: flex-start; color: var(--fo-muted); font-size: 11px; }
+.fo-cmt-src { align-self: flex-start; color: var(--fo-ink-soft); font-size: 11px; }
 .fo-cmt-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.fo-cmt-edited { color: var(--fo-muted); font-size: 11px; }
-.fo-cmt-note, .fo-cmt-gone { margin: 0; color: var(--fo-muted); font-size: 12px; font-style: italic; }
+.fo-cmt-edited { color: var(--fo-ink-soft); font-size: 11px; }
+.fo-cmt-note, .fo-cmt-gone { margin: 0; color: var(--fo-ink-soft); font-size: 12px; font-style: italic; }
 .fo-cmt-mentions { display: flex; gap: 4px; align-items: center; margin: 0; color: var(--fo-ink-soft); font-size: 12px; }
 .fo-cmt-replies { list-style: none; margin: 2px 0 0; padding: 0 0 0 8px; border-inline-start: 2px solid color-mix(in srgb, var(--fo-c) 40%, var(--fo-line)); display: flex; flex-direction: column; gap: 4px; }
 .fo-cmt-replies li { display: grid; grid-template-columns: 1fr auto; gap: 0 6px; }

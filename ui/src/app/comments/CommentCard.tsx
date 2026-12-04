@@ -21,6 +21,10 @@ export function writerName(c: Pick<CommentView, "author" | "status" | "author_na
   return c.author_name || (c.mine ? t("comments.you") : t("comments.student"));
 }
 
+const focusVisible = (el: EventTarget): boolean => {
+  try { return el instanceof Element && el.matches(":focus-visible"); } catch { return false; }
+};
+
 export type CommentAction = "resolve" | "reopen" | "keep" | "dismiss";
 
 export interface CommentCardProps {
@@ -60,8 +64,10 @@ export function CommentCard(p: CommentCardProps) {
   return (
     <article className="fo-cmt" data-active={p.active || undefined} data-status={c.status} data-withdrawn={withdrawn || undefined}
       style={{ "--fo-c": p.colour } as React.CSSProperties} aria-labelledby={headId}
-      onClick={(e) => { if (!(e.target as HTMLElement).closest("button, textarea, input, a")) p.onActivate(); }}
-      onFocus={p.onActivate}
+      // Activated after a click has done its work (activating moves the balloon to its line, which
+      // must not happen between a button's press and release), or when the keyboard brings focus.
+      onClick={p.onActivate}
+      onFocus={(e) => { if (focusVisible(e.target)) p.onActivate(); }}
       onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented && p.onEscape) { e.preventDefault(); e.stopPropagation(); p.onEscape(); } }}>
       <header className="fo-cmt-head">
         {p.by === "kind" ? (

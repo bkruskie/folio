@@ -138,15 +138,17 @@ export function MarginComments({ api, projectId, documentId, editor, refresh, pa
   const balloons = useRef(new Map<string, HTMLLIElement>());
   const move = useCallback((step: 1 | -1) => {
     if (!shown.length) return;
-    let at = shown.findIndex((c) => c.id === active);
-    if (at < 0) {
-      // From the cursor: the next comment after it (or the last before it).
+    const at = shown.findIndex((c) => c.id === active);
+    let target: number;
+    if (at >= 0) target = (at + step + shown.length) % shown.length;
+    else {
+      // From the cursor: the first comment at or after it (Next), or the last before it (Previous).
       const pos = editor.state.selection.from;
       const starts = shown.map((c) => rangeOf(editor.state.doc, c.anchor.segment_id!, c.anchor.start!, c.anchor.end!)?.from ?? 0);
-      at = step > 0 ? starts.findIndex((s) => s > pos) - 1 : starts.findIndex((s) => s >= pos);
-      if (step < 0 && at < 0) at = shown.length;
+      if (step > 0) { const i = starts.findIndex((st) => st >= pos); target = i < 0 ? 0 : i; }
+      else { let i = -1; starts.forEach((st, k) => { if (st < pos) i = k; }); target = i < 0 ? shown.length - 1 : i; }
     }
-    const next = shown[(at + step + shown.length) % shown.length]!;
+    const next = shown[target]!;
     setActiveComment(next.id);
     if (margin) {
       const li = balloons.current.get(next.id);
@@ -189,7 +191,7 @@ export function MarginComments({ api, projectId, documentId, editor, refresh, pa
         if (!el || !first) continue;
         const lastRects = spans[spans.length - 1]!.getClientRects();
         const last = lastRects[lastRects.length - 1] ?? first;
-        anchors.set(c.id, { top: Y(first.top), mid: Y(first.top + first.height / 2), x0: X(first.left), x1: X(last.top === first.top ? last.right : first.right) });
+        anchors.set(c.id, { top: Y(first.top), mid: Y(first.bottom) + 1, x0: X(first.left), x1: X(last.top === first.top ? last.right : first.right) });
       }
       if (commenting) {
         const r = rangeOf(editor.state.doc, commenting.segmentId, commenting.start, commenting.end);
@@ -197,7 +199,7 @@ export function MarginComments({ api, projectId, documentId, editor, refresh, pa
           try {
             const a = editor.view.coordsAtPos(r.from);
             const b = editor.view.coordsAtPos(r.to);
-            anchors.set(DRAFT, { top: Y(a.top), mid: Y((a.top + a.bottom) / 2), x0: X(a.left), x1: X(b.top === a.top ? b.right : a.right) });
+            anchors.set(DRAFT, { top: Y(a.top), mid: Y(a.bottom) + 1, x0: X(a.left), x1: X(b.top === a.top ? b.right : a.right) });
           } catch { /* not laid out yet */ }
         }
       }
@@ -265,7 +267,8 @@ export function MarginComments({ api, projectId, documentId, editor, refresh, pa
     const by = top + 14;
     // The active comment's line runs from its words; the others from the page's edge.
     const from = on ? `M ${right ? a.x1 : a.x0} ${a.mid} H ${geo.edge}` : `M ${geo.edge} ${a.mid}`;
-    return <path key={id} d={`${from} L ${bx} ${by}`} stroke={col} strokeWidth={on ? 2 : 1} fill="none" strokeDasharray={on ? undefined : "3 2"} />;
+    // Dotted along the line, under the words (as Word's), so it never reads as struck-through text.
+    return <path key={id} d={`${from} L ${bx} ${by}`} stroke={col} strokeWidth={on ? 1.5 : 1} fill="none" strokeDasharray={on ? "1 2.5" : "3 2"} strokeLinecap="round" />;
   };
   const total = geo ? Math.max(geo.height, stackHeight([...placed].map(([id, top]) => ({ id, top })), heights) + 40) : 0;
   return (
