@@ -199,7 +199,10 @@ fn statistics_per_person_come_from_the_record_with_the_entries_behind_them() {
         )
         .expect("instructor");
     let without = insight::statistics(fx.conn()).expect("stats");
-    assert!(without.people.iter().all(|p| p.key != b), "an instructor is not counted");
+    assert!(
+        without.people.iter().all(|p| p.key != b),
+        "an instructor is not counted"
+    );
     assert!(!without.group);
     // No single percentage anywhere: the figures are counts by origin.
     let text = serde_json::to_string(&st).expect("json");
