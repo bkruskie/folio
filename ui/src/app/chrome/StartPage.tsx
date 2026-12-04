@@ -8,7 +8,7 @@ import type { ProjectSummary } from "../../contracts/ProjectSummary";
 import { EmptyState, useRovingFocus } from "../../components/guide.tsx";
 import { MoreMenu } from "../MoreMenu.tsx";
 import { InfoTip } from "./InfoTip.tsx";
-import { formatDate } from "../../i18n/index.ts";
+import { formatDate, t } from "../../i18n/index.ts";
 import { RS } from "./ribbonStrings.ts";
 
 export type StartStyle = "apa7" | "mla9" | "chicago17" | "ieee" | null;
@@ -21,6 +21,8 @@ export interface StartPageProps {
   onCreate: (name: string, style: StartStyle) => Promise<void>;
   onOpenFile?: (() => void) | undefined;
   onReviewFile?: (() => void) | undefined;
+  /** Review several .folio files: the class review (ADR-0069). */
+  onReviewSeveral?: (() => void) | undefined;
   onReceive?: (() => void) | undefined;
   /** Save as .folio, duplicate, backups: File › Files and backups. */
   onFiles?: (() => void) | undefined;
@@ -91,6 +93,7 @@ export function StartPage(p: StartPageProps) {
         <div className="fo-start-actions">
           {p.onOpenFile ? <button type="button" className="fo-secondary" onClick={p.onOpenFile}><FolderOpen size={15} aria-hidden="true" />{S.openFile}</button> : null}
           {p.onReviewFile ? <button type="button" className="fo-secondary" onClick={p.onReviewFile}><FolderSearch size={15} aria-hidden="true" />{S.reviewFile}</button> : null}
+          {p.onReviewSeveral ? <button type="button" className="fo-secondary" onClick={p.onReviewSeveral}><FolderSearch size={15} aria-hidden="true" />{t("insight.rb.reviewSeveral")}</button> : null}
           {p.onReceive ? <button type="button" className="fo-secondary" onClick={p.onReceive}><FolderInput size={15} aria-hidden="true" />{S.receive}</button> : null}
         </div>
         {p.capture ? <div className="fo-start-capture">{p.capture}<InfoTip title={S.capture} text={S.captureWhy} anchor="sources" /></div> : null}
