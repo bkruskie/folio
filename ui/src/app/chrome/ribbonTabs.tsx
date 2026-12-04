@@ -54,13 +54,13 @@ export function ribbonTabs({ paper, research }: { paper: PaperChrome | null; res
     { id: "references", label: T.references.label, tip: T.references.tip, groups: [
       { id: "contents", label: G.contents, icon: ListTree, items: [menus.toc!, menus.addText!] },
       { id: "footnotes", label: G.footnotes, icon: Bookmark, items: [{ cmd: "p-footnote", short: P.insertFootnote, big: true }, { cmd: "p-next-footnote", short: P.nextFootnote, row: true }] },
-      { id: "citations", label: G.citationsBib, icon: Quote, items: [{ cmd: "p-cite", short: P.insertCitation, big: true }, { cmd: "sources-panel", short: P.manageSources, row: true },
+      { id: "citations", label: G.citationsBib, icon: Quote, launcher: { cmd: "style-change", label: RS.launcher.citeStyle }, items: [{ cmd: "p-cite", short: P.insertCitation, big: true }, { cmd: "source-manager", short: P.manageSources, row: true },
         { ...menus.citeStyle!, big: false }, { cmd: "bibliography", short: P.bibliography, row: true }] },
       { id: "check", label: G.check, icon: BookOpen, items: [{ cmd: "cite", short: RS.rb.citationCheck, big: true }] },
       { id: "captions", label: G.captions, icon: ImageIcon, items: [{ cmd: "p-toc-figures", short: P.tableOfFigures, big: true }, { cmd: "p-toc-tables", short: P.listOfTables, row: true }, { cmd: "p-xref", short: P.xrefShort, row: true }] },
     ] },
     { id: "research", label: T.research.label, tip: T.research.tip, groups: [
-      { id: "sources", label: G.sources, icon: Library, items: [{ cmd: "source-manager", short: RS.rb.sources, big: true }, research.importMenu!,
+      { id: "sources", label: G.sources, icon: Library, launcher: { cmd: "source-manager", label: RS.launcher.sources }, items: [{ cmd: "source-manager", short: RS.rb.sources, big: true }, research.importMenu!,
         { cmd: "source-details", short: RS.rb.sourceDetails, row: true }, { cmd: "source", short: RS.rb.readSource, row: true }, { cmd: "cite-source", short: RS.rb.citeSource, row: true }] },
       { id: "evidence", label: G.evidence, icon: Highlighter, items: [{ cmd: "evidence", short: RS.rb.evidence, big: true }, { cmd: "add-claim", short: RS.rb.claims, big: true }] },
       { id: "maps", label: G.maps, icon: Network, items: [research.mapsMenu!, { cmd: "insights", short: RS.rb.insights, row: true }] },

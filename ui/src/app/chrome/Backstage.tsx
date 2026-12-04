@@ -5,11 +5,12 @@
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import {
   ArrowLeft, CircleHelp, FilePlus2, FileOutput, FolderOpen, FolderPlus, Info, Printer, Settings, Package, ClipboardList, Accessibility,
-  Keyboard, Command as CommandIcon, Sparkles, FileUp, Archive, ArchiveRestore, type LucideIcon,
+  Keyboard, Command as CommandIcon, Sparkles, FileUp, Archive, ArchiveRestore, Library, type LucideIcon,
 } from "lucide-react";
 import type { ProjectSummary } from "../../contracts/ProjectSummary";
 import { RS } from "./ribbonStrings.ts";
 import { usePaperList } from "./paperBridge.ts";
+import { t } from "../../i18n/index.ts";
 
 export type BackstageSection = "info" | "new" | "open" | "export" | "print" | "share" | "settings" | "help";
 
@@ -27,6 +28,8 @@ export interface BackstageProps {
   onImport?: (() => void) | undefined;
   onDetails?: (() => void) | undefined;
   onExport?: (() => void) | undefined;
+  /** The Source Manager (ADR-0067): manage, import and export sources. */
+  onSources?: (() => void) | undefined;
   onA11y: () => void;
   onKeys: () => void;
   onPalette: () => void;
@@ -122,6 +125,7 @@ export function Backstage(p: BackstageProps) {
             {p.project ? act(F.newPaper, F.newPaperWhy, p.onNewPaper, FilePlus2) : null}
             {act(F.newProject, F.newProjectWhy, p.onNewProject, FolderPlus)}
             {p.project ? act(RS.rb.importFilesMenu, undefined, p.onImport, FileUp) : null}
+            {p.project ? act(t("srcmgr.fileManage"), t("srcmgr.fileManageWhy"), p.onSources, Library) : null}
             {papers && !papers.readOnly && papers.count ? act(F.archivePaper, F.archiveWhy, papers.archive, Archive) : null}
           </div>
           {papers?.archived.length ? <>
@@ -145,7 +149,7 @@ export function Backstage(p: BackstageProps) {
             {p.project ? act(F.allProjects, undefined, p.onAllProjects, FolderOpen) : null}
           </div>
         </> : null}
-        {section === "export" ? <><p>{F.exportText}</p><div className="fo-bs-actions">{act(F.exportGo, undefined, p.onExport, FileOutput)}</div></> : null}
+        {section === "export" ? <><p>{F.exportText}</p><div className="fo-bs-actions">{act(F.exportGo, undefined, p.onExport, FileOutput)}{act(t("srcmgr.fileExport"), t("srcmgr.fileExportWhy"), p.onSources, Library)}</div></> : null}
         {section === "print" ? <><p>{F.printText}</p><div className="fo-bs-actions">{act(F.printGo, undefined, p.onExport, Printer)}</div></> : null}
         {section === "share" ? (p.files ?? null) : null}
         {section === "settings" ? <>

@@ -457,6 +457,8 @@ export const RS = {
     get setup(): string { return t("ribbon.launcher.setup"); },
     get proofing(): string { return t("ribbon.launcher.proofing"); },
     get citations(): string { return t("ribbon.launcher.citations"); },
+    get sources(): string { return t("ribbon.launcher.sources"); },
+    get citeStyle(): string { return t("ribbon.launcher.citeStyle"); },
   },
   info2: {
     get papers(): string { return t("ribbon.info2.papers"); },

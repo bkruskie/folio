@@ -12,6 +12,7 @@ import type { HighlightView } from "../contracts/HighlightView";
 import type { SourceAnnotations } from "../contracts/SourceAnnotations";
 import type { SourceNoteView } from "../contracts/SourceNoteView";
 import { MoreMenu } from "./MoreMenu.tsx";
+import { meaningOf, useMeanings } from "./sources/words.ts";
 import { COLOURS, PageDwell, piecesOf, type AnnotationsApi } from "../data/annotations.ts";
 import type { ProvenanceApi } from "../data/provenance.ts";
 import { placeOf, type ResearchApi } from "../data/research.ts";
@@ -90,6 +91,7 @@ export function SourceViewer(props: SourceViewerProps) {
 interface Picked { start: number; end: number; words: string }
 
 function SourcePane({ projectId, text, research, provenance, annotations, vision, onNotice, onProblem, onSaved, extra }: SourceViewerProps & { text: AssetText; extra: ReactNode }) {
+  const meanings = useMeanings();
   const assetId = text.asset.id;
   const box = useRef<HTMLDivElement>(null);
   const [picked, setPicked] = useState<Picked | null>(null);
@@ -274,7 +276,7 @@ function SourcePane({ projectId, text, research, provenance, annotations, vision
           {annotations ? <>
             <span className="fo-muted">or highlight</span>
             {COLOURS.map((c) => (
-              <button key={c.colour} className="fo-swatch-button" aria-label={`Highlight ${c.label.toLowerCase()}`} onClick={() => void highlight(c.colour)}>
+              <button key={c.colour} className="fo-swatch-button" aria-label={`Highlight: ${meaningOf(meanings, c.colour)}`} data-tip={meaningOf(meanings, c.colour)} onClick={() => void highlight(c.colour)}>
                 <span className="fo-swatch" data-colour={c.colour} aria-hidden="true" />
               </button>
             ))}
@@ -327,6 +329,7 @@ function HighlightBar({ h, notes, onClose, onEvidence, onColour, onRemove, onNot
   onColour: (c: HighlightColour) => void; onRemove: () => void; onNote: (text: string) => Promise<void>;
   onRemoveNote: (n: SourceNoteView) => void; onEditNote: (n: SourceNoteView, text: string) => Promise<void>;
 }) {
+  const meanings = useMeanings();
   const [note, setNote] = useState("");
   return (
     <div className="fo-hlbar" role="toolbar" aria-label="Chosen highlight">
@@ -345,7 +348,7 @@ function HighlightBar({ h, notes, onClose, onEvidence, onColour, onRemove, onNot
         <span className="fo-grow" />
         <span className="fo-muted">Colour</span>
         {COLOURS.map((c) => (
-          <button key={c.colour} className="fo-swatch-button" aria-label={c.label} aria-pressed={h.colour === c.colour} onClick={() => onColour(c.colour)}>
+          <button key={c.colour} className="fo-swatch-button" aria-label={meaningOf(meanings, c.colour)} data-tip={meaningOf(meanings, c.colour)} aria-pressed={h.colour === c.colour} onClick={() => onColour(c.colour)}>
             <span className="fo-swatch" data-colour={c.colour} aria-hidden="true" />
           </button>
         ))}
@@ -353,7 +356,7 @@ function HighlightBar({ h, notes, onClose, onEvidence, onColour, onRemove, onNot
       </div>
       {notes.length ? <ul className="fo-notes">{notes.map((n) => <NoteItem key={n.id} n={n} onRemove={onRemoveNote} onEdit={onEditNote} />)}</ul> : null}
       <form className="fo-note-form" onSubmit={(e) => { e.preventDefault(); if (note.trim()) void onNote(note.trim()).then(() => setNote("")); }}>
-        <label className="fo-visually-hidden" htmlFor={`fo-hlnote-${h.id}`}>Note on this highlight</label>
+        <label className="fo-sr" htmlFor={`fo-hlnote-${h.id}`}>Note on this highlight</label>
         <textarea id={`fo-hlnote-${h.id}`} rows={2} maxLength={4000} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note on this highlight" />
         <button type="submit" className="fo-chip" disabled={!note.trim()}>Add note</button>
       </form>
@@ -377,7 +380,7 @@ function NoteItem({ n, prefix = "", onRemove, onEdit }: {
           e.preventDefault();
           if (text.trim() && text.trim() !== n.text) void onEdit(n, text.trim()).then(() => setEditing(false));
         }}>
-          <label className="fo-visually-hidden" htmlFor={`fo-note-edit-${n.id}`}>New wording</label>
+          <label className="fo-sr" htmlFor={`fo-note-edit-${n.id}`}>New wording</label>
           <textarea id={`fo-note-edit-${n.id}`} rows={2} maxLength={4000} value={text} onChange={(e) => setText(e.target.value)} />
           <span className="fo-muted">The earlier wording is kept in the note's history.</span>
           <button type="button" className="fo-link" onClick={() => { setEditing(false); setText(n.text); }}>Cancel</button>
@@ -406,6 +409,7 @@ function MarksList({ marks, visible, removedCount, pages, onShow, onNote, onRemo
   onShow: (h: HighlightView) => void; onNote: (where: { page?: number }, text: string) => Promise<void>;
   onRemoveNote: (n: SourceNoteView) => void; onEditNote: (n: SourceNoteView, text: string) => Promise<void>;
 }) {
+  const meanings = useMeanings();
   const [where, setWhere] = useState("");
   const [text, setText] = useState("");
   const live = marks.notes.filter((n) => !n.removed);
@@ -422,6 +426,7 @@ function MarksList({ marks, visible, removedCount, pages, onShow, onNote, onRemo
           <li key={h.id}>
             <button className="fo-mark-item" onClick={() => onShow(h)}>
               <span className="fo-swatch" data-colour={h.colour} aria-hidden="true" />
+              <span className="fo-sr">{meaningOf(meanings, h.colour)}: </span>
               <span>“{clip(h.text, 70)}”</span>
               <span className="fo-muted">{h.page != null ? `p. ${h.page}` : `l. ${h.line_start}`}</span>
             </button>
@@ -450,7 +455,7 @@ function MarksList({ marks, visible, removedCount, pages, onShow, onNote, onRemo
           <option value="">The whole source</option>
           {pages.map((p) => <option key={p} value={String(p)}>Page {p}</option>)}
         </select>
-        <label className="fo-visually-hidden" htmlFor={formId}>Note text</label>
+        <label className="fo-sr" htmlFor={formId}>Note text</label>
         <textarea id={formId} rows={2} maxLength={4000} value={text} onChange={(e) => setText(e.target.value)} placeholder="Your note" />
         <button type="submit" className="fo-chip" disabled={!text.trim()}>Add note</button>
       </form>

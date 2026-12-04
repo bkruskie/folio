@@ -4,4 +4,4 @@
  * A highlight colour, named by role. The window draws each with its own design token
  * (`--fo-mark-<role>`), never a raw colour.
  */
-export type HighlightColour = "gold" | "sage" | "sky" | "rose";
+export type HighlightColour = "gold" | "sage" | "sky" | "rose" | "lilac";

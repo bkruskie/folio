@@ -766,11 +766,9 @@ fn capture(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnve
     };
     let source_id: Option<String> = ctx
         .tx()
-        .query_row(
-            "SELECT id FROM sources WHERE asset_id = ?1 ORDER BY created_at LIMIT 1",
-            [p.asset_id.to_string()],
-            |r| r.get(0),
-        )
+        .query_row(crate::sourcemgr::SOURCE_OF_ASSET, [p.asset_id.to_string()], |r| {
+            r.get(0)
+        })
         .optional()
         .map_err(|e| storage(ctx, e))?;
     let author = serde_json::to_string(&EvidenceAuthor::Student)

@@ -41,10 +41,11 @@ const PROJECT = "Who Decides? Responsibility in Autonomous Cyber Defense";
   await page.close();
 }
 
-/** Research › Sources opens the sources panel (ADR-0065), found by the ribbon's ids in any language. */
+/** View › Sources panel opens the sources panel (Research › Sources is the Source Manager,
+ *  ADR-0067), found by the ribbon's ids in any language. */
 async function openSources(page) {
-  await page.locator("#fo-rb-tab-research").click();
-  await page.locator('.fo-rb-btn[data-id="source-manager"]').click();
+  await page.locator("#fo-rb-tab-view").click();
+  await page.locator('.fo-rb-btn[data-id="sources-panel"]').click();
 }
 
 /** Text left in English in the converted parts of the window (values are skipped). */

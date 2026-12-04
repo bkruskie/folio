@@ -136,11 +136,7 @@ pub fn placement(conn: &Connection, req: &PlacementRequest) -> Result<Placement,
                 return Err("Only pictures and saved figures can be placed in the paper.".into());
             }
             let src: Option<String> = conn
-                .query_row(
-                    "SELECT id FROM sources WHERE asset_id = ?1 ORDER BY created_at LIMIT 1",
-                    [id.to_string()],
-                    |r| r.get(0),
-                )
+                .query_row(crate::sourcemgr::SOURCE_OF_ASSET, [id.to_string()], |r| r.get(0))
                 .optional()
                 .map_err(read)?;
             (id.to_string(), None, src, String::new())

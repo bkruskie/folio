@@ -58,6 +58,8 @@ pub mod scheduler;
 pub mod search;
 pub mod settings;
 pub mod sourcedetails;
+pub mod sourcemgr;
+pub mod stylechange;
 pub mod tasks;
 pub mod vision;
 pub mod writing;

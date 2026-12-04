@@ -32,6 +32,7 @@ export const COLOURS: { colour: HighlightColour; label: string }[] = [
   { colour: "sage", label: "Sage" },
   { colour: "sky", label: "Sky" },
   { colour: "rose", label: "Rose" },
+  { colour: "lilac", label: "Lilac" },
 ];
 
 const EVENT = /^research\.(highlight|note)_/;

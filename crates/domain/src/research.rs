@@ -193,7 +193,7 @@ pub const FIELD_NAMES: &[&str] = &[
     "handle",
 ];
 
-fn field_value(f: &SourceFields, name: &str) -> Option<String> {
+pub(crate) fn field_value(f: &SourceFields, name: &str) -> Option<String> {
     let s = |o: &Option<String>| o.clone();
     match name {
         "title" => s(&f.title),
@@ -214,7 +214,7 @@ fn field_value(f: &SourceFields, name: &str) -> Option<String> {
     }
 }
 
-fn label(name: &str) -> &'static str {
+pub(crate) fn label(name: &str) -> &'static str {
     match name {
         "title" => "title",
         "authors" => "author",
@@ -412,7 +412,7 @@ pub fn normalize_isbn(s: &str) -> Option<String> {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn view_of(
+pub(crate) fn view_of(
     id: Id<kinds::Source>,
     kind: SourceKind,
     fields: SourceFields,
@@ -538,7 +538,9 @@ pub const FOLLOWUPS_V1: Migration = Migration {
 
 pub fn sources(conn: &Connection) -> rusqlite::Result<Vec<SourceView>> {
     let mut st = conn.prepare(&format!(
-        "SELECT {SOURCE_COLS} FROM {SOURCE_FROM} ORDER BY s.created_at, s.id"
+        "SELECT {SOURCE_COLS} FROM {SOURCE_FROM}
+         WHERE NOT EXISTS (SELECT 1 FROM source_merges sm WHERE sm.merged_id = s.id)
+         ORDER BY s.created_at, s.id"
     ))?;
     let rows = st.query_map([], source_row)?;
     rows.collect()
@@ -769,13 +771,17 @@ fn asset_exists(ctx: &HandlerCtx<'_>, id: Id<kinds::SourceAsset>) -> Result<(), 
         })
 }
 
-fn emit_source(ctx: &mut HandlerCtx<'_>, event: &str, v: &SourceView) -> Result<Value, ErrorEnvelope> {
+pub(crate) fn emit_source(
+    ctx: &mut HandlerCtx<'_>,
+    event: &str,
+    v: &SourceView,
+) -> Result<Value, ErrorEnvelope> {
     let body = serde_json::to_value(v).map_err(|_| ctx.error(ErrorCode::InternalInvariant, "encode"))?;
     ctx.emit(event, Some(v.id.to_string()), Some(v.revision), body.clone());
     Ok(body)
 }
 
-fn write_source(ctx: &HandlerCtx<'_>, v: &SourceView, insert: bool) -> Result<(), ErrorEnvelope> {
+pub(crate) fn write_source(ctx: &HandlerCtx<'_>, v: &SourceView, insert: bool) -> Result<(), ErrorEnvelope> {
     let fields =
         serde_json::to_string(&v.fields).map_err(|_| ctx.error(ErrorCode::InternalInvariant, "encode"))?;
     let states = serde_json::to_string(&v.field_states)
@@ -1109,11 +1115,7 @@ fn insert_evidence(ctx: &mut HandlerCtx<'_>, e: NewEvidence) -> Result<Value, Er
     let source_id: Option<String> = match e.asset_id {
         Some(a) => ctx
             .tx()
-            .query_row(
-                "SELECT id FROM sources WHERE asset_id = ?1 ORDER BY created_at LIMIT 1",
-                [a.to_string()],
-                |r| r.get(0),
-            )
+            .query_row(crate::sourcemgr::SOURCE_OF_ASSET, [a.to_string()], |r| r.get(0))
             .optional()
             .map_err(|er| storage(ctx, er))?,
         None => None,

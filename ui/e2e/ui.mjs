@@ -26,7 +26,8 @@ export async function toSource(page) {
 /** Open the sources panel (Research › Sources) unless it is open. */
 export async function sourcesPanel(page) {
   if (await page.locator("nav.fo-left:not(.fo-library)").count()) return;
-  await ribbon(page, "Research", /^Sources: manage/);
+  // Research › Sources opens the Source Manager (ADR-0067); the panel is View › Sources panel.
+  await ribbon(page, "View", /^Sources panel/);
   await page.locator("nav.fo-left").waitFor();
 }
 /** Open the evidence and claims panel unless it is showing. */
