@@ -77,6 +77,10 @@ import type { PeopleApi } from "../data/people.ts";
 import { GroupDialog } from "./people/GroupDialog.tsx";
 import { ReceiveButton, ReceiveHandoff } from "./people/ReceiveHandoff.tsx";
 import { groupCommands } from "./people/wiring.tsx";
+import { GroupDetails, type GroupTab } from "./groupwork/GroupDetails.tsx";
+import { Replay } from "./groupwork/Replay.tsx";
+import { groupworkCommands } from "./groupwork/wiring.tsx";
+import { groupworkApi } from "../data/groupwork.ts";
 import type { IntegrityApi } from "../data/integrity.ts";
 import { CheckpointDialog } from "./integrity/CheckpointDialog.tsx";
 import { checkpointCommands } from "./integrity/wiring.ts";
@@ -188,6 +192,8 @@ export function App({ projects, sources, research, provenance, capture, packages
   const [origView, setOrigView] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [group, setGroup] = useState<"closed" | "open" | "passing" | "key">("closed");
+  const [groupDetails, setGroupDetails] = useState<GroupTab | null>(null);
+  const [replayOpen, setReplayOpen] = useState(false);
   const [checkpointOpen, setCheckpointOpen] = useState(false);
   const [sourceDetails, setSourceDetails] = useState<string | null>(null);
   const [projectStyle, setProjectStyle] = useState<CitationStyle | undefined>(undefined);
@@ -480,6 +486,7 @@ export function App({ projects, sources, research, provenance, capture, packages
   ];
   commands.push(...checkpointCommands({ integrity, needProject, open: () => setCheckpointOpen(true) }));
   commands.push(...groupCommands({ people, needProject, openGroup: (m) => setGroup(m === "key" ? "key" : m ? "passing" : "open"), onProblem: setProblem }));
+  commands.push(...groupworkCommands({ api: people ? groupworkApi() : null, needProject, hasPaper: !!documents, openDetails: setGroupDetails, openReplay: () => setReplayOpen(true) }));
   // Research › Learning shows the concept layer as a check box (ADR-0062).
   commands.push(...learningCommands({ learning, needProject, showInsights: () => showView("insights"), showMaps: (tab) => { setMapsTab(tab); showView("maps"); } }).map((c) => (c.id === "concept-layer" ? { ...c, pressed: conceptLayer } : c)));
   commands.push(...sourceCommands({ needProject, review }));
@@ -610,7 +617,7 @@ export function App({ projects, sources, research, provenance, capture, packages
         onAnswer={async (m) => { await research.confirmOcr!(openId, comparing, m); await loadProject(); }} /> : null}
       {people ? <ReceiveHandoff api={people} onChanged={() => void loadProjects()} onNotice={setNotice} onProblem={setProblem} /> : null}
       {integrity && checkpointOpen && open ? <CheckpointDialog api={integrity} projectId={open.id} readOnly={review} onClose={() => setCheckpointOpen(false)} /> : null}
-      {review && open ? <ReviewBanner research={research} integrity={integrity} onShowCheckpoints={() => setCheckpointOpen(true)} onOpenNormally={() => void openProject(open.id)} onClose={() => void close()} /> : null}
+      {review && open ? <ReviewBanner research={research} integrity={integrity} onShowCheckpoints={() => setCheckpointOpen(true)} onReplay={documents && groupworkApi() ? () => setReplayOpen(true) : undefined} onOpenNormally={() => void openProject(open.id)} onClose={() => void close()} /> : null}
       <div className="fo-body">
         {!open || layout.left.collapsed ? null : <nav className="fo-left" id="fo-left" aria-label={t("app.sources")}>
           {open ? (
@@ -647,6 +654,10 @@ export function App({ projects, sources, research, provenance, capture, packages
           {open && sources && layout.left.collapsed ? <ImportProblems api={sources} projectId={open.id} /> : null}
           {open && people && group !== "closed" ? <GroupDialog api={people} projectId={open.id} isOpen onClose={() => setGroup("closed")} startPassing={group === "passing"} startOnKey={group === "key"}
             onNotice={(text) => { setNotice(text); void loadProjects(); }} onProblem={setProblem} /> : null}
+          {open && people && groupworkApi() && groupDetails ? <GroupDetails api={groupworkApi()!} people={people} projectId={open.id} review={review} initial={groupDetails}
+            onClose={() => setGroupDetails(null)} onNotice={setNotice} onProblem={setProblem}
+            run={(id) => { setGroupDetails(null); commands.find((c) => c.id === id && !c.unavailable)?.run(); }} /> : null}
+          {open && documents && groupworkApi() && replayOpen ? <Replay api={groupworkApi()!} documents={documents} review={review} onClose={() => setReplayOpen(false)} onProblem={setProblem} /> : null}
           {open && documents && detailsOpen ? <ProjectDetailsDialog api={documents} projectId={open.id} onClose={() => setDetailsOpen(false)} /> : null}
           {open && documents && reading && !(insights && provenance) && !(citeView && citations) && !(mapsView && maps) && !(origView && originality) ? (
             <div className="fo-center-tabs" role="tablist" aria-label={t("app.workspace")} onKeyDown={tabKeys}>

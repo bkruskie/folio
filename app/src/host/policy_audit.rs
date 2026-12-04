@@ -77,6 +77,10 @@ const REVIEWED: &[(&str, &str, bool)] = &[
     ("figure.describe", "u", true),
     ("figure.read", "a", false),
     ("figure.visible", "s", false),
+    // ADR-0069: Folio keeps refused attempts in the app database (never the project record);
+    // the student may only mark one as dealt with.
+    ("group.problem.record", "s", false),
+    ("group.problem.resolve", "u", true),
     ("handoff.pass", "u", false),
     ("handoff.receive", "u", false),
     ("highlight.add", "u", true),
@@ -99,9 +103,16 @@ const REVIEWED: &[(&str, &str, bool)] = &[
     ("learning.question.set_status", "u", true),
     ("learning.record", "u", true),
     ("learning.review.share", "u", true),
+    // ADR-0069: adding an instructor is a role change (host-only, owner checked in the handler).
+    ("member.add_instructor", "u", false),
     ("member.depart", "u", true),
     ("member.join", "u", false),
+    // ADR-0069: a key break is signed by the host with this computer's key (host-only).
+    ("member.key_break", "u", false),
     ("member.key_confirm", "u", true),
+    // ADR-0069: the window carries a confirmation signed by the confirmer's key; the handler
+    // checks the signature against the key the record gives for them (nothing is signed here).
+    ("member.key_confirm_signed", "u", true),
     ("member.rekey", "u", false),
     ("member.replace_key", "u", false),
     ("merge.apply", "u", false),

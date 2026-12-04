@@ -58,6 +58,7 @@ fn main() {
             "member_replace_key",
             "handoff_merge_plan",
             "handoff_merge",
+            "group_act",
         ]),
     ))
     .expect("tauri build script");

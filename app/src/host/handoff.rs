@@ -91,6 +91,37 @@ impl CoreHost {
         note: &str,
         password: Option<&str>,
     ) -> Result<(HandoffPassed, Vec<EventDelivery>), ErrorEnvelope> {
+        self.pass_handoff_inner(id, dest, to_person, to_name, note, password)
+            .inspect_err(|e| {
+                // Refused passes are kept on this computer with a next step (ADR-0069).
+                let name = self.project_name(id).unwrap_or_default();
+                let file = dest
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                self.note_problem(
+                    super::groupwork::Attempt {
+                        kind: csm::ProblemKind::Pass,
+                        project_id: Some(id.to_string()),
+                        project_name: name,
+                        file_name: file,
+                        other_name: to_name.trim().chars().take(people::NAME_MAX).collect(),
+                    },
+                    &e.summary,
+                    Vec::new(),
+                );
+            })
+    }
+
+    fn pass_handoff_inner(
+        &self,
+        id: Id<kinds::Project>,
+        dest: &Path,
+        to_person: Option<Id<kinds::Person>>,
+        to_name: &str,
+        note: &str,
+        password: Option<&str>,
+    ) -> Result<(HandoffPassed, Vec<EventDelivery>), ErrorEnvelope> {
         if self.in_review() {
             return Err(refuse(
                 "This copy is read-only, so it cannot be passed on. Nothing was changed.",
@@ -216,20 +247,44 @@ impl CoreHost {
     ) -> Result<HandoffInspection, ErrorEnvelope> {
         self.cancel_handoff();
         let staging = project::new_staging(&self.dirs.data);
-        let info = match archive::unpack(path, password, &staging) {
-            Ok(i) => i,
-            Err(e) => {
-                let _ = project::remove_tree(&staging);
-                return Err(super::packages::package_error(e));
-            }
-        };
-        let token = Id::<kinds::Command>::new().to_string();
         let file_name = path
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
-        match self.inspect_staged(&staging, &info, token.clone(), file_name) {
+        let attempt = |pid: Option<String>, project: &str, other: &str| super::groupwork::Attempt {
+            kind: csm::ProblemKind::Receive,
+            project_id: pid,
+            project_name: project.to_string(),
+            file_name: file_name.clone(),
+            other_name: other.to_string(),
+        };
+        let info = match archive::unpack(path, password, &staging) {
+            Ok(i) => i,
+            Err(e) => {
+                let _ = project::remove_tree(&staging);
+                let e = super::packages::package_error(e);
+                // A password asked for is not a refusal: the window asks for it.
+                if e.code != ErrorCode::AuthDenied {
+                    self.note_problem(attempt(None, "", ""), &e.summary, Vec::new());
+                }
+                return Err(e);
+            }
+        };
+        let token = Id::<kinds::Command>::new().to_string();
+        match self.inspect_staged(&staging, &info, token.clone(), file_name.clone()) {
             Ok(inspection) => {
+                // Refused as it is (both changed, a member who left…): kept with a next step.
+                if !inspection.can_continue && inspection.continuity != csm::Continuity::AlreadyHave {
+                    self.note_problem(
+                        attempt(
+                            Some(info.project_id.to_string()),
+                            &inspection.project_name,
+                            &inspection.handoff.from_name,
+                        ),
+                        &inspection.explanation,
+                        Vec::new(),
+                    );
+                }
                 if let Ok(mut g) = self.pending_handoff.lock() {
                     *g = Some(PendingHandoff {
                         token,
@@ -241,7 +296,13 @@ impl CoreHost {
                 Ok(inspection)
             }
             Err(e) => {
+                let fps = self.key_mismatches(&staging);
                 let _ = project::remove_tree(&staging);
+                self.note_problem(
+                    attempt(Some(info.project_id.to_string()), &info.name, ""),
+                    &e.summary,
+                    fps,
+                );
                 Err(e)
             }
         }
