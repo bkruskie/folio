@@ -75,12 +75,12 @@ export function CommentCard(p: CommentCardProps) {
         ) : (
           <span className="fo-cmt-chip" aria-hidden="true">{c.author === "assistant" ? t("comments.aiInitials") : initials(c.author_name ?? (c.mine ? t("comments.you") : ""))}</span>
         )}
-        <h3 id={headId} className="fo-cmt-title">
+        <h2 id={headId} className="fo-cmt-title">
           <button type="button" className="fo-cmt-go" onClick={() => { p.onActivate(); p.onGo?.(); }} disabled={gone || !p.onGo}
             aria-label={t("comments.balloonLabel", { n: p.number, name })}>
             <span className="fo-cmt-num">{p.number}</span> <span className="fo-cmt-who">{name}</span>
           </button>
-        </h3>
+        </h2>
         <span className="fo-cmt-when">{when(c.created_at)}</span>
       </header>
       {kind ? <div className="fo-cmt-kind"><KindIcon {...I} /><span>{kindLabel(kind)}</span></div> : null}

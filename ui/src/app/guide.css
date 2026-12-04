@@ -5,6 +5,8 @@
    The interface is drawn at --fo-ui-scale (zoom), and the window still fits the screen. The paper
    sheet and the source page also take --fo-paper-scale, on top of the paper's own zoom. */
 .shell.fo-app { zoom: var(--fo-ui-scale, 1); height: calc(100vh / var(--fo-ui-scale, 1)); }
+/* Dialogs drawn at the interface's zoom keep their height inside the screen (100vh is zoomed too). */
+:is(.shell.fo-app, .bp-modal) .bp-dialog { max-height: calc(100vh / var(--fo-ui-scale, 1) - 48px); }
 .fo-page { zoom: var(--fo-paper-scale, 1); }
 
 /* ------------------------------------------------------- Typeface, links, targets */
@@ -117,8 +119,8 @@ p.fo-next-now { background: none; }
 .fo-keytable td { padding: 4px; border-bottom: 1px solid var(--fo-line-faint); text-align: end; white-space: nowrap; }
 
 /* ---------------------------------------------------------- Accessibility */
-.fo-a11y { width: min(560px, calc(100vw - 32px)); max-height: 88vh; display: flex; flex-direction: column; }
-.fo-a11y-body { overflow: auto; display: flex; flex-direction: column; gap: 10px; }
+.fo-a11y { width: min(560px, calc(100vw - 32px)); max-height: calc(88vh / var(--fo-ui-scale, 1)); display: flex; flex-direction: column; }
+.fo-a11y-body { flex: 1 1 auto; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 10px; }
 .fo-a11y-body > p { margin: 0; }
 .fo-a11y-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .fo-a11y-row label { font-weight: 600; }

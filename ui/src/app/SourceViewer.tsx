@@ -394,7 +394,7 @@ function NoteItem({ n, prefix = "", onRemove, onEdit }: {
         }}>
           <label className="fo-sr" htmlFor={`fo-note-edit-${n.id}`}>{t("viewer.newWording")}</label>
           <textarea id={`fo-note-edit-${n.id}`} rows={2} maxLength={4000} value={text} onChange={(e) => setText(e.target.value)} />
-          <InfoTip title={t("viewer.newWording")} text={t("viewer.keptAbout")} anchor="highlighting" />
+          <InfoTip title={t("viewer.earlier")} text={t("viewer.keptAbout")} anchor="highlighting" />
           <button type="button" className="fo-quiet" onClick={() => { setEditing(false); setText(n.text); }}>{t("viewer.cancel")}</button>
           <button type="submit" className="fo-chip" disabled={!text.trim() || text.trim() === n.text}><Save size={14} aria-hidden="true" focusable="false" />{t("viewer.saveWording")}</button>
         </form>

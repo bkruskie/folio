@@ -455,7 +455,7 @@ export function SourceDetails({ api, projectId, asset, style: initialStyle, onCl
             <button type="submit" className="fo-primary" disabled={busy || (!!saved && !dirty)}><Save size={14} aria-hidden="true" focusable="false" />{busy ? t("srcdet.saving") : saved ? t("srcdet.saveChanges") : t("srcdet.save")}</button>
           </div>
         </form>
-        {saved && sourceMgrApi() ? <ReadingSummaryView api={sourceMgrApi()!} sourceId={saved.id} /> : null}
+        {saved && sourceMgrApi() ? <ReadingSummaryView api={sourceMgrApi()!} sourceId={saved.id} level={3} /> : null}
       </>}
     </section>
   );
