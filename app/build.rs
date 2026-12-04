@@ -63,6 +63,11 @@ fn main() {
             "feedback_open_dialog",
             "feedback_open_unlock",
             "feedback_open_cancel",
+            "class_review_dialog",
+            "class_review_cancel",
+            "class_review_close",
+            "class_submitted_dialog",
+            "class_review_open",
             "group_act",
         ]),
     ))

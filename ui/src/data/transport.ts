@@ -71,6 +71,12 @@ export interface Queries extends ComputeQueries, SourceMgrQueries, FeedbackQueri
   "record.anchor": RecordAnchor;
   /** Checkpoints the student made, each still found in the record or not (audit O3). */
   "record.checkpoints": import("./integrity.ts").Checkpoint[];
+  // Insight and the class review (ADR-0071).
+  "insight.statistics": import("./insight.ts").Statistics;
+  "insight.overview": import("./insight.ts").Overview;
+  "insight.entries": { entries: import("./insight.ts").RecordEntry[]; more: number };
+  "class.list": import("./insight.ts").ClassList;
+  "class.anchor": import("./insight.ts").ClassAnchor;
   // The process record and the reports written from it (provenance).
   "provenance.work": WorkSummary;
   "provenance.milestones": MilestoneView[];
@@ -239,6 +245,8 @@ export interface SourceMgrQueries {
 
 /** Queries that take arguments. */
 export interface QueryArgs extends FeedbackQueryArgs {
+  "insight.entries": { person: string; kind: import("./insight.ts").ActivityKind; day: number | null };
+  "class.anchor": { index: number; fingerprint: string };
   "compute.interpreters": { refresh?: boolean };
   "record.anchor": { fingerprint: string };
   "code.runs": { document_id: string; segment_id?: string };

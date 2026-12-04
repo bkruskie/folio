@@ -127,6 +127,13 @@ const ES: &[(&str, &str)] = &[
         "Comentarios: {} comentarios, {} resaltados, {} preguntas.",
     ),
     ("No rubric was used.", "No se usó rúbrica."),
+    ("Document health (open issues): {}.", "Estado del documento (problemas abiertos): {}."),
+    ("citation check {}", "comprobación de citas {}"),
+    ("writing check {}", "revisión de escritura {}"),
+    ("originality {}", "originalidad {}"),
+    ("accessibility {}", "accesibilidad {}"),
+    ("not run", "sin ejecutar"),
+    ("AI: {} sessions; {} suggestions accepted, {} changed, {} rejected.", "IA: {} sesiones; {} sugerencias aceptadas, {} modificadas, {} rechazadas."),
     ("Key break: {} continued under a new key on {} (fingerprint {} replaced by {}); nobody else could confirm it. {}", "Ruptura de clave: {} continuó con una clave nueva el {} (huella {} sustituida por {}); nadie más pudo confirmarla. {}"),
 ];
 
@@ -657,6 +664,7 @@ impl CoreHost {
                 level: 1,
                 text: tr(l, "Overview").into(),
             }];
+            let mut ov_lines: Vec<String> = Vec::new();
             ov.push(export::ReportBlock::Paragraph {
                 text: match chain.broken_at {
                     None => fill(l, "Record: intact, {} events.", &[&chain.rows.to_string()]),
@@ -670,6 +678,42 @@ impl CoreHost {
             ov.push(export::ReportBlock::Paragraph {
                 text: fill(l, "Record fingerprint of the submission: {}.", &[&f.fingerprint]),
             });
+            // The instructor's overview (ADR-0071), as counts: document health and AI use.
+            if let Ok(ov) = domain::insight::overview::overview(conn, &f.project.to_string()) {
+                let health: Vec<String> = ov
+                    .checks
+                    .iter()
+                    .map(|c| {
+                        let n = if c.ran {
+                            c.open.to_string()
+                        } else {
+                            tr(l, "not run").to_string()
+                        };
+                        match c.check.as_str() {
+                            "citations" => fill(l, "citation check {}", &[&n]),
+                            "writing" => fill(l, "writing check {}", &[&n]),
+                            "originality" => fill(l, "originality {}", &[&n]),
+                            "accessibility" => fill(l, "accessibility {}", &[&n]),
+                            other => format!("{other} {n}"),
+                        }
+                    })
+                    .collect();
+                ov_lines.push(fill(
+                    l,
+                    "Document health (open issues): {}.",
+                    &[&health.join(", ")],
+                ));
+                ov_lines.push(fill(
+                    l,
+                    "AI: {} sessions; {} suggestions accepted, {} changed, {} rejected.",
+                    &[
+                        &ov.ai.sessions.to_string(),
+                        &(ov.ai.accepted + ov.ai.partly_accepted).to_string(),
+                        &ov.ai.modified.to_string(),
+                        &ov.ai.rejected.to_string(),
+                    ],
+                ));
+            }
             // Key breaks (ADR-0069) are part of the record's status: never hidden.
             let breaks = domain::roles::key_breaks(conn);
             if !breaks.is_empty() {
@@ -722,7 +766,10 @@ impl CoreHost {
                             &sub.questions.len().to_string(),
                         ],
                     ),
-                ],
+                ]
+                .into_iter()
+                .chain(ov_lines)
+                .collect(),
             });
             sections.push(ov);
             (

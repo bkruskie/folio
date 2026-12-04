@@ -35,6 +35,7 @@ pub mod feedback;
 pub mod fileintel;
 pub mod find;
 pub mod group;
+pub mod insight;
 pub mod integrity;
 pub mod knowledge;
 pub mod layout;

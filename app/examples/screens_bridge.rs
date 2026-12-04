@@ -661,6 +661,64 @@ fn invoke(cmd: &str, args: &Value, root: &Path) -> Result<Value, Value> {
             emit(folio_app::SUBMITTED_CHECKED, said.clone());
             Ok(said)
         }
+        // The class review (ADR-0071), as the app's dialogs: the folder the instructor would
+        // have picked is `<data>/fixtures/<name>` (`name`, default `class`); submitted papers
+        // `<data>/fixtures/<name>` (default `submitted`). Progress goes out as `class://progress`.
+        "class_review_dialog" => {
+            let name = args["name"].as_str().unwrap_or("class");
+            if name.contains('/') || name.contains("..") {
+                return Err(json!("bad folder"));
+            }
+            let folder = root.join("fixtures").join(name);
+            let notify: folio_app::host::InsightNotify =
+                std::sync::Arc::new(|v| emit(folio_app::CLASS_PROGRESS, v));
+            let said = host
+                .class_review_start(&folder, notify)
+                .unwrap_or_else(|e| json!({ "running": false, "done": 0, "total": 0, "summary": e.summary }));
+            emit(folio_app::CLASS_PROGRESS, said.clone());
+            Ok(said)
+        }
+        "class_review_cancel" => {
+            host.class_review_cancel();
+            Ok(Value::Null)
+        }
+        "class_review_close" => {
+            host.class_review_clear();
+            Ok(Value::Null)
+        }
+        "class_submitted_dialog" => {
+            let name = args["name"].as_str().unwrap_or("submitted");
+            if name.contains('/') || name.contains("..") {
+                return Err(json!("bad folder"));
+            }
+            let said = match host.class_review_submitted(&root.join("fixtures").join(name)) {
+                Ok(v) => json!({ "ok": true, "files": v["files"], "matched": v["matched"] }),
+                Err(e) => json!({ "ok": false, "summary": e.summary }),
+            };
+            emit(folio_app::CLASS_SUBMITTED, said.clone());
+            Ok(said)
+        }
+        "class_review_open" => {
+            let index = args["index"].as_u64().unwrap_or(u64::MAX) as u32;
+            let said = match host.class_review_path(index) {
+                Ok(path) => {
+                    let file_name = path
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default();
+                    match host.review_package(&path, None) {
+                        Ok((result, evs)) => {
+                            emit_all(evs);
+                            json!({ "ok": true, "file_name": file_name, "project": result["project"], "review": true })
+                        }
+                        Err(e) => json!({ "ok": false, "summary": e.summary, "review": true }),
+                    }
+                }
+                Err(e) => json!({ "ok": false, "summary": e.summary, "review": true }),
+            };
+            emit(folio_app::PACKAGE_IMPORTED, said);
+            Ok(Value::Null)
+        }
         // Native dialogs and the file manager: nothing to drive in a script.
         "import_dialog"
         | "export_source_json_dialog"

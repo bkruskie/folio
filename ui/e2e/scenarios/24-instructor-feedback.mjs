@@ -62,8 +62,14 @@ export default async function run(s) {
   const before = await prof.query("record.verify");
   const page = await s.page(prof);
   await page.getByRole("region", { name: /Review mode/ }).waitFor({ timeout: 30000 });
+  // Review opens on the overview (ADR-0071): give feedback from there, then go to the paper.
+  const toPaper = page.getByRole("button", { name: "Go to the paper" });
+  if (await toPaper.waitFor({ timeout: 15000 }).then(() => true, () => false)) {
+    s.expect(await page.locator(".fo-overview").getByRole("button", { name: "Give feedback" }).count() === 1, "the overview offers Give feedback");
+    await page.locator(".fo-overview").getByRole("button", { name: "Give feedback" }).click();
+    await toPaper.click();
+  } else await page.getByRole("button", { name: "Give feedback" }).first().click();
   await page.locator(".fo-prose p").first().waitFor({ timeout: 30000 });
-  await page.getByRole("button", { name: "Give feedback" }).click();
   const panel = page.getByRole("region", { name: "Feedback" }).first();
   await panel.waitFor({ timeout: 10000 });
   s.expect(await panel.getByText(`Giving feedback as Dr Rivera · key ${rivera.fingerprint}`).count() === 1, "the panel names the instructor and their key");

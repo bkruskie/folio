@@ -26,6 +26,7 @@ import { referenceFrom, setReference } from "./data/reference.ts";
 import { peopleFrom, setPeople, type PeopleApi } from "./data/people.ts";
 import { groupworkFrom, setGroupwork } from "./data/groupwork.ts";
 import { integrityFrom, type IntegrityApi } from "./data/integrity.ts";
+import { insightFrom, setInsight } from "./data/insight.ts";
 import { searchFrom, type SearchApi } from "./data/search.ts";
 import { setSourceMgr, sourceMgrFrom } from "./data/sourcemgr.ts";
 import { feedbackFrom, setFeedback } from "./data/feedback.ts";
@@ -85,6 +86,7 @@ if (core.kind === "connected") {
   integrity = integrityFrom(tauriTransport);
   setSourceMgr(sourceMgrFrom(tauriTransport));
   search = searchFrom(tauriTransport);
+  setInsight(insightFrom(tauriTransport, true));
 }
 
 watchStateMotion(document.body);

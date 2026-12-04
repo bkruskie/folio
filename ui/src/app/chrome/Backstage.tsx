@@ -23,6 +23,8 @@ export interface BackstageProps {
   onOpenProject: (id: string) => void;
   onAllProjects?: (() => void) | undefined;
   onReviewFile?: (() => void) | undefined;
+  /** Review several .folio files: the class review (ADR-0071). */
+  onReviewSeveral?: (() => void) | undefined;
   onNewProject: () => void;
   onNewPaper?: (() => void) | undefined;
   onImport?: (() => void) | undefined;
@@ -148,6 +150,7 @@ export function Backstage(p: BackstageProps) {
           </ul>
           <div className="fo-bs-actions">
             {act(RS.rb.reviewFile, undefined, p.onReviewFile, FolderOpen)}
+            {act(t("insight.rb.reviewSeveral"), undefined, p.onReviewSeveral, FolderOpen)}
             {p.project ? act(F.allProjects, undefined, p.onAllProjects, FolderOpen) : null}
           </div>
         </> : null}
