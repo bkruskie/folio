@@ -11,7 +11,7 @@ const SRC = join(__dirname, "..");
 /** Screens still in English only (see docs/translating.md, "What is not translated yet"). */
 const NOT_YET_TRANSLATED = new Set([
   "app/Insights.tsx",
-  "app/Originality.tsx", "app/SourceDetails.tsx", "app/SourceViewer.tsx",
+  "app/Originality.tsx",
   "app/learning/LearningPanel.tsx",
 ]);
 
