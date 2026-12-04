@@ -20,7 +20,10 @@ import { duration } from "../data/provenance.ts";
 import { failureText } from "../data/transport.ts";
 import { NODE_H, NODE_W, PAD_TOP, edgePath, layoutColumns, step, timeScale, wrap, type Box, type Layout } from "./mapLayout.ts";
 import "./maps.css";
-import { formatDate } from "../i18n/index.ts";
+import { formatDate, t, useT } from "../i18n/index.ts";
+import { words } from "../i18n/words.ts";
+import { InfoTip } from "./chrome/InfoTip.tsx";
+import { ArrowLeft, ExternalLink, Network, Spline, Square } from "lucide-react";
 import { announce } from "../components/guide.tsx";
 import { AUTHOR_WORD, RELATION_BACK, RELATION_WORD } from "./learning/relations.ts";
 import { EdgeControls, LinkChooser, MapLinksPanel } from "./maps/MapLinkEditor.tsx";
@@ -66,41 +69,39 @@ export const LANE_COLOUR: Record<Exclude<MapLane, "writing">, string> = {
   sources: "#24496f", evidence: "#24501f", ai: "#6a2f7a", milestones: "#7a4510", work: "#5f5850",
 };
 
-const ORIGIN_WORD: Record<WritingOrigin, string> = {
-  typed: "Typed", pasted_internal: "Pasted from inside Folio", pasted_external: "Pasted from outside Folio",
-  ai_suggestion: "From an accepted AI suggestion", writing_check: "A writing-check suggestion you applied (not AI)", thesaurus: "A synonym you chose in the thesaurus (not AI)", restored: "Restored from an earlier version", combined: "Taken in when two copies were combined", not_reported: "Origin not reported",
-};
-const LANE_WORD: Record<MapLane, string> = {
-  writing: "Writing", sources: "Sources imported", evidence: "Evidence", ai: "AI sessions", milestones: "Milestones", work: "Work sessions",
-};
+const ORIGIN_WORD = words<WritingOrigin>({
+  typed: "maps.origin.typed", pasted_internal: "maps.origin.pastedInternal", pasted_external: "maps.origin.pastedExternal",
+  ai_suggestion: "maps.origin.ai", writing_check: "maps.origin.writingCheck", thesaurus: "maps.origin.thesaurus", restored: "maps.origin.restored", combined: "maps.origin.combined", not_reported: "maps.origin.notReported",
+});
+const LANE_WORD = words<MapLane>({
+  writing: "maps.lane.writing", sources: "maps.lane.sources", evidence: "maps.lane.evidence", ai: "maps.lane.ai", milestones: "maps.lane.milestones", work: "maps.lane.work",
+});
 const LANES: MapLane[] = ["writing", "sources", "evidence", "ai", "milestones", "work"];
-const KIND_WORD: Record<MapNode["kind"], string> = {
-  claim: "Claim", evidence: "Evidence", source: "Source", file: "File", document: "Paper", section: "Section",
-  concept: "Concept", definition: "Definition", question: "Question",
-};
-const FLAG_WORD: Record<MapFlag, string> = {
-  contested: "Contested", unanswered_challenge: "Unanswered challenge", tentative: "Tentative", gap: "Has gaps",
-  kind_suggested: "Kind only suggested", counterargument: "Counterargument", proposed: "Proposed, not accepted",
-  quote_found: "Found word for word", quote_not_found: "Not found in the source", own_observation: "Your observation",
-  unused: "No claim uses it", not_cited: "Not cited in the paper", set_aside: "Set aside", withdrawn: "Withdrawn",
-  user_generated: "User-generated source", source_contested: "Contested source",
-  open_question: "Open question", uncertainty: "Still uncertain", settled: "Answered or dropped",
-  revised: "Definition revised", no_source: "No source linked yet",
-};
-const BASIS_WORD: Record<Basis, string> = {
-  observed: "checked by Folio", declared: "you said so", suggested: "suggested by the assistant — not accepted",
-};
+const KIND_WORD = words<MapNode["kind"]>({
+  claim: "maps.kind.claim", evidence: "maps.kind.evidence", source: "maps.kind.source", file: "maps.kind.file", document: "maps.kind.document", section: "maps.kind.section",
+  concept: "maps.kind.concept", definition: "maps.kind.definition", question: "maps.kind.question",
+});
+const FLAG_WORD = words<MapFlag>({
+  contested: "maps.flag.contested", unanswered_challenge: "maps.flag.unansweredChallenge", tentative: "maps.flag.tentative", gap: "maps.flag.gap",
+  kind_suggested: "maps.flag.kindSuggested", counterargument: "maps.flag.counterargument", proposed: "maps.flag.proposed",
+  quote_found: "maps.flag.quoteFound", quote_not_found: "maps.flag.quoteNotFound", own_observation: "maps.flag.ownObservation",
+  unused: "maps.flag.unused", not_cited: "maps.flag.notCited", set_aside: "maps.flag.setAside", withdrawn: "maps.flag.withdrawn",
+  user_generated: "maps.flag.userGenerated", source_contested: "maps.flag.sourceContested",
+  open_question: "maps.flag.openQuestion", uncertainty: "maps.flag.uncertainty", settled: "maps.flag.settled",
+  revised: "maps.flag.revised", no_source: "maps.flag.noSource",
+});
+const BASIS_WORD = words<Basis>({ observed: "maps.basis.observed", declared: "maps.basis.declared", suggested: "maps.basis.suggested" });
 /** How an edge reads from each end. */
-const REL_OUT: Record<MapRelation, string> = {
-  supports: "supports", challenges: "challenges", qualifies: "qualifies", rests_on: "is a ground for",
-  taken_from: "taken from", cites: "cites", contains: "contains",
-  defines: "defines", related: "related to", about: "is about", mentions: "occurs in", connected: "connected to",
-};
-const REL_IN: Record<MapRelation, string> = {
-  supports: "supported by", challenges: "challenged by", qualifies: "qualified by", rests_on: "rests on",
-  taken_from: "source of", cites: "cited in", contains: "part of",
-  defines: "defined by", related: "related to", about: "asked about by", mentions: "mentions", connected: "connected to",
-};
+const REL_OUT = words<MapRelation>({
+  supports: "maps.out.supports", challenges: "maps.out.challenges", qualifies: "maps.out.qualifies", rests_on: "maps.out.restsOn",
+  taken_from: "maps.out.takenFrom", cites: "maps.out.cites", contains: "maps.out.contains",
+  defines: "maps.out.defines", related: "maps.out.related", about: "maps.out.about", mentions: "maps.out.mentions", connected: "maps.out.connected",
+});
+const REL_IN = words<MapRelation>({
+  supports: "maps.in.supports", challenges: "maps.in.challenges", qualifies: "maps.in.qualifies", rests_on: "maps.in.restsOn",
+  taken_from: "maps.in.takenFrom", cites: "maps.in.cites", contains: "maps.in.contains",
+  defines: "maps.in.defines", related: "maps.in.related", about: "maps.in.about", mentions: "maps.in.mentions", connected: "maps.in.connected",
+});
 
 /** Which column of the argument map a kind of claim sits in. */
 const ARG_GROUP: Record<ClaimKind, number> = {
@@ -109,7 +110,7 @@ const ARG_GROUP: Record<ClaimKind, number> = {
   assumption: 2, hypothesis: 2,
   argument: 3,
 };
-const ARG_TITLES = ["From sources and notes", "Reasoning", "Tentative", "Your arguments"];
+const ARG_TITLES = (): string[] => [t("maps.arg.sources"), t("maps.arg.reasoning"), t("maps.arg.tentative"), t("maps.arg.yours")];
 
 interface Shape { colOf: (n: MapNode) => number | null; fixed: (c: number) => boolean; titles: string[] }
 
@@ -117,27 +118,27 @@ function shapeFor(tab: Exclude<MapTab, "timeline">, g: MapGraph): Shape {
   if (tab === "knowledge") {
     // Concepts ↔ definitions ↔ sources ↔ claims ↔ questions; only the columns that have something.
     const col: Partial<Record<MapNode["kind"], number>> = { concept: 0, definition: 1, evidence: 1, source: 2, file: 2, claim: 3, question: 4 };
-    const titles = ["Concepts", "Definitions", "Sources", "Claims", "Questions"];
+    const titles = [t("maps.col.concepts"), t("maps.col.definitions"), t("maps.col.sources"), t("maps.col.claims"), t("maps.col.questions")];
     const used = [...new Set(g.nodes.map((n) => col[n.kind]).filter((c): c is number => c != null))].sort((a, b) => a - b);
     return { colOf: (n) => (col[n.kind] == null ? null : used.indexOf(col[n.kind]!)), fixed: (c) => used[c] === 0, titles: used.map((u) => titles[u]!) };
   }
   if (tab === "evidence") {
     return {
       colOf: (n) => (n.kind === "claim" ? 0 : n.kind === "evidence" ? 1 : n.kind === "source" || n.kind === "file" ? 2 : null),
-      fixed: (c) => c === 0, titles: ["Claims", "Evidence", "Sources"],
+      fixed: (c) => c === 0, titles: [t("maps.col.claims"), t("maps.col.evidence"), t("maps.col.sources")],
     };
   }
   if (tab === "sources") {
     return {
       colOf: (n) => (n.kind === "document" ? 0 : n.kind === "section" ? 1 : n.kind === "source" || n.kind === "file" ? 2 : null),
-      fixed: (c) => c < 2, titles: ["Papers", "Sections", "Sources"],
+      fixed: (c) => c < 2, titles: [t("maps.col.papers"), t("maps.col.sections"), t("maps.col.sources")],
     };
   }
   // Argument map: only the groups that have claims get a column.
   const used = [...new Set(g.nodes.map((n) => (n.claim_kind ? ARG_GROUP[n.claim_kind] : 3)))].sort((a, b) => a - b);
   return {
     colOf: (n) => used.indexOf(n.claim_kind ? ARG_GROUP[n.claim_kind] : 3),
-    fixed: () => false, titles: used.map((u) => ARG_TITLES[u] ?? ""),
+    fixed: () => false, titles: used.map((u) => ARG_TITLES()[u] ?? ""),
   };
 }
 
@@ -146,7 +147,7 @@ function nodeName(n: MapNode): string {
   const parts = [`${kind}: ${n.label}`];
   if (n.detail) parts.push(n.detail);
   if (n.flags.length) parts.push(n.flags.map((f) => FLAG_WORD[f]).join(", "));
-  if (n.basis === "suggested") parts.push(n.kind === "claim" ? "Kind suggested by the assistant" : "Suggested by the assistant, not accepted");
+  if (n.basis === "suggested") parts.push(n.kind === "claim" ? t("maps.kindSuggested") : t("maps.suggestedNotAccepted"));
   return sentences(parts);
 }
 
@@ -172,16 +173,17 @@ function opener(n: MapNode, p: MapsProps): (() => void) | null {
 
 function openWord(n: MapNode): string {
   switch (n.kind) {
-    case "claim": return "Show this claim";
-    case "evidence": return "Open the passage";
-    case "source": case "file": return "Open the source";
-    case "concept": case "definition": return "Show this concept";
-    case "question": return "Show this question";
-    default: return "Open in the paper";
+    case "claim": return t("maps.open.claim");
+    case "evidence": return t("maps.open.evidence");
+    case "source": case "file": return t("maps.open.source");
+    case "concept": case "definition": return t("maps.open.concept");
+    case "question": return t("maps.open.question");
+    default: return t("maps.open.paper");
   }
 }
 
 export function Maps(props: MapsProps) {
+  useT();
   const { api, onClose } = props;
   const [tab, setTab] = useState<MapTab>(props.initialTab && (props.initialTab !== "knowledge" || api.knowledge) ? props.initialTab : "evidence");
   const [graph, setGraph] = useState<MapGraph | null>(null);
@@ -203,26 +205,27 @@ export function Maps(props: MapsProps) {
     return () => stop();
   }, [api, tab, load]);
 
-  const tabs: [MapTab, string][] = [["evidence", "Evidence map"], ["argument", "Argument map"], ["sources", "Source map"],
-    ...(api.knowledge ? [["knowledge", "Knowledge map"] as [MapTab, string]] : []), ["timeline", "Contribution timeline"]];
+  const tabs: [MapTab, string][] = [["evidence", t("maps.tab.evidence")], ["argument", t("maps.tab.argument")], ["sources", t("maps.tab.sources")],
+    ...(api.knowledge ? [["knowledge", t("maps.tab.knowledge")] as [MapTab, string]] : []), ["timeline", t("maps.tab.timeline")]];
   return (
     <section className="fo-insights fo-maps" aria-labelledby="fo-maps-title">
       <div className="fo-ins-head">
-        <h2 id="fo-maps-title">Research maps</h2>
-        <span className="fo-muted">Drawn from your records. Dashed lines and outlines are the assistant's suggestions; they count for nothing until you accept them.</span>
+        <Network size={18} aria-hidden="true" focusable="false" />
+        <h2 id="fo-maps-title">{t("maps.title")}</h2>
+        <InfoTip title={t("maps.title")} text={t("maps.about")} anchor="maps" />
         <span className="fo-grow" />
-        <button className="fo-link" onClick={onClose}>Back to the paper</button>
+        <button type="button" className="fo-secondary" onClick={onClose}><ArrowLeft size={14} aria-hidden="true" focusable="false" />{t("maps.back")}</button>
       </div>
-      <div className="fo-tabs" role="tablist" aria-label="Maps">
-        {tabs.map(([t, word]) => (
-          <button key={t} id={`fo-map-tab-${t}`} role="tab" className="fo-tab" aria-selected={tab === t} aria-controls="fo-map-panel" onClick={() => setTab(t)}>{word}</button>
+      <div className="fo-tabs" role="tablist" aria-label={t("maps.tabs")}>
+        {tabs.map(([id, word]) => (
+          <button key={id} id={`fo-map-tab-${id}`} role="tab" className="fo-tab" aria-selected={tab === id} aria-controls="fo-map-panel" onClick={() => setTab(id)}>{word}</button>
         ))}
       </div>
       <div id="fo-map-panel" role="tabpanel" aria-labelledby={`fo-map-tab-${tab}`} className="fo-ins-body">
         {problem ? <p role="alert" className="fo-map-problem">{problem}</p> : null}
         {tab === "timeline"
-          ? (timeline ? <TimelineView t={timeline} p={props} /> : !problem ? <p className="fo-muted">Reading the record…</p> : null)
-          : (graph ? <GraphView key={tab} tab={tab} g={graph} p={props} /> : !problem ? <p className="fo-muted">Reading the record…</p> : null)}
+          ? (timeline ? <TimelineView t={timeline} p={props} /> : !problem ? <p className="fo-muted">{t("maps.reading")}</p> : null)
+          : (graph ? <GraphView key={tab} tab={tab} g={graph} p={props} /> : !problem ? <p className="fo-muted">{t("maps.reading")}</p> : null)}
       </div>
     </section>
   );
@@ -255,16 +258,16 @@ function GraphView({ tab, g, p }: { tab: Exclude<MapTab, "timeline">; g: MapGrap
   const startDrawing = (n: MapNode) => {
     if (!edit) return;
     setDrawFrom(n.id);
-    announce(`Drawing a link from “${n.label}”. Move to what it links to and press Enter, or click it. Escape stops.`);
+    announce(t("maps.drawingAnnounce", { label: n.label }));
   };
   const finishDrawing = (n: MapNode) => {
     const from = drawFrom ? byId.get(drawFrom) : null;
     setDrawFrom(null);
-    if (!from || from.id === n.id || !editTab) { announce("No link drawn."); return; }
+    if (!from || from.id === n.id || !editTab) { announce(t("maps.noLink")); return; }
     setPending({ from, to: n });
   };
   const onKey = (e: KeyboardEvent, n: MapNode) => {
-    if (e.key === "Escape" && drawFrom) { e.preventDefault(); setDrawFrom(null); announce("No link drawn."); return; }
+    if (e.key === "Escape" && drawFrom) { e.preventDefault(); setDrawFrom(null); announce(t("maps.noLink")); return; }
     if (edit && !drawFrom && (e.key === "l" || e.key === "L") && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); startDrawing(n); return; }
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
@@ -278,18 +281,18 @@ function GraphView({ tab, g, p }: { tab: Exclude<MapTab, "timeline">; g: MapGrap
   const lit = (e: MapEdge) => current != null && (e.from === current || e.to === current);
   const counts = (k: MapNode["kind"][]) => g.nodes.filter((n) => k.includes(n.kind)).length;
   const summary = tab === "evidence"
-    ? `${counts(["claim"])} claims, ${counts(["evidence"])} evidence, ${counts(["source", "file"])} sources`
-    : tab === "argument" ? `${counts(["claim"])} claims, ${g.edges.length} links between them`
-    : tab === "knowledge" ? `${counts(["concept"])} concepts, ${counts(["source", "file"])} sources, ${counts(["claim"])} claims, ${counts(["question"])} questions`
-    : `${counts(["section"])} sections, ${counts(["source", "file"])} sources`;
-  const name = tab === "evidence" ? "Evidence map" : tab === "argument" ? "Argument map" : tab === "knowledge" ? "Knowledge map" : "Source map";
+    ? t("maps.summary.evidence", { claims: counts(["claim"]), evidence: counts(["evidence"]), sources: counts(["source", "file"]) })
+    : tab === "argument" ? t("maps.summary.argument", { claims: counts(["claim"]), links: g.edges.length })
+    : tab === "knowledge" ? t("maps.summary.knowledge", { concepts: counts(["concept"]), sources: counts(["source", "file"]), claims: counts(["claim"]), questions: counts(["question"]) })
+    : t("maps.summary.sources", { sections: counts(["section"]), sources: counts(["source", "file"]) });
+  const name = tab === "evidence" ? t("maps.tab.evidence") : tab === "argument" ? t("maps.tab.argument") : tab === "knowledge" ? t("maps.tab.knowledge") : t("maps.tab.sources");
   const focused = current ? byId.get(current) ?? null : null;
   const drawing = drawFrom ? byId.get(drawFrom) ?? null : null;
 
   return (
     <div className="fo-map-wrap">
       {drawing ? (
-        <p className="fo-map-drawing" role="status">Drawing a link from “{drawing.label}”: choose what it links to (Enter or click). <button className="fo-link" onClick={() => setDrawFrom(null)}>Stop</button></p>
+        <p className="fo-map-drawing" role="status">{t("maps.drawing", { label: drawing.label })} <button type="button" className="fo-secondary" onClick={() => setDrawFrom(null)}><Square size={12} aria-hidden="true" focusable="false" />{t("maps.stop")}</button></p>
       ) : null}
       {pending && edit && editTab ? <LinkChooser tab={editTab} from={pending.from} to={pending.to} api={edit} onClose={() => { setPending(null); move(pending.to.id); }} /> : null}
       {editProblem ? <p className="fo-map-problem" role="alert">{editProblem}</p> : null}
@@ -298,7 +301,7 @@ function GraphView({ tab, g, p }: { tab: Exclude<MapTab, "timeline">; g: MapGrap
       {g.nodes.length ? (
         <div className="fo-map-cols">
           <div className="fo-map-scroll">
-            <svg className="fo-map-svg" role="group" aria-label={`${name}: ${summary}. Use the arrow keys to move between items and Enter to open one.`}
+            <svg className="fo-map-svg" role="group" aria-label={t("maps.svgLabel", { name, summary })}
               width={layout.width} height={layout.height} viewBox={`0 0 ${layout.width} ${layout.height}`}
               style={{ width: "100%", height: "auto", maxWidth: layout.width, minWidth: Math.min(layout.width, 640) }}>
               <defs>
@@ -348,8 +351,8 @@ function GraphView({ tab, g, p }: { tab: Exclude<MapTab, "timeline">; g: MapGrap
 
 function edgeWords(e: MapEdge, byId: Map<string, MapNode>, withWho = true): string {
   const a = byId.get(e.from), b = byId.get(e.to);
-  const count = e.relation === "cites" && e.count > 1 ? ` (${e.count} citations)` : "";
-  const via = e.via === "claim" ? ", through a cited claim" : e.via === "evidence" ? ", through cited evidence" : "";
+  const count = e.relation === "cites" && e.count > 1 ? ` ${t("maps.citations", { count: e.count })}` : "";
+  const via = e.via === "claim" ? t("maps.viaClaim") : e.via === "evidence" ? t("maps.viaEvidence") : "";
   const verb = e.concept_relation ? RELATION_WORD[e.concept_relation] : REL_OUT[e.relation];
   const who = e.drawn_by ? AUTHOR_WORD[e.drawn_by] : BASIS_WORD[e.basis];
   return withWho ? `${a?.label ?? e.from} ${verb} ${b?.label ?? e.to}${count}${via} — ${who}` : `${a?.label ?? e.from} ${verb} ${b?.label ?? e.to}${count}${via}`;
@@ -363,7 +366,7 @@ function NodeShape({ n, b, focused, tabbable, drawFrom, target, refFn, onFocus, 
   const flags = n.flags.filter((f) => f !== "gap").map((f) => FLAG_WORD[f]);
   const meta = [n.kind === "claim" && n.claim_kind ? claimLabel(n.claim_kind) : KIND_WORD[n.kind], ...flags].join(" · ");
   return (
-    <g ref={refFn} role="button" tabIndex={tabbable ? 0 : -1} aria-label={drawFrom ? `Drawing a link from here. ${nodeName(n)}` : target ? `${nodeName(n)} Can be linked: press Enter.` : nodeName(n)} className="fo-map-node"
+    <g ref={refFn} role="button" tabIndex={tabbable ? 0 : -1} aria-label={drawFrom ? t("maps.drawingHere", { name: nodeName(n) }) : target ? t("maps.canLink", { name: nodeName(n) }) : nodeName(n)} className="fo-map-node"
       data-kind={n.kind} data-basis={n.basis ?? undefined} data-focused={focused ? "true" : undefined}
       data-drawfrom={drawFrom ? "true" : undefined} data-target={target ? "true" : undefined}
       data-tentative={n.flags.includes("tentative") ? "true" : undefined}
@@ -381,24 +384,24 @@ function Details({ n, g, byId, p, onFocus, edit, onDraw, onProblem }: {
   n: MapNode | null; g: MapGraph; byId: Map<string, MapNode>; p: MapsProps; onFocus: (id: string) => void;
   edit?: MapEditApi | null; onDraw?: ((n: MapNode) => void) | undefined; onProblem?: (t: string) => void;
 }) {
-  if (!n) return <section className="fo-map-details fo-muted" aria-label="Selected item">Move to an item (Tab, then the arrow keys) to see what it connects to. Click or press Enter to open it.</section>;
+  if (!n) return <section className="fo-map-details fo-muted" aria-label={t("maps.selected")}>{t("maps.selectHint")}</section>;
   const open = opener(n, p);
   const links = g.edges.filter((e) => e.from === n.id || e.to === n.id);
   return (
-    <section className="fo-map-details" aria-label="Selected item">
+    <section className="fo-map-details" aria-label={t("maps.selected")}>
       <div className="fo-label">{KIND_WORD[n.kind]}{n.claim_kind ? ` · ${claimLabel(n.claim_kind)}` : ""}</div>
       <p className="fo-map-words">{n.label}</p>
       {n.detail ? <p className="fo-muted">{n.detail}</p> : null}
       {n.basis && !(n.kind === "concept" || n.kind === "definition" || n.kind === "question")
-        ? <p className="fo-muted">{n.kind === "claim" ? "Kind: " : "Basis: "}{BASIS_WORD[n.basis]}</p> : null}
+        ? <p className="fo-muted">{n.kind === "claim" ? t("maps.kindLabel", { basis: BASIS_WORD[n.basis] }) : t("maps.basisLabel", { basis: BASIS_WORD[n.basis] })}</p> : null}
       {n.flags.length ? <div className="fo-ev-meta">{n.flags.map((f) => <span key={f} className="fo-tag" data-tone={tone(f)}>{FLAG_WORD[f]}</span>)}</div> : null}
       {n.gaps.length ? <ul className="fo-gaps">{n.gaps.map((x) => <li key={x}>{x}</li>)}</ul> : null}
-      {open ? <button className="fo-primary" onClick={open}>{openWord(n)}</button>
-        : <p className="fo-muted">{n.kind === "evidence" ? "Your own observation: there is no file to open."
-          : n.kind === "concept" || n.kind === "definition" || n.kind === "question" ? "Open Learning in Project insights to see it." : "No file to open for this source."}</p>}
-      {onDraw ? <button className="fo-secondary" onClick={() => onDraw(n)}>Draw a link from here <span className="fo-muted">(L)</span></button> : null}
-      <div className="fo-label">Connections</div>
-      {links.length === 0 ? <p className="fo-muted">None yet.</p> : (
+      {open ? <button type="button" className="fo-primary" onClick={open}><ExternalLink size={14} aria-hidden="true" focusable="false" />{openWord(n)}</button>
+        : <p className="fo-muted">{n.kind === "evidence" ? t("maps.noFileObservation")
+          : n.kind === "concept" || n.kind === "definition" || n.kind === "question" ? t("maps.noFileLearning") : t("maps.noFile")}</p>}
+      {onDraw ? <button type="button" className="fo-secondary" aria-keyshortcuts="L" onClick={() => onDraw(n)}><Spline size={14} aria-hidden="true" focusable="false" />{t("maps.drawFrom")} <span className="fo-muted">(L)</span></button> : null}
+      <div className="fo-label">{t("maps.connections")}</div>
+      {links.length === 0 ? <p className="fo-muted">{t("maps.none")}</p> : (
         <ul className="fo-map-links">
           {links.map((e) => {
             const other = byId.get(e.from === n.id ? e.to : e.from);
@@ -407,13 +410,13 @@ function Details({ n, g, byId, p, onFocus, edit, onDraw, onProblem }: {
             return (
               <li key={e.id} data-basis={e.basis}>
                 <span className="fo-map-verb" style={{ color: RELATION_COLOUR[e.relation] }}>{verb}</span>{" "}
-                {other ? <button className="fo-link" onClick={() => onFocus(other.id)}>{other.label}</button> : <span>{e.from === n.id ? e.to : e.from}</span>}
-                {e.relation === "cites" && e.count > 1 ? <span className="fo-muted"> · {e.count} citations</span> : null}
-                {e.via === "claim" ? <span className="fo-muted"> · through a cited claim</span> : e.via === "evidence" ? <span className="fo-muted"> · through cited evidence</span> : null}
-                <span className={e.basis === "suggested" ? "fo-tag" : "fo-muted"} data-tone={e.basis === "suggested" ? "warn" : undefined}> {e.basis === "suggested" ? "Suggested by the assistant, not accepted" : `· ${e.drawn_by ? AUTHOR_WORD[e.drawn_by] : BASIS_WORD[e.basis]}`}</span>
+                {other ? <button type="button" className="fo-item-btn" onClick={() => onFocus(other.id)}>{other.label}</button> : <span>{e.from === n.id ? e.to : e.from}</span>}
+                {e.relation === "cites" && e.count > 1 ? <span className="fo-muted"> {t("maps.countCitations", { count: e.count })}</span> : null}
+                {e.via === "claim" ? <span className="fo-muted"> {t("maps.throughClaim")}</span> : e.via === "evidence" ? <span className="fo-muted"> {t("maps.throughEvidence")}</span> : null}
+                <span className={e.basis === "suggested" ? "fo-tag" : "fo-muted"} data-tone={e.basis === "suggested" ? "warn" : undefined}> {e.basis === "suggested" ? t("maps.suggestedNotAccepted") : `· ${e.drawn_by ? AUTHOR_WORD[e.drawn_by] : BASIS_WORD[e.basis]}`}</span>
                 {edit && e.link_kind ? <EdgeControls e={e} label={edgeWords(e, byId)} api={edit} onProblem={onProblem ?? (() => {})} /> : null}
-                {e.unanswered ? <span className="fo-tag" data-tone="danger"> Not answered yet</span> : null}
-                {e.reason ? <div className="fo-muted">{e.relation === "mentions" ? "Counted by Folio: " : e.relation === "connected" ? "The assistant's statement: " : e.drawn_by === "assistant" || e.drawn_by === "assistant_accepted" ? "The assistant's words: " : "Reason given: "}{e.reason}</div> : null}
+                {e.unanswered ? <span className="fo-tag" data-tone="danger"> {t("maps.notAnswered")}</span> : null}
+                {e.reason ? <div className="fo-muted">{t(e.relation === "mentions" ? "maps.reason.counted" : e.relation === "connected" ? "maps.reason.statement" : e.drawn_by === "assistant" || e.drawn_by === "assistant_accepted" ? "maps.reason.words" : "maps.reason.given", { reason: e.reason })}</div> : null}
               </li>
             );
           })}
@@ -436,14 +439,14 @@ function Legend({ tab }: { tab: Exclude<MapTab, "timeline"> }) {
     : tab === "knowledge" ? ["defines", "related", "mentions", "about", "connected", "taken_from"]
     : ["supports", "challenges", "qualifies", "rests_on", "taken_from"];
   return (
-    <ul className="fo-map-legend" aria-label="Key">
+    <ul className="fo-map-legend" aria-label={t("maps.key")}>
       {rels.map((r) => (
-        <li key={r}><svg width="26" height="10" aria-hidden="true"><line x1="0" y1="5" x2="26" y2="5" stroke={RELATION_COLOUR[r]} strokeWidth="2.5" /></svg><span style={{ color: RELATION_COLOUR[r] }}>{r === "rests_on" ? "rests on" : r === "taken_from" ? "taken from" : REL_OUT[r]}</span></li>
+        <li key={r}><svg width="26" height="10" aria-hidden="true"><line x1="0" y1="5" x2="26" y2="5" stroke={RELATION_COLOUR[r]} strokeWidth="2.5" /></svg><span style={{ color: RELATION_COLOUR[r] }}>{r === "rests_on" ? t("maps.restsOn") : r === "taken_from" ? t("maps.takenFrom") : REL_OUT[r]}</span></li>
       ))}
-      {tab !== "sources" ? <li><svg width="26" height="10" aria-hidden="true"><line x1="0" y1="5" x2="26" y2="5" stroke="#5f5850" strokeWidth="2" strokeDasharray="5 4" /></svg><span>suggested, not accepted</span></li> : null}
-      {tab === "sources" ? <li><span>thicker line: more citations</span></li>
-        : tab === "knowledge" ? <li><span>“occurs in”: counted by Folio in the source's text; thicker line: more often</span></li>
-        : <li><span className="fo-map-dot" aria-hidden="true" /> <span>has gaps</span></li>}
+      {tab !== "sources" ? <li><svg width="26" height="10" aria-hidden="true"><line x1="0" y1="5" x2="26" y2="5" stroke="#5f5850" strokeWidth="2" strokeDasharray="5 4" /></svg><span>{t("maps.legendSuggested")}</span></li> : null}
+      {tab === "sources" ? <li><span>{t("maps.legendThicker")}</span></li>
+        : tab === "knowledge" ? <li><span>{t("maps.legendOccurs")}</span></li>
+        : <li><span className="fo-map-dot" aria-hidden="true" /> <span>{t("maps.legendGaps")}</span></li>}
     </ul>
   );
 }
@@ -468,17 +471,18 @@ function when(t: number): string {
 function itemName(i: MapTimelineItem, names?: Map<string, string>): string {
   const bits = [`${LANE_WORD[i.lane]}, ${when(i.at)}`];
   const by = i.person ? names?.get(i.person) : undefined;
-  if (by) bits.push(`by ${by}`);
+  if (by) bits.push(t("maps.tl.by", { name: by }));
   if (i.lane === "writing") {
-    bits.push(`${i.change ?? "changed"}: ${i.label}`);
-    bits.push(i.origins.length ? i.origins.map((o) => ORIGIN_WORD[o]).join(" and ") : ORIGIN_WORD.not_reported);
+    bits.push(`${i.change ?? t("maps.tl.changed")}: ${i.label}`);
+    bits.push(i.origins.length ? i.origins.map((o) => ORIGIN_WORD[o]).join(t("maps.tl.and")) : ORIGIN_WORD.not_reported);
   } else bits.push(i.label);
-  if (i.end_at != null && i.end_at > i.at) bits.push(`until ${when(i.end_at)}`);
-  if (i.basis === "suggested") bits.push("suggested, not accepted");
+  if (i.end_at != null && i.end_at > i.at) bits.push(t("maps.tl.until", { when: when(i.end_at) }));
+  if (i.basis === "suggested") bits.push(t("maps.legendSuggested"));
   return sentences(bits);
 }
 
 function TimelineView({ t: full, p }: { t: MapTimeline; p: MapsProps }) {
+  const tr = useT();
   // In a group project: one person's part, or everyone's (ADR-0059).
   const [who, setWho] = useState("");
   const people = full.people ?? [];
@@ -510,26 +514,27 @@ function TimelineView({ t: full, p }: { t: MapTimeline; p: MapsProps }) {
       {t.notes.length ? <ul className="fo-map-notes">{t.notes.map((n) => <li key={n}>{n}</li>)}</ul> : null}
       {people.length ? (
         <div className="fo-field fo-tl-person">
-          <label htmlFor="fo-tl-person" className="fo-label">Person</label>
+          <label htmlFor="fo-tl-person" className="fo-label">{tr("maps.tl.person")}</label>
           <select id="fo-tl-person" value={who} onChange={(e) => { setWho(e.target.value); setFocus(null); }}>
-            <option value="">Everyone ({full.items.length} items)</option>
-            {people.map((x) => <option key={x.key} value={x.key}>{x.name} ({full.items.filter((i) => i.person === x.key).length} items)</option>)}
+            <option value="">{tr("maps.tl.everyone", { count: full.items.length })}</option>
+            {people.map((x) => <option key={x.key} value={x.key}>{tr("maps.tl.personItems", { name: x.name, count: full.items.filter((i) => i.person === x.key).length })}</option>)}
           </select>
-          <span className="fo-muted">Who each item belongs to is what the record says: whose Folio recorded it.</span>
+          <InfoTip title={tr("maps.tl.person")} text={tr("maps.tl.personAbout")} anchor="group" />
         </div>
       ) : null}
-      <p className="fo-muted">{who ? "Recorded activity of the whole group" : "Recorded activity"}: {duration(t.active_ms)}. Where writing came from is what the editor reported; a change it did not report is shown as “origin not reported”, never guessed.</p>
-      <ul className="fo-map-legend" aria-label="Writing by origin">
-        {t.writing.length === 0 ? <li className="fo-muted">No writing recorded yet.</li> : t.writing.map((c) => (
+      <p className="fo-muted">{who ? tr("maps.tl.activityGroup", { time: duration(t.active_ms) }) : tr("maps.tl.activity", { time: duration(t.active_ms) })}
+        {" "}<InfoTip title={tr("maps.tl.byOrigin")} text={tr("maps.tl.originAbout")} anchor="passage-history" /></p>
+      <ul className="fo-map-legend" aria-label={tr("maps.tl.byOrigin")}>
+        {t.writing.length === 0 ? <li className="fo-muted">{tr("maps.tl.noWriting")}</li> : t.writing.map((c) => (
           <li key={c.origin}>
             <svg width="12" height="12" aria-hidden="true"><rect x="1" y="1" width="10" height="10" rx="2" fill={c.origin === "not_reported" ? "#ffffff" : ORIGIN_COLOUR[c.origin]} stroke={ORIGIN_COLOUR[c.origin]} strokeWidth="2" /></svg>
-            <span style={{ color: ORIGIN_COLOUR[c.origin] }}>{ORIGIN_WORD[c.origin]}</span><span className="fo-muted"> {c.changes} {c.changes === 1 ? "change" : "changes"}</span>
+            <span style={{ color: ORIGIN_COLOUR[c.origin] }}>{ORIGIN_WORD[c.origin]}</span><span className="fo-muted"> {tr("maps.tl.changes", { count: c.changes })}</span>
           </li>
         ))}
       </ul>
       <div className="fo-map-scroll">
         <svg className="fo-map-svg" role="group" width={TL_W} height={height} viewBox={`0 0 ${TL_W} ${height}`}
-          aria-label={`Contribution timeline: ${t.items.length} recorded items in ${LANES.length} lanes. Left and right move along a lane, up and down change lanes, Enter opens.`}>
+          aria-label={tr("maps.tl.svg", { items: t.items.length, lanes: LANES.length })}>
           {LANES.map((l, li) => (
             <g key={l} aria-hidden="true">
               <line x1={LANE_X} x2={TL_W - 8} y1={li * LANE_H + LANE_H / 2} y2={li * LANE_H + LANE_H / 2} className="fo-tl-lane" />
@@ -563,7 +568,7 @@ function TimelineView({ t: full, p }: { t: MapTimeline; p: MapsProps }) {
           }))}
         </svg>
       </div>
-      <p className="fo-map-focus" aria-live="polite">{focused ? itemName(focused, names) : "Move to an item (Tab, then the arrow keys) to read it here; Enter opens it."}</p>
+      <p className="fo-map-focus" aria-live="polite">{focused ? itemName(focused, names) : tr("maps.tl.focus")}</p>
     </div>
   );
 }
