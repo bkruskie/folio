@@ -67,6 +67,8 @@ import { ConceptTip, ConceptTools } from "./ConceptTools.tsx";
 import { MathCodeTools } from "./MathCodeViews.tsx";
 import "./mathcode.css";
 import "./review.css";
+import { groupworkApi } from "../../data/groupwork.ts";
+import { StoryFactsFor } from "../groupwork/PassageStory.tsx";
 import { referenceApi, setCurrentPaper } from "../../data/reference.ts";
 import { SynonymsPanel } from "../reference/Synonyms.tsx";
 import { createPortal } from "react-dom";
@@ -970,7 +972,8 @@ function PassageHistory({ api, documentId, segment, revision }: { api: Documents
       <div className="fo-label">{t("paper.passageHistory")}</div>
       {!segment ? <p className="fo-muted">{t("paper.clickAParagraphToSee")}</p>
         : error ? <p className="fo-muted">{error}</p>
-        : !h || !h.versions.length ? <p className="fo-muted">{t("paper.notSavedYetItsHistory")}</p> : (
+        : !h || !h.versions.length ? <p className="fo-muted">{t("paper.notSavedYetItsHistory")}</p> : (<>
+          {groupworkApi() ? <StoryFactsFor api={groupworkApi()!} documentId={documentId} segmentId={segment} revision={revision} /> : null}
           <ol className="fo-hist">
             {[...h.versions].reverse().map((v) => (
               <li key={`${v.revision}:${v.change}`}>
@@ -984,7 +987,7 @@ function PassageHistory({ api, documentId, segment, revision }: { api: Documents
               </li>
             ))}
           </ol>
-        )}
+        </>)}
     </aside>
   );
 }
