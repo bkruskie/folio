@@ -157,10 +157,12 @@ function SendFeedback({ api, onProblem }: { api: FeedbackApi; onProblem: (e: unk
       <h3 className="fo-fb-h">{t("feedback.send.fileTitle")}<InfoTip title={t("feedback.send.fileTitle")} text={t("feedback.send.fileInfo")} anchor="feedback-file" /></h3>
       <label className="fo-fb-check"><input type="checkbox" checked={seal} onChange={(e) => setSeal(e.target.checked)} />{t("feedback.send.seal")}</label>
       {seal ? (
-        <label>{t("feedback.send.password")}
-          <input type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} aria-describedby="fo-fb-pw-hint" />
+        <>
+          <label>{t("feedback.send.password")}
+            <input type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} aria-describedby="fo-fb-pw-hint" />
+          </label>
           <span id="fo-fb-pw-hint" className="fo-muted">{t("feedback.send.passwordHint")}</span>
-        </label>
+        </>
       ) : null}
       <button type="button" className="fo-primary" disabled={!ok || !api.canUseFiles} onClick={() => { setResult(null); api.exportFile(seal ? password : null).catch(onProblem); }}>
         <FileSignature {...I} />{t("feedback.send.file")}</button>
