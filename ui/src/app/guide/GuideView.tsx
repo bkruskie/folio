@@ -53,13 +53,15 @@ export default function GuideView(p: GuideViewProps) {
   // After a chapter is drawn, go to the anchor (or the chapter's top) and put the focus there.
   useEffect(() => {
     if (!p.open || query) return;
-    const el = target ? page.current?.querySelector<HTMLElement>(`#guide-${CSS.escape(target)}`) : null;
+    const el = target && /^[a-z0-9-]+$/.test(target) ? page.current?.querySelector<HTMLElement>(`#guide-${target}`) : null;
     if (el) { el.scrollIntoView?.({ block: "start" }); el.focus({ preventScroll: true }); setTarget(null); }
     else if (target === null) page.current?.scrollTo?.({ top: 0 });
   }, [p.open, chapterId, target, query]);
 
   const chapter = chapters.find((c) => c.id === chapterId) ?? chapters[0];
-  const parts = useMemo(() => (chapter ? renderChapter(chapter) : []), [chapter]);
+  // The HTML objects are kept between draws so React never writes the chapter again (which would
+  // take the focus off the heading the student was sent to).
+  const parts = useMemo(() => (chapter ? renderChapter(chapter).map((x) => ("html" in x ? { inner: { __html: x.html } } : x)) : []), [chapter]);
   const hits = useMemo(() => (query.trim() ? searchGuide(query, lang) : []), [query, lang]);
   if (!p.open || !chapter) return null;
   const at = chapters.indexOf(chapter);
@@ -147,8 +149,8 @@ export default function GuideView(p: GuideViewProps) {
           {chapter.fallback ? (
             <p className="fo-guide-notice" lang={loc.intl}><Languages size={15} aria-hidden="true" focusable="false" />{t("guidebook.notTranslated")}</p>
           ) : null}
-          {parts.map((part, i) => "html" in part
-            ? <div key={i} className="fo-guide-text" dangerouslySetInnerHTML={{ __html: part.html }} />
+          {parts.map((part, i) => "inner" in part
+            ? <div key={i} className="fo-guide-text" dangerouslySetInnerHTML={part.inner} />
             : <ShortcutTables key={i} commands={p.commands} />)}
           <div className="fo-guide-pager">
             {at > 0 ? <button type="button" className="fo-secondary" onClick={() => go(chapters[at - 1]!)}><ArrowLeft size={14} aria-hidden="true" focusable="false" />{chapters[at - 1]!.title}</button> : <span />}

@@ -32,7 +32,7 @@ Este capítulo te lleva de cero a un trabajo exportado en unos diez minutos.
 
 ![Un proyecto abierto en su trabajo, con números en las partes principales.](img/start-window.webp)
 
-| | |
+| Número | Parte |
 |---|---|
 | 1 | La fila del título: el proyecto y el trabajo. Haz clic en un nombre para cambiarlo. |
 | 2 | La cinta de opciones: herramientas por pestaña, como en un procesador de textos. |

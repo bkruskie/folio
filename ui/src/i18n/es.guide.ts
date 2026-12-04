@@ -36,6 +36,8 @@ export const esGuide: Record<keyof typeof enGuide, string> = {
 
   "tour.start.projects.title": "Tus proyectos",
   "tour.start.projects.text": "Cada proyecto es un trabajo con sus propias fuentes y su registro. Crea uno o abre uno para continuar.",
+  "tour.start.palette.title": "Encuentra cualquier acción",
+  "tour.start.palette.text": "Escribe el nombre de cualquier cosa que haga Folio. Ctrl+K la abre desde cualquier lugar.",
   "tour.start.title.title": "Tu proyecto y tu trabajo",
   "tour.start.title.text": "El proyecto y el trabajo en que estás. Haz clic en un nombre para cambiarlo; el ▾ cambia de trabajo.",
   "tour.start.tabs.title": "Herramientas por pestaña",
@@ -58,6 +60,9 @@ export const esGuide: Record<keyof typeof enGuide, string> = {
   "tour.start.assistant.text": "Un modelo local que explica y revisa, solo cuando lo pides. Nunca cambia tu trabajo por sí mismo.",
   "tour.start.help.title": "La ayuda está aquí",
   "tour.start.help.text": "La guía, todas las acciones por nombre, los atajos y estos recorridos, cuando quieras.",
+
+  "tour.start.a11y.title": "Ponlo a tu gusto",
+  "tour.start.a11y.text": "Tamaño del texto, alto contraste, una fuente de lectura y objetivos más grandes.",
 
   "tour.research.tab.title": "Investigación",
   "tour.research.tab.text": "Todo para leer fuentes y construir tu argumento.",

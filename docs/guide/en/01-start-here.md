@@ -30,7 +30,7 @@ This chapter takes you from nothing to an exported paper in about ten minutes.
 
 ![A project open on its paper, with numbers on the main parts.](img/start-window.webp)
 
-| | |
+| Number | Part |
 |---|---|
 | 1 | The title row: the project and the paper. Click a name to rename it. |
 | 2 | The ribbon: tools by tab, as in a word processor. |

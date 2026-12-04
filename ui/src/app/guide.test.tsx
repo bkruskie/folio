@@ -166,13 +166,13 @@ describe("first run", () => {
     expect(screen.getByTestId("tour-spot")).toBeInTheDocument();
     expect(await axeFindings()).toEqual([]);
     await user.click(within(tour).getByRole("button", { name: /Next/ }));
-    expect(await screen.findByRole("dialog", { name: "Tools by tab" })).toBeInTheDocument();
+    expect(await screen.findByRole("dialog", { name: "Find any action" })).toBeInTheDocument();
     // The rest of the window still works while it is showing.
     await user.click(screen.getByRole("button", { name: "Autonomous Cyber Defense" }));
-    act(() => { screen.getByRole("dialog", { name: "Tools by tab" }).focus(); });
+    act(() => { screen.getByRole("dialog", { name: "Find any action" }).focus(); });
     await user.keyboard("{Escape}");
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Tools by tab" })).toBeNull());
-    expect(JSON.parse(localStorage.getItem(TOUR_KEY)!).paused).toEqual({ chapter: "start", step: 2 });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Find any action" })).toBeNull());
+    expect(JSON.parse(localStorage.getItem(TOUR_KEY)!).paused).toEqual({ chapter: "start", step: 1 });
     fresh();
   });
 });

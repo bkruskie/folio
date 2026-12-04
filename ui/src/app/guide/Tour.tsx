@@ -30,17 +30,17 @@ const tabBtn = (id: string) => `.fo-rb-tabs [data-tab="${id}"]`;
 export const TOUR_CHAPTERS: { id: TourChapterId; steps: TourStep[] }[] = [
   { id: "start", steps: [
     { id: "projects", targets: [".fo-start"] },
+    { id: "palette", targets: ["[data-tour='palette']"] },
     { id: "title", targets: [".fo-top-project"] },
     { id: "tabs", targets: [".fo-rb-tabs"] },
     { id: "home", tab: "home", when: tabBtn("home"), targets: ["#fo-rb-panel", ".fo-rb-row"] },
     { id: "file", targets: [".fo-rb-file"] },
-    { id: "qat", targets: [".fo-qat"] },
-    { id: "page", targets: [".fo-page"] },
+    { id: "page", targets: [".fo-sheet-doc"] },
     { id: "status", targets: [".fo-status-paper:not(:empty)"] },
     { id: "record", targets: ["[data-testid='record']"] },
-    { id: "zoom", targets: [".fo-zoom"] },
     { id: "assistant", targets: [".fo-rb-assistant"] },
     { id: "help", tab: "help", targets: [tool("guide"), tabBtn("help")] },
+    { id: "a11y", targets: ["[data-tour='a11y']"] },
   ] },
   { id: "research", steps: [
     { id: "tab", targets: [tabBtn("research")] },

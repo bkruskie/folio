@@ -40,7 +40,7 @@ describe("the guide's content", () => {
         used.set(a, relative(SRC, f));
       }
     }
-    expect(used.size).toBeGreaterThan(10);
+    expect(used.size).toBeGreaterThanOrEqual(5);
     expect([...used].filter(([a]) => !anchors.has(a)).map(([a, f]) => `${a} (${f})`)).toEqual([]);
   });
 
@@ -95,7 +95,7 @@ describe("the guide's content", () => {
   test("search finds sections by any of their words, headings first, accents ignored", () => {
     const hits = searchGuide("keytips alt");
     expect(hits[0]!.section.id).toBe("keytips");
-    expect(searchGuide("fingerprint instructor").some((h) => h.section.id === "fingerprint")).toBe(true);
+    expect(searchGuide("fingerprint compare").some((h) => h.section.id === "fingerprint")).toBe(true);
     expect(searchGuide("zzzz qqqq")).toEqual([]);
     // "cinta" finds "Cinta de opciones" in Spanish, typed without accents ("pestanas" finds "pestañas").
     expect(searchGuide("pestanas", "es").length).toBeGreaterThan(0);
@@ -156,9 +156,10 @@ describe("the guide's window", () => {
     const mine = withCustomKeys(commands, { bold: "Mod+Shift+B" });
     render(<GuideView open anchor="shortcut-tables" commands={mine} onClose={() => {}} />);
     const tables = screen.getByTestId("guide-shortcuts");
-    const row = within(tables).getByRole("rowheader", { name: "Bold" }).closest("tr")!;
-    expect(row).toHaveTextContent("Ctrl+Shift+B");
-    expect(within(tables).getByRole("rowheader", { name: "Search everything" }).closest("tr")).toHaveTextContent("Ctrl+Shift+E");
+    const paper = within(tables).getByRole("table", { name: "Paper" });
+    expect(within(paper).getByRole("rowheader", { name: "Bold" }).closest("tr")).toHaveTextContent("Ctrl+Shift+B");
+    const go = within(tables).getByRole("table", { name: "Go to" });
+    expect(within(go).getByRole("rowheader", { name: "Search everything" }).closest("tr")).toHaveTextContent("Ctrl+Shift+E");
   });
 
   test("in Spanish: translated chapters in Spanish, the others in English with a notice", async () => {

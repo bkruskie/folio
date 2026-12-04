@@ -104,9 +104,30 @@ async function closePanels(page) {
   }
   await sleep(150);
 }
+/** Open the article from the sources panel: it is read in the middle with the evidence beside it. */
+async function openSource(page) {
+  await tool(page, "research", "source-manager");
+  await page.locator("nav.fo-left .fo-nav", { hasText: "okonkwo" }).first().click();
+  await page.locator(".fo-reader").first().waitFor({ timeout: 15000 }).catch(() => {});
+  await closeSources(page);
+  await sleep(800);
+}
+async function closeSources(page) {
+  const b = page.locator("nav.fo-left .fo-panelframe-head .fo-iconbtn:last-of-type").first();
+  if (await b.count() && await b.isVisible()) await b.click().catch(() => {});
+}
 async function toPaper(page) {
-  const tabs = page.locator("[role=tablist].fo-doc-tabs [role=tab], .fo-tabs [role=tab]");
+  const tabs = page.locator(".fo-center-tabs [role=tab]");
   if (await tabs.count()) await tabs.first().click().catch(() => {});
+}
+/** Scroll the paper so its first page of text (after the title page) is in view. */
+async function toText(page) {
+  await page.evaluate(() => {
+    const sheet = document.querySelector(".fo-sheet-doc");
+    const scroller = sheet?.closest(".fo-paper-scroll") ?? sheet?.parentElement;
+    if (sheet && scroller) scroller.scrollTop = sheet.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - 24;
+  });
+  await sleep(200);
 }
 async function caretAtEnd(page) {
   await page.locator(".fo-prose").first().click({ position: { x: 20, y: 20 } }).catch(() => {});
@@ -147,7 +168,11 @@ async function makeProject(s, b) {
     heading(2, "Advice for students"),
     para("Plan revision across several days, and protect the night before the exam for sleep."),
   );
-  await s.savePaper(b, pid, view, body, []);
+  const saved = await s.savePaper(b, pid, view, body, []);
+  const cur = await b.query("document.get", { document_id: view.summary.id });
+  await b.execute(command("document.settings.set", pid, { settings: { ...cur.settings, style: "apa7", title: "Sleep and Memory Before Exams", author: "Maya Lindqvist",
+    course: "PSY 101: Introduction to Psychology", instructor: "Dr. R. Hale", date: "December 3, 2026", running_head: null } },
+    { record_id: view.summary.id, expected_revision: saved.summary?.revision ?? cur.summary.revision }));
   return { pid, src, view };
 }
 
@@ -164,6 +189,7 @@ async function window(s, b, l) {
   await page.locator(".fo-ribbon").waitFor({ timeout: 30000 });
   await page.locator(".fo-prose").first().waitFor({ timeout: 30000 });
   await sleep(800);
+  await toText(page);
   return page;
 }
 
@@ -191,20 +217,19 @@ async function main() {
 
     const b = await s.computer("student");
     const { pid, view } = await makeProject(s, b);
-    for (const l of ["en", "es"]) {
+    // Spanish first: the English run goes on to add an equation and code to the paper.
+    for (const l of ["es", "en"]) {
       const page = await window(s, b, l);
       const both = true; // pictures used by the Spanish chapters too
       const enOnly = l === "en";
       // Start here
-      await shot(page, "start-window", { callouts: [[".fo-top", 1, "below"], [".fo-rb-tabs", 2], [".fo-page", 3, "right"], [".fo-status", 4], [".fo-rb-assistant", 5]] });
+      await shot(page, "start-window", { callouts: [[".fo-title-doc", 1], [".fo-rb-tabs", 2], [".fo-sheet-doc", 3], [".fo-status", 4], [".fo-rb-assistant", 5]] });
       if (enOnly) await shot(page, "window-whole");
       else await shot(page, "window-whole");
       await tool(page, "research", "m:import");
       await shot(page, "start-import", { around: [".fo-ribbon", ".fo-rb-menu"], margin: 8 });
       await escape(page);
-      await tool(page, "research", "source");
-      await page.locator(".fo-reader").first().waitFor({ timeout: 15000 }).catch(() => {});
-      await sleep(800);
+      await openSource(page);
       await shot(page, "start-reader");
       await toPaper(page);
       await closePanels(page);
@@ -214,10 +239,10 @@ async function main() {
       await sleep(400);
       await shot(page, "start-cite");
       if (enOnly) await shot(page, "citing-dialog");
-      await escape(page);
+      await page.locator(".fo-citepick-head button").first().click().catch(() => {});
       // The window
       await tab(page, "home");
-      await shot(page, "window-ribbon", { around: [".fo-head"], margin: 0, callouts: [[".fo-rb-file", 1], [".fo-rb-tabs", 2], [".fo-rb-group:nth-of-type(2)", 3, "below"], [".fo-rb-launch", 4, "right"], [".fo-rb-assistant", 5], [".fo-rb-display", 6, "right"]] });
+      await shot(page, "window-ribbon", { around: [".fo-head"], margin: 0, callouts: [[".fo-rb-file", 1], [".fo-rb-tabs", 2], [".fo-rb-group:nth-of-type(3)", 3], [".fo-rb-launch", 4], [".fo-rb-assistant", 5], [".fo-rb-display", 6]] });
       // Contextual Table tab: the caret in the table.
       await page.locator(".fo-prose td, .fo-prose th").nth(2).click().catch(() => {});
       await sleep(400);
@@ -252,20 +277,17 @@ async function main() {
       await sleep(300);
       await shot(page, "writing-page-setup", { clip: { x: 0, y: 0, width: 1440, height: 520 } });
       await escape(page);
-      await caretAtEnd(page);
-      await tool(page, "insert", "p-titlepage");
-      await sleep(800);
-      await page.locator(".fo-sheet, .fo-page").first().evaluate((el) => el.scrollIntoView({ block: "start" })).catch(() => {});
-      await shot(page, "writing-title-page");
+      await page.evaluate(() => { const sc = document.querySelector(".fo-paper-scroll"); if (sc) sc.scrollTop = 0; });
+      await sleep(300);
+      await shot(page, "writing-title-page", { callouts: [[".fo-titlesheet-edit", 1]] });
       // An equation and a code block at the end.
       await caretAtEnd(page);
       await page.keyboard.press("Enter");
       await tab(page, "insert");
       await page.locator('.fo-ribbon .fo-rb-row .fo-rb-btn[data-id="m:equation"]').first().click();
-      await page.locator(".fo-rb-menu [role^=menuitem]").first().click().catch(() => {});
-      await sleep(400);
-      await page.keyboard.type("\\bar{x} = \\frac{1}{n} \\sum_{i=1}^{n} x_i");
-      await escape(page);
+      // The common formulas come after display, inline and reference: the mean.
+      await page.locator(".fo-rb-menu [role^=menuitem]").nth(6).click().catch(() => {});
+      await sleep(600);
       await caretAtEnd(page);
       await page.keyboard.press("Enter");
       await tool(page, "insert", "p-code");
@@ -277,9 +299,7 @@ async function main() {
       await escape(page);
 
       // Research
-      await tool(page, "research", "source");
-      await page.locator(".fo-reader").first().waitFor({ timeout: 15000 }).catch(() => {});
-      await sleep(600);
+      await openSource(page);
       // Select words in the source so the save bar shows.
       await page.evaluate(() => {
         const root = document.querySelector(".fo-reader");

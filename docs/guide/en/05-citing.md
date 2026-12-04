@@ -12,7 +12,7 @@ Put the cursor where the citation goes and choose **Insert › Cite** or **Refer
 citation**. Choose:
 
 - a **source as a whole work**, with an optional page (`12` becomes "p. 12", `12-14` "pp. 12–14");
-- or a **saved passage** (evidence), which carries its page and lets the check confirm a quote word
+- or a **saved passage** ([Evidence](#evidence)), which carries its page and lets the check confirm a quote word
   for word.
 
 The citation appears in the paper in your style, for example (Okonkwo, 2023, p. 4). Click it to

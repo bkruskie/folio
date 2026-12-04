@@ -34,6 +34,8 @@ export const enGuide = {
 
   "tour.start.projects.title": "Your projects",
   "tour.start.projects.text": "Each project is one paper with its own sources and record. Make one, or open one to carry on.",
+  "tour.start.palette.title": "Find any action",
+  "tour.start.palette.text": "Type the name of anything Folio does. Ctrl+K opens it from anywhere.",
   "tour.start.title.title": "Your project and paper",
   "tour.start.title.text": "The project and the paper you are in. Click a name to rename it; the ▾ switches papers.",
   "tour.start.tabs.title": "Tools by tab",
@@ -56,6 +58,9 @@ export const enGuide = {
   "tour.start.assistant.text": "A local model that explains and checks, only when you ask. It never changes your paper by itself.",
   "tour.start.help.title": "Help is here",
   "tour.start.help.text": "The guide, every action by name, shortcuts and these tours, any time.",
+
+  "tour.start.a11y.title": "Make it comfortable",
+  "tour.start.a11y.text": "Text size, high contrast, a reading font and larger targets.",
 
   "tour.research.tab.title": "Research",
   "tour.research.tab.text": "Everything for reading sources and building your argument.",
