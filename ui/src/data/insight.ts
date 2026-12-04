@@ -150,13 +150,16 @@ export function insightFrom(t: CoreTransport, desktop: boolean): InsightApi {
 export function parseCheckpointCsv(text: string): { rows: { key: string; fingerprint: string }[]; skipped: number } {
   const rows: { key: string; fingerprint: string }[] = [];
   let skipped = 0;
+  let first = true;
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
     if (!line) continue;
+    const header = first;
+    first = false;
     const cells = line.split(/[,;\t]/).map((c) => c.trim().replace(/^"(.*)"$/, "$1").trim());
     const fp = cells.map((c) => c.replace(/\s+/g, "").toLowerCase()).find((c) => /^[0-9a-f]{64}$/.test(c));
     const key = cells.find((c) => !/^[0-9a-f\s]{64,}$/i.test(c) && c !== "") ?? "";
-    if (!fp || !key) { skipped += 1; continue; }
+    if (!fp || !key) { if (!header) skipped += 1; continue; }
     rows.push({ key, fingerprint: fp });
   }
   // A header line has no fingerprint: skipped, but not worth reporting.

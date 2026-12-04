@@ -74,7 +74,8 @@ export function ClassReview({ api, onOpened, onClose }: { api: InsightApi; onOpe
   };
   const importCsv = async (file: File) => {
     if (!list) return;
-    const { rows, skipped } = parseCheckpointCsv(await file.text());
+    const text = await new Promise<string>((ok, bad) => { const r = new FileReader(); r.onload = () => ok(String(r.result ?? "")); r.onerror = () => bad(r.error); r.readAsText(file); });
+    const { rows, skipped } = parseCheckpointCsv(text);
     let matched = 0;
     const unknown: string[] = [];
     for (const r of rows) {

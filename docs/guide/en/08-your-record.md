@@ -56,6 +56,41 @@ earlier wording.
 Reports count what was recorded. They never estimate who "really" wrote something, and they say
 plainly what is not known.
 
+## Statistics {#statistics}
+
+**File › Info › Statistics** (or **Review › Statistics**) shows how the paper came to be, counted
+from the record. In a group project each chart is drawn per person, with **Everyone** beside them.
+There is no score and no single "AI %": every figure is a count, and every chart opens the entries
+behind it (choose a part of a bar or column, or switch to **Table**).
+
+### Final text by origin {#statistics-origin}
+
+Every character of your papers as they are now, counted by where the record says it came from:
+typed, pasted from outside, quoted from your evidence, an AI suggestion kept as given, AI-assisted
+then revised, a writing-check fix or thesaurus word, copied within your papers, taken in from
+another group copy, or restored from a version. Text moves with its origin when a paragraph is
+split, joined or restored. Text saved with no origin, or not explained by the history (an older
+project, an edit outside Folio), is **unclassified**. When one save declared several origins at once
+(you typed and pasted before it saved), Folio splits off only the parts whose exact words it holds
+(the AI suggestion, the evidence quoted); the rest is shown as **several origins in one save**, never
+shared out by guesswork.
+
+### Activity over time {#statistics-activity}
+
+Recorded actions per day (per week for long projects): writing, reading, research, AI, comments
+and code runs. These are actions, not time: having the project open is never counted as work.
+
+### Pastes and imports {#statistics-pastes}
+
+Every paste, quotation from evidence, copy between passages, text taken in from another copy and
+file imported, with when, from where (the web address when the browser gave one) and a **Go to**
+button to the place it went.
+
+### Reading and annotation {#statistics-reading}
+
+Sources opened, pages viewed, highlights by meaning, notes and evidence taken, as recorded. Time
+with a source open is not counted as reading.
+
 ## Privacy {#privacy}
 
 - Everything stays on this computer: projects, sources, the record, models. Folio sends nothing

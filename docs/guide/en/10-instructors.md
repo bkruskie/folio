@@ -26,6 +26,53 @@ every export Folio recorded in the project. An exact match says which paper, whe
 and which version. A file changed after it was exported matches nothing (re-saving a file changes
 it). Folio reads the file only; it records nothing.
 
+## The overview {#overview}
+
+A project opened for review shows its **overview** first. A student sees the same page as
+**Review › Overview** ("what my instructor will see"). It reads; it changes nothing.
+
+### Record {#overview-record}
+
+Whether the record is intact (every event's fingerprint checks out) or where the chain breaks,
+whether the project's data agrees with it, the record's fingerprint, and each checkpoint the student
+made with whether the record still continues from it. In a group project, combined copies are
+checked too.
+
+### Document health {#overview-health}
+
+Citations, writing, originality (as the student last ran it) and accessibility (pictures without a
+description, skipped heading levels, tables without a header row), each with its open issues;
+**Go to** opens the spot.
+
+### AI use {#overview-ai}
+
+Sessions, models, suggestions and what became of them, and every passage with AI help: inserted,
+still in the paper, and whether it was kept as given, changed or removed. **AI usage statement**
+opens the full statement.
+
+### Hand-offs {#overview-handoffs}
+
+For group projects: members, who held the project when, whether each hand-off's signature verifies
+with the sender's key, key changes and confirmations, combined copies, and what is still open.
+
+## Class review {#class-review}
+
+**File › Open › Review several…** reads every `.folio` file in a folder, in the background, with
+progress and **Stop**. Each file is verified and read in its own temporary copy: nothing is added to
+your library and nothing is written back. The class list shows the student or group, paper, words,
+style, record status, checkpoint, open issues per check, AI sessions and the submitted-file match.
+Sort by any column header, filter by name, or show only rows that need a look. **Open** opens a
+submission on its overview; **Class list** brings you back.
+
+**Match submitted files…** takes a folder of the papers students handed in and matches each file,
+by its exact bytes, to the exports recorded in the projects.
+
+### Checkpoints for a class {#class-review-checkpoints}
+
+Type a student's fingerprint with **Enter…** in their row, or read many at once with **Checkpoints
+from a file…**: a CSV or text file with one line per student (their name or file name, then the
+fingerprint). Each is checked against that student's record: "Continues" or "Not in this record".
+
 ## Reports for instructors {#instructor-reports}
 
 - **Provenance report** and **AI usage statement** (Review tab): what was recorded, including
