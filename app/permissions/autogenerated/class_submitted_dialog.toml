@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-class-submitted-dialog"
+description = "Enables the class_submitted_dialog command without any pre-configured scope."
+commands.allow = ["class_submitted_dialog"]
+
+[[permission]]
+identifier = "deny-class-submitted-dialog"
+description = "Denies the class_submitted_dialog command without any pre-configured scope."
+commands.deny = ["class_submitted_dialog"]

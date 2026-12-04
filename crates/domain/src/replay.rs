@@ -315,7 +315,8 @@ pub fn passage_story(
     }
     let mut suggestions = Vec::new();
     for id in ids {
-        let row: Option<(String, Option<String>, Option<String>, i64, String)> = conn
+        type Row = (String, Option<String>, Option<String>, i64, String);
+        let row: Option<Row> = conn
             .query_row(
                 "SELECT g.state, g.text, g.modified_text, g.created_at, COALESCE(s.model_name, '')
                  FROM ai_suggestions g LEFT JOIN ai_sessions s ON s.id = g.session_id WHERE g.id = ?1",
