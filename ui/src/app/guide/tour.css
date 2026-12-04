@@ -1,0 +1,14 @@
+/* The tour (ADR-0066): a spotlight over the real control that lets every click through, and a
+   small card beside it. No motion: the spotlight jumps, so reduced motion needs nothing more. */
+.fo-tour-spot { position: fixed; z-index: 68; pointer-events: none; border-radius: var(--fo-radius-md);
+  box-shadow: 0 0 0 3px var(--fo-accent), 0 0 0 6px var(--fo-paper), 0 0 0 100vmax var(--fo-scrim); }
+.fo-tour { position: fixed; left: 50%; bottom: 44px; translate: -50% 0; z-index: 71; width: min(380px, calc(100vw - 32px)); box-sizing: border-box;
+  padding: 12px 14px; background: var(--fo-panel); color: var(--fo-ink); border: 2px solid var(--fo-accent); border-radius: var(--fo-radius-lg); box-shadow: var(--fo-elev-popover); }
+.fo-tour[data-placed] { bottom: auto; translate: none; }
+.fo-tour:focus { outline: 2px solid var(--fo-focus); outline-offset: 2px; }
+.fo-tour h2 { margin: 4px 0; font-size: var(--fo-type-heading-size); }
+.fo-tour p { margin: 0 0 10px; }
+.fo-tour-head, .fo-tour-actions { display: flex; align-items: center; gap: 8px; }
+.fo-tour-head { justify-content: space-between; }
+.fo-tour-actions button { display: inline-flex; align-items: center; gap: 4px; }
+@media (forced-colors: active) { .fo-tour-spot { outline: 3px solid Highlight; box-shadow: none; } }

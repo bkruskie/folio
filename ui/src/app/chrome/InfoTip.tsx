@@ -7,8 +7,9 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { BookOpen, Info } from "lucide-react";
 import { RS } from "./ribbonStrings.ts";
 
-/** Guide anchors used so far (the illustrated guide is written later). */
-export type GuideAnchor = "sources" | "evidence" | "claims" | "record" | "next-steps" | "ribbon" | "keytips" | "panels" | "outline" | "assistant" | "reference" | "writing-check";
+/** A section of the guide (docs/guide/en/*.md, `{#id}` on a heading). guide/anchors.test.ts
+ *  checks that every anchor named in the code is in the guide. */
+export type GuideAnchor = string;
 
 export const GUIDE_EVENT = "folio-guide";
 /** Ask the window to open the guide at an anchor. */

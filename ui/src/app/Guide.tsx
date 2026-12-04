@@ -7,6 +7,7 @@
 // only from what is actually in the project (files, evidence, claims, the paper's words, the
 // citation check, the originality report, the record's first export), never from a guess.
 import { InfoTip } from "./chrome/InfoTip.tsx";
+import { startTour as startTourChapter } from "./guide/Tour.tsx";
 import { RS } from "./chrome/ribbonStrings.ts";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type MouseEvent } from "react";
 import type { LucideIcon } from "lucide-react";
@@ -29,14 +30,14 @@ import "./guide.css";
 /* ------------------------------------------------------------ Remembered */
 
 export const GUIDE_KEY = "folio.guide.v1";
-interface GuideState { welcomeDismissed: boolean; tourDone: boolean; touring: boolean }
+interface GuideState { welcomeDismissed: boolean; tourDone: boolean }
 let guide: GuideState | null = null;
 const listeners = new Set<() => void>();
 function readGuide(): GuideState {
   try {
     const o = JSON.parse(globalThis.localStorage?.getItem(GUIDE_KEY) ?? "null") as Partial<GuideState> | null;
-    return { welcomeDismissed: o?.welcomeDismissed === true, tourDone: o?.tourDone === true, touring: false };
-  } catch { return { welcomeDismissed: false, tourDone: false, touring: false }; }
+    return { welcomeDismissed: o?.welcomeDismissed === true, tourDone: o?.tourDone === true };
+  } catch { return { welcomeDismissed: false, tourDone: false }; }
 }
 const guideSnap = () => (guide ??= readGuide());
 const guideSub = (l: () => void) => { listeners.add(l); return () => listeners.delete(l); };
@@ -46,7 +47,6 @@ function setGuide(next: Partial<GuideState>) {
   for (const l of listeners) l();
 }
 export const useGuide = () => useSyncExternalStore(guideSub, guideSnap, guideSnap);
-export const startTour = () => setGuide({ touring: true });
 export const showWelcomeAgain = () => setGuide({ welcomeDismissed: false });
 /** Forget the cached state (tests). */
 export const reloadGuide = () => { guide = null; for (const l of listeners) l(); };
@@ -90,7 +90,7 @@ export function Welcome({ onStart, hasProjects }: { onStart: () => void; hasProj
       <p className="fo-sr-only">{t("ribbon.welcome.private")}</p>
       <div className="fo-welcome-actions">
         <button type="button" className="fo-primary" onClick={onStart}><Sparkles size={14} aria-hidden="true" />{hasProjects ? t("ribbon.welcome.startHere") : t("guide.startYourFirstProject")}</button>
-        <button type="button" className="fo-secondary" onClick={() => setGuide({ touring: true })}><Compass size={14} aria-hidden="true" />{t("guide.takeThe1MinuteTour")}</button>
+        <button type="button" className="fo-secondary" onClick={() => startTourChapter("start")}><Compass size={14} aria-hidden="true" />{t("guide.takeThe1MinuteTour")}</button>
       </div>
     </section>
   );
@@ -98,61 +98,8 @@ export function Welcome({ onStart, hasProjects }: { onStart: () => void; hasProj
 
 /* ------------------------------------------------------------------- Tour */
 
-interface TourStep { target: string; title: string; text: string }
-const TOUR: TourStep[] = [
-  { target: ".fo-ribbon", get title() { return t("ribbon.tour.title"); }, get text() { return t("ribbon.tour.text"); } },
-  { target: ".fo-start, .fo-left", get title() { return t("guide.projectsAndSources"); }, get text() { return t("guide.eachProjectKeepsItsOwn"); } },
-  { target: ".fo-center", get title() { return t("guide.thePage"); }, get text() { return t("guide.yourPaperOrTheSource"); } },
-  { target: ".fo-right", get title() { return t("guide.evidenceClaimsAndTheAssistant"); }, get text() { return t("guide.whatYouSavedTheClaims"); } },
-  { target: "[data-tour='next-steps']", get title() { return t("guide.nextSteps"); }, get text() { return t("guide.whatIsDoneAndWhat"); } },
-  { target: ".fo-status", get title() { return t("guide.theRecord"); }, get text() { return t("guide.everyChangeIsRecordedOn"); } },
-  { target: "[data-tour='palette']", get title() { return t("guide.everyActionByKeyboard"); }, get text() { return t("guide.pressToFindAnyAction", { keyLabelModK: keyLabel("Mod+K"), keyLabelMod: keyLabel("Mod+/") }); } },
-  { target: "[data-tour='a11y']", get title() { return t("guide.makeItComfortable"); }, get text() { return t("guide.textSizeHighContrastAn"); } },
-];
-
-export function Tour() {
-  const t = useT();
-  const g = useGuide();
-  const [at, setAt] = useState(0);
-  const card = useRef<HTMLDivElement>(null);
-  const steps = TOUR.filter((s) => typeof document !== "undefined" && document.querySelector(s.target));
-  const step = steps[Math.min(at, steps.length - 1)];
-  const end = useCallback(() => { setGuide({ touring: false, tourDone: true }); setAt(0); }, []);
-  useEffect(() => { if (g.touring) card.current?.focus(); }, [g.touring, at]);
-  useEffect(() => {
-    if (!g.touring || !step) return;
-    const el = document.querySelector<HTMLElement>(step.target);
-    el?.setAttribute("data-tour-active", "");
-    el?.scrollIntoView?.({ block: "nearest" });
-    return () => el?.removeAttribute("data-tour-active");
-  }, [g.touring, step]);
-  useEffect(() => {
-    if (!g.touring) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.defaultPrevented) end(); };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [g.touring, end]);
-  if (!g.touring || !step) return null;
-  const i = steps.indexOf(step);
-  return (
-    <div className="fo-tour" role="dialog" aria-modal="false" aria-labelledby="fo-tour-title" aria-describedby="fo-tour-text" tabIndex={-1} ref={card}>
-      <div className="fo-tour-head">
-        <span className="fo-muted">{t("guide.tourOf", { i: i + 1, stepsCount: steps.length })}</span>
-        <button type="button" className="fo-iconbtn" aria-label={t("guide.endTheTour")} data-tip={t("guide.endTheTourEsc")} onClick={end}><X size={15} aria-hidden="true" /></button>
-      </div>
-      <h2 id="fo-tour-title">{step.title}</h2>
-      <p id="fo-tour-text">{step.text}</p>
-      <div className="fo-tour-actions">
-        <button type="button" className="fo-link" onClick={end}>{t("guide.skipTheTour")}</button>
-        <span className="fo-grow" />
-        <button type="button" className="fo-secondary" disabled={i === 0} onClick={() => setAt(i - 1)}><ArrowLeft size={14} aria-hidden="true" />{" "}{t("guide.back")}</button>
-        {i < steps.length - 1
-          ? <button type="button" className="fo-primary" onClick={() => setAt(i + 1)}>{t("guide.next")}{" "}<ArrowRight size={14} aria-hidden="true" /></button>
-          : <button type="button" className="fo-primary" onClick={end}>{t("guide.finish")}</button>}
-      </div>
-    </div>
-  );
-}
+// The tour lives in guide/Tour.tsx (chapters, spotlight, resume); these names stay for callers.
+export { Tour, startTour, resumeTour, useTour, reloadTour, TOUR_CHAPTERS } from "./guide/Tour.tsx";
 
 /* ------------------------------------------------------------- Next steps */
 

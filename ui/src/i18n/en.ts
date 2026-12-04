@@ -4,7 +4,12 @@
 // format.ts and docs/translating.md. Keep ids stable: a changed English text keeps its id unless
 // its meaning changes.
 
+import { enGuide } from "./en.guide.ts";
+import { enScreens } from "./en.screens.ts";
+
 export const en = {
+  ...enGuide,
+  ...enScreens,
   // Words used in many places
   "common.evidenceKind": "{kind, select, quote {Quote} paraphrase {Paraphrase} statistic {Statistic} figure {Figure} other {Your observation}}",
   // The window: projects, sources, evidence, status bar, commands

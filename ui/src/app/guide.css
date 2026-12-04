@@ -62,15 +62,6 @@
 .fo-welcome-steps svg { flex: none; margin-top: 2px; color: var(--fo-accent); }
 .fo-welcome-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0; }
 
-/* -------------------------------------------------------------------- Tour */
-.fo-tour { position: fixed; left: 50%; bottom: 44px; translate: -50% 0; z-index: 70; width: min(420px, calc(100vw - 32px)); box-sizing: border-box;
-  padding: 14px 16px; background: var(--fo-panel); color: var(--fo-ink); border: 2px solid var(--fo-accent); border-radius: var(--fo-radius-lg); box-shadow: var(--fo-elev-popover); }
-.fo-tour:focus { outline: 2px solid var(--fo-focus); outline-offset: 2px; }
-.fo-tour h2 { margin: 4px 0; font-size: var(--fo-type-heading-size); }
-.fo-tour p { margin: 0 0 10px; }
-.fo-tour-head, .fo-tour-actions { display: flex; align-items: center; gap: 8px; }
-.fo-tour-head { justify-content: space-between; }
-[data-tour-active] { outline: 3px solid var(--fo-accent) !important; outline-offset: -3px; }
 
 /* ------------------------------------------------------------- Next steps */
 .fo-next { margin: 4px 0 8px; padding: 6px 8px; border: 1px solid var(--fo-line); border-radius: var(--fo-radius-lg); background: var(--fo-panel); }
@@ -146,7 +137,6 @@ p.fo-next-now { background: none; }
 @media (forced-colors: active) {
   .fo-palette-item[aria-selected="true"] { outline: 2px solid Highlight; }
   .fo-next-now { outline: 1px solid CanvasText; }
-  [data-tour-active] { outline-color: Highlight !important; }
 }
 
 /* Headings and tabs with icons. */

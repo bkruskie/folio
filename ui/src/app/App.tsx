@@ -2,7 +2,7 @@
 // source you are reading) in the middle of a calm canvas, and side panels only when an action
 // needs them (sources, evidence, the assistant…). Everything shown comes from the core; in a
 // plain browser there is no core and the window says so instead of inventing anything.
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { Suspense, lazy, useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import type { AssetSummary } from "../contracts/AssetSummary";
 import type { AssetText } from "../contracts/AssetText";
 import type { EvidenceKind } from "../contracts/EvidenceKind";
@@ -65,7 +65,9 @@ import { CommandPalette, ShortcutSheet, useGlobalShortcuts } from "./CommandPale
 import { AccessibilitySettings } from "./AccessibilitySettings.tsx";
 import { LANGUAGE_SELECT_ID } from "./LanguageSettings.tsx";
 import { keyLabel, type Command } from "./commands.ts";
-import { NextSteps, SkipLinks, Tour, Welcome, Why, cycleRegion, showWelcomeAgain, startTour, useGuide } from "./Guide.tsx";
+import { NextSteps, SkipLinks, Tour, Welcome, Why, cycleRegion, showWelcomeAgain, useGuide } from "./Guide.tsx";
+import { TOUR_CHAPTERS, resumeTour, startTour, tourChapterName, useTour } from "./guide/Tour.tsx";
+const GuideView = lazy(() => import("./guide/GuideView.tsx"));
 import { highContrastActive, setA11y, useA11y } from "./a11y.ts";
 import { appearanceSnapshot, chooseTheme } from "./appearance.ts";
 import { layoutSnapshot, setCollapsed, setWriting } from "./layout.ts";
@@ -231,8 +233,10 @@ export function App({ projects, sources, research, provenance, capture, packages
   const [fileSection, setFileSection] = useState<BackstageSection | undefined>(undefined);
   const showFile = (s?: BackstageSection) => { setFileSection(s); setFileOpen(true); };
   useEffect(() => { setRibbonHosted(true); closeUnpinnedPanels(); return () => setRibbonHosted(false); }, []);
+  // The guide (ADR-0066): undefined while closed, null at the last chapter read, or an anchor.
+  const [guideAt, setGuideAt] = useState<string | null | undefined>(undefined);
   useEffect(() => {
-    const on = () => showFile("help");
+    const on = (e: Event) => { setFileOpen(false); setGuideAt((e as CustomEvent<{ anchor?: string }>).detail?.anchor ?? null); };
     window.addEventListener(GUIDE_EVENT, on);
     return () => window.removeEventListener(GUIDE_EVENT, on);
   }, []);
@@ -391,10 +395,12 @@ export function App({ projects, sources, research, provenance, capture, packages
     }
   };
   const look = appearanceSnapshot();
+  const tour = useTour();
   const commands: Command[] = [
     { id: "palette", group: t("app.help"), label: t("app.commandPalette"), shortcut: "Mod+K / Mod+Shift+K", global: true, icon: CommandIcon, keywords: t("app.actionsSearch"), run: () => setPaletteOpen(true) },
     { id: "keys", group: t("app.help"), label: t("app.keyboardShortcuts"), shortcut: "Mod+/", global: true, icon: Keyboard, keywords: t("app.keysHelp"), run: () => setKeysOpen(true) },
-    { id: "tour", group: t("app.help"), label: t("app.takeTheTour"), icon: Sparkles, keywords: t("app.helpGuideIntroduction"), run: startTour },
+    { id: "tour", group: t("app.help"), label: t("app.takeTheTour"), icon: Sparkles, keywords: t("app.helpGuideIntroduction"), run: () => (tour.paused ? resumeTour() : startTour("start")) },
+    ...TOUR_CHAPTERS.map((c): Command => ({ id: `tour-${c.id}`, group: t("app.help"), label: t("tour.command", { chapter: tourChapterName(c.id) }), icon: Sparkles, keywords: t("app.helpGuideIntroduction"), run: () => { setFileOpen(false); startTour(c.id); } })),
     { id: "welcome", group: t("app.help"), label: t("app.showTheWelcomeAgain"), icon: Sparkles, keywords: t("app.helpFirstRun"), run: () => { showWelcomeAgain(); if (open) void close(); } },
     { id: "next-region", group: t("app.help"), label: t("app.moveToTheNextPart"), shortcut: "F6", global: true, keywords: t("app.focusLandmarkRegion"), run: () => cycleRegion(false) },
     { id: "prev-region", group: t("app.help"), label: t("app.moveToThePreviousPart"), shortcut: "Shift+F6", global: true, keywords: t("app.focusLandmarkRegion"), run: () => cycleRegion(true) },
@@ -443,7 +449,7 @@ export function App({ projects, sources, research, provenance, capture, packages
       unavailable: needProject ?? (citations ? undefined : t("app.notAvailableHere")), run: () => showView("cite") },
     { id: "zoom", group: t("app.view"), label: RS.cmd.zoom, icon: ZoomIn, keywords: RS.kw["zoom"], unavailable: needProject ?? (paper ? undefined : RS.paper.notOpen), run: openZoomMenu },
     { id: "keytips-list", group: t("app.help"), label: RS.cmd.keytips, icon: KeySquare, keywords: RS.kw["keytips-list"], run: () => setKeyPathsOpen(true) },
-    { id: "guide", group: t("app.help"), label: RS.cmd.guide, icon: BookOpen, keywords: RS.kw["guide"], run: () => showFile("help") },
+    { id: "guide", group: t("app.help"), label: RS.cmd.guide, shortcut: "F1", global: true, icon: BookOpen, keywords: RS.kw["guide"], run: () => { setFileOpen(false); setGuideAt(null); } },
     { id: "outline", group: t("app.view"), label: RS.cmd.outline, icon: ListTree, keywords: RS.kw["outline"], pressed: outlineShown,
       unavailable: needProject ?? (documents ? undefined : t("app.notAvailableHere")), run: () => { goCenter("paper"); setOutlineOpen(!outlineShown); } },
     { id: "insights", group: t("app.goTo"), label: t("app.projectInsights"), icon: ChartColumn, keywords: t("app.aiStatementRecordTimeline"), pressed: insights,
@@ -494,7 +500,7 @@ export function App({ projects, sources, research, provenance, capture, packages
         onNewProject={() => { if (open) void close().then(focusNewProject); else focusNewProject(); }}
         onNewPaper={open && documents && !review ? () => { goCenter("paper"); setTimeout(() => requestNewPaper(), 0); } : undefined}
         onImport={importFiles} onDetails={open && documents ? () => setDetailsOpen(true) : undefined} onExport={open && citations ? () => showView("cite") : undefined}
-        onA11y={() => setA11yOpen(true)} onKeys={() => setKeysOpen(true)} onPalette={() => setPaletteOpen(true)} onTour={startTour}
+        onA11y={() => setA11yOpen(true)} onKeys={() => setKeysOpen(true)} onPalette={() => setPaletteOpen(true)} onTour={() => startTour("start")} onGuide={() => setGuideAt(null)}
         nextSteps={open ? <NextSteps projectId={open.id} sources={assets.length} evidence={evidence.filter((e) => e.state === "accepted").length}
           claims={claims.filter((c) => !c.withdrawn).length} pulse={record?.events ?? 0}
           documents={documents} citations={citations} originality={originality} provenance={provenance} onImport={importFiles}
@@ -522,7 +528,8 @@ export function App({ projects, sources, research, provenance, capture, packages
           <Contrast size={14} aria-hidden="true" />{RS.file.contrast}</button></>} capture={open && capture ? <CaptureControl api={capture} /> : null} />
       <CommandPalette commands={commands} open={paletteOpen} onClose={() => setPaletteOpen(false)} />
       {search && open ? <SearchPanel api={search} open={findOpen} onClose={() => setFindOpen(false)} onOpen={openHit} assets={assets} /> : null}
-      <ShortcutSheet commands={commands} open={keysOpen} onClose={() => setKeysOpen(false)} onTour={startTour} />
+      <ShortcutSheet commands={commands} open={keysOpen} onClose={() => setKeysOpen(false)} onTour={() => startTour("start")} />
+      {guideAt !== undefined ? <Suspense fallback={null}><GuideView open anchor={guideAt} commands={commands} onClose={() => setGuideAt(undefined)} /></Suspense> : null}
       <AccessibilitySettings open={a11yOpen} onClose={() => setA11yOpen(false)} />
       <Tour />
     </>
