@@ -1328,6 +1328,176 @@ fn withdraw(ctx: &mut HandlerCtx<'_>, _p: &Value) -> Result<Value, ErrorEnvelope
     emit(ctx, "comment.withdrawn", &c.id)
 }
 
+// ---------------------------------------------------------------------------------------------
+// Exports (ADR-0066)
+
+/// A comment as the exports need it, numbered in the order it appears in the paper.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ExportComment {
+    pub number: u32,
+    pub segment_id: String,
+    pub start: u32,
+    pub end: u32,
+    /// The writer's name ("Assistant (kept)" for a kept proposal; "Student" when the record
+    /// names no one).
+    pub author: String,
+    /// A stable key for the writer (their person id, "owner" or "assistant"), for colours.
+    pub person_key: String,
+    pub at: i64,
+    pub text: String,
+    pub kind: Option<String>,
+    pub resolved: bool,
+    pub replies: Vec<ExportReply>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ExportReply {
+    pub author: String,
+    pub at: i64,
+    pub text: String,
+}
+
+/// The paper's comments for an export: open and resolved ones still on words in the paper,
+/// in reading order. Suggestions not kept, dismissed and withdrawn comments, and comments whose
+/// words are gone, are left out.
+pub fn for_export(conn: &Connection, doc: Id<kinds::Document>) -> rusqlite::Result<Vec<ExportComment>> {
+    let people = People::read(conn, None)?;
+    let mut out = Vec::new();
+    for c in list(conn, doc)? {
+        let (Some(seg), Some(start), Some(end)) = (c.anchor.segment_id.clone(), c.anchor.start, c.anchor.end)
+        else {
+            continue;
+        };
+        if c.withdrawn_at.is_some() || !matches!(c.status.as_str(), "open" | "resolved") {
+            continue;
+        }
+        let student = c.author == "student";
+        let author = if student {
+            c.author_name.clone().unwrap_or_else(|| "Student".into())
+        } else {
+            "Assistant (kept)".into()
+        };
+        let person_key = if student {
+            people
+                .norm(c.person_id.as_deref())
+                .unwrap_or_else(|| "owner".into())
+        } else {
+            "assistant".into()
+        };
+        out.push(ExportComment {
+            number: out.len() as u32 + 1,
+            segment_id: seg,
+            start,
+            end,
+            author,
+            person_key,
+            at: c.created_at,
+            text: c.text.clone(),
+            kind: c.kind.clone(),
+            resolved: c.status == "resolved",
+            replies: c
+                .replies
+                .iter()
+                .map(|r| ExportReply {
+                    author: r.author_name.clone().unwrap_or_else(|| "Student".into()),
+                    at: r.at,
+                    text: r.text.clone(),
+                })
+                .collect(),
+        });
+    }
+    Ok(out)
+}
+
+/// The body with each comment's words carrying a `folioComment` mark with its number (text
+/// split where a comment starts or ends; inline atoms inside a range carry it too). Offsets are
+/// the core's plain text of each passage, as comments are anchored. Nothing else changes.
+pub fn mark_body(body: &Value, comments: &[(u32, String, u32, u32)]) -> Value {
+    let mut by_seg: HashMap<&str, Vec<(u32, u32, u32)>> = HashMap::new();
+    for (n, seg, s, e) in comments {
+        by_seg.entry(seg.as_str()).or_default().push((*n, *s, *e));
+    }
+    fn go(n: &Value, by_seg: &HashMap<&str, Vec<(u32, u32, u32)>>) -> Value {
+        let seg = n.pointer("/attrs/segmentId").and_then(Value::as_str);
+        if let (Some(ranges), Some(content)) = (
+            seg.and_then(|s| by_seg.get(s)),
+            n.get("content").and_then(Value::as_array),
+        ) {
+            if content.iter().all(|k| k.get("content").is_none()) {
+                let mut out = n.clone();
+                out["content"] = Value::Array(mark_inlines(content, ranges));
+                return out;
+            }
+        }
+        match n.get("content").and_then(Value::as_array) {
+            Some(c) => {
+                let mut out = n.clone();
+                out["content"] = Value::Array(c.iter().map(|k| go(k, by_seg)).collect());
+                out
+            }
+            None => n.clone(),
+        }
+    }
+    go(body, &by_seg)
+}
+
+fn with_mark(n: &Value, ids: &[u32]) -> Value {
+    let mut out = n.clone();
+    if ids.is_empty() {
+        return out;
+    }
+    let mut marks = out
+        .get("marks")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    marks.push(json!({ "type": "folioComment", "attrs": { "ids": ids } }));
+    out["marks"] = Value::Array(marks);
+    out
+}
+
+fn mark_inlines(content: &[Value], ranges: &[(u32, u32, u32)]) -> Vec<Value> {
+    let covering = |at: u32| -> Vec<u32> {
+        ranges
+            .iter()
+            .filter(|(_, s, e)| *s <= at && at < *e)
+            .map(|(n, _, _)| *n)
+            .collect()
+    };
+    let mut out = Vec::new();
+    let mut at = 0u32;
+    for k in content {
+        if k.get("type").and_then(Value::as_str) == Some("text") {
+            let text = k.get("text").and_then(Value::as_str).unwrap_or("");
+            let chars: Vec<char> = text.chars().collect();
+            let mut piece = String::new();
+            let mut ids = covering(at);
+            for (i, ch) in chars.iter().enumerate() {
+                let here = covering(at + i as u32);
+                if here != ids && !piece.is_empty() {
+                    let mut t = k.clone();
+                    t["text"] = Value::String(std::mem::take(&mut piece));
+                    out.push(with_mark(&t, &ids));
+                }
+                ids = here;
+                piece.push(*ch);
+            }
+            if !piece.is_empty() {
+                let mut t = k.clone();
+                t["text"] = Value::String(piece);
+                out.push(with_mark(&t, &ids));
+            }
+            at += chars.len() as u32;
+        } else {
+            let len = crate::documents::plain_text(k).chars().count() as u32;
+            let ids = if len == 0 { Vec::new() } else { covering(at) };
+            out.push(with_mark(k, &ids));
+            at += len;
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1345,5 +1515,50 @@ mod tests {
         );
         assert_eq!(find_near(t, "gone", 0), None);
         assert_eq!(chars("Łódź risk", 5, 9), "risk");
+    }
+
+    #[test]
+    fn marking_splits_words_at_the_core_offsets() {
+        let body = json!({ "type": "doc", "content": [{ "type": "paragraph", "attrs": { "segmentId": "s1" }, "content": [
+            { "type": "text", "text": "Łódź is ", "marks": [{ "type": "bold" }] },
+            { "type": "citation", "attrs": { "citationId": "c" } },
+            { "type": "text", "text": " cold." },
+        ]}]});
+        // "Łódź is [citation] cold.": comment 1 on "is [citation] co", comment 2 on "cold".
+        let m = mark_body(&body, &[(1, "s1".into(), 5, 21), (2, "s1".into(), 19, 23)]);
+        let c = m["content"][0]["content"].as_array().expect("inlines").clone();
+        let texts: Vec<(String, Vec<u64>)> = c
+            .iter()
+            .map(|k| {
+                let ids = k["marks"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|m| m["type"] == "folioComment")
+                    .flat_map(|m| m["attrs"]["ids"].as_array().cloned().unwrap_or_default())
+                    .filter_map(|v| v.as_u64())
+                    .collect();
+                (k["text"].as_str().unwrap_or("[citation]").to_string(), ids)
+            })
+            .collect();
+        assert_eq!(
+            texts,
+            vec![
+                ("Łódź ".into(), vec![]),
+                ("is ".into(), vec![1]),
+                ("[citation]".into(), vec![1]),
+                (" ".into(), vec![1]),
+                ("co".into(), vec![1, 2]),
+                ("ld".into(), vec![2]),
+                (".".into(), vec![]),
+            ]
+        );
+        assert_eq!(c[0]["marks"][0]["type"], "bold", "other marks are kept");
+        assert_eq!(c[1]["marks"][0]["type"], "bold");
+        assert_eq!(
+            crate::documents::plain_text(&m),
+            crate::documents::plain_text(&body),
+            "the words are unchanged"
+        );
     }
 }

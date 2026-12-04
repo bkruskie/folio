@@ -240,6 +240,9 @@ fn invoke(cmd: &str, args: &Value, root: &Path) -> Result<Value, Value> {
             // "instructor": the instructor report, one PDF (as the app's dialog).
             let instructor = args["format"].as_str() == Some("instructor");
             let lang = csm::ReportLang::from_tag(args["lang"].as_str().unwrap_or("en"));
+            let comments = args["comments"]
+                .as_str()
+                .filter(|c| *c == "author" || *c == "kind");
             let fmt = if instructor {
                 export::Format::Pdf
             } else {
@@ -249,7 +252,7 @@ fn invoke(cmd: &str, args: &Value, root: &Path) -> Result<Value, Value> {
             let (name, _) = if instructor {
                 host.export_instructor_report_in(&id, lang)
             } else {
-                host.export_document(&id, fmt)
+                host.export_document_with(&id, fmt, comments)
             }
             .map_err(|e| json!(e.summary))?;
             let name = if instructor {
@@ -274,7 +277,7 @@ fn invoke(cmd: &str, args: &Value, root: &Path) -> Result<Value, Value> {
             let written = if instructor {
                 host.export_instructor_report_to_in(&id, &path, lang)
             } else {
-                host.export_document_to(&id, fmt, &path)
+                host.export_document_to_with(&id, fmt, &path, comments)
             };
             let said = match written {
                 Ok(bytes) => {
