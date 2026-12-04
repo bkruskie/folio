@@ -3001,7 +3001,7 @@ export const es: Catalog = {
   "srcmgr.nothingRecorded": "Aún no hay nada registrado para esta fuente.",
   "srcmgr.noFile": "Esta fuente no tiene archivo, así que no hay registro de lectura.",
   "srcmgr.opened": "Abierta",
-  "srcmgr.times": "{count, plural, =0 {sin registro} one {# vez} other {# veces}}",
+  "srcmgr.times": "{count, plural, =0 {ninguna registrada} one {# vez} other {# veces}}",
   "srcmgr.pagesViewed": "Páginas vistas",
   "srcmgr.ofPages": "(de {count})",
   "srcmgr.noneRecorded": "ninguna registrada",

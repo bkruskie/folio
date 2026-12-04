@@ -3002,7 +3002,7 @@ export const en = {
   "srcmgr.nothingRecorded": "Nothing recorded for this source yet.",
   "srcmgr.noFile": "This source has no file, so there is no reading record.",
   "srcmgr.opened": "Opened",
-  "srcmgr.times": "{count, plural, =0 {not recorded} one {# time} other {# times}}",
+  "srcmgr.times": "{count, plural, =0 {none recorded} one {# time} other {# times}}",
   "srcmgr.pagesViewed": "Pages viewed",
   "srcmgr.ofPages": "(of {count})",
   "srcmgr.noneRecorded": "none recorded",
