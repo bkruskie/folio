@@ -12,6 +12,19 @@ export interface CommentAnchor {
   note: string | null;
 }
 
+/** What a comment is (chosen when writing it; ADR-0066). */
+export type CommentKind = "praise" | "suggestion" | "question" | "must_fix";
+/** Where it comes from: the student who owns the paper, a group member, or (reserved for a later,
+ *  signed layer) an instructor's feedback. */
+export type CommentSource = "student" | "member" | "instructor_feedback";
+
+export interface Mention { person_id: string; name: string }
+
+export interface CommentReply {
+  seq: number; text: string; at: number;
+  person_id?: string | null; author_name?: string | null; mentions?: Mention[];
+}
+
 export interface CommentView {
   id: string;
   document_id: string;
@@ -28,8 +41,21 @@ export interface CommentView {
   revision: number;
   created_at: number;
   updated_at: number;
-  replies: { seq: number; text: string; at: number }[];
+  replies: CommentReply[];
   anchor: CommentAnchor;
+  /** Who wrote it (absent: the project's owner, or the assistant). */
+  person_id?: string | null;
+  author_name?: string | null;
+  /** Written by this computer's person: they may edit or withdraw it. */
+  mine?: boolean;
+  kind?: CommentKind | null;
+  source?: CommentSource;
+  mentions?: Mention[];
+  /** When its writer withdrew it (kept on record, out of the margin). */
+  withdrawn_at?: number | null;
+  /** The words as first written; `text` is the latest edit. */
+  original_text?: string;
+  edits?: { seq: number; text: string; at: number }[];
 }
 
 export interface Piece { op: "same" | "ins" | "del"; text: string }

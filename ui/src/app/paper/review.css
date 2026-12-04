@@ -56,3 +56,6 @@
 .fo-oldfig-error { color: var(--fo-danger); }
 .fo-draft p { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .fo-draft-preview { margin: 4px 0 8px; padding: 4px 10px; border-inline-start: 3px solid var(--fo-line); font-family: var(--fo-font-serif); color: var(--fo-ink); }
+/* Comments coloured by author or kind (ADR-0066): a tint of the comment's colour, its colour as the underline. */
+.fo-prose .fo-comment-mark.fo-comment-coloured { background: color-mix(in srgb, var(--fo-c) 22%, var(--fo-sheet)); border-bottom-color: var(--fo-c); }
+.fo-prose .fo-comment-mark.fo-comment-coloured.fo-comment-active { background: color-mix(in srgb, var(--fo-c) 38%, var(--fo-sheet)); outline: 2px solid var(--fo-c); outline-offset: 1px; }

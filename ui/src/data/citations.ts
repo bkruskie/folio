@@ -46,7 +46,9 @@ export interface CitationsApi {
   /** The student's decision (step 5). A "does not support" decision needs a reason. */
   decide(projectId: string, claimId: string, evidenceId: string, relevance: Relevance, note?: string): Promise<unknown>;
   /** Desktop only: export a paper through the save dialog. */
-  exportDocument?: ((documentId: string, format: ExportFormat) => Promise<void>) | undefined;
+  /** `comments`: with the paper's comments (DOCX: Word comments; PDF: balloons in the margin;
+   *  HTML: margin notes), coloured by author or kind (ADR-0066). Without it the export is clean. */
+  exportDocument?: ((documentId: string, format: ExportFormat, comments?: "author" | "kind" | null) => Promise<void>) | undefined;
   /** The project's papers, so the student can say which one to export. */
   papers?: (() => Promise<DocumentSummary[]>) | undefined;
   /** Desktop only: the outcome of an export, once the file is written (or not). */
@@ -63,7 +65,7 @@ export function citationsFrom(tr: CoreTransport): CitationsApi {
     report: async (style, format, title) => (await tr.query("citations.report", title ? { style, format, title, lang: reportLang() } : { style, format, lang: reportLang() })).text,
     decide: (projectId, claim_id, evidence_id, relevance, note) =>
       tr.execute(makeCommand("citation.relevance.decide", projectId, note ? { claim_id, evidence_id, relevance, note } : { claim_id, evidence_id, relevance })),
-    exportDocument: tr.exportDocumentDialog ? (id, f) => tr.exportDocumentDialog!(id, f) : undefined,
+    exportDocument: tr.exportDocumentDialog ? (id, f, comments) => tr.exportDocumentDialog!(id, f, comments) : undefined,
     papers: () => tr.query("documents.list"),
     onExported: tr.onDocumentExported ? (cb) => tr.onDocumentExported!(cb) : undefined,
     styles: async (documentId) => {

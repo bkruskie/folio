@@ -3754,7 +3754,9 @@ mod tests {
             .query("document.get", &json!({"document_id": doc}))
             .expect("get");
         assert_eq!(after["summary"]["revision"].as_u64(), Some(rev));
-        assert_eq!(author_colour("owner"), author_colour("owner"));
+        // The window's palette slots for the same keys (ui/src/app/comments/stack.test.ts).
+        assert_eq!(author_colour("owner"), AUTHOR_COLOURS[4]);
+        assert_eq!(author_colour("assistant"), AUTHOR_COLOURS[7]);
     }
     #[test]
     fn the_assistant_answers_from_your_sources_and_folio_checks_and_records_it() {

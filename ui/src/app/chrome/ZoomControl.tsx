@@ -34,6 +34,9 @@ function autoZoom(): number | null {
   return z == null ? null : clampZoom(Math.min(1, z));
 }
 
+/** The comment margin's width with its gap (MARGIN_W + GAP in comments/MarginComments.tsx). */
+const COMMENT_MARGIN = 264 + 18;
+
 let opener: (() => void) | null = null;
 /** View › Zoom: opens the zoom choices at the status bar. */
 export function openZoomMenu(): void { opener?.(); }
@@ -46,7 +49,9 @@ export function fitZoom(kind: "width" | "page"): number | null {
   const r = sheet.getBoundingClientRect();
   if (!r.width) return null;
   const natural = { w: r.width / p.view.zoom, h: (r.width / p.view.zoom) * (11 / 8.5) };
-  return kind === "width" ? (scroller.clientWidth - 48) / natural.w : (scroller.clientHeight - 48) / natural.h;
+  // Comments in the margin take their room beside the page (ADR-0066).
+  const margin = scroller.dataset.margin ? COMMENT_MARGIN : 0;
+  return kind === "width" ? (scroller.clientWidth - 48 - margin) / natural.w : (scroller.clientHeight - 48) / natural.h;
 }
 
 export function ZoomControl() {
@@ -71,7 +76,9 @@ export function ZoomControl() {
     fit();
     const ro = new ResizeObserver(fit);
     ro.observe(scroller);
-    return () => ro.disconnect();
+    // The comment margin appearing or going changes the room for the page.
+    window.addEventListener("folio:refit", fit);
+    return () => { ro.disconnect(); window.removeEventListener("folio:refit", fit); };
   }, [isAuto, editor]);
   // A zoom changed by something else (Ctrl+= in the page, View › 100%) is the student's: manual.
   const zoomNow = paper?.view.zoom;
