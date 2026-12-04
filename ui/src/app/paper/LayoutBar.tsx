@@ -375,7 +375,7 @@ export function Swatches({ label, palette, value, onPick, glyph }: {
           ))}
           <label className="fo-swatch-custom">{t("layout.custom2")}{" "}<input type="color" aria-label={t("layout.custom3", { labelToLowerCase: label.toLowerCase() })}
             onChange={(e) => onPick(e.target.value)} /></label>
-          <button type="button" className="fo-link" onClick={() => { onPick(null); setOpen(false); }}>{t("layout.noneAsTheStyle")}</button>
+          <button type="button" className="fo-quiet" onClick={() => { onPick(null); setOpen(false); }}>{t("layout.noneAsTheStyle")}</button>
         </div>
       ) : null}
     </span>
@@ -976,7 +976,7 @@ export function LinkDialog({ editor, style, onClose }: { editor: Editor; style: 
             {places.map((p) => <option key={p.segmentId} value={`#${p.segmentId}`}>{p.label}{p.text && p.text !== p.label ? ` — ${p.text}` : ""}</option>)}
           </select></label>
       ) : null}
-      {editor.isActive("link") ? <button type="button" className="fo-link" onClick={() => { editor.chain().focus().extendMarkRange("link").unsetLink().run(); onClose(); }}>{t("layout.removeLink")}</button> : null}
+      {editor.isActive("link") ? <button type="button" className="fo-quiet" onClick={() => { editor.chain().focus().extendMarkRange("link").unsetLink().run(); onClose(); }}>{t("layout.removeLink")}</button> : null}
     </Dialog>
   );
 }

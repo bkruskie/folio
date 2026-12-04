@@ -50,11 +50,11 @@ export function ImportProblems({ api, projectId }: { api: SourcesApi; projectId:
         {list.map((tx) => (
           <li key={tx.id}>
             <strong>{fileOf(tx)}</strong>: {tx.error ?? t("shell.folioCouldNotImportThis")}
-            {" "}<button className="fo-link" aria-label={t("shell.dismissTheNoticeAbout", { fileOfTx: fileOf(tx) })} onClick={() => dismiss([tx.id])}>{t("shell.dismiss")}</button>
+            {" "}<button className="fo-quiet" aria-label={t("shell.dismissTheNoticeAbout", { fileOfTx: fileOf(tx) })} onClick={() => dismiss([tx.id])}>{t("shell.dismiss")}</button>
           </li>
         ))}
       </ul>
-      {list.length > 1 ? <button className="fo-link" onClick={() => dismiss(list.map((tx) => tx.id))}>{t("shell.dismissAll")}</button> : null}
+      {list.length > 1 ? <button className="fo-quiet" onClick={() => dismiss(list.map((tx) => tx.id))}>{t("shell.dismissAll")}</button> : null}
     </div>
   );
 }

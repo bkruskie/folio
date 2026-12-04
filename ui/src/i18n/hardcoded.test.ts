@@ -8,10 +8,8 @@ import { findHardcoded } from "./hardcoded.ts";
 
 const SRC = join(__dirname, "..");
 
-/** Screens still in English only (see docs/translating.md, "What is not translated yet"). */
-const NOT_YET_TRANSLATED = new Set([
-  "app/Insights.tsx",
-]);
+/** Screens still in English only (see docs/translating.md). Empty since ADR-0066: every screen is in the catalogue. */
+const NOT_YET_TRANSLATED = new Set<string>([]);
 
 function components(dir: string): string[] {
   return readdirSync(dir).flatMap((f) => {

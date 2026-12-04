@@ -107,9 +107,10 @@ physical left/right positions in the chrome.
 
 ## What is not translated yet
 
-- Screens: Project insights, Maps, the learning panel and learning review, source details, the
-  source viewer, Glass Screen, the originality and citation-check views, OCR word boxes and the
-  model role test (listed in `hardcoded.test.ts`).
+- Screens: none. Since ADR-0066 every screen is in the catalogue, and `hardcoded.test.ts` keeps
+  it that way (its list of unconverted screens is empty).
+- The guide (`docs/guide/`): Start here and The window are in Spanish; the other chapters are
+  shown in English with a notice until `docs/guide/es/` has them (same file names and anchors).
 - Texts that come from the core: error messages, the writing check's rule titles and
   explanations, citation-check findings and step details, import problems, file-type names,
   milestone names inside reports, and durations inside report sentences.

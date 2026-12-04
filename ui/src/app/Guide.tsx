@@ -204,7 +204,7 @@ export function NextSteps(p: NextStepsProps) {
             <span className="fo-next-label">{next.label}</span>
             <span className="fo-muted fo-next-detail">{next.detail}</span>
           </span>
-          {next.action ? <button type="button" className="fo-link fo-next-go" onClick={next.action.run}>{next.action.label}</button> : null}
+          {next.action ? <button type="button" className="fo-secondary fo-next-go" onClick={next.action.run}>{next.action.label}</button> : null}
         </div>
       ) : <p className="fo-muted fo-next-now">{t("guide.everyStepIsDone")}</p>}
       <details className="fo-next-all">
@@ -219,7 +219,7 @@ export function NextSteps(p: NextStepsProps) {
                   <span className="fo-next-label">{r.label}<span className="fo-sr-only">: {r.done === true ? t("guide.done") : r.done === false ? t("guide.notDone") : t("guide.notKnown2")}.</span></span>
                   <span className="fo-muted fo-next-detail">{r.detail}</span>
                 </span>
-                {r !== next && r.done !== true && r.action ? <button type="button" className="fo-link fo-next-go" onClick={r.action.run}>{r.action.label}</button> : null}
+                {r !== next && r.done !== true && r.action ? <button type="button" className="fo-secondary fo-next-go" onClick={r.action.run}>{r.action.label}</button> : null}
               </li>
             );
           })}

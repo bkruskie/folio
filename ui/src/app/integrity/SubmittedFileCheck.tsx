@@ -27,7 +27,7 @@ export function SubmittedFileCheck({ api }: { api: IntegrityApi }) {
   const pick = () => { setResult(null); api.checkSubmittedFile!().catch((e) => setResult({ ok: false, summary: failureText(e) })); };
   return (
     <div className="fo-submitted">
-      <button className="fo-link" onClick={pick}><FileCheck2 size={14} aria-hidden="true" />{" "}{t("integrity.checkASubmittedFile")}</button>
+      <button type="button" className="fo-secondary" onClick={pick}><FileCheck2 size={14} aria-hidden="true" />{" "}{t("integrity.checkASubmittedFile")}</button>
       {result ? (
         <span role="status">
           {!result.ok ? result.summary

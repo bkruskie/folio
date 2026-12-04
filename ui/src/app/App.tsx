@@ -716,7 +716,7 @@ export function App({ projects, sources, research, provenance, capture, packages
                     {e.state !== "accepted" ? <Badge kind={e.state === "proposed" ? "waiting" : "rejected"}>{e.state === "proposed" ? t("app.waitingForYou") : t("app.rejected")}</Badge> : null}
                     {e.author.type === "assistant" ? <Badge kind="ai">{t("app.assistant")}</Badge> : null}
                   </div>
-                  {e.ocr === "unconfirmed" && vision && research?.confirmOcr && !review ? <button className="fo-link" onClick={() => setComparing(e)}>{t("app.compareWithThePicture")}</button> : null}
+                  {e.ocr === "unconfirmed" && vision && research?.confirmOcr && !review ? <button className="fo-quiet" onClick={() => setComparing(e)}>{t("app.compareWithThePicture")}</button> : null}
                   {e.kind !== "observation" ? <div className="fo-muted">{placeOf(e)}{e.author.type === "assistant" ? t("app.proposedByTheAssistant") : e.author.type === "capture" ? t("app.selectedInYourBrowser") : ""}</div> : null}
                 </li>
               ))}

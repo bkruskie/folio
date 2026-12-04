@@ -26,7 +26,7 @@ export function DraftRecovery({ offer, onRecover, onDiscard }: { offer: DraftOff
       {offer.preview ? <blockquote className="fo-draft-preview">{offer.preview}</blockquote> : null}
       <div className="fo-oldfig-actions">
         <button className="fo-primary" onClick={onRecover}>{t("paper.recover")}</button>
-        <button className="fo-link" onClick={onDiscard}>{t("paper.discardThem")}</button>
+        <button className="fo-quiet" onClick={onDiscard}>{t("paper.discardThem")}</button>
       </div>
     </section>
   );

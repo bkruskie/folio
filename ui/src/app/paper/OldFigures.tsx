@@ -50,11 +50,11 @@ export function OldFiguresBanner({ api, documentId, revision, onConvert }: OldFi
         {t("paper.olderFiguresIntro", { count: figures.length })}
       </p>
       <div className="fo-oldfig-actions">
-        <button className="fo-link" aria-expanded={open} onClick={() => setOpen((o) => !o)}>{open ? t("paper.hideDetails") : t("paper.showWhatChanges")}</button>
+        <button className="fo-quiet" aria-expanded={open} onClick={() => setOpen((o) => !o)}>{open ? t("paper.hideDetails") : t("paper.showWhatChanges")}</button>
         <button className="fo-primary" disabled={busy || !n} onClick={() => void convert()}>
           {busy ? t("paper.converting") : n === 1 ? t("paper.convert1Figure") : t("paper.convertFigures", { n })}
         </button>
-        <button className="fo-link" onClick={() => { dismissed.add(documentId); setHidden(true); }}>{t("paper.notNow")}</button>
+        <button className="fo-quiet" onClick={() => { dismissed.add(documentId); setHidden(true); }}>{t("paper.notNow")}</button>
       </div>
       {error ? <p role="alert" className="fo-oldfig-error">{error}</p> : null}
       {open ? (

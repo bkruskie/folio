@@ -65,14 +65,14 @@ export function CaptureControl({ api }: { api: CaptureApi }) {
               {t("shell.pairingEnter")}{" "}<strong>{code.code}</strong>{" "}{t("shell.pairingInExtension", { left })}
             </p>
           ) : (
-            <button className="fo-link" disabled={busy}
+            <button className="fo-secondary" disabled={busy}
               onClick={() => void act(async () => { const c = await api.pairingCode(); setCode({ ...c, until: Date.now() + c.expires_in_ms }); })}>
               {t("shell.showPairingCode")}
             </button>
           )}
           <p className="fo-muted">{t("shell.browsersPaired", { paired: status.paired })}</p>
           {status.paired > 0 ? (
-            <button className="fo-link" disabled={busy} onClick={() => void act(() => api.revokeAll())}>{t("shell.revokeAllPairedBrowsers")}</button>
+            <button className="fo-secondary" disabled={busy} onClick={() => void act(() => api.revokeAll())}>{t("shell.revokeAllPairedBrowsers")}</button>
           ) : null}
         </>
       ) : null}

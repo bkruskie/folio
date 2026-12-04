@@ -202,7 +202,7 @@ describe("Folio workspace", () => {
     expect(await within(panel).findByText(/No source details yet/)).toBeInTheDocument();
     expect(within(panel).getByText("This PDF's document properties name no title or author.")).toBeInTheDocument();
     expect(await screen.findByRole("region", { name: "Page 2" })).toBeInTheDocument();
-    await user.click(within(panel).getByRole("button", { name: "Close" }));
+    await user.click(within(panel).getByRole("button", { name: "Close source details" }));
     expect(screen.queryByRole("region", { name: "Source details" })).toBeNull();
   });
 });

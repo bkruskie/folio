@@ -81,7 +81,7 @@ export function CommentsPanel({ api, projectId, documentId, editor, refresh, onP
       {open.length ? <ol className="fo-hist" aria-label={t("paper.openComments")}>{open.map(item)}</ol>
         : !suggested.length ? <p className="fo-muted">{t("paper.noOpenComments")}</p> : null}
       {resolved.length ? <>
-        <button className="fo-link" aria-expanded={showResolved} onClick={() => setShowResolved((s) => !s)}>
+        <button className="fo-quiet" aria-expanded={showResolved} onClick={() => setShowResolved((s) => !s)}>
           {showResolved ? t("paper.hideResolved", { count: resolved.length }) : t("paper.showResolved", { count: resolved.length })}
         </button>
         {showResolved ? <ol className="fo-hist" aria-label={t("paper.resolvedComments")}>{resolved.map(item)}</ol> : null}
@@ -149,7 +149,7 @@ export function CommentBar({ quote, onSubmit, onCancel }: { quote: string; onSub
       <input aria-label={t("paper.comment")} autoFocus value={text} maxLength={4000} placeholder={t("paper.yourComment")} onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => { if (e.key === "Escape") onCancel(); }} />
       <button type="submit" disabled={!text.trim()}>{t("paper.addComment")}</button>
-      <button type="button" className="fo-link" onClick={onCancel}>{t("paper.cancel")}</button>
+      <button type="button" className="fo-quiet" onClick={onCancel}>{t("paper.cancel")}</button>
     </form>
   );
 }

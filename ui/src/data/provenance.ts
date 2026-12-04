@@ -16,7 +16,7 @@ import type { WorkSummary } from "../contracts/WorkSummary";
 import { makeCommand } from "./contractCheck.ts";
 import { EventClient } from "./eventClient.ts";
 import { subscription, type CoreTransport, type Subscription } from "./transport.ts";
-import { reportLang } from "../i18n/index.ts";
+import { reportLang, t } from "../i18n/index.ts";
 
 export interface ProvenanceApi {
   work(): Promise<WorkSummary>;
@@ -107,14 +107,18 @@ export function duration(ms: number): string {
 }
 
 export const ACTIVITY_WORD: Record<ActivityKind, string> = {
-  writing: "Writing", reading: "Reading sources", research: "Research", ai: "Assistant", citations: "Claims and citations", other: "Other",
+  get writing() { return t("insights.activity.writing"); }, get reading() { return t("insights.activity.reading"); }, get research() { return t("insights.activity.research"); },
+  get ai() { return t("insights.activity.ai"); }, get citations() { return t("insights.activity.citations"); }, get other() { return t("insights.activity.other"); },
 };
 
 export const MILESTONE_WORD: Record<MilestoneKind, string> = {
-  research_started: "Research started", research_complete: "Research complete", outline_established: "Outline established",
-  first_draft: "First draft", evidence_review: "Evidence reviewed", major_revision: "Major revision", final_review: "Final review",
-  submission_copy: "Submission copy", first_source_imported: "First source imported", first_evidence_saved: "First evidence saved",
-  first_claim: "First claim", first_writing: "First writing", first_ai_session: "First assistant session", first_export: "First export",
+  get research_started() { return t("insights.ms.researchStarted"); }, get research_complete() { return t("insights.ms.researchComplete"); },
+  get outline_established() { return t("insights.ms.outline"); }, get first_draft() { return t("insights.ms.firstDraft"); },
+  get evidence_review() { return t("insights.ms.evidenceReview"); }, get major_revision() { return t("insights.ms.majorRevision"); },
+  get final_review() { return t("insights.ms.finalReview"); }, get submission_copy() { return t("insights.ms.submission"); },
+  get first_source_imported() { return t("insights.ms.firstSource"); }, get first_evidence_saved() { return t("insights.ms.firstEvidence"); },
+  get first_claim() { return t("insights.ms.firstClaim"); }, get first_writing() { return t("insights.ms.firstWriting"); },
+  get first_ai_session() { return t("insights.ms.firstAi"); }, get first_export() { return t("insights.ms.firstExport"); },
 };
 
 export const MARKABLE: MilestoneKind[] = [

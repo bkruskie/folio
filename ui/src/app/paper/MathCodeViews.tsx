@@ -129,7 +129,7 @@ export function EquationEditor({ initial, existing, onSave, onClose }: {
           <label className="fo-check"><input type="checkbox" checked={d.numbered} onChange={(e) => setD({ ...d, numbered: e.target.checked })} />{" "}{t("paper.numbered")}</label>
         </> : null}
         <div className="fo-dialog-actions">
-          <button type="button" className="fo-link" onClick={onClose}>{t("paper.cancel")}</button>
+          <button type="button" className="fo-quiet" onClick={onClose}>{t("paper.cancel")}</button>
           <button type="submit" className="fo-primary" disabled={!d.latex.trim() || !labelOk}>{existing ? t("paper.save") : t("paper.insert2")}</button>
         </div>
       </form>
@@ -399,7 +399,7 @@ export function ComputedOutputView({ node, editor, updateAttributes, selected }:
         <p className="fo-computed-newer" contentEditable={false}>
           {newer.outputs_sha256 === run?.outputs_sha256 ? t("paper.aNewerRunOfThis") : t("paper.aNewerRunOfThis2")}
           {newer.outputs_sha256 !== run?.outputs_sha256 && newer.outputs.some((x) => x.idx === idx)
-            ? <> <button type="button" className="fo-link" onClick={() => updateAttributes({ runId: newer.id })}>{t("paper.showTheNewerRun")}</button></> : null}
+            ? <> <button type="button" className="fo-quiet" onClick={() => updateAttributes({ runId: newer.id })}>{t("paper.showTheNewerRun")}</button></> : null}
         </p>
       ) : null}
     </NodeViewWrapper>

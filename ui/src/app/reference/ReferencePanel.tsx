@@ -152,7 +152,7 @@ export function ReferencePanel({ api, projectId, documentId, initial }: Referenc
                 <h4>{t("reference.titles")}</h4>
                 {a.hits.length === 0 ? <p className="fo-muted">{t("reference.noArticleTitlesStartWith", { query: a.query })}</p> : (
                   <ul className="fo-ref-list">
-                    {a.hits.map((h) => <li key={h.path}><button type="button" className="fo-link" onClick={() => void openArticle(a.pack.id, h.path)}>{h.title}</button></li>)}
+                    {a.hits.map((h) => <li key={h.path}><button type="button" className="fo-quiet" onClick={() => void openArticle(a.pack.id, h.path)}>{h.title}</button></li>)}
                   </ul>
                 )}
                 {a.more ? <p className="fo-muted">{t("reference.moreTitlesStartThisWay")}</p> : null}
@@ -162,7 +162,7 @@ export function ReferencePanel({ api, projectId, documentId, initial }: Referenc
                     <ul className="fo-ref-list">
                       {extra.map((h) => (
                         <li key={h.path}>
-                          <button type="button" className="fo-link" onClick={() => void openArticle(a.pack.id, h.path)}>{h.title}</button>
+                          <button type="button" className="fo-quiet" onClick={() => void openArticle(a.pack.id, h.path)}>{h.title}</button>
                           <p className="fo-ref-snippet"><Snippet text={h.snippet} /></p>
                         </li>
                       ))}

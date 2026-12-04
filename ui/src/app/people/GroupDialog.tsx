@@ -203,7 +203,7 @@ function PassForm({ members, busy, onSubmit, onCancel }: {
       </>) : null}
       <div className="fo-pkg-actions">
         <button type="submit" className="fo-primary" disabled={!ready}>{t("people.signAndChooseWhereTo")}</button>
-        <button type="button" className="fo-link" onClick={onCancel}>{t("people.cancel")}</button>
+        <button type="button" className="fo-quiet" onClick={onCancel}>{t("people.cancel")}</button>
       </div>
     </form>
   );

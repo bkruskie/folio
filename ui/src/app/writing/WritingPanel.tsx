@@ -304,7 +304,7 @@ function WritingSettings({ api, projectId, documentId, onChanged, onProblem }: {
       <p className="fo-muted">{t("writing.wordsFromYourSourcesAre", { source_words: s.source_words })}</p>
       {s.words.length ? (
         <ul className="fo-wc-words">
-          {s.words.map((w) => <li key={w}>{w} <button className="fo-link" aria-label={t("writing.removeFromTheDictionary", { w })} onClick={() => void run(() => api.removeWord(projectId, w))}>{t("writing.remove")}</button></li>)}
+          {s.words.map((w) => <li key={w}>{w} <button className="fo-quiet" aria-label={t("writing.removeFromTheDictionary", { w })} onClick={() => void run(() => api.removeWord(projectId, w))}>{t("writing.remove")}</button></li>)}
         </ul>
       ) : <p className="fo-muted">{t("writing.noWordsAddedYet")}</p>}
     </div>

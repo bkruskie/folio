@@ -67,7 +67,7 @@ export function PacksScreen({ api, projectId, documentId, onClose }: {
             <div className="fo-ref-entry">
               <h4><BookOpen size={14} aria-hidden="true" /> {o.built_in.name} {o.built_in.edition} <span className="fo-ref-tag">{t("reference.builtIn")}</span></h4>
               <p className="fo-ref-attr">{t("reference.licence2", { attribution: o.built_in.attribution, licence: o.built_in.licence })}</p>
-              <button type="button" className="fo-link" aria-expanded={licence !== null}
+              <button type="button" className="fo-quiet" aria-expanded={licence !== null}
                 onClick={async () => { if (licence !== null) { setLicence(null); return; } try { setLicence(await api.wordnetLicence()); } catch (e) { setProblem(failureText(e)); } }}>
                 {licence !== null ? t("reference.hideTheLicence") : t("reference.showTheLicence")}</button>
               {licence !== null ? <pre className="fo-ref-licence">{licence}</pre> : null}

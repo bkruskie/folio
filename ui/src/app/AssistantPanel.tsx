@@ -144,7 +144,7 @@ export function AssistantPanel({ api, projectId, assets, onOpenSource }: Assista
     <section className="fo-assist" aria-label={t("assistant.assistant")}>
       <div className="fo-assist-head">
         <span className="fo-label">{t("assistant.assistant")}</span>
-        <button className="fo-link" onClick={() => setShowModels(true)}>{t("assistant.models")}</button>
+        <button className="fo-quiet" onClick={() => setShowModels(true)}>{t("assistant.models")}</button>
       </div>
       <div role="tablist" aria-label={t("assistant.mode")} className="fo-modes">
         {MODES.map((m) => (
@@ -209,13 +209,13 @@ export function AssistantPanel({ api, projectId, assets, onOpenSource }: Assista
             <span>{current.model.model} · {BACKEND_WORD[current.model.backend]}</span>
             <span>{last?.usage ? usageText(last.usage) : usageText({ prompt_tokens: null, completion_tokens: null })}</span>
             <span className="fo-grow" />
-            <button className="fo-link" onClick={() => void act(() => api.end(projectId, current))}>{t("assistant.newSession")}</button>
+            <button className="fo-quiet" onClick={() => void act(() => api.end(projectId, current))}>{t("assistant.newSession")}</button>
             {confirmDelete ? (
-              <button className="fo-link fo-danger-link" onClick={() => { setConfirmDelete(false); void act(() => api.remove(projectId, current)); }}>
+              <button className="fo-quiet fo-danger-link" onClick={() => { setConfirmDelete(false); void act(() => api.remove(projectId, current)); }}>
                 {t("assistant.deleteItsContentsForGood")}
               </button>
             ) : (
-              <button className="fo-link" onClick={() => setConfirmDelete(true)}>{t("assistant.deleteSession")}</button>
+              <button className="fo-quiet" onClick={() => setConfirmDelete(true)}>{t("assistant.deleteSession")}</button>
             )}
           </>
         ) : <span>{t("assistant.noSessionYetAskingStarts")}</span>}
@@ -289,11 +289,11 @@ function Reply({ msg, onOpenSource, onComment, onConnect, onConceptLinks, sessio
                 {s.problems.length ? <ul className="fo-gaps">{s.problems.map((p) => <li key={p}>{p}</li>)}</ul> : null}
                 {onConnect && new Set(s.passages.map((n) => msg.context.find((p) => p.n === n)?.asset_id).filter(Boolean)).size >= 2 ? (
                   connected[i] ? <div className="fo-muted" role="status">{connected[i]}</div>
-                    : <button className="fo-link" onClick={() => void onConnect(i).then((tx) => setConnected((c) => ({ ...c, [i]: tx })))}>{t("assistant.suggestAsAConnectionBetween")}</button>
+                    : <button className="fo-quiet" onClick={() => void onConnect(i).then((tx) => setConnected((c) => ({ ...c, [i]: tx })))}>{t("assistant.suggestAsAConnectionBetween")}</button>
                 ) : null}
                 {onConceptLinks && namedConcepts(s.text, terms).length >= 2 ? (
                   linked[i] ? <div className="fo-muted" role="status">{linked[i]}</div>
-                    : <button className="fo-link" onClick={() => void onConceptLinks(i).then((said) => setLinked((c) => ({ ...c, [i]: said })))}>
+                    : <button className="fo-quiet" onClick={() => void onConceptLinks(i).then((said) => setLinked((c) => ({ ...c, [i]: said })))}>
                       {t("assistant.suggestConceptLinks", { terms: namedConcepts(s.text, terms).map((id) => concepts.find((c) => c.id === id)?.term).join(", ") })}</button>
                 ) : null}
               </li>
@@ -317,7 +317,7 @@ function PassageCard({ p, onOpenSource }: { p: Passage; onOpenSource?: ((assetId
       <figcaption className="fo-muted">
         [{p.n}] {p.asset_name}, {place}
         {p.why ? <> · {whyText(p.why)}</> : null}
-        {onOpenSource ? <> · <button className="fo-link" onClick={() => onOpenSource(p.asset_id)}>{t("assistant.openSource")}</button></> : null}
+        {onOpenSource ? <> <button type="button" className="fo-quiet" onClick={() => onOpenSource(p.asset_id)}>{t("assistant.openSource")}</button></> : null}
       </figcaption>
     </figure>
   );
@@ -363,7 +363,7 @@ function Suggestion({ s, onStep }: {
           <div className="fo-composer-row">
             <span className="fo-muted">{t("assistant.selectTheWordsToKeep")}</span>
             <button className="fo-primary" onClick={keepSelected}>{t("assistant.keepTheSelectedPart")}</button>
-            <button className="fo-link" onClick={() => setPicking(false)}>{t("assistant.cancel")}</button>
+            <button className="fo-quiet" onClick={() => setPicking(false)}>{t("assistant.cancel")}</button>
           </div>
         ) : (
           <div className="fo-composer-row">

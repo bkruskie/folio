@@ -56,7 +56,7 @@ export function ModelsPanel({ api, onClose }: { api: AssistantApi; onClose: () =
     <section className="fo-assist" aria-label={t("assistant.models")}>
       <div className="fo-assist-head">
         <span className="fo-label">{t("assistant.models")}</span>
-        <button className="fo-link" onClick={onClose}>{t("assistant.backToTheAssistant")}</button>
+        <button type="button" className="fo-secondary" onClick={onClose}>{t("assistant.backToTheAssistant")}</button>
       </div>
       <p className="fo-muted">{t("assistant.folioUsesModelsOnThis")}</p>
       {problem ? <div className="fo-assist-problem" role="alert">{problem}</div> : null}

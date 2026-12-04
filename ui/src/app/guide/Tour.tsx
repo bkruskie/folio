@@ -244,7 +244,7 @@ export function Tour() {
       {box ? <div className="fo-tour-spot" aria-hidden="true" data-testid="tour-spot"
         ref={(el) => { if (el) { el.style.top = `${box.top}px`; el.style.left = `${box.left}px`; el.style.width = `${box.width}px`; el.style.height = `${box.height}px`; } }} /> : null}
       <div className="fo-tour" role="dialog" aria-modal="false" aria-labelledby="fo-tour-title" aria-describedby="fo-tour-text" tabIndex={-1} ref={card}
-        data-chapter={chapter.id} data-step={step.id} data-placed={cardAt ? "" : undefined}
+        data-chapter={chapter.id} data-step={step.id} data-steps={chapter.steps.map((x) => x.id).join(" ")} data-placed={cardAt ? "" : undefined}
         style={cardAt ? { top: `${cardAt.top}px`, left: `${cardAt.left}px` } : undefined}
         onKeyDown={(e) => {
           if (e.target !== e.currentTarget) return;

@@ -38,8 +38,8 @@ export function ConceptLayer({ api, projectId, onOpenInsights }: { api: Learning
     <div className="fo-concept-toast" aria-hidden="false">
       <Lightbulb size={16} aria-hidden="true" />
       <span>{notice.text}</span>
-      {notice.id ? <button className="fo-link" onClick={() => { openConcept(notice.id!); clearConceptNotice(); }}>{t("learning.openTheConcept")}</button> : null}
-      <button className="fo-link" aria-label={t("learning.closeThisNotice")} onClick={clearConceptNotice}>{t("learning.close")}</button>
+      {notice.id ? <button className="fo-quiet" onClick={() => { openConcept(notice.id!); clearConceptNotice(); }}>{t("learning.openTheConcept")}</button> : null}
+      <button className="fo-quiet" aria-label={t("learning.closeThisNotice")} onClick={clearConceptNotice}>{t("learning.close")}</button>
     </div>
   );
 }

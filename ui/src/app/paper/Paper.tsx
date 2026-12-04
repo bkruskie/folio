@@ -265,8 +265,8 @@ export function Paper({ api, projectId, evidence, claims, onProblem, references,
         {api.unarchive && archived.length && !hosted ? <MoreMenu label={t("paper.archivedPapers", { archivedCount: archived.length })}
           items={archived.map((d) => ({ label: t("paper.bringBack", { name: d.name }), onSelect: () => void bringBack(d) }))} /> : null}
         {view && !readOnly && !hosted ? <>
-          <button className="fo-link" onClick={() => setRenaming(view.summary.id)}>{t("paper.rename")}</button>
-          <button className="fo-link" onClick={() => setConfirmArchive(view.summary)}>{t("paper.archive")}</button>
+          <button className="fo-quiet" onClick={() => setRenaming(view.summary.id)}>{t("paper.rename")}</button>
+          <button className="fo-quiet" onClick={() => setConfirmArchive(view.summary)}>{t("paper.archive")}</button>
         </> : null}
       </div>}
       <Dialog title={t("paper.archive2", { confirmArchiveName: confirmArchive?.name ?? "" })} isOpen={!!confirmArchive} onClose={() => setConfirmArchive(null)}
@@ -280,8 +280,8 @@ export function Paper({ api, projectId, evidence, claims, onProblem, references,
       {undo && api.unarchive ? (
         <div className="fo-findbar" role="status">
           <span>{t("paper.archivedNothingWasDeleted", { name: undo.name })}</span>
-          <button className="fo-link" onClick={() => void bringBack(undo)}>{t("paper.undo")}</button>
-          <button className="fo-link" onClick={() => setUndo(null)}>{t("paper.close")}</button>
+          <button className="fo-quiet" onClick={() => void bringBack(undo)}>{t("paper.undo")}</button>
+          <button className="fo-quiet" onClick={() => setUndo(null)}>{t("paper.close")}</button>
         </div>
       ) : null}
       {!docs.length ? (
@@ -586,8 +586,8 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
         · {livePages.count === 1 ? t("paper.1Page") : t("paper.pages", { count: livePages.count })}{" "}{t("paper.asThePdfExportLays")}{livePages.fresh ? "" : t("paper.updating")}</span> : null}
       <span className="fo-grow" />
       <span role="status" aria-live="polite" data-save={state.kind}>{saveLabel(state)}</span>
-      {state.kind === "failed" && state.conflict ? <button className="fo-link" onClick={() => void reload()}>{t("paper.openTheSavedVersion")}</button> : null}
-      {state.kind === "failed" && !state.conflict ? <button className="fo-link" onClick={() => void saver.flush()}>{t("paper.tryAgain")}</button> : null}
+      {state.kind === "failed" && state.conflict ? <button className="fo-quiet" onClick={() => void reload()}>{t("paper.openTheSavedVersion")}</button> : null}
+      {state.kind === "failed" && !state.conflict ? <button className="fo-quiet" onClick={() => void saver.flush()}>{t("paper.tryAgain")}</button> : null}
     </div>
   );
   const page = resolvePage(settings);
@@ -614,7 +614,7 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
         panel={panel} setPanel={setPanel} writing={!!writing} readOnly={readOnly} />}
       {offer ? <DraftRecovery offer={offer} onRecover={() => void recoverDraft()} onDiscard={() => void discardDraft()} /> : null}
       {readOnly ? null : <OldFiguresBanner api={api} documentId={view.summary.id} revision={revision} onConvert={convertFigures} />}
-      {notice ? <div className="fo-findbar" role="status"><span>{notice}</span><button className="fo-link" onClick={() => setNotice(null)}>{t("paper.close")}</button></div> : null}
+      {notice ? <div className="fo-findbar" role="status"><span>{notice}</span><button className="fo-quiet" onClick={() => setNotice(null)}>{t("paper.close")}</button></div> : null}
       {commenting ? <CommentBar quote={commenting.quote} onSubmit={(tx) => void addComment(tx)} onCancel={() => setCommenting(null)} /> : null}
       {placing ? <FigurePicker api={api} editor={editor} evidence={evidence} style={settings.style} onDone={() => setPlacing(false)} onProblem={onProblem} /> : null}
       {fontOpen ? <FontDialog editor={editor} settings={settings} onSettings={saveSettings} onClose={() => setFontOpen(false)} /> : null}
@@ -759,7 +759,7 @@ function FindBar({ editor, onClose }: { editor: Editor; onClose: () => void }) {
       <span className="fo-muted" aria-live="polite">{query ? (matches.length ? t("paper.of", { currentCurrent: current >= 0 ? current + 1 : 0, matchesCount: matches.length }) : t("paper.noMatches")) : ""}</span>
       <button onClick={() => go(-1)} disabled={!matches.length}>{t("paper.previous")}</button>
       <button onClick={() => go(1)} disabled={!matches.length}>{t("paper.next")}</button>
-      <button className="fo-link" onClick={onClose}>{t("paper.close")}</button>
+      <button className="fo-quiet" onClick={onClose}>{t("paper.close")}</button>
     </div>
   );
 }
@@ -829,7 +829,7 @@ function CitePicker({ editor, evidence, claims, sources, onDone, files, citeFile
   return (
     <div className="fo-citepick" role="dialog" aria-label={t("paper.cite2")}>
       <div className="fo-citepick-head"><strong>{t("paper.cite2")}</strong><span className="fo-muted">{t("paper.citationsPointAtYourClaims")}</span>
-        <span className="fo-grow" /><button className="fo-link" onClick={onDone}>{t("paper.close")}</button></div>
+        <span className="fo-grow" /><button className="fo-quiet" onClick={onDone}>{t("paper.close")}</button></div>
       {!usable.length && !live.length && !works.length && !bare.length ? <p className="fo-muted">{t("paper.nothingToCiteYetA")}</p> : null}
       {live.length ? <div className="fo-label">{t("paper.claims")}</div> : null}
       <ul className="fo-citelist">
@@ -889,7 +889,7 @@ function FootnoteBar({ editor, onDone }: { editor: Editor; onDone: () => void })
     <form className="fo-findbar" onSubmit={(e) => { e.preventDefault(); add(); }}>
       <input aria-label={t("paper.footnoteText")} autoFocus value={text} maxLength={4000} placeholder={t("paper.footnoteText")} onChange={(e) => setText(e.target.value)} />
       <button type="submit" disabled={!text.trim()}>{t("paper.addFootnote")}</button>
-      <button type="button" className="fo-link" onClick={onDone}>{t("paper.cancel")}</button>
+      <button type="button" className="fo-quiet" onClick={onDone}>{t("paper.cancel")}</button>
     </form>
   );
 }
@@ -977,7 +977,7 @@ function Versions({ api, documentId, revision, onRestore }: { api: DocumentsApi;
               {t("paper.versionWords", { words: v.words })}{v.created ? t("paper.new", { created: v.created }) : ""}{v.edited ? t("paper.edited", { edited: v.edited }) : ""}{v.moved ? t("paper.moved", { moved: v.moved }) : ""}{v.deleted ? t("paper.removed", { deleted: v.deleted }) : ""}
               {v.restored_from != null ? t("paper.restoredFromVersion", { restored_from: v.restored_from }) : ""}
             </div>
-            {v.revision !== revision ? <button className="fo-link" onClick={() => onRestore(v.revision)}>{t("paper.restoreThisVersion")}</button> : <span className="fo-muted">{t("paper.current")}</span>}
+            {v.revision !== revision ? <button className="fo-quiet" onClick={() => onRestore(v.revision)}>{t("paper.restoreThisVersion")}</button> : <span className="fo-muted">{t("paper.current")}</span>}
           </li>
         ))}
       </ol>

@@ -93,7 +93,7 @@ export function FigurePicker({ api, editor, evidence, style, onDone, onProblem }
     <div className="fo-citepick" role="dialog" aria-label={t("paper.placeAFigure")}>
       <div className="fo-citepick-head"><strong>{t("paper.placeAFigure")}</strong>
         <span className="fo-muted">{t("paper.fromYourSavedFiguresOr")}</span>
-        <span className="fo-grow" /><button className="fo-link" onClick={onDone}>{t("paper.close")}</button></div>
+        <span className="fo-grow" /><button className="fo-quiet" onClick={onDone}>{t("paper.close")}</button></div>
       {error ? <p className="fo-muted" role="alert">{error}</p> : null}
       {!choice ? (
         figures == null ? <p className="fo-muted">{t("paper.loading")}</p>
@@ -114,7 +114,7 @@ export function FigurePicker({ api, editor, evidence, style, onDone, onProblem }
           </>
       ) : (
         <form className="fo-figure-form" onSubmit={(e) => { e.preventDefault(); void insert(); }}>
-          <div className="fo-muted">{choice.kind === "figure" ? choice.label : choice.a.name} {" "}{t("paper.hereNumberedByItsPlace", { label: preview?.label ?? t("paper.figureN", { number }) })}{" "}<button type="button" className="fo-link" onClick={() => setChoice(null)}>{t("paper.chooseAnother")}</button></div>
+          <div className="fo-muted">{choice.kind === "figure" ? choice.label : choice.a.name} {" "}{t("paper.hereNumberedByItsPlace", { label: preview?.label ?? t("paper.figureN", { number }) })}{" "}<button type="button" className="fo-quiet" onClick={() => setChoice(null)}>{t("paper.chooseAnother")}</button></div>
           <label className="fo-field"><span>{t("paper.title")}</span>
             <input value={title} maxLength={500} onChange={(e) => setTitle(e.target.value)} placeholder={t("paper.whatTheFigureShows")} autoFocus /></label>
           <label className="fo-field"><span>{t("paper.pageInTheSourceAs")}</span>

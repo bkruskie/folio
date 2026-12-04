@@ -68,7 +68,7 @@ export function TitlePageDialog({ settings, onSave, onClose }: {
         </label>
         {error ? <p className="fo-muted" role="alert">{error}</p> : null}
         <div className="fo-dialog-actions">
-          <button type="button" className="fo-link" onClick={onClose}>{t("paper.cancel")}</button>
+          <button type="button" className="fo-quiet" onClick={onClose}>{t("paper.cancel")}</button>
           <button type="submit" className="fo-primary" disabled={saving}>{saving ? t("paper.saving") : t("paper.save")}</button>
         </div>
       </form>

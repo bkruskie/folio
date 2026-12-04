@@ -112,7 +112,7 @@ export function SourceFilter({ q, onChange, shown, total, citedKnown }: {
       </div>
       <p className="fo-muted fo-srcfilter-count" role="status" aria-live="polite">
         {active ? t("sources.ofFiles", { shown, total }) : t("sources.files", { total })}
-        {active ? <> · <button className="fo-link" onClick={() => onChange({ ...NO_QUERY, sort: q.sort })}>{t("sources.clearFilters")}</button></> : null}
+        {active ? <> · <button className="fo-quiet" onClick={() => onChange({ ...NO_QUERY, sort: q.sort })}>{t("sources.clearFilters")}</button></> : null}
       </p>
     </div>
   );
