@@ -12,6 +12,7 @@
 .fo-mark[data-colour="sage"], .fo-swatch[data-colour="sage"] { background: var(--fo-mark-sage); }
 .fo-mark[data-colour="sky"], .fo-swatch[data-colour="sky"] { background: var(--fo-mark-sky); }
 .fo-mark[data-colour="rose"], .fo-swatch[data-colour="rose"] { background: var(--fo-mark-rose); }
+.fo-mark[data-colour="lilac"], .fo-swatch[data-colour="lilac"] { background: var(--fo-mark-lilac); }
 .fo-mark[data-evidence="true"] { border-bottom: 2px solid var(--fo-accent); }
 .fo-mark[data-chosen="true"] { outline: 2px solid var(--fo-focus); outline-offset: 1px; }
 

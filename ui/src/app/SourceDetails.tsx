@@ -27,6 +27,8 @@ import { failureText } from "../data/transport.ts";
 import { MoreMenu } from "./MoreMenu.tsx";
 import "./sourcedetails.css";
 import { SourceMarks } from "./SourceMarks.tsx";
+import { ReadingSummaryView } from "./sources/ReadingSummary.tsx";
+import { sourceMgrApi } from "../data/sourcemgr.ts";
 import { formatDateTime } from "../i18n/index.ts";
 
 export type FieldName = keyof SourceFields;
@@ -460,6 +462,7 @@ export function SourceDetails({ api, projectId, asset, style: initialStyle, onCl
             <button type="submit" className="fo-primary" disabled={busy || (!!saved && !dirty)}>{busy ? "Saving…" : saved ? "Save changes" : "Save source details"}</button>
           </div>
         </form>
+        {saved && sourceMgrApi() ? <ReadingSummaryView api={sourceMgrApi()!} sourceId={saved.id} /> : null}
       </>}
     </section>
   );

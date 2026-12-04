@@ -475,6 +475,51 @@ fn export_source_json_dialog(app: tauri::AppHandle, asset_id: String) {
         });
 }
 
+/// Event the window listens on when a reference-file export ends: `{ ok: true, file_name, bytes }`
+/// or `{ ok: false, summary }`. Carries the file's name only, never its folder.
+pub const SOURCES_EXPORTED: &str = "sources://exported";
+
+/// Opens the system's save dialog and writes the project's sources (all, or the ones named) as a
+/// BibTeX, RIS or CSL-JSON file, or the formatted reference list, where the user chose (ADR-0066).
+/// The window never supplies a path. Closing the dialog exports nothing and says nothing.
+#[tauri::command]
+fn export_sources_dialog(app: tauri::AppHandle, format: String, style: Option<String>, ids: Option<Vec<String>>) {
+    use tauri_plugin_dialog::DialogExt;
+    let Ok(fmt) = serde_json::from_value::<csm::SourceExportFormat>(json!(format)) else {
+        return;
+    };
+    let (name, filter, ext) = match fmt {
+        csm::SourceExportFormat::Bibtex => ("sources.bib", "BibTeX", "bib"),
+        csm::SourceExportFormat::Ris => ("sources.ris", "RIS", "ris"),
+        csm::SourceExportFormat::CslJson => ("sources.json", "CSL-JSON", "json"),
+        csm::SourceExportFormat::ReferenceList => ("references.txt", "Text", "txt"),
+    };
+    let handle = app.clone();
+    app.dialog()
+        .file()
+        .set_title("Export sources")
+        .set_file_name(name)
+        .add_filter(filter, &[ext])
+        .save_file(move |picked| {
+            let Some(path) = picked.and_then(|p| p.into_path().ok()) else {
+                return;
+            };
+            let Some(host) = handle.try_state::<CoreHost>() else {
+                return;
+            };
+            let file_name = path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let ids: Option<Vec<Value>> = ids.map(|v| v.into_iter().map(Value::String).collect());
+            let said = match host.export_sources(fmt, style.as_deref(), ids.as_ref(), &path) {
+                Ok(bytes) => json!({ "ok": true, "file_name": file_name, "bytes": bytes }),
+                Err(e) => json!({ "ok": false, "summary": e.summary }),
+            };
+            let _ = handle.emit(SOURCES_EXPORTED, said);
+        });
+}
+
 /// Events for `.folio` packages and backups (ADR-0030).
 pub const PACKAGE_EXPORTED: &str = "package://exported";
 pub const PACKAGE_IMPORTED: &str = "package://imported";
@@ -1451,6 +1496,7 @@ pub fn run() {
             import_dialog,
             add_model_dialog,
             export_source_json_dialog,
+            export_sources_dialog,
             export_document_dialog,
             export_package_dialog,
             import_package_dialog,

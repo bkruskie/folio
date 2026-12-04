@@ -505,6 +505,8 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
     onSaved(v.summary);
   };
   saveSettingsRef.current = saveSettings;
+  const onReplacedRef = useRef(onReplaced);
+  onReplacedRef.current = onReplaced;
   startCommentRef.current = startComment;
 
   const flushNow = useCallback(() => void saver.flush(), [saver]);
@@ -519,8 +521,14 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
         dialog: (d) => layoutApi?.dialog(d), equation: () => mathApi.current?.equation(), equationInline: () => mathApi.current?.equationInline(), formula: (l) => mathApi.current?.insert(l), equationRef: () => mathApi.current?.equationRef(), code: () => mathApi.current?.code(),
       },
       painter: !!layoutApi?.painter, applyPainter: () => layoutApi?.applyPainter(),
+      rewrite: async (run) => {
+        await saver.flush();
+        if (saver.current.kind === "failed") throw new Error(t("paper.saveThePaperFirstThen"));
+        await run(Number(summary.current.revision));
+        onReplacedRef.current(await api.get(view.summary.id));
+      },
     });
-  }, [hosted, editor, view.summary.id, view.summary.name, settings, look, setLook, readOnly, panel, writing, layoutApi, flushNow]);
+  }, [hosted, editor, view.summary.id, view.summary.name, settings, look, setLook, readOnly, panel, writing, layoutApi, flushNow, saver, api]);
   useEffect(() => () => { if (editor) withdrawPaper(editor); }, [editor]);
 
   const restore = async (rev: number) => {

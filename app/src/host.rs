@@ -37,6 +37,7 @@ mod handoff;
 mod merge;
 mod originality;
 mod reference;
+mod sources;
 pub use assist::{ASSIST_STOP, MODELS_TEST};
 pub use capture_ingest::{MAX_WRONG_CODES, NO_PROJECT, PAIRING_TTL};
 pub use compute::{Interpreter, CODE_RUN, CODE_STOP};
@@ -301,6 +302,8 @@ impl CoreHost {
         domain::merge::grant(&mut policy);
         domain::integrity::grant(&mut policy);
         domain::find::grant(&mut policy);
+        domain::sourcemgr::grant(&mut policy);
+        domain::stylechange::grant(&mut policy);
         let mut core = Core::new(db, policy).with_data_root(&dirs.data);
         settings::register(&mut core);
         project::register(&mut core);
@@ -328,6 +331,8 @@ impl CoreHost {
         domain::group::register(&mut core);
         domain::merge::register(&mut core);
         domain::find::register(&mut core);
+        domain::sourcemgr::register(&mut core);
+        domain::stylechange::register(&mut core);
         // This computer's person, made on first use; every change the window asks for is theirs.
         let me = handoff::ensure_person(&mut core).map_err(|e| {
             storage::StorageError::Io(std::io::Error::other(format!(
@@ -1626,6 +1631,9 @@ impl CoreHost {
             return r;
         }
         if let Some(r) = self.reference_query(name, args) {
+            return r;
+        }
+        if let Some(r) = self.sources_query(name, args) {
             return r;
         }
         let core = self.core.lock().map_err(|_| stopped())?;

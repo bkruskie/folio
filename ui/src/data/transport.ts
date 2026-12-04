@@ -35,7 +35,7 @@ import type { CitationStyle } from "../contracts/CitationStyle";
 import type { ReferenceEntry } from "../contracts/ReferenceEntry";
 
 /** Every read-only query the core answers, and what it returns. */
-export interface Queries extends ComputeQueries {
+export interface Queries extends ComputeQueries, SourceMgrQueries {
   "settings.appearance": AppearanceSettings;
   "projects.list": ProjectSummary[];
   "projects.deleted": DeletedProjectBackup[];
@@ -217,6 +217,17 @@ export interface ComputeQueries {
   "math.check": { ok: boolean; problem: string | null };
 }
 
+/** The Source Manager, the style-change preview and reading records (ADR-0066). */
+export interface SourceMgrQueries {
+  "sources.manager": import("../contracts/SourceManagerView").SourceManagerView;
+  "sources.export": { text: string; extension: string; lost: { source_id: string; lost: string[] }[] };
+  "highlight.meanings": import("../contracts/HighlightMeaning").HighlightMeaning[];
+  "source.reading": import("../contracts/ReadingSummary").ReadingSummary;
+  "research.timeline": import("../contracts/ResearchTimeline").ResearchTimeline;
+  "citations.style_preview": import("../contracts/StylePreview").StylePreview;
+  "document.style_changes": import("./sourcemgr.ts").StyleChangeRecord[];
+}
+
 /** Queries that take arguments. */
 export interface QueryArgs {
   "compute.interpreters": { refresh?: boolean };
@@ -282,6 +293,12 @@ export interface QueryArgs {
   "writing.rules": { document_id: string };
   "draft.pending": { document_id: string };
   "learning.review.person": { person: string | null };
+  "sources.manager": { style?: CitationStyle };
+  "sources.export": { format: import("../contracts/SourceExportFormat").SourceExportFormat; style?: CitationStyle; ids?: string[] };
+  "source.reading": { source_id: string };
+  "research.timeline": { source_id?: string };
+  "citations.style_preview": { document_id: string; style: import("../contracts/DocumentStyle").DocumentStyle };
+  "document.style_changes": { document_id: string };
   "reference.preview": { style: CitationStyle; kind: import("../contracts/SourceKind").SourceKind; fields: import("../contracts/SourceFields").SourceFields };
 }
 type ArgsFor<Q extends keyof Queries> = Q extends keyof QueryArgs ? [args: QueryArgs[Q]] : [];
@@ -317,6 +334,9 @@ export interface CoreTransport {
   /** Open the system's save dialog and write a source's content there as structured JSON
    *  (desktop only). The window never names a folder; closing the dialog saves nothing. */
   exportSourceJsonDialog?(assetId: string): Promise<void>;
+  /** Save the project's sources as a reference file where the student chooses (ADR-0066). */
+  exportSourcesDialog?(format: import("../contracts/SourceExportFormat").SourceExportFormat, style: string | null, ids: string[] | null): Promise<void>;
+  onSourcesExported?(cb: (r: { ok: true; file_name: string; bytes: number } | { ok: false; summary: string }) => void): Subscription;
   /** How an export ended. Carries the file's name, never its folder. */
   onSourceExported?(cb: (r: { ok: true; file_name: string; bytes: number } | { ok: false; summary: string }) => void): Subscription;
   /** Open the system's save dialog and export a paper (desktop only). Rejects with "No document
