@@ -1,4 +1,4 @@
-// La guía dentro de Folio y el recorrido (ADR-0066). Parte del catálogo en español (es.ts la incluye).
+// La guía dentro de Folio y el recorrido (ADR-0068). Parte del catálogo en español (es.ts la incluye).
 import type { enGuide } from "./en.guide.ts";
 
 export const esGuide: Record<keyof typeof enGuide, string> = {
@@ -66,8 +66,8 @@ export const esGuide: Record<keyof typeof enGuide, string> = {
 
   "tour.research.tab.title": "Investigación",
   "tour.research.tab.text": "Todo para leer fuentes y construir tu argumento.",
-  "tour.research.sources.title": "Fuentes",
-  "tour.research.sources.text": "Los archivos que lees y citas, cada uno guardado tal como se importó.",
+  "tour.research.sources.title": "Administrador de fuentes",
+  "tour.research.sources.text": "Cada fuente con sus revisiones, dónde se usa y cómo la leíste. Los duplicados se ofrecen, nunca se combinan por ti.",
   "tour.research.import.title": "Importar",
   "tour.research.import.text": "Trae PDF, archivos de Word, páginas web, imágenes y más. También puedes arrastrarlos.",
   "tour.research.read.title": "Leer una fuente",
@@ -90,9 +90,9 @@ export const esGuide: Record<keyof typeof enGuide, string> = {
   "tour.citing.cite.title": "Insertar una cita",
   "tour.citing.cite.text": "Cita una fuente, una página o un pasaje guardado donde está el cursor.",
   "tour.citing.style.title": "Estilo de cita",
-  "tour.citing.style.text": "APA, MLA, Chicago o IEEE. Al cambiarlo, se da formato de nuevo a todas las citas.",
+  "tour.citing.style.text": "APA, MLA, Chicago o IEEE. Una vista previa muestra cada cambio antes de aplicarlo.",
   "tour.citing.sources.title": "Administrar fuentes",
-  "tour.citing.sources.text": "Comprueba y corrige el autor, el título y la fecha de cada fuente.",
+  "tour.citing.sources.text": "El Administrador de fuentes: comprueba y corrige el autor, el título y la fecha de cada fuente.",
   "tour.citing.bibliography.title": "Lista de referencias",
   "tour.citing.bibliography.text": "Se arma con lo que citaste, en tu estilo.",
   "tour.citing.check.title": "Revisión de citas",
@@ -111,6 +111,10 @@ export const esGuide: Record<keyof typeof enGuide, string> = {
   "tour.checking.count.title": "Recuento de palabras",
   "tour.checking.count.text": "Palabras, caracteres y páginas, con o sin notas.",
 
+  "tour.checking.comments.title": "Comentarios",
+  "tour.checking.comments.text": "Selecciona palabras y añade un comentario; queda en el margen junto a ellas. También funciona Ctrl+Alt+M.",
+  "tour.checking.showComments.title": "Mostrar comentarios",
+  "tour.checking.showComments.text": "Margen, panel lateral u ocultos; colores por autor o por tipo; con o sin los resueltos.",
   "tour.record.shield.title": "El registro",
   "tour.record.shield.text": "Una cadena con cada cambio, guardada en este equipo. Si algo se alterara, el escudo lo diría.",
   "tour.record.recording.title": "Grabación",

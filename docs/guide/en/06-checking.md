@@ -41,6 +41,25 @@ style-based "AI detection".
 
 After you change the paper, the report says it is out of date until you run it again.
 
+## Comments in the margin {#comments}
+
+![Comments in the margin beside their words.](img/checking-comments.webp)
+
+Select words and choose **Review › New Comment** (or **Ctrl+Alt+M**). The comment appears as a
+numbered balloon in the margin beside its line, joined to its words. Choose a kind if you like:
+praise, suggestion, question or must fix (each shown with its icon and word, never by colour
+alone).
+
+- **Review › Previous** and **Next** move between comments; **Esc** in a balloon goes back to its
+  words.
+- Each card has **Reply** (with @ for group members), **Resolve**, and, on your own comment,
+  **Edit** and **Withdraw**. An edit keeps the earlier words; a withdrawn comment leaves the margin
+  but stays in the record.
+- **Review › Show comments ▾** chooses the margin, the side panel or hidden; colours by author or
+  by kind; the margin on the right or left; and whether resolved comments show.
+- Exports can carry them: tick **With comments** beside the export buttons to get real Word
+  comments in DOCX and balloons in the margin of a PDF. Without it, exports are clean.
+
 ## Word count {#word-count}
 
 Click the word count in the status bar or choose **Review › Word count**: words, characters and

@@ -1,4 +1,4 @@
-// The illustrated user guide (ADR-0066): Markdown under docs/guide/<lang>/, bundled into the app
+// The illustrated user guide (ADR-0068): Markdown under docs/guide/<lang>/, bundled into the app
 // at build time (Vite reads the files and the pictures, so the guide works offline and ships
 // with every build). Each chapter is one file; headings carry their anchor as `{#id}`, and the
 // anchors are the same in every language, so an ⓘ "Read more" (`guide://<id>`) opens the same

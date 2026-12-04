@@ -214,7 +214,7 @@ describe("Source viewer", () => {
     const at = LINE2.indexOf("threshold");
     select(passage(container, base), at, at + "threshold".length);
     const bar = await screen.findByRole("toolbar", { name: "Save the selected passage" });
-    await user.click(within(bar).getByRole("button", { name: "Highlight gold" }));
+    await user.click(within(bar).getByRole("button", { name: "Highlight: Key point" }));
     const add = sent.find((c) => c.command_type === "highlight.add")!;
     expect(add.payload).toEqual({ asset_id: A1, char_start: base + at, char_end: base + at + 9, colour: "gold" });
     expect(sent.some((c) => c.command_type === "evidence.capture")).toBe(false);
@@ -230,7 +230,7 @@ describe("Source viewer", () => {
     const tick = Array.from(LINE2).indexOf("✓");
     select(passage(container, base), LINE2.indexOf("decision"), LINE2.indexOf("✓") + 1);
     await screen.findByRole("toolbar", { name: "Save the selected passage" });
-    await user.click(within(screen.getByRole("toolbar", { name: "Save the selected passage" })).getByRole("button", { name: "Highlight sky" }));
+    await user.click(within(screen.getByRole("toolbar", { name: "Save the selected passage" })).getByRole("button", { name: "Highlight: Question" }));
     const second = sent.filter((c) => c.command_type === "highlight.add")[1]!;
     expect(second.payload).toMatchObject({ char_start: base + LINE2.indexOf("decision"), char_end: base + tick + 1 });
 

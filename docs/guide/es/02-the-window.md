@@ -34,9 +34,9 @@ y, por último, los grupos pasan a **Más**. Ctrl+F1 pliega la cinta hasta dejar
 | Insertar | Portada, salto de página, tabla, figura, vínculo, comentario, encabezado y pie, nota al pie, código, Lean, ecuación, símbolo, cita |
 | Disposición | Márgenes, orientación, tamaño, columnas, saltos, números de línea, sangrías y espaciado, las reglas del estilo |
 | Referencias | Índice, notas al pie, citas, estilo de cita, bibliografía, revisión de citas, listas de figuras y tablas |
-| Investigación | Fuentes, importar, detalles de la fuente, evidencia, afirmaciones, mapas, estadísticas, aprendizaje, consulta |
-| Revisar | Revisión de escritura, tesauro, recuento de palabras, idioma, comentarios, historial del pasaje, versiones, comparar, originalidad, punto de control, informes, grupo |
-| Vista | Diseño de impresión y web, esquema, enfoque, regla, zoom, dividir, paneles |
+| Investigación | Administrador de fuentes, importar, detalles de la fuente, evidencia, afirmaciones, mapas, estadísticas, aprendizaje, consulta |
+| Revisar | Revisión de escritura, tesauro, recuento de palabras, idioma, comentarios (nuevo, eliminar, anterior, siguiente, mostrar), historial del pasaje, versiones, comparar, originalidad, punto de control, informes, grupo |
+| Vista | Diseño de impresión y web, esquema, enfoque, regla, comentarios, zoom, dividir, panel de fuentes, panel lateral |
 | Ayuda | Guía, acciones, atajos, recorridos, sugerencias de teclas |
 
 ## Pestañas contextuales {#contextual-tabs}
@@ -73,7 +73,7 @@ las ejecutan.
 
 ![El panel de fuentes abierto junto a la página, con sus botones para fijar y cerrar.](img/window-panels.webp)
 
-Los paneles se abren cuando una acción necesita uno: **Investigación › Fuentes** abre el panel de
+Los paneles se abren cuando una acción necesita uno: **Vista › Panel de fuentes** abre el panel de
 fuentes, leer una fuente abre el panel de evidencia, el botón Asistente abre el asistente y
 **Revisar › Revisión de escritura** abre la revisión de escritura. Cada panel tiene un botón para
 **fijarlo** y otro para **cerrarlo**. **Esc** lo cierra y el foco vuelve a donde estaba. Solo un

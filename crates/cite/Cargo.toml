@@ -9,6 +9,7 @@ description = "Citation formatting (APA 7, MLA 9, Chicago 17, IEEE) from Folio's
 
 [dependencies]
 csm = { path = "../csm" }
+serde_json.workspace = true
 
 [lints]
 workspace = true

@@ -18,6 +18,7 @@ import type { DocumentStyle } from "../contracts/DocumentStyle";
 import { citationStyleOf } from "./SourceDetails.tsx";
 import "./citations.css";
 import { useT } from "../i18n/index.ts";
+import { commentPrefs } from "./comments/prefs.ts";
 
 const DOC_STYLE_LABEL: Record<DocumentStyle, string> = { apa7: "APA 7", mla9: "MLA 9", chicago17: "Chicago 17", ieee: "IEEE" };
 const styleLabel = (s: DocumentStyle) => DOC_STYLE_LABEL[s] ?? s;
@@ -156,9 +157,12 @@ export function CitationCheck({ api, projectId, projectName, documentId, onClose
     } catch (e) { setProblem(failureText(e)); }
   };
 
+  const [withComments, setWithComments] = useState(false);
   const doExport = async (f: ExportFormat) => {
     if (!api.exportDocument || !paperId) return;
-    try { setExported(null); await api.exportDocument(paperId, f); } catch (e) { setExported(failureText(e)); }
+    // Comments go into DOCX, PDF and HTML only (ADR-0066); Markdown and text stay clean.
+    const comments = withComments && (f === "docx" || f === "pdf" || f === "html") ? commentPrefs().colourBy : null;
+    try { setExported(null); await api.exportDocument(paperId, f, comments); } catch (e) { setExported(failureText(e)); }
   };
 
   const copyReport = async () => {
@@ -234,6 +238,9 @@ export function CitationCheck({ api, projectId, projectName, documentId, onClose
                   {papers.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
                 </select>
               </> : null}
+              <label className="fo-cc-with-comments" title={t("comments.export.tip")}>
+                <input type="checkbox" checked={withComments} onChange={(e) => setWithComments(e.target.checked)} />{t("comments.export.with")}
+              </label>
               {EXPORT_FORMATS.map((f) => <button key={f.id} className="fo-secondary" onClick={() => void doExport(f.id)}><FileOutput size={14} aria-hidden="true" focusable="false" />{t("citecheck.export", { format: f.label })}</button>)}
               <span className="fo-cc-exported" role="status">{exported}</span>
             </div>

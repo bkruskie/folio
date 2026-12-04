@@ -31,6 +31,8 @@ import { formatDateTime, t, useT, type MessageId } from "../i18n/index.ts";
 import { words } from "../i18n/words.ts";
 import { InfoTip } from "./chrome/InfoTip.tsx";
 import { CircleCheck, CornerDownLeft, Info, Plus, RefreshCw, Save, Trash2, UserPlus, X } from "lucide-react";
+import { ReadingSummaryView } from "./sources/ReadingSummary.tsx";
+import { sourceMgrApi } from "../data/sourcemgr.ts";
 
 export type FieldName = keyof SourceFields;
 type TextField = Exclude<FieldName, "authors">;
@@ -453,6 +455,7 @@ export function SourceDetails({ api, projectId, asset, style: initialStyle, onCl
             <button type="submit" className="fo-primary" disabled={busy || (!!saved && !dirty)}><Save size={14} aria-hidden="true" focusable="false" />{busy ? t("srcdet.saving") : saved ? t("srcdet.saveChanges") : t("srcdet.save")}</button>
           </div>
         </form>
+        {saved && sourceMgrApi() ? <ReadingSummaryView api={sourceMgrApi()!} sourceId={saved.id} /> : null}
       </>}
     </section>
   );

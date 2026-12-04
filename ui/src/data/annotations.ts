@@ -33,6 +33,7 @@ export const COLOURS: { colour: HighlightColour; label: string }[] = [
   { colour: "sage", get label() { return t("viewer.sage"); } },
   { colour: "sky", get label() { return t("viewer.sky"); } },
   { colour: "rose", get label() { return t("viewer.rose"); } },
+  { colour: "lilac", get label() { return t("viewer.lilac"); } },
 ];
 
 const EVENT = /^research\.(highlight|note)_/;

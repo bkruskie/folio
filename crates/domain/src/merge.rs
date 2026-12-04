@@ -369,6 +369,15 @@ const SPECS: &[Spec] = &[
         touch: &[],
         after_docs: true,
     },
+    // Edits a comment's writer made (ADR-0066): kept like replies, joined by comment and order.
+    Spec {
+        table: "paper_comment_edits",
+        key: &["comment_id", "seq"],
+        kind: "Comment edits",
+        mode: Mode::Replies,
+        touch: &[],
+        after_docs: true,
+    },
 ];
 
 fn table_exists(conn: &Connection, name: &str) -> bool {

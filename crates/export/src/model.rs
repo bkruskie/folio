@@ -91,6 +91,8 @@ pub struct Run {
     pub page_of: Option<String>,
     /// An inline equation: its LaTeX source; `text` is empty (ADR-0049).
     pub math: Option<String>,
+    /// The comments (their numbers) this text is under (ADR-0066); empty in a clean export.
+    pub comments: Vec<u32>,
 }
 
 impl Run {
@@ -441,6 +443,89 @@ pub struct Doc {
     pub footer: Option<String>,
     /// Blocks whose lines are single-spaced (PDF; an instructor report's cover and sections).
     pub single_spaced: Vec<std::ops::Range<usize>>,
+    /// Comments to write with the paper (ADR-0066): Word comments in a DOCX, balloons in the
+    /// margin of a PDF, margin notes in HTML. Empty: a clean export.
+    pub comments: Vec<CommentNote>,
+}
+
+/// A comment as an export writes it, numbered in the order it appears in the paper.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CommentNote {
+    pub number: u32,
+    pub author: String,
+    pub initials: String,
+    /// When it was written (Unix ms, UTC).
+    pub at_ms: i64,
+    /// The kind's label ("Suggestion"), when the writer chose one.
+    pub kind: Option<String>,
+    pub text: String,
+    /// Resolved (a DOCX marks it done; the PDF and HTML leave it out).
+    pub resolved: bool,
+    /// The balloon's colour (by author or by kind, as the student chose).
+    pub color: [u8; 3],
+    pub replies: Vec<CommentReplyNote>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CommentReplyNote {
+    pub author: String,
+    pub initials: String,
+    pub at_ms: i64,
+    pub text: String,
+}
+
+/// The comment numbers a node's `folioComment` mark carries (set by the caller on the words a
+/// comment is on; ADR-0066).
+fn comment_ids(n: &Value) -> Vec<u32> {
+    n.get("marks")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|m| m.get("type").and_then(Value::as_str) == Some("folioComment"))
+        .flat_map(|m| {
+            m.pointer("/attrs/ids")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default()
+        })
+        .filter_map(|v| v.as_u64().map(|x| x as u32))
+        .collect()
+}
+
+/// `YYYY-MM-DDTHH:MM:SSZ` for a Unix time in ms (UTC).
+pub fn iso_utc(ms: i64) -> String {
+    let secs = ms.div_euclid(1000);
+    let (days, rem) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
+    let (y, m, d) = civil(days);
+    format!(
+        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z",
+        rem / 3600,
+        (rem % 3600) / 60,
+        rem % 60
+    )
+}
+
+/// "3 Dec 2026" for a Unix time in ms (UTC).
+pub fn date_label(ms: i64) -> String {
+    const M: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let (y, m, d) = civil(ms.div_euclid(86_400_000));
+    format!("{d} {} {y}", M[(m as usize).saturating_sub(1).min(11)])
+}
+
+/// Days since 1970-01-01 to (year, month, day) (Howard Hinnant's algorithm).
+fn civil(z: i64) -> (i64, u32, u32) {
+    let z = z + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    (if m <= 2 { y + 1 } else { y }, m, d)
 }
 
 impl Doc {
@@ -1217,6 +1302,23 @@ impl Builder<'_> {
             return;
         };
         for n in items {
+            let before = out.len();
+            self.inline(n, out);
+            let ids = comment_ids(n);
+            if !ids.is_empty() {
+                for r in &mut out[before..] {
+                    for id in &ids {
+                        if !r.comments.contains(id) {
+                            r.comments.push(*id);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn inline(&mut self, n: &Value, out: &mut Vec<Run>) {
+        {
             match n.get("type").and_then(Value::as_str) {
                 Some("text") => out.push(self.text_run(n)),
                 Some("hardBreak") => out.push(Run {
@@ -1269,7 +1371,7 @@ impl Builder<'_> {
                         .unwrap_or("label");
                     let Some(target) = self.targets.get(&t).cloned() else {
                         out.push(Run::plain("[missing cross-reference]"));
-                        continue;
+                        return;
                     };
                     let linked = |text: String| Run {
                         text,
@@ -1874,6 +1976,7 @@ pub fn build(body: &Value, settings: &Settings, sources: &[Source]) -> Result<Do
         sections,
         footer: None,
         single_spaced: Vec::new(),
+        comments: Vec::new(),
     })
 }
 

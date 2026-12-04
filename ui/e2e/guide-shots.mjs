@@ -1,4 +1,4 @@
-// The guide's pictures (ADR-0066): real screenshots of the current app, taken against the real
+// The guide's pictures (ADR-0068): real screenshots of the current app, taken against the real
 // core through the screens bridge (as the scenarios are), in the light theme at 1440×900, with
 // callout numbers drawn over them where the text refers to them. Run it on every release so the
 // guide never shows an old window:
@@ -116,7 +116,7 @@ async function closePanels(page) {
 }
 /** Open the article from the sources panel: it is read in the middle with the evidence beside it. */
 async function openSource(page) {
-  await tool(page, "research", "source-manager");
+  await tool(page, "view", "sources-panel");
   await page.locator("nav.fo-left .fo-nav", { hasText: "okonkwo" }).first().click();
   await page.locator(".fo-reader").first().waitFor({ timeout: 15000 }).catch(() => {});
   await closeSources(page);
@@ -267,7 +267,7 @@ async function main() {
       await shot(page, "window-keytips", { around: [".fo-head"], margin: 0 });
       await escape(page, 2);
       await shot(page, "window-qat", { around: [".fo-qat"], margin: 40 });
-      await tool(page, "research", "source-manager");
+      await tool(page, "view", "sources-panel");
       await page.locator("nav.fo-left").waitFor({ timeout: 8000 }).catch(() => {});
       await sleep(400);
       await shot(page, "window-panels", { callouts: [["nav.fo-left .fo-panelframe-head", 1]] });
@@ -345,6 +345,14 @@ async function main() {
       await sleep(1200);
       await shot(page, "research-search");
       await escape(page);
+      // The Source Manager.
+      await tool(page, "research", "source-manager");
+      await page.locator("#fo-sm-title").waitFor({ timeout: 10000 }).catch(() => {});
+      await page.locator("[role=grid] tbody tr").first().click().catch(() => {});
+      await sleep(800);
+      await shot(page, "research-manager");
+      await escape(page, 2);
+      await dismissDialogs(page);
 
       // Citing
       await tab(page, "references");
@@ -353,6 +361,34 @@ async function main() {
       await sleep(1500);
       await shot(page, "citing-check");
       await tool(page, "references", "cite");
+
+      // The style-change preview: References › Citation style ▾ › MLA.
+      await toPaper(page);
+      await tool(page, "references", "m:citeStyle");
+      await page.locator(".fo-rb-menu [role^=menuitem]", { hasText: /MLA/ }).first().click().catch(() => {});
+      await page.locator("#fo-sc-title").waitFor({ timeout: 10000 }).catch(() => {});
+      await sleep(800);
+      await shot(page, "citing-style-change");
+      await escape(page);
+      await dismissDialogs(page);
+
+      // Comments in the margin: two comments on the paper's words.
+      await toPaper(page);
+      for (const [n, text] of [[0, "Cite the study here, not just the claim."], [2, "Good advice; keep it."]]) {
+        await page.locator(".fo-prose > p").nth(n).click({ position: { x: 6, y: 8 } }).catch(() => {});
+        await page.keyboard.press("Home");
+        await page.keyboard.press("Shift+End");
+        await tool(page, "review", "p-comment");
+        await sleep(500);
+        const box = page.locator(".fo-margin textarea, .fo-findbar textarea, .fo-findbar input").last();
+        await box.click().catch(() => {});
+        await box.fill(text).catch(() => {});
+        await page.keyboard.press("Control+Enter");
+        await sleep(800);
+      }
+      await toText(page);
+      await sleep(600);
+      await shot(page, "checking-comments");
 
       // Checking
       await toPaper(page);

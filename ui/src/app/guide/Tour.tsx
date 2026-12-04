@@ -1,4 +1,4 @@
-// The tour (ADR-0066), in short chapters taken any time from Help › Tour: each step lights up the
+// The tour (ADR-0068), in short chapters taken any time from Help › Tour: each step lights up the
 // real control (a spotlight that lets every click through), says one line about it, and offers
 // Back, Next and Skip. It never blocks: the window keeps working under it, typing goes where it
 // went, and Esc pauses it (Help › Tour › Resume picks it up at the same step). A step on another
@@ -58,7 +58,7 @@ export const TOUR_CHAPTERS: { id: TourChapterId; steps: TourStep[] }[] = [
     { id: "tab", targets: [tabBtn("references")] },
     { id: "cite", tab: "references", targets: [tool("p-cite")] },
     { id: "style", tab: "references", targets: [menu("citeStyle")] },
-    { id: "sources", tab: "references", targets: [tool("sources-panel")] },
+    { id: "sources", tab: "references", targets: [tool("source-manager")] },
     { id: "bibliography", tab: "references", targets: [tool("bibliography")] },
     { id: "check", tab: "references", targets: [tool("cite")] },
   ] },
@@ -69,6 +69,8 @@ export const TOUR_CHAPTERS: { id: TourChapterId; steps: TourStep[] }[] = [
     { id: "language", tab: "review", targets: [menu("language")] },
     { id: "originality", tab: "review", targets: [tool("originality")] },
     { id: "count", tab: "review", targets: [tool("p-wordcount")] },
+    { id: "comments", tab: "review", targets: [tool("p-comment")] },
+    { id: "showComments", tab: "review", targets: [menu("showComments")] },
   ] },
   { id: "record", steps: [
     { id: "shield", targets: ["[data-testid='record']"] },

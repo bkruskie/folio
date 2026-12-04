@@ -23,12 +23,23 @@ see what it points at. If a source has no details yet, the dialog says where to 
 ## Citation styles {#citation-styles}
 
 **References › Citation style** chooses APA 7, MLA 9, Chicago 17 (notes or author-date) or IEEE.
-Changing it reformats every citation and the reference list. If your assignment (in **File ›
-Info › Project details**) asks for another style than the paper uses, the citation check says so.
+If your assignment (in **File › Info › Project details**) asks for another style than the paper
+uses, the citation check says so.
+
+### Preview a style change {#style-change}
+
+![The style-change preview: every citation and reference before and after.](img/citing-style-change.webp)
+
+Choosing another style (or the ↘ on References › Citations) first shows a **preview**: every
+in-text citation and every reference before → after, how many places change, what the new style
+needs that your sources lack, and the layout changes (title page, headings, reference heading).
+It also finds **citations typed by hand**, like "(Okonkwo, 2023, p. 4)", and offers to link each
+one to its source so it follows the style from then on. Nothing changes until you choose
+**Apply**; afterwards **Switch back** undoes it, and the change is in the record.
 
 ## Managing sources {#manage-sources}
 
-**References › Manage sources** opens the sources panel. Check each source's details: a reference
+**References › Manage sources** opens the [Source Manager](#source-manager). Check each source's details: a reference
 is only as good as its author, title, date and identifiers. Values Folio detected are marked as
 such until you confirm them.
 

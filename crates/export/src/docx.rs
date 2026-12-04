@@ -6,7 +6,10 @@
 //! headers and footers (first page, odd and even pages) with PAGE and NUMPAGES fields; Word
 //! numbering for lists in their marker styles; tables with widths, spans, shading, borders and
 //! repeated header rows; a contents field and lists of figures and tables with PAGEREF fields;
-//! bookmarks, internal links and cross-references; real Word footnotes; inline images.
+//! bookmarks, internal links and cross-references; real Word footnotes; inline images; real Word
+//! comments when the export carries them (ADR-0066): `comments.xml` with each comment's author,
+//! initials and date, anchored with comment ranges on the words it is on, replies as Word's
+//! threaded replies (`commentsExtended.xml`, `paraIdParent`) and resolved comments marked done.
 
 use std::collections::HashSet;
 
@@ -33,6 +36,9 @@ const XML: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>
 struct Links {
     rels: String,
     ids: Vec<String>,
+    /// Comment number → the Word comment ids anchored on its words (the comment, then each
+    /// reply). Empty outside the document part and in a clean export.
+    comments: std::collections::BTreeMap<u32, Vec<u32>>,
 }
 
 impl Links {
@@ -164,7 +170,128 @@ fn run_xml(r: &Run, links: &mut Links) -> String {
 }
 
 fn runs_xml(rs: &[Run], links: &mut Links) -> String {
-    rs.iter().map(|r| run_xml(r, links)).collect()
+    if links.comments.is_empty() {
+        return rs.iter().map(|r| run_xml(r, links)).collect();
+    }
+    // Comment ranges open where a comment's words start and close (with the reference Word
+    // shows in the margin) where they end, within the paragraph.
+    let ids_of = |links: &Links, n: u32| links.comments.get(&n).cloned().unwrap_or_default();
+    let close = |links: &Links, n: u32| -> String {
+        ids_of(links, n)
+            .iter()
+            .map(|i| {
+                format!("<w:commentRangeEnd w:id=\"{i}\"/><w:r><w:commentReference w:id=\"{i}\"/></w:r>")
+            })
+            .collect()
+    };
+    let mut out = String::new();
+    let mut open: Vec<u32> = Vec::new();
+    for r in rs {
+        let want: Vec<u32> = r
+            .comments
+            .iter()
+            .copied()
+            .filter(|n| links.comments.contains_key(n))
+            .collect();
+        for n in open.clone() {
+            if !want.contains(&n) {
+                out.push_str(&close(links, n));
+                open.retain(|x| *x != n);
+            }
+        }
+        for n in want {
+            if !open.contains(&n) {
+                for i in ids_of(links, n) {
+                    out.push_str(&format!("<w:commentRangeStart w:id=\"{i}\"/>"));
+                }
+                open.push(n);
+            }
+        }
+        out.push_str(&run_xml(r, links));
+    }
+    for n in open {
+        out.push_str(&close(links, n));
+    }
+    out
+}
+
+/// A Word comment's paragraph id (`w14:paraId`, below 0x80000000), by its Word id.
+fn para_id(id: u32) -> String {
+    format!("{:08X}", 0x1000_0000 + id)
+}
+
+/// One `w:comment`: the kind in bold first, then the words (line breaks kept).
+fn comment_xml(id: u32, author: &str, initials: &str, at_ms: i64, kind: Option<&str>, text: &str) -> String {
+    let mut runs = String::from("<w:r><w:annotationRef/></w:r>");
+    if let Some(k) = kind {
+        runs.push_str(&format!(
+            "<w:r><w:rPr><w:b/></w:rPr><w:t xml:space=\"preserve\">{}: </w:t></w:r>",
+            esc(k)
+        ));
+    }
+    for (i, line) in text.split('\n').enumerate() {
+        if i > 0 {
+            runs.push_str("<w:r><w:br/></w:r>");
+        }
+        runs.push_str(&format!(
+            "<w:r><w:t xml:space=\"preserve\">{}</w:t></w:r>",
+            esc(line)
+        ));
+    }
+    format!(
+        "<w:comment w:id=\"{id}\" w:author=\"{}\" w:date=\"{}\" w:initials=\"{}\"><w:p w14:paraId=\"{}\" w14:textId=\"77777777\">{runs}</w:p></w:comment>",
+        esc(author),
+        crate::model::iso_utc(at_ms),
+        esc(initials),
+        para_id(id)
+    )
+}
+
+/// `word/comments.xml` and `word/commentsExtended.xml` for the export's comments, and the Word
+/// ids anchored on each comment's words.
+fn comments_parts(doc: &Doc) -> (String, String, std::collections::BTreeMap<u32, Vec<u32>>) {
+    const MC: &str = "xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\"";
+    const W14: &str = "xmlns:w14=\"http://schemas.microsoft.com/office/word/2010/wordml\"";
+    const W15: &str = "xmlns:w15=\"http://schemas.microsoft.com/office/word/2012/wordml\"";
+    let mut ids = std::collections::BTreeMap::new();
+    let mut comments = format!(
+        "{XML}<w:comments xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" {MC} {W14} mc:Ignorable=\"w14\">"
+    );
+    let mut ext = format!("{XML}<w15:commentsEx {MC} {W15} mc:Ignorable=\"w15\">");
+    let mut next = 0u32;
+    for c in &doc.comments {
+        let main = next;
+        next += 1;
+        let done = if c.resolved { 1 } else { 0 };
+        comments.push_str(&comment_xml(
+            main,
+            &c.author,
+            &c.initials,
+            c.at_ms,
+            c.kind.as_deref(),
+            &c.text,
+        ));
+        ext.push_str(&format!(
+            "<w15:commentEx w15:paraId=\"{}\" w15:done=\"{done}\"/>",
+            para_id(main)
+        ));
+        let mut all = vec![main];
+        for r in &c.replies {
+            let id = next;
+            next += 1;
+            comments.push_str(&comment_xml(id, &r.author, &r.initials, r.at_ms, None, &r.text));
+            ext.push_str(&format!(
+                "<w15:commentEx w15:paraId=\"{}\" w15:paraIdParent=\"{}\" w15:done=\"{done}\"/>",
+                para_id(id),
+                para_id(main)
+            ));
+            all.push(id);
+        }
+        ids.insert(c.number, all);
+    }
+    comments.push_str("</w:comments>");
+    ext.push_str("</w15:commentsEx>");
+    (comments, ext, ids)
 }
 
 fn jc(a: TextAlign) -> &'static str {
@@ -906,6 +1033,9 @@ pub fn write(doc: &Doc, assets: &Assets) -> Vec<u8> {
     let mut pending_break = false;
     let mut pic = 0u32;
     let mut links = Links::default();
+    let (comments_xml, comments_ext, comment_ids) = comments_parts(doc);
+    let commented = !doc.comments.is_empty();
+    links.comments = comment_ids;
     let mut marks = Bookmarks {
         wanted: wanted(doc),
         next: 0,
@@ -1064,14 +1194,20 @@ pub fn write(doc: &Doc, assets: &Assets) -> Vec<u8> {
          <Relationship Id=\"rIdStyles\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles\" Target=\"styles.xml\"/>\
          <Relationship Id=\"rIdSettings\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings\" Target=\"settings.xml\"/>\
          <Relationship Id=\"rIdFootnotes\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes\" Target=\"footnotes.xml\"/>\
-         {}{}{rels}{}</Relationships>",
+         {}{}{rels}{}{}</Relationships>",
         parts.rels,
         if lists.is_empty() {
             ""
         } else {
             "<Relationship Id=\"rIdNumbering\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering\" Target=\"numbering.xml\"/>"
         },
-        links.rels
+        links.rels,
+        if commented {
+            "<Relationship Id=\"rIdComments\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments\" Target=\"comments.xml\"/>\
+             <Relationship Id=\"rIdCommentsEx\" Type=\"http://schemas.microsoft.com/office/2011/relationships/commentsExtended\" Target=\"commentsExtended.xml\"/>"
+        } else {
+            ""
+        }
     );
     let root_rels = format!(
         "{XML}<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">\
@@ -1091,7 +1227,7 @@ pub fn write(doc: &Doc, assets: &Assets) -> Vec<u8> {
          <Override PartName=\"/word/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml\"/>\
          <Override PartName=\"/word/settings.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml\"/>\
          <Override PartName=\"/word/footnotes.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml\"/>\
-         {}{}\
+         {}{}{}\
          <Override PartName=\"/docProps/core.xml\" ContentType=\"application/vnd.openxmlformats-package.core-properties+xml\"/>\
          <Override PartName=\"/docProps/app.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.extended-properties+xml\"/>\
          </Types>",
@@ -1100,6 +1236,12 @@ pub fn write(doc: &Doc, assets: &Assets) -> Vec<u8> {
             ""
         } else {
             "<Override PartName=\"/word/numbering.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml\"/>"
+        },
+        if commented {
+            "<Override PartName=\"/word/comments.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml\"/>\
+             <Override PartName=\"/word/commentsExtended.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.commentsExtended+xml\"/>"
+        } else {
+            ""
         }
     );
     let core = format!(
@@ -1126,6 +1268,10 @@ pub fn write(doc: &Doc, assets: &Assets) -> Vec<u8> {
     }
     if !lists.is_empty() {
         z.add("word/numbering.xml", numbering_xml(&lists).as_bytes());
+    }
+    if commented {
+        z.add("word/comments.xml", comments_xml.as_bytes());
+        z.add("word/commentsExtended.xml", comments_ext.as_bytes());
     }
     if !note_links.rels.is_empty() {
         z.add(

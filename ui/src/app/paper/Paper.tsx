@@ -32,7 +32,11 @@ import {
 } from "./extensions.ts";
 import { insertSuggestion, setPaperTarget, type PaperTarget } from "./paperTarget.ts";
 import { Caption, CommentMarks, FigureImage, rangeOf, refreshImages, selectedRange, type ImageStorage, type Selected } from "./review.ts";
-import { CommentBar, CommentsPanel } from "./CommentsPanel.tsx";
+import { CommentsPanel } from "./CommentsPanel.tsx";
+import { MarginComments } from "../comments/MarginComments.tsx";
+import { CommentComposer } from "../comments/CommentCard.tsx";
+import { setActiveComment, useCommentPrefs, useMarginRoom } from "../comments/prefs.ts";
+import type { CommentKind } from "../../data/review.ts";
 import { ComparePanel } from "./ComparePanel.tsx";
 import { FigurePicker } from "./FigurePicker.tsx";
 import { TitlePageDialog } from "./TitlePageDialog.tsx";
@@ -223,6 +227,8 @@ export function Paper({ api, projectId, evidence, claims, onProblem, references,
   // With the ribbon (ADR-0065): renaming is in the title row, new and archived papers in File;
   // the paper tabs show only when there is more than one paper.
   const hosted = useRibbonHosted();
+  const hostedRef = useRef(hosted);
+  hostedRef.current = hosted;
   const renameRef = useRef(rename);
   renameRef.current = rename;
   const switchRef = useRef(switchTo);
@@ -322,6 +328,14 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
   const [commenting, setCommenting] = useState<Selected | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [commentsKey, setCommentsKey] = useState(0);
+  const commentPrefs = useCommentPrefs();
+  const marginRoom = useMarginRoom();
+  const inMargin = commentPrefs.mode === "margin" && marginRoom;
+  // Choosing the side panel for comments opens it; choosing the margin or hiding closes it.
+  useEffect(() => {
+    if (commentPrefs.mode === "panel" && hostedRef.current) setPanelRef.current("comments");
+    else if (lastPanel === "comments") setPanelRef.current(null);
+  }, [commentPrefs.mode]);
   const [segment, setSegment] = useState<string | null>(null);
   const [finding, setFinding] = useState(false);
   const [citing, setCiting] = useState(false);
@@ -330,6 +344,8 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
   const setLook = useCallback((v: View) => { lastView = v; setLookState(v); }, []);
   // The window's ribbon (ADR-0065) draws the tools; the paper keeps its dialogs and hands over what opens them.
   const hosted = useRibbonHosted();
+  const hostedRef = useRef(hosted);
+  hostedRef.current = hosted;
   const pins = usePins();
   const [layoutApi, setLayoutApi] = useState<{ dialog: (d: PaperDialog) => void; painter: boolean; applyPainter: () => void } | null>(null);
   const mathApi = useRef<{ equation: () => void; equationInline: () => void; equationRef: () => void; code: () => void; insert: (latex: string) => void } | null>(null);
@@ -476,7 +492,7 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
   };
   // The comment names the words as the core will read them from the saved paper: save first,
   // then check the words are still where they were.
-  const addComment = async (text: string) => {
+  const addComment = async (text: string, kind: CommentKind | null = null, mentions: string[] = []) => {
     const sel = commenting;
     if (!sel) return;
     try {
@@ -485,10 +501,13 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
       const r = rangeOf(editor.state.doc, sel.segmentId, sel.start, sel.end);
       const now = r ? selectedRange(editor.state.doc, r.from, r.to) : null;
       if (!now || typeof now === "string" || now.quote !== sel.quote) { setNotice(t("paper.thePassageChangedSelectThe")); setCommenting(null); return; }
-      await api.addComment(projectId, summary.current, sel.segmentId, sel.start, sel.end, text);
+      const made = await api.addComment(projectId, summary.current, sel.segmentId, sel.start, sel.end, text, { kind, mentions });
       setCommenting(null);
-      setPanel("comments");
+      // In the margin the new balloon is there already; otherwise the side panel shows it.
+      if (commentPrefs.mode === "panel") setPanel("comments");
+      setActiveComment(made?.id ?? null);
       setCommentsKey((k) => k + 1);
+      editor.commands.focus();
     } catch (e) { onProblem(e); }
   };
   const saveSettingsRef = useRef<(next: DocumentSettings) => Promise<void>>(async () => {});
@@ -505,6 +524,8 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
     onSaved(v.summary);
   };
   saveSettingsRef.current = saveSettings;
+  const onReplacedRef = useRef(onReplaced);
+  onReplacedRef.current = onReplaced;
   startCommentRef.current = startComment;
 
   const flushNow = useCallback(() => void saver.flush(), [saver]);
@@ -519,8 +540,14 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
         dialog: (d) => layoutApi?.dialog(d), equation: () => mathApi.current?.equation(), equationInline: () => mathApi.current?.equationInline(), formula: (l) => mathApi.current?.insert(l), equationRef: () => mathApi.current?.equationRef(), code: () => mathApi.current?.code(),
       },
       painter: !!layoutApi?.painter, applyPainter: () => layoutApi?.applyPainter(),
+      rewrite: async (run) => {
+        await saver.flush();
+        if (saver.current.kind === "failed") throw new Error(t("paper.saveThePaperFirstThen"));
+        await run(Number(summary.current.revision));
+        onReplacedRef.current(await api.get(view.summary.id));
+      },
     });
-  }, [hosted, editor, view.summary.id, view.summary.name, settings, look, setLook, readOnly, panel, writing, layoutApi, flushNow]);
+  }, [hosted, editor, view.summary.id, view.summary.name, settings, look, setLook, readOnly, panel, writing, layoutApi, flushNow, saver, api]);
   useEffect(() => () => { if (editor) withdrawPaper(editor); }, [editor]);
 
   const restore = async (rev: number) => {
@@ -549,7 +576,7 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
   const panels = <>
     {panel === "history" ? <PassageHistory api={api} documentId={view.summary.id} segment={segment} revision={revision} /> : null}
     {panel === "versions" ? <Versions api={api} documentId={view.summary.id} revision={revision} onRestore={restore} /> : null}
-    {panel === "comments" ? <CommentsPanel api={api} projectId={projectId} documentId={view.summary.id} editor={editor} refresh={revision * 1000 + commentsKey} onProblem={onProblem} /> : null}
+    {panel === "comments" ? <CommentsPanel api={api} projectId={projectId} documentId={view.summary.id} editor={editor} refresh={revision * 1000 + commentsKey} onProblem={onProblem} readOnly={readOnly} /> : null}
     {panel === "writing" && writing ? <WritingPanel editor={editor} api={writing} check={check} projectId={projectId} documentId={view.summary.id} segment={segment} onProblem={onProblem} settingsAsked={wcSettings} /> : null}
     {panel === "synonyms" && referenceApi() ? <SynonymsPanel editor={editor} api={referenceApi()!} /> : null}
     {panel === "compare" ? <ComparePanel api={api} documentId={view.summary.id} revision={revision} onRestorePassage={restorePassage} /> : null}
@@ -615,7 +642,9 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
       {offer ? <DraftRecovery offer={offer} onRecover={() => void recoverDraft()} onDiscard={() => void discardDraft()} /> : null}
       {readOnly ? null : <OldFiguresBanner api={api} documentId={view.summary.id} revision={revision} onConvert={convertFigures} />}
       {notice ? <div className="fo-findbar" role="status"><span>{notice}</span><button className="fo-quiet" onClick={() => setNotice(null)}>{t("paper.close")}</button></div> : null}
-      {commenting ? <CommentBar quote={commenting.quote} onSubmit={(tx) => void addComment(tx)} onCancel={() => setCommenting(null)} /> : null}
+      {commenting && (!inMargin || panel === "comments") ? (
+        <CommentComposer bar quote={commenting.quote} onSubmit={(tx, k, m) => void addComment(tx, k, m)} onCancel={() => { setCommenting(null); editor.commands.focus(); }} />
+      ) : null}
       {placing ? <FigurePicker api={api} editor={editor} evidence={evidence} style={settings.style} onDone={() => setPlacing(false)} onProblem={onProblem} /> : null}
       {fontOpen ? <FontDialog editor={editor} settings={settings} onSettings={saveSettings} onClose={() => setFontOpen(false)} /> : null}
       {titlePage ? <TitlePageDialog settings={settings} onSave={saveSettings} onClose={() => setTitlePage(false)} /> : null}
@@ -647,6 +676,9 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
             <EditorContent editor={editor} />
           </div>
           <ConceptTip editor={editor} />
+          <MarginComments api={api} projectId={projectId} documentId={view.summary.id} editor={editor} refresh={revision * 1000 + commentsKey}
+            panelOpen={panel === "comments"} commenting={inMargin && panel !== "comments" ? commenting : null}
+            onAdd={(tx, k, m) => void addComment(tx, k, m)} onCancelNew={() => setCommenting(null)} readOnly={readOnly} onProblem={onProblem} />
         </div>
         {panel && hosted ? (
           <PanelFrame name={RS_PANEL()} title={PANEL_TITLE(panel)} className="fo-paper-panel" onClose={() => setPanel(null)}

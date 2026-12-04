@@ -80,7 +80,7 @@ records nothing as checked.
 
 **Insert › Footnote** (or **References › Insert footnote**) adds a numbered note at the foot of
 the page. **Insert › Link** links text to a heading, a bookmark or a web address. **Insert ›
-Comment** leaves a note for yourself beside the text; **Review › Show comments** lists them.
+Comment** leaves a comment in the margin beside the text; see [Comments in the margin](#comments).
 
 ## Versions and compare {#versions}
 

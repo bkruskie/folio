@@ -1,4 +1,4 @@
-// The guide inside Folio (ADR-0066): a full page over the window, like the File page, with the
+// The guide inside Folio (ADR-0068): a full page over the window, like the File page, with the
 // chapters on the side, a search box and the chapter itself. Opened by Help › Guide, by every ⓘ
 // "Read more in the guide" (at its anchor) and from the palette. Esc closes it and the focus goes
 // back where it was. Everything is bundled: no network, ever.

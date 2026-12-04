@@ -27,10 +27,36 @@ you captured it; a selection arrives as proposed evidence for you to accept.
 
 ## Sources {#sources}
 
+Sources are the files you read and cite, each kept exactly as you brought it in. You see them in
+two places: the **Source Manager**, for looking after all of them at once, and the **sources
+panel** (**View › Sources panel**), a slim list beside the page for picking one to read.
+
 ![The sources panel: every file with its state, filters and details.](img/research-sources.webp)
 
-**Research › Sources** opens the sources panel: each file, whether it was read, how many
-passages it has, and filters by kind and state. Choose a source to read it.
+### The Source Manager {#source-manager}
+
+![The Source Manager: every source with its checks, and the chosen one's actions beside it.](img/research-manager.webp)
+
+**Research › Sources** (also References › Manage sources) opens the Source Manager: a table of every
+source with its year, its six citation checks, where it is used and when you last read it. Sort by
+any column, filter by words, by kind or by what needs doing (details to check, not cited, possible
+duplicates, cautions). The arrow keys move through the table; **Enter** uses a cell's control.
+
+Beside the table, the chosen source has its actions (Read, Edit details, Cite at the caret, Merge
+with…), its six steps in words, every place in your paper that uses it, and its **reading
+summary**: times opened, pages viewed, highlights, notes and evidence, from the record. Time with a
+source open is never counted as reading.
+
+You can check the details of several sources at once (Folio lists each unchecked value; you tick
+what you have checked), and export the sources as BibTeX, RIS, CSL-JSON or a formatted list.
+
+### Possible duplicates {#duplicates}
+
+The Source Manager offers sources that look like the same work: the same DOI, the same ISBN, or
+the same title by the same first author and year. Folio never merges by itself. **Merge with…**
+lets you choose which source to keep and which missing details to take from the other; evidence
+and citations move to the kept source, the paper gets a new version, and the merged one stays in
+the record.
 
 ### Source details {#source-details}
 
@@ -49,9 +75,16 @@ source side by side.
 
 ### Highlighting {#highlighting}
 
-Select words in a source. The bar that appears saves them as evidence or highlights them in a
-colour. Click a highlight to recolour it, add a note, turn it into evidence, or remove it
-(removing keeps the fact that it existed in the record).
+Select words in a source. The bar that appears saves them as evidence or highlights them. Click a
+highlight to change its colour, add a note, turn it into evidence, or remove it (removing keeps the
+fact that it existed in the record).
+
+### Highlight meanings {#highlight-meanings}
+
+Each of the five colours means something, and the swatches are named by meaning: **key point**
+(gold), **agree** (sage), **disagree** (rose), **question** (sky) and **definition** (lilac). Rename
+any of them for this project from the Source Manager; an empty name goes back to the default. The
+reading summary counts highlights by meaning.
 
 ### OCR {#ocr}
 

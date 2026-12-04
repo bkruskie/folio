@@ -1,4 +1,4 @@
-// The guide inside Folio and the tour (ADR-0066). Part of the English catalogue (en.ts spreads it).
+// The guide inside Folio and the tour (ADR-0068). Part of the English catalogue (en.ts spreads it).
 export const enGuide = {
   "guidebook.title": "Folio guide",
   "guidebook.search": "Search the guide",
@@ -64,8 +64,8 @@ export const enGuide = {
 
   "tour.research.tab.title": "Research",
   "tour.research.tab.text": "Everything for reading sources and building your argument.",
-  "tour.research.sources.title": "Sources",
-  "tour.research.sources.text": "The files you read and cite, each kept exactly as it was imported.",
+  "tour.research.sources.title": "Source Manager",
+  "tour.research.sources.text": "Every source with its checks, where it is used and how you read it. Duplicates are offered, never merged for you.",
   "tour.research.import.title": "Import",
   "tour.research.import.text": "Bring in PDFs, Word files, web pages, pictures and more. Drag and drop works too.",
   "tour.research.read.title": "Read a source",
@@ -88,9 +88,9 @@ export const enGuide = {
   "tour.citing.cite.title": "Insert a citation",
   "tour.citing.cite.text": "Cite a source, a page or a saved passage at the cursor.",
   "tour.citing.style.title": "Citation style",
-  "tour.citing.style.text": "APA, MLA, Chicago or IEEE. Changing it reformats every citation.",
+  "tour.citing.style.text": "APA, MLA, Chicago or IEEE. A preview shows every change before you apply it.",
   "tour.citing.sources.title": "Manage sources",
-  "tour.citing.sources.text": "Check and correct each source's author, title and date.",
+  "tour.citing.sources.text": "The Source Manager: check and correct each source's author, title and date.",
   "tour.citing.bibliography.title": "Reference list",
   "tour.citing.bibliography.text": "Built from what you cited, in your style.",
   "tour.citing.check.title": "Citation check",
@@ -109,6 +109,10 @@ export const enGuide = {
   "tour.checking.count.title": "Word count",
   "tour.checking.count.text": "Words, characters and pages, with or without notes.",
 
+  "tour.checking.comments.title": "Comments",
+  "tour.checking.comments.text": "Select words and add a comment; it sits in the margin beside them. Ctrl+Alt+M works too.",
+  "tour.checking.showComments.title": "Show comments",
+  "tour.checking.showComments.text": "Margin, side panel or hidden; colours by author or by kind; resolved ones shown or not.",
   "tour.record.shield.title": "The record",
   "tour.record.shield.text": "A chain of every change, kept on this computer. If anything were altered, the shield would say so.",
   "tour.record.recording.title": "Recording",

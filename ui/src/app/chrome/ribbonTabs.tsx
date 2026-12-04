@@ -17,6 +17,7 @@ import type { PaperChrome } from "./paperBridge.ts";
 import { SYMBOLS } from "../paper/LayoutBar.tsx";
 import { insertBlockAtCaret } from "../paper/mathcode.ts";
 import { TOUR_CHAPTERS, resumeTour, startTour, tourChapterName, tourState } from "../guide/Tour.tsx";
+import { commentsMenu } from "../comments/commentsRibbon.tsx";
 
 const G = RS.groups;
 const P = RS.paper;
@@ -55,13 +56,13 @@ export function ribbonTabs({ paper, research }: { paper: PaperChrome | null; res
     { id: "references", label: T.references.label, tip: T.references.tip, groups: [
       { id: "contents", label: G.contents, icon: ListTree, items: [menus.toc!, menus.addText!] },
       { id: "footnotes", label: G.footnotes, icon: Bookmark, items: [{ cmd: "p-footnote", short: P.insertFootnote, big: true }, { cmd: "p-next-footnote", short: P.nextFootnote, row: true }] },
-      { id: "citations", label: G.citationsBib, icon: Quote, items: [{ cmd: "p-cite", short: P.insertCitation, big: true }, { cmd: "sources-panel", short: P.manageSources, row: true },
+      { id: "citations", label: G.citationsBib, icon: Quote, launcher: { cmd: "style-change", label: RS.launcher.citeStyle }, items: [{ cmd: "p-cite", short: P.insertCitation, big: true }, { cmd: "source-manager", short: P.manageSources, row: true },
         { ...menus.citeStyle!, big: false }, { cmd: "bibliography", short: P.bibliography, row: true }] },
       { id: "check", label: G.check, icon: BookOpen, items: [{ cmd: "cite", short: RS.rb.citationCheck, big: true }] },
       { id: "captions", label: G.captions, icon: ImageIcon, items: [{ cmd: "p-toc-figures", short: P.tableOfFigures, big: true }, { cmd: "p-toc-tables", short: P.listOfTables, row: true }, { cmd: "p-xref", short: P.xrefShort, row: true }] },
     ] },
     { id: "research", label: T.research.label, tip: T.research.tip, groups: [
-      { id: "sources", label: G.sources, icon: Library, items: [{ cmd: "source-manager", short: RS.rb.sources, big: true }, research.importMenu!,
+      { id: "sources", label: G.sources, icon: Library, launcher: { cmd: "source-manager", label: RS.launcher.sources }, items: [{ cmd: "source-manager", short: RS.rb.sources, big: true }, research.importMenu!,
         { cmd: "source-details", short: RS.rb.sourceDetails, row: true }, { cmd: "source", short: RS.rb.readSource, row: true }, { cmd: "cite-source", short: RS.rb.citeSource, row: true }] },
       { id: "evidence", label: G.evidence, icon: Highlighter, items: [{ cmd: "evidence", short: RS.rb.evidence, big: true }, { cmd: "add-claim", short: RS.rb.claims, big: true }] },
       { id: "maps", label: G.maps, icon: Network, items: [research.mapsMenu!, { cmd: "insights", short: RS.rb.insights, row: true }] },
@@ -73,7 +74,9 @@ export function ribbonTabs({ paper, research }: { paper: PaperChrome | null; res
       { id: "proofing", label: G.proofing, icon: SpellCheck, launcher: { cmd: "p-writing-settings", label: RS.launcher.proofing },
         items: [{ cmd: "p-writing", short: P.writingShort, big: true }, { cmd: "p-synonyms", short: RS.rb.thesaurus, row: true }, { cmd: "p-wordcount", short: RS.rb.wordCount, row: true }] },
       { id: "language", label: G.language, icon: Languages, items: research.languageMenu ? [research.languageMenu] : [] },
-      { id: "comments", label: G.comments, icon: MessageSquare, items: [{ cmd: "p-comment", short: RS.rb.newComment, big: true }, { cmd: "p-comments", short: RS.rb.showComments, row: true }] },
+      { id: "comments", label: G.comments, icon: MessageSquare, items: [{ cmd: "p-comment", short: RS.rb.newComment, big: true },
+        { cmd: "p-comment-delete", short: t("comments.ribbon.delete"), row: true }, { cmd: "p-comment-prev", short: t("comments.ribbon.prev"), row: true },
+        { cmd: "p-comment-next", short: t("comments.ribbon.next"), row: true }, { ...commentsMenu(paper), big: true }] },
       { id: "tracking", label: G.tracking, icon: History, items: [{ cmd: "p-history", short: RS.rb.passageHistory, big: true }, { cmd: "p-versions", short: P.versions, big: true }, { cmd: "p-compare", short: P.compareShort, row: true }] },
       { id: "integrity", label: G.integrity, icon: ShieldCheck, items: [{ cmd: "originality", short: RS.rb.originality, big: true }, { cmd: "checkpoint", short: RS.rb.checkpoint, big: true },
         { cmd: "provenance-report", short: RS.rb.provenance, row: true }, { cmd: "ai-statement", short: RS.rb.aiStatement, row: true }] },
@@ -83,7 +86,8 @@ export function ribbonTabs({ paper, research }: { paper: PaperChrome | null; res
     { id: "view", label: T.view.label, tip: T.view.tip, groups: [
       { id: "views", label: G.views, icon: Eye, items: [{ cmd: "p-print", short: RS.rb.printLayout, big: true }, { cmd: "p-web", short: RS.rb.webLayout, big: true }, { cmd: "outline", short: RS.rb.outline, row: true }] },
       { id: "immersive", label: G.immersive, icon: Maximize2, items: [{ cmd: "writing", short: RS.rb.focus, big: true }] },
-      { id: "show", label: G.show, icon: SquareCheck, items: [{ cmd: "p-ruler", short: P.ruler, check: true }, { cmd: "outline", short: RS.rb.navPane, check: true }] },
+      { id: "show", label: G.show, icon: SquareCheck, items: [{ cmd: "p-ruler", short: P.ruler, check: true }, { cmd: "outline", short: RS.rb.navPane, check: true },
+        { cmd: "p-comments-show", short: t("comments.ribbon.showCheck"), check: true }] },
       { id: "zoom", label: G.zoom, icon: ZoomIn, items: [{ cmd: "zoom", short: RS.rb.zoom, big: true }, { cmd: "p-zoom-100", short: P.zoom100Short, big: true }, { cmd: "p-zoom-page", short: RS.rb.onePage, row: true }, { cmd: "p-zoom-width", short: RS.rb.pageWidth, row: true }] },
       { id: "window", label: G.window, icon: Columns2, items: [{ cmd: "split", short: RS.rb.split, big: true }, { cmd: "sources-panel", short: RS.rb.sourcesPanel, row: true }, { cmd: "right", short: RS.rb.sidePanel, row: true }] },
     ] },
@@ -94,7 +98,7 @@ export function ribbonTabs({ paper, research }: { paper: PaperChrome | null; res
   return tabs;
 }
 
-/** Help › Tour ▾: each chapter of the tour (ADR-0066), and Resume when one was paused. */
+/** Help › Tour ▾: each chapter of the tour (ADR-0068), and Resume when one was paused. */
 function tourMenu(): RibbonItem {
   return { menu: "tour", label: t("tour.menuLong"), short: RS.rb.tour, icon: Sparkles, big: true, entries: () => {
     const s = tourState();

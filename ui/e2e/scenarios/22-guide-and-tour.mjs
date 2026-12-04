@@ -2,7 +2,7 @@
 // follows an ⓘ "Read more" to the right section, reads Start here in Spanish (her first
 // language), and takes every tour chapter from Help › Tour while she keeps typing in her paper.
 // Every step must light up a real control on the window she has; nothing may block her typing;
-// Esc pauses and Help › Tour › Resume picks the tour up (ADR-0066).
+// Esc pauses and Help › Tour › Resume picks the tour up (ADR-0068).
 import { readFileSync, mkdirSync, copyFileSync } from "node:fs";
 import { join } from "node:path";
 import { UI, command, doc, heading, para, sleep } from "./lib.mjs";

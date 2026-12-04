@@ -12,6 +12,7 @@ import type { HighlightView } from "../contracts/HighlightView";
 import type { SourceAnnotations } from "../contracts/SourceAnnotations";
 import type { SourceNoteView } from "../contracts/SourceNoteView";
 import { MoreMenu } from "./MoreMenu.tsx";
+import { meaningOf, useMeanings } from "./sources/words.ts";
 import { COLOURS, PageDwell, piecesOf, type AnnotationsApi } from "../data/annotations.ts";
 import type { ProvenanceApi } from "../data/provenance.ts";
 import { placeOf, type ResearchApi } from "../data/research.ts";
@@ -99,6 +100,7 @@ interface Picked { start: number; end: number; words: string }
 
 function SourcePane({ projectId, text, research, provenance, annotations, vision, onNotice, onProblem, onSaved, extra }: SourceViewerProps & { text: AssetText; extra: ReactNode }) {
   useT();
+  const meanings = useMeanings();
   const assetId = text.asset.id;
   const box = useRef<HTMLDivElement>(null);
   const [picked, setPicked] = useState<Picked | null>(null);
@@ -284,7 +286,7 @@ function SourcePane({ projectId, text, research, provenance, annotations, vision
           {annotations ? <>
             <span className="fo-muted">{t("viewer.orHighlight")}</span>
             {COLOURS.map((c) => (
-              <button key={c.colour} className="fo-swatch-button" aria-label={t("viewer.highlightColour", { colour: c.label.toLowerCase() })} data-tip={c.label} onClick={() => void highlight(c.colour)}>
+              <button key={c.colour} className="fo-swatch-button" aria-label={t("viewer.highlightAs", { meaning: meaningOf(meanings, c.colour) })} data-tip={meaningOf(meanings, c.colour)} onClick={() => void highlight(c.colour)}>
                 <span className="fo-swatch" data-colour={c.colour} aria-hidden="true" />
               </button>
             ))}
@@ -338,6 +340,7 @@ function HighlightBar({ h, notes, onClose, onEvidence, onColour, onRemove, onNot
   onRemoveNote: (n: SourceNoteView) => void; onEditNote: (n: SourceNoteView, text: string) => Promise<void>;
 }) {
   const t = useT();
+  const meanings = useMeanings();
   const [note, setNote] = useState("");
   return (
     <div className="fo-hlbar" role="toolbar" aria-label={t("viewer.chosen")}>
@@ -356,7 +359,7 @@ function HighlightBar({ h, notes, onClose, onEvidence, onColour, onRemove, onNot
         <span className="fo-grow" />
         <span className="fo-muted">{t("viewer.colour")}</span>
         {COLOURS.map((c) => (
-          <button key={c.colour} className="fo-swatch-button" aria-label={c.label} aria-pressed={h.colour === c.colour} onClick={() => onColour(c.colour)}>
+          <button key={c.colour} className="fo-swatch-button" aria-label={meaningOf(meanings, c.colour)} data-tip={meaningOf(meanings, c.colour)} aria-pressed={h.colour === c.colour} onClick={() => onColour(c.colour)}>
             <span className="fo-swatch" data-colour={c.colour} aria-hidden="true" />
           </button>
         ))}
@@ -364,7 +367,7 @@ function HighlightBar({ h, notes, onClose, onEvidence, onColour, onRemove, onNot
       </div>
       {notes.length ? <ul className="fo-notes">{notes.map((n) => <NoteItem key={n.id} n={n} onRemove={onRemoveNote} onEdit={onEditNote} />)}</ul> : null}
       <form className="fo-note-form" onSubmit={(e) => { e.preventDefault(); if (note.trim()) void onNote(note.trim()).then(() => setNote("")); }}>
-        <label className="fo-visually-hidden" htmlFor={`fo-hlnote-${h.id}`}>{t("viewer.noteOnHighlight")}</label>
+        <label className="fo-sr" htmlFor={`fo-hlnote-${h.id}`}>{t("viewer.noteOnHighlight")}</label>
         <textarea id={`fo-hlnote-${h.id}`} rows={2} maxLength={4000} value={note} onChange={(e) => setNote(e.target.value)} placeholder={t("viewer.noteOnHighlight")} />
         <button type="submit" className="fo-chip" disabled={!note.trim()}><MessageSquarePlus size={14} aria-hidden="true" focusable="false" />{t("viewer.addNote")}</button>
       </form>
@@ -389,7 +392,7 @@ function NoteItem({ n, prefix = "", onRemove, onEdit }: {
           e.preventDefault();
           if (text.trim() && text.trim() !== n.text) void onEdit(n, text.trim()).then(() => setEditing(false));
         }}>
-          <label className="fo-visually-hidden" htmlFor={`fo-note-edit-${n.id}`}>{t("viewer.newWording")}</label>
+          <label className="fo-sr" htmlFor={`fo-note-edit-${n.id}`}>{t("viewer.newWording")}</label>
           <textarea id={`fo-note-edit-${n.id}`} rows={2} maxLength={4000} value={text} onChange={(e) => setText(e.target.value)} />
           <InfoTip title={t("viewer.newWording")} text={t("viewer.keptAbout")} anchor="highlighting" />
           <button type="button" className="fo-quiet" onClick={() => { setEditing(false); setText(n.text); }}>{t("viewer.cancel")}</button>
@@ -419,6 +422,7 @@ function MarksList({ marks, visible, removedCount, pages, onShow, onNote, onRemo
   onRemoveNote: (n: SourceNoteView) => void; onEditNote: (n: SourceNoteView, text: string) => Promise<void>;
 }) {
   const t = useT();
+  const meanings = useMeanings();
   const [where, setWhere] = useState("");
   const [text, setText] = useState("");
   const live = marks.notes.filter((n) => !n.removed);
@@ -435,6 +439,7 @@ function MarksList({ marks, visible, removedCount, pages, onShow, onNote, onRemo
           <li key={h.id}>
             <button className="fo-mark-item" onClick={() => onShow(h)}>
               <span className="fo-swatch" data-colour={h.colour} aria-hidden="true" />
+              <span className="fo-sr">{meaningOf(meanings, h.colour)}: </span>
               <span>“{clip(h.text, 70)}”</span>
               <span className="fo-muted">{h.page != null ? t("viewer.pageShort", { page: h.page }) : t("viewer.lineShort", { line: h.line_start })}</span>
             </button>
@@ -463,7 +468,7 @@ function MarksList({ marks, visible, removedCount, pages, onShow, onNote, onRemo
           <option value="">{t("viewer.wholeSource")}</option>
           {pages.map((p) => <option key={p} value={String(p)}>{t("viewer.page", { page: p })}</option>)}
         </select>
-        <label className="fo-visually-hidden" htmlFor={formId}>{t("viewer.noteText")}</label>
+        <label className="fo-sr" htmlFor={formId}>{t("viewer.noteText")}</label>
         <textarea id={formId} rows={2} maxLength={4000} value={text} onChange={(e) => setText(e.target.value)} placeholder={t("viewer.yourNote")} />
         <button type="submit" className="fo-chip" disabled={!text.trim()}><MessageSquarePlus size={14} aria-hidden="true" focusable="false" />{t("viewer.addNote")}</button>
       </form>

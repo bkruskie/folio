@@ -19,6 +19,8 @@ import { markSelectionInPaper } from "../paper/ConceptTools.tsx";
 import { markSelectionAsConcept } from "../learning/ConceptDialog.tsx";
 import { conceptStore } from "../learning/conceptStore.ts";
 import { MARK_KEYS } from "../learning/ConceptLayer.tsx";
+import { commentPrefs, commentsController, setCommentPrefs } from "../comments/prefs.ts";
+import { ChevronLeft, ChevronRight, MessageSquareX, MessageSquareText } from "lucide-react";
 
 const P = RS.paper;
 
@@ -36,7 +38,7 @@ export function paperCommands(paper: PaperChrome | null): Command[] {
     { id: "p-cite", group: g, label: P.cite, icon: Quote, keywords: RS.kw["p-cite"], edits: true, unavailable: edit, run: () => paper?.act.cite() },
     { id: "p-footnote", group: g, label: P.footnote, icon: Asterisk, keywords: RS.kw["p-footnote"], edits: true, unavailable: edit, run: () => paper?.act.note() },
     { id: "p-figure", group: g, label: P.figure, icon: ImagePlus, keywords: RS.kw["p-figure"], edits: true, unavailable: edit, run: () => paper?.act.figure() },
-    { id: "p-comment", group: g, label: P.comment, icon: MessageSquarePlus, keywords: RS.kw["p-comment"], edits: true, unavailable: edit, run: () => paper?.act.comment() },
+    { id: "p-comment", group: g, label: P.comment, shortcut: "Mod+Alt+M", global: true, icon: MessageSquarePlus, keywords: RS.kw["p-comment"], edits: true, unavailable: edit, run: () => paper?.act.comment() },
     { id: "p-equation", group: g, label: P.equation, icon: Radical, keywords: RS.kw["p-equation"], edits: true, unavailable: edit, run: () => paper?.act.equation() },
     { id: "p-eqref", group: g, label: P.eqref, icon: SquareFunction, keywords: RS.kw["p-eqref"], edits: true, unavailable: edit, run: () => paper?.act.equationRef() },
     { id: "p-code", group: g, label: P.code, icon: Braces, keywords: RS.kw["p-code"], edits: true, unavailable: edit, run: () => paper?.act.code() },
@@ -102,7 +104,10 @@ export function paperCommands(paper: PaperChrome | null): Command[] {
       unavailable: edit ?? (paper?.writing ? undefined : RS.cmd.writingNeedsDesktop), run: () => paper?.act.writingSettings() },
     { id: "p-synonyms", group: g, label: P.synonyms, shortcut: "Shift+F7", icon: ArrowLeftRight, keywords: RS.kw["p-synonyms"], pressed: paper?.panel === "synonyms",
       edits: true, unavailable: edit ?? (paper?.synonyms ? undefined : RS.cmd.noThesaurus), run: panel("synonyms") },
-    { id: "p-comments", group: g, label: P.comments, icon: MessagesSquare, keywords: RS.kw["p-comments"], pressed: paper?.panel === "comments", unavailable: why, run: panel("comments") },
+    { id: "p-comments", group: g, label: P.comments, icon: MessagesSquare, keywords: RS.kw["p-comments"], pressed: paper?.panel === "comments", unavailable: why,
+      run: () => { if (!paper) return; if (paper.panel === "comments") paper.setPanel(null); else { setCommentPrefs({ mode: "panel" }); paper.setPanel("comments"); } } },
+    // Review › Comments (ADR-0066): Delete (withdraws your own comment; it stays on record), Previous, Next, and View › Show › Comments.
+    ...commentCommands(paper, why, edit),
     { id: "p-history", group: g, label: P.history, icon: History, keywords: RS.kw["p-history"], pressed: paper?.panel === "history", unavailable: why, run: panel("history") },
     { id: "p-versions", group: g, label: P.versions, icon: Layers, keywords: RS.kw["p-versions"], pressed: paper?.panel === "versions", unavailable: why, run: panel("versions") },
     { id: "p-compare", group: g, label: P.compare, icon: GitCompare, keywords: RS.kw["p-compare"], pressed: paper?.panel === "compare", unavailable: why, run: panel("compare") },
@@ -118,3 +123,27 @@ export function paperCommands(paper: PaperChrome | null): Command[] {
   ];
   return list;
 }
+
+/** Review › Comments: Delete, Previous and Next act on the comments the paper shows now; View ›
+ *  Show › Comments shows or hides them (ADR-0066). */
+function commentCommands(paper: PaperChrome | null, why: string | undefined, edit: string | undefined): Command[] {
+  const g = P.group;
+  const c = commentsController();
+  const none = why ?? (!c || !c.count ? t("comments.why.none") : undefined);
+  const prefs = commentPrefs();
+  return [
+    { id: "p-comment-delete", group: g, label: t("comments.cmd.delete"), icon: MessageSquareX, keywords: t("comments.kw.delete"), edits: true,
+      unavailable: edit ?? none ?? (!c?.active ? t("comments.why.select") : !c.activeIsMine ? t("comments.why.notMine") : undefined),
+      run: () => commentsController()?.withdrawActive() },
+    { id: "p-comment-prev", group: g, label: t("comments.cmd.prev"), icon: ChevronLeft, keywords: t("comments.kw.nav"), unavailable: none, run: () => commentsController()?.prev() },
+    { id: "p-comment-next", group: g, label: t("comments.cmd.next"), icon: ChevronRight, keywords: t("comments.kw.nav"), unavailable: none, run: () => commentsController()?.next() },
+    { id: "p-comments-show", group: g, label: t("comments.cmd.show"), icon: MessageSquareText, keywords: t("comments.kw.show"), unavailable: why,
+      pressed: prefs.mode !== "hidden",
+      run: () => {
+        const p = commentPrefs();
+        if (p.mode === "hidden") setCommentPrefs({ mode: lastShown });
+        else { lastShown = p.mode; setCommentPrefs({ mode: "hidden" }); if (paper?.panel === "comments") paper.setPanel(null); }
+      } },
+  ];
+}
+let lastShown: "margin" | "panel" = "margin";

@@ -1420,3 +1420,247 @@ fn the_instructor_report_is_one_pdf_with_the_record_fingerprint_on_every_page() 
 }
 
 mod mathcode;
+
+// --- Comments in exports (ADR-0066) -------------------------------------------------------------
+
+/// A short paper whose words carry `folioComment` marks (as the core marks them), and its notes.
+fn commented() -> (Value, Vec<CommentNote>) {
+    let mark = |ids: &[u32]| json!([{ "type": "folioComment", "attrs": { "ids": ids } }]);
+    let body = json!({ "type": "doc", "content": [
+        { "type": "paragraph", "attrs": { "segmentId": "seg_a" }, "content": [
+            { "type": "text", "text": "Renewable energy", "marks": mark(&[1]) },
+            text(" has become an essential part of the global conversation about sustainability."),
+        ]},
+        { "type": "paragraph", "attrs": { "segmentId": "seg_b" }, "content": [
+            text("Despite the many advantages, "),
+            { "type": "text", "text": "there are also challenges", "marks": mark(&[2, 3]) },
+            text(" to consider."),
+        ]},
+    ]});
+    let at = 1_796_300_000_000; // 2026-12-03
+    let notes = vec![
+        CommentNote {
+            number: 1,
+            author: "Ben Okafor".into(),
+            initials: "BO".into(),
+            at_ms: at,
+            kind: Some("Praise".into()),
+            text: "Good opening! Consider a hook & a statistic <here>.".into(),
+            resolved: false,
+            color: [0x2E, 0x7D, 0x32],
+            replies: vec![CommentReplyNote {
+                author: "Ana Lima".into(),
+                initials: "AL".into(),
+                at_ms: at + 60_000,
+                text: "Added one from the IEA report.".into(),
+            }],
+        },
+        CommentNote {
+            number: 2,
+            author: "Ben Okafor".into(),
+            initials: "BO".into(),
+            at_ms: at,
+            kind: Some("Suggestion".into()),
+            text: "Suggest possible solutions.".into(),
+            resolved: false,
+            color: [0x15, 0x65, 0xC0],
+            replies: vec![],
+        },
+        CommentNote {
+            number: 3,
+            author: "Ana Lima".into(),
+            initials: "AL".into(),
+            at_ms: at,
+            kind: None,
+            text: "Done in the next paragraph.".into(),
+            resolved: true,
+            color: [0x6A, 0x1B, 0x9A],
+            replies: vec![],
+        },
+    ];
+    (body, notes)
+}
+
+#[test]
+fn docx_with_comments_has_word_comments_anchored_with_replies_authors_and_dates() {
+    let (body, notes) = commented();
+    let bytes = render_with_comments(
+        &body,
+        &settings("apa7"),
+        &[],
+        &Assets::new(),
+        Format::Docx,
+        &notes,
+    )
+    .expect("docx");
+    let parts = read_stored(&bytes).expect("zip");
+    for (name, b) in &parts {
+        if name.ends_with(".xml") || name.ends_with(".rels") {
+            assert_balanced(name, std::str::from_utf8(b).expect("utf8"));
+        }
+    }
+    let comments = docx_part(&parts, "word/comments.xml");
+    // Ids: comment 1 → 0, its reply → 1, comment 2 → 2, comment 3 → 3.
+    assert!(
+        comments.contains("<w:comment w:id=\"0\" w:author=\"Ben Okafor\" w:date=\"2026-12-03T"),
+        "{comments}"
+    );
+    assert!(comments.contains("w:initials=\"BO\""));
+    assert!(comments.contains("<w:t xml:space=\"preserve\">Praise: </w:t>"));
+    assert!(
+        comments.contains("Consider a hook &amp; a statistic &lt;here&gt;."),
+        "escaped"
+    );
+    assert!(comments.contains("<w:comment w:id=\"1\" w:author=\"Ana Lima\""));
+    assert!(comments.contains("Added one from the IEA report."));
+    assert_eq!(comments.matches("<w:annotationRef/>").count(), 4);
+    let ext = docx_part(&parts, "word/commentsExtended.xml");
+    assert!(
+        ext.contains("w15:paraId=\"10000001\" w15:paraIdParent=\"10000000\""),
+        "the reply is threaded: {ext}"
+    );
+    assert!(
+        ext.contains("w15:paraId=\"10000003\" w15:done=\"1\""),
+        "resolved is done"
+    );
+    assert!(ext.contains("w15:paraId=\"10000000\" w15:done=\"0\""));
+    let doc = docx_part(&parts, "word/document.xml");
+    // The comment and its reply are anchored on "Renewable energy" exactly.
+    let start = doc
+        .find("<w:commentRangeStart w:id=\"0\"/><w:commentRangeStart w:id=\"1\"/>")
+        .expect("start");
+    let end = doc.find("<w:commentRangeEnd w:id=\"0\"/>").expect("end");
+    let words = &doc[start..end];
+    assert!(
+        words.contains(">Renewable energy<") && !words.contains("essential"),
+        "{words}"
+    );
+    assert!(
+        doc.contains("<w:commentReference w:id=\"0\"/>") && doc.contains("<w:commentReference w:id=\"1\"/>")
+    );
+    // Two comments on the same words open and close together.
+    let s2 = doc.find("<w:commentRangeStart w:id=\"2\"/>").expect("2");
+    let s3 = doc.find("<w:commentRangeStart w:id=\"3\"/>").expect("3");
+    let e2 = doc.find("<w:commentRangeEnd w:id=\"2\"/>").expect("e2");
+    assert!(s2 < s3 && s3 < e2 && doc[s3..e2].contains("there are also challenges"));
+    assert!(docx_part(&parts, "word/_rels/document.xml.rels").contains("Target=\"comments.xml\""));
+    assert!(docx_part(&parts, "[Content_Types].xml").contains("/word/comments.xml"));
+    assert!(docx_part(&parts, "[Content_Types].xml").contains("/word/commentsExtended.xml"));
+    if let Some(dir) = std::env::var_os("FOLIO_EXPORT_SAMPLES") {
+        std::fs::write(PathBuf::from(dir).join("commented.docx"), &bytes).expect("write");
+    }
+}
+
+#[test]
+fn exports_without_comments_stay_clean() {
+    let (body, notes) = commented();
+    for f in [
+        Format::Docx,
+        Format::Pdf,
+        Format::Html,
+        Format::Markdown,
+        Format::Text,
+    ] {
+        let clean = render(&body, &settings("apa7"), &[], &Assets::new(), f).expect("clean");
+        let none = render_with_comments(&body, &settings("apa7"), &[], &Assets::new(), f, &[]).expect("none");
+        assert_eq!(clean, none, "{f:?}");
+    }
+    let docx = render(&body, &settings("apa7"), &[], &Assets::new(), Format::Docx).expect("docx");
+    let parts = read_stored(&docx).expect("zip");
+    assert!(!parts.iter().any(|(n, _)| n.contains("comments")));
+    assert!(!docx_part(&parts, "word/document.xml").contains("commentRange"));
+    let html =
+        String::from_utf8(render(&body, &settings("apa7"), &[], &Assets::new(), Format::Html).expect("html"))
+            .expect("utf8");
+    assert!(!html.contains("fo-note") && !html.contains("<mark"));
+    // Markdown and plain text never carry comments.
+    for f in [Format::Markdown, Format::Text] {
+        let a = render(&body, &settings("apa7"), &[], &Assets::new(), f).expect("a");
+        let b = render_with_comments(&body, &settings("apa7"), &[], &Assets::new(), f, &notes).expect("b");
+        assert_eq!(a, b, "{f:?}");
+    }
+}
+
+#[test]
+fn pdf_with_comments_draws_balloons_in_a_margin_beside_their_words() {
+    let (body, notes) = commented();
+    let clean = render(&body, &settings("mla9"), &[], &Assets::new(), Format::Pdf).expect("clean");
+    let bytes = render_with_comments(&body, &settings("mla9"), &[], &Assets::new(), Format::Pdf, &notes)
+        .expect("pdf");
+    if let Some(dir) = std::env::var_os("FOLIO_EXPORT_SAMPLES") {
+        std::fs::write(PathBuf::from(dir).join("commented.pdf"), &bytes).expect("write");
+    }
+    let p = pdfium_lib();
+    let (w_clean, w) = {
+        let a = p.load_pdf_from_byte_slice(&clean, None).expect("clean opens");
+        let b = p.load_pdf_from_byte_slice(&bytes, None).expect("opens");
+        let wa = a.pages().iter().next().expect("page").width().value;
+        let wb = b.pages().iter().next().expect("page").width().value;
+        (wa, wb)
+    };
+    drop(p);
+    assert!(
+        (w - w_clean - crate::pdf::PANE as f32).abs() < 0.5,
+        "the margin widens the page: {w_clean} → {w}"
+    );
+    let pages = read_pdf(&bytes);
+    let text = all_text(&pages);
+    assert!(text.contains("Comment [1] Ben Okafor"), "{text}");
+    assert!(text.contains("Good opening!"));
+    assert!(text.contains("Reply — Ana Lima:") && text.contains("Added one from the IEA report."));
+    assert!(text.contains("Comment [2] Ben Okafor"));
+    assert!(
+        !text.contains("Done in the next paragraph."),
+        "a resolved comment is left out of the margin"
+    );
+    // Each balloon sits in the margin, at or below its words' line, and they do not overlap.
+    let (_, words1) = find(&pages, "Renewable energy");
+    let (_, b1) = find(&pages, "Comment [1]");
+    let (_, b2) = find(&pages, "Comment [2]");
+    assert!(b1.0 > w_clean, "balloon 1 is right of the page: {b1:?}");
+    assert!(
+        (b1.1 - words1.1).abs() < 40.0,
+        "balloon 1 beside its line: {b1:?} {words1:?}"
+    );
+    assert!(b2.1 < b1.1, "balloon 2 below balloon 1");
+    // The paper's own text is where it was.
+    let clean_pages = read_pdf(&clean);
+    let (_, c1) = find(&clean_pages, "Renewable energy");
+    assert!((c1.0 - words1.0).abs() < 0.5 && (c1.1 - words1.1).abs() < 0.5);
+}
+
+#[test]
+fn html_with_comments_has_margin_notes_and_numbered_marks() {
+    let (body, notes) = commented();
+    let html = String::from_utf8(
+        render_with_comments(
+            &body,
+            &settings("apa7"),
+            &[],
+            &Assets::new(),
+            Format::Html,
+            &notes,
+        )
+        .expect("html"),
+    )
+    .expect("utf8");
+    assert!(html.contains("<body class=\"fo-commented\">"));
+    assert!(html.contains(
+        "<aside class=\"fo-note\" id=\"comment-1\" role=\"note\" aria-label=\"Comment 1 by Ben Okafor\""
+    ));
+    assert!(html.contains("Consider a hook &amp; a statistic &lt;here&gt;."));
+    assert!(html.contains("Added one from the IEA report."));
+    assert!(html.contains("<mark class=\"fo-c\" data-comments=\"1\">Renewable energy</mark><sup class=\"fo-cref\"><a href=\"#comment-1\""));
+    assert!(
+        !html.contains("id=\"comment-3\""),
+        "resolved comments are not margin notes"
+    );
+}
+
+#[test]
+fn dates_are_written_in_utc() {
+    assert_eq!(iso_utc(0), "1970-01-01T00:00:00Z");
+    assert_eq!(iso_utc(1_796_300_000_000), "2026-12-03T12:13:20Z");
+    assert_eq!(date_label(1_796_300_000_000), "3 Dec 2026");
+    assert_eq!(iso_utc(951_782_400_000), "2000-02-29T00:00:00Z");
+}

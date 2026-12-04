@@ -1,4 +1,4 @@
-# ADR-0066: The illustrated guide inside Folio, the chaptered tour, and the wording pass
+# ADR-0068: The illustrated guide inside Folio, the chaptered tour, and the wording pass
 
 Status: accepted (built).
 

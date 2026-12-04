@@ -1,4 +1,4 @@
-// The guide inside Folio and the tour (ADR-0066): every anchor the code links to is in the guide,
+// The guide inside Folio and the tour (ADR-0068): every anchor the code links to is in the guide,
 // every picture has alt text and exists, every link inside the guide resolves, the Spanish
 // chapters have the same anchors as the English, search finds sections in either language, the
 // shortcut tables come from the real commands (with the student's own keys), the guide passes

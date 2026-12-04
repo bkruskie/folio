@@ -89,7 +89,8 @@ import { KeyPathsDialog } from "./chrome/KeyPaths.tsx";
 import { ribbonTabs, type ResearchMenus } from "./chrome/ribbonTabs.tsx";
 import { contextual, useObjectContext } from "./chrome/contextTabs.tsx";
 import { paperCommands } from "./chrome/paperCommands.ts";
-import { PAPER_STATUS_SLOT, openSourceManager, paperSnapshot, requestNewPaper, setRibbonHosted, setSourceManager, usePaperChrome } from "./chrome/paperBridge.ts";
+import { useActiveComment, useCommentPrefs, useCommentsController } from "./comments/prefs.ts";
+import { PAPER_STATUS_SLOT, openSourceManager, paperSnapshot, requestNewPaper, setRibbonHosted, usePaperChrome } from "./chrome/paperBridge.ts";
 import { Backstage, type BackstageSection } from "./chrome/Backstage.tsx";
 import { TitleRow } from "./chrome/TitleRow.tsx";
 import { PanelFrame } from "./chrome/PanelFrame.tsx";
@@ -106,6 +107,7 @@ import { requestInsightsTab } from "./chrome/insightsBus.ts";
 import type { WritingDialect } from "../contracts/WritingDialect";
 import { ZoomControl, openZoomMenu } from "./chrome/ZoomControl.tsx";
 import { useLayout } from "./WorkspaceLayout.tsx";
+import { SourceTools, sourceCommands } from "./sources/wiring.tsx";
 import { t, useT } from "../i18n/index.ts";
 import "./app.css";
 
@@ -206,6 +208,8 @@ export function App({ projects, sources, research, provenance, capture, packages
   const projectKeys = useRovingFocus(projectList, ".fo-nav");
   // The chrome (ADR-0065): the open paper as the ribbon sees it, the panels and the File page.
   const paper = usePaperChrome();
+  // Review › Comments tools follow the comments shown and the one chosen (ADR-0066).
+  useCommentsController(); useCommentPrefs(); useActiveComment();
   const objectContext = useObjectContext(paper);
   const layout = useLayout();
   const pins = usePins();
@@ -233,7 +237,7 @@ export function App({ projects, sources, research, provenance, capture, packages
   const [fileSection, setFileSection] = useState<BackstageSection | undefined>(undefined);
   const showFile = (s?: BackstageSection) => { setFileSection(s); setFileOpen(true); };
   useEffect(() => { setRibbonHosted(true); closeUnpinnedPanels(); return () => setRibbonHosted(false); }, []);
-  // The guide (ADR-0066): undefined while closed, null at the last chapter read, or an anchor.
+  // The guide (ADR-0068): undefined while closed, null at the last chapter read, or an anchor.
   const [guideAt, setGuideAt] = useState<string | null | undefined>(undefined);
   useEffect(() => {
     const on = (e: Event) => { setFileOpen(false); setGuideAt((e as CustomEvent<{ anchor?: string }>).detail?.anchor ?? null); };
@@ -363,7 +367,6 @@ export function App({ projects, sources, research, provenance, capture, packages
     setTimeout(() => { const el = sourceList.current?.querySelector<HTMLElement>(".fo-nav[tabindex='0'], .fo-nav") ?? document.querySelector<HTMLElement>("#fo-left .fo-emptystate button, #fo-left .fo-panelframe"); el?.focus(); }, 0);
   };
   const readFirstSource = () => { goCenter("source"); showSources(); };
-  useEffect(() => { setSourceManager(() => showSources()); return () => setSourceManager(null); });
   const focusClaim = () => {
     setRightTab("evidence"); setCollapsed("right", false);
     setTimeout(() => document.getElementById("fo-claim-text")?.focus(), 0);
@@ -479,6 +482,7 @@ export function App({ projects, sources, research, provenance, capture, packages
   commands.push(...groupCommands({ people, needProject, openGroup: (m) => setGroup(m === "key" ? "key" : m ? "passing" : "open"), onProblem: setProblem }));
   // Research › Learning shows the concept layer as a check box (ADR-0062).
   commands.push(...learningCommands({ learning, needProject, showInsights: () => showView("insights"), showMaps: (tab) => { setMapsTab(tab); showView("maps"); } }).map((c) => (c.id === "concept-layer" ? { ...c, pressed: conceptLayer } : c)));
+  commands.push(...sourceCommands({ needProject, review }));
   commands.push(...paperCommands(paper));
   // Contextual tabs (equation, code, Lean, table) while the cursor is in one.
   const context = contextual(paper, objectContext);
@@ -493,13 +497,17 @@ export function App({ projects, sources, research, provenance, capture, packages
     <>
       <Announcer />
       <TipLayer />
+      <SourceTools projectId={open?.id ?? null} research={research ?? null} review={review} style={paper ? ({ apa7: "apa7", mla9: "mla9", chicago17: "chicago17_author_date", ieee: "ieee" } as const)[paper.settings.style] : projectStyle}
+        onRead={(id) => { const a = assets.find((x) => x.id === id); if (a) { showView(null); void read(a); } }}
+        onDetails={(id) => { const a = assets.find((x) => x.id === id); if (a) { showView(null); setSourceDetails(id); void read(a); documents?.assignment().then((v) => setProjectStyle(citationStyleOf(v.details.citation_style)), () => {}); } }}
+        onImport={importFiles} fallback={showSources} />
       {keyPathsOpen ? <KeyPathsDialog open onClose={() => setKeyPathsOpen(false)} paths={allKeyPaths(visibleTabs(shownTabsRef.current, commands, review), commands)} /> : null}
       <Backstage open={fileOpen} onClose={() => setFileOpen(false)} initial={fileSection} project={open} projects={list}
         onOpenProject={(id) => void openProject(id)} onAllProjects={() => void close()}
         onReviewFile={packages?.reviewPackage ? () => void packages.reviewPackage!().catch(fail) : undefined}
         onNewProject={() => { if (open) void close().then(focusNewProject); else focusNewProject(); }}
         onNewPaper={open && documents && !review ? () => { goCenter("paper"); setTimeout(() => requestNewPaper(), 0); } : undefined}
-        onImport={importFiles} onDetails={open && documents ? () => setDetailsOpen(true) : undefined} onExport={open && citations ? () => showView("cite") : undefined}
+        onImport={importFiles} onSources={open ? () => { setFileOpen(false); openSourceManager(); } : undefined} onDetails={open && documents ? () => setDetailsOpen(true) : undefined} onExport={open && citations ? () => showView("cite") : undefined}
         onA11y={() => setA11yOpen(true)} onKeys={() => setKeysOpen(true)} onPalette={() => setPaletteOpen(true)} onTour={() => startTour("start")} onGuide={() => setGuideAt(null)}
         nextSteps={open ? <NextSteps projectId={open.id} sources={assets.length} evidence={evidence.filter((e) => e.state === "accepted").length}
           claims={claims.filter((c) => !c.withdrawn).length} pulse={record?.events ?? 0}

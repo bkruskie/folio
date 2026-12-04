@@ -1,4 +1,4 @@
-// Screens converted in the wording pass of ADR-0066 (Insights, Maps, Learning, source details and
+// Screens converted in the wording pass of ADR-0068 (Insights, Maps, Learning, source details and
 // viewer, Glass Screen, Originality, Citation check, OCR…). Part of the English catalogue.
 export const enScreens = {
   // OCR words in a Glass Screen region
@@ -906,4 +906,6 @@ export const enScreens = {
   "insights.said": "said by you",
   "insights.suggested": "suggested",
   "insights.events": "Events",
+  "viewer.lilac": "Lilac",
+  "viewer.highlightAs": "Highlight: {meaning}",
 } as const satisfies Record<string, string>;

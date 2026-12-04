@@ -32,9 +32,9 @@ big tools become small, then a group becomes one button that opens it, and final
 | Insert | Title page, page break, table, figure, link, comment, header and footer, footnote, code, Lean, equation, symbol, citation |
 | Layout | Margins, orientation, size, columns, breaks, line numbers, indents and spacing, the style's rules |
 | References | Contents, footnotes, citations, citation style, bibliography, citation check, lists of figures and tables |
-| Research | Sources, import, source details, evidence, claims, maps, insights, learning, reference |
-| Review | Writing check, thesaurus, word count, language, comments, passage history, versions, compare, originality, checkpoint, reports, group |
-| View | Print and web layout, outline, focus, ruler, zoom, split, panels |
+| Research | Source Manager, import, source details, evidence, claims, maps, insights, learning, reference |
+| Review | Writing check, thesaurus, word count, language, comments (new, delete, previous, next, show), passage history, versions, compare, originality, checkpoint, reports, group |
+| View | Print and web layout, outline, focus, ruler, comments, zoom, split, sources panel, side panel |
 | Help | Guide, actions, shortcuts, tours, KeyTips |
 
 ## Contextual tabs {#contextual-tabs}
@@ -66,9 +66,9 @@ it or remove it. The ▾ at the end offers common tools. With KeyTips showing (p
 
 ## Side panels {#panels}
 
-![The sources panel open beside the page, with its pin and close buttons.](img/window-panels.webp)
+![The sources panel open beside the page, with its pin and close buttons (1).](img/window-panels.webp)
 
-Panels open when an action needs one: **Research › Sources** opens the sources panel, reading a
+Panels open when an action needs one: **View › Sources panel** opens the sources panel, reading a
 source opens the evidence panel, the Assistant button opens the assistant, **Review › Writing
 check** opens the writing check. Each panel has a **pin** and a **close** button. **Esc** closes
 it, and the focus goes back where it was. Only a pinned panel stays open the next time.

@@ -107,7 +107,7 @@ physical left/right positions in the chrome.
 
 ## What is not translated yet
 
-- Screens: none. Since ADR-0066 every screen is in the catalogue, and `hardcoded.test.ts` keeps
+- Screens: none. Since ADR-0068 every screen is in the catalogue, and `hardcoded.test.ts` keeps
   it that way (its list of unconverted screens is empty).
 - The guide (`docs/guide/`): Start here and The window are in Spanish; the other chapters are
   shown in English with a notice until `docs/guide/es/` has them (same file names and anchors).

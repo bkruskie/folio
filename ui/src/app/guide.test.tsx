@@ -159,7 +159,7 @@ describe("first run", () => {
     const user = userEvent.setup();
     renderApp();
     await user.click(await screen.findByRole("button", { name: "Take the 1-minute tour" }));
-    // With no project open, Getting started begins on the start page (ADR-0066).
+    // With no project open, Getting started begins on the start page (ADR-0068).
     const tour = await screen.findByRole("dialog", { name: "Your projects" });
     expect(tour).toHaveAttribute("aria-modal", "false");
     expect(tour).toHaveAttribute("data-chapter", "start");
