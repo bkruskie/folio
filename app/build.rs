@@ -58,6 +58,11 @@ fn main() {
             "member_replace_key",
             "handoff_merge_plan",
             "handoff_merge",
+            "class_review_dialog",
+            "class_review_cancel",
+            "class_review_close",
+            "class_submitted_dialog",
+            "class_review_open",
         ]),
     ))
     .expect("tauri build script");

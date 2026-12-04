@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-feedback-open-cancel"
+description = "Enables the feedback_open_cancel command without any pre-configured scope."
+commands.allow = ["feedback_open_cancel"]
+
+[[permission]]
+identifier = "deny-feedback-open-cancel"
+description = "Denies the feedback_open_cancel command without any pre-configured scope."
+commands.deny = ["feedback_open_cancel"]
