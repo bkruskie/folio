@@ -35,6 +35,7 @@ import { Caption, CommentMarks, FigureImage, rangeOf, refreshImages, selectedRan
 import { CommentsPanel } from "./CommentsPanel.tsx";
 import { MarginComments } from "../comments/MarginComments.tsx";
 import { HighlightBar } from "../feedback/HighlightBar.tsx";
+import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { SpotCheck, citationFrom, type CitationClick, type SpotCheckSource } from "../feedback/SpotCheck.tsx";
 import type { Meaning } from "../../data/feedback.ts";
 import { CommentComposer } from "../comments/CommentCard.tsx";
@@ -390,7 +391,9 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
 
   const editor = useEditor({
     extensions: paperExtensions(),
-    editable: !readOnly,
+    // An instructor giving feedback moves and selects with the keyboard; the words never change
+    // (every transaction that would change them is refused below).
+    editable: !readOnly || annotate,
     autofocus: focus && !readOnly ? "end" : false,
     content: (view.body as { content?: unknown[] }).content?.length ? (view.body as JSONContent) : null,
     editorProps: { attributes: { class: "fo-prose", "aria-label": t("paper.paperTextLabel", { name: view.summary.name }), spellcheck: "true" } },
@@ -404,6 +407,14 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
     },
   });
   editorRef.current = editor;
+
+  // Review mode with feedback (ADR-0069): the paper takes a caret and a selection, never a change.
+  useEffect(() => {
+    if (!annotate || !editor || editor.isDestroyed) return;
+    const key = new PluginKey("folioReadOnlyText");
+    editor.registerPlugin(new Plugin({ key, filterTransaction: (tr) => !tr.docChanged }));
+    return () => { if (!editor.isDestroyed) editor.unregisterPlugin(key); };
+  }, [annotate, editor]);
 
   // Citation spot-check (ADR-0069): in review mode each citation is a button (click, Enter or
   // Space) that shows what it rests on, beside it in the page.
