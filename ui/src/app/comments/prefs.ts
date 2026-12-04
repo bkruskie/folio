@@ -72,3 +72,12 @@ export const activeComment = (): string | null => active;
 export function setActiveComment(id: string | null): void { if (active === id) return; active = id; for (const l of aListeners) l(); }
 function aSubscribe(l: () => void): () => void { aListeners.add(l); return () => { aListeners.delete(l); }; }
 export const useActiveComment = (): string | null => useSyncExternalStore(aSubscribe, activeComment, activeComment);
+
+// Whether the canvas has room for the margin now (a narrow window has not): the paper then writes
+// a new comment in the bar above the page.
+let room = true;
+const rListeners = new Set<() => void>();
+const roomSnap = (): boolean => room;
+export function setMarginRoom(on: boolean): void { if (room === on) return; room = on; for (const l of rListeners) l(); }
+function rSubscribe(l: () => void): () => void { rListeners.add(l); return () => { rListeners.delete(l); }; }
+export const useMarginRoom = (): boolean => useSyncExternalStore(rSubscribe, roomSnap, roomSnap);

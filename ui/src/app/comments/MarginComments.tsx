@@ -15,7 +15,7 @@ import { useT } from "../../i18n/index.ts";
 import { commentKey, rangeOf, type Mark, type Selected } from "../paper/review.ts";
 import { CommentCard, CommentComposer, writerName, type CommentAction, type Member } from "./CommentCard.tsx";
 import { commentColour } from "./colours.ts";
-import { setActiveComment, setCommentsController, useActiveComment, useCommentPrefs } from "./prefs.ts";
+import { setActiveComment, setCommentsController, setMarginRoom, useActiveComment, useCommentPrefs } from "./prefs.ts";
 import { stack, stackHeight } from "./stack.ts";
 import "./comments.css";
 
@@ -23,6 +23,8 @@ import "./comments.css";
 export const MARGIN_W = 264;
 const GAP = 18;
 const DRAFT = "__draft__";
+/** The narrowest canvas that shows the margin: half a page (Auto zoom's least) and the margin. */
+const MIN_ROOM = 760;
 
 /** The comments a view shows, in reading order: not dismissed or withdrawn, resolved ones only
  *  when asked, and only those still on words (the side panel lists the others). */
@@ -87,7 +89,20 @@ export function MarginComments({ api, projectId, documentId, editor, refresh, pa
   useEffect(() => { onCount?.(shown.length); }, [shown.length, onCount]);
   const colour = useCallback((c: CommentView) => commentColour(c, prefs.colourBy, owner), [prefs.colourBy, owner]);
   const label = useCallback((c: CommentView, n: number) => t("comments.anchorLabel", { n, name: writerName(c) }), [t]);
-  const margin = prefs.mode === "margin" && !panelOpen && (shown.length > 0 || !!commenting);
+  // A narrow window has no room beside the page: the highlights stay, and the side panel (Show
+  // comments ▾) lists them; the margin comes back when the window is wide enough.
+  const [roomy, setRoomy] = useState(true);
+  useEffect(() => {
+    if (editor.isDestroyed) return;
+    const scroller = (editor.view.dom as HTMLElement).closest<HTMLElement>(".fo-paper-scroll");
+    if (!scroller || typeof ResizeObserver === "undefined") return;
+    const check = () => { const ok = scroller.clientWidth === 0 || scroller.clientWidth >= MIN_ROOM; setRoomy(ok); setMarginRoom(ok); };
+    check();
+    const ro = new ResizeObserver(check);
+    ro.observe(scroller);
+    return () => ro.disconnect();
+  }, [editor]);
+  const margin = prefs.mode === "margin" && !panelOpen && roomy && (shown.length > 0 || !!commenting);
 
   // The highlights (not while the side panel draws its own).
   useEffect(() => {
@@ -205,7 +220,10 @@ export function MarginComments({ api, projectId, documentId, editor, refresh, pa
       }
       const right = prefs.side === "right";
       const edge = right ? X(shr.right) : X(shr.left);
-      setGeo({ anchors, edge, colLeft: right ? edge + GAP : edge - GAP - MARGIN_W, width: scroller.scrollWidth, height: scroller.scrollHeight });
+      const colLeft = right ? edge + GAP : edge - GAP - MARGIN_W;
+      // The lines' drawing reaches the margin's far side only (never wider, so it cannot keep the
+      // canvas wide after the window narrows).
+      setGeo({ anchors, edge, colLeft, width: Math.max(edge, colLeft + MARGIN_W), height: Math.max(scroller.scrollHeight - 1, 0) });
     });
   }, [editor, shown, commenting, prefs.side]);
 

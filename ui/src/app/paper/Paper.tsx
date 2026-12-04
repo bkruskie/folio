@@ -35,7 +35,7 @@ import { Caption, CommentMarks, FigureImage, rangeOf, refreshImages, selectedRan
 import { CommentsPanel } from "./CommentsPanel.tsx";
 import { MarginComments } from "../comments/MarginComments.tsx";
 import { CommentComposer } from "../comments/CommentCard.tsx";
-import { setActiveComment, useCommentPrefs } from "../comments/prefs.ts";
+import { setActiveComment, useCommentPrefs, useMarginRoom } from "../comments/prefs.ts";
 import type { CommentKind } from "../../data/review.ts";
 import { ComparePanel } from "./ComparePanel.tsx";
 import { FigurePicker } from "./FigurePicker.tsx";
@@ -329,6 +329,8 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
   const [notice, setNotice] = useState<string | null>(null);
   const [commentsKey, setCommentsKey] = useState(0);
   const commentPrefs = useCommentPrefs();
+  const marginRoom = useMarginRoom();
+  const inMargin = commentPrefs.mode === "margin" && marginRoom;
   // Choosing the side panel for comments opens it; choosing the margin or hiding closes it.
   useEffect(() => {
     if (commentPrefs.mode === "panel" && hostedRef.current) setPanelRef.current("comments");
@@ -632,7 +634,7 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
       {offer ? <DraftRecovery offer={offer} onRecover={() => void recoverDraft()} onDiscard={() => void discardDraft()} /> : null}
       {readOnly ? null : <OldFiguresBanner api={api} documentId={view.summary.id} revision={revision} onConvert={convertFigures} />}
       {notice ? <div className="fo-findbar" role="status"><span>{notice}</span><button className="fo-link" onClick={() => setNotice(null)}>{t("paper.close")}</button></div> : null}
-      {commenting && (commentPrefs.mode !== "margin" || panel === "comments") ? (
+      {commenting && (!inMargin || panel === "comments") ? (
         <CommentComposer bar quote={commenting.quote} onSubmit={(tx, k, m) => void addComment(tx, k, m)} onCancel={() => { setCommenting(null); editor.commands.focus(); }} />
       ) : null}
       {placing ? <FigurePicker api={api} editor={editor} evidence={evidence} style={settings.style} onDone={() => setPlacing(false)} onProblem={onProblem} /> : null}
@@ -667,7 +669,7 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
           </div>
           <ConceptTip editor={editor} />
           <MarginComments api={api} projectId={projectId} documentId={view.summary.id} editor={editor} refresh={revision * 1000 + commentsKey}
-            panelOpen={panel === "comments"} commenting={commentPrefs.mode === "margin" && panel !== "comments" ? commenting : null}
+            panelOpen={panel === "comments"} commenting={inMargin && panel !== "comments" ? commenting : null}
             onAdd={(tx, k, m) => void addComment(tx, k, m)} onCancelNew={() => setCommenting(null)} readOnly={readOnly} onProblem={onProblem} />
         </div>
         {panel && hosted ? (

@@ -4,10 +4,14 @@
 // - the ruler's ends are the page's edges (within 1 px) at several zooms, window widths, with a
 //   side panel open and closed and with the outline shown;
 // - the window never scrolls and the ribbon row never needs sideways scrolling;
-// - axe (every WCAG 2.2 A/AA and best-practice rule) finds nothing on each screen.
+// - axe (every WCAG 2.2 A/AA and best-practice rule) finds nothing on each screen;
+// - Review › Comments has New, Delete, Previous, Next and Show comments ▾; comments in the margin
+//   sit right of the page without overlapping, the page and margin fit at Auto zoom, and the
+//   margin, side panel and hidden modes switch from the menu (ADR-0066). The checks after that
+//   run with comments on the paper.
 // Usage (in ui/, after `npm run build` and building the bridge): node e2e/ribbon.mjs [out folder]
 import { readFileSync } from "node:fs";
-import { Scenario, para, heading, doc, sleep } from "./scenarios/lib.mjs";
+import { Scenario, para, heading, doc, sleep, command } from "./scenarios/lib.mjs";
 
 const out = process.argv[2] || "/tmp/ribbon-shots";
 const s = new Scenario("ribbon", out);
@@ -124,6 +128,48 @@ try {
     await tab(t);
     await shot(`03-tab-${String(i + 1).padStart(2, "0")}-${t.toLowerCase()}`);
     await ribbonControls(`${t} tab`);
+  }
+  // Comments in the margin (ADR-0066): the Review › Comments group, the margin and its modes.
+  {
+    const d = await b.query("document.get", { document_id: v.summary.id });
+    const segs = d.body.content.filter((n) => n.type === "paragraph").map((n) => n.attrs.segmentId);
+    await b.execute(command("comment.add", pid, { document_id: d.summary.id, revision: d.summary.revision, segment_id: segs[0], start: 0, end: 18, text: "Which debates? Name two.", kind: "question" }));
+    await b.execute(command("comment.add", pid, { document_id: d.summary.id, revision: d.summary.revision, segment_id: segs[1], start: 0, end: 17, text: "Good use of the source.", kind: "praise" }));
+    await page.reload();
+    await page.locator(".fo-margin").waitFor({ timeout: 15000 });
+    await tab("Review");
+    for (const n of [/^Comment on the selected words/, /^Delete comment/, /^Previous comment/, /^Next comment/, /^Show comments/]) {
+      if (!(await page.locator(".fo-ribbon").getByRole("button", { name: n }).count())) problems.push(`Review › Comments has no ${n}`);
+    }
+    await shot("21-margin-comments");
+    await rulerOnPage("1440, comments in the margin");
+    const geo = await page.evaluate(() => {
+      const sheet = document.querySelector(".fo-sheet-doc").getBoundingClientRect();
+      const b = [...document.querySelectorAll(".fo-margin-item")].map((li) => li.getBoundingClientRect());
+      const s = document.querySelector(".fo-paper-scroll");
+      return { n: b.length, beside: b.every((r) => r.left >= sheet.right), overlap: b.some((r, i) => b.some((q, j) => i < j && r.top < q.bottom - 1 && q.top < r.bottom - 1)), side: s.scrollWidth - s.clientWidth };
+    });
+    if (geo.n !== 2 || !geo.beside || geo.overlap) problems.push(`margin comments: ${JSON.stringify(geo)}`);
+    if (geo.side > 1) problems.push(`margin comments: the canvas needs ${geo.side}px of sideways scrolling`);
+    await page.locator(".fo-ribbon").getByRole("button", { name: /^Next comment/ }).click();
+    await shot("22-margin-comment-active");
+    const menu = async (entry) => {
+      await page.locator(".fo-ribbon").getByRole("button", { name: /^Show comments/ }).click();
+      await page.getByRole("menu").locator("[role^=menuitem]", { hasText: entry }).first().click();
+    };
+    await menu("In the side panel");
+    await page.locator(".fo-paper-panel").waitFor({ timeout: 5000 }).catch(() => problems.push("Show comments › In the side panel did not open the panel"));
+    if (await page.locator(".fo-margin").count()) problems.push("the margin stayed with the side panel open");
+    await shot("23-comments-side-panel");
+    await menu("Hidden");
+    if (await page.locator(".fo-margin, .fo-paper-panel").count()) problems.push("hidden comments still show a margin or panel");
+    await menu("Colour by kind");
+    await menu("In the margin");
+    await page.locator(".fo-margin").waitFor({ timeout: 5000 }).catch(() => problems.push("Show comments › In the margin did not bring the margin back"));
+    await tab("View");
+    const showCheck = page.locator(".fo-ribbon").getByRole("checkbox", { name: /^Show comments/ });
+    if (!(await showCheck.count())) problems.push("View › Show has no Comments check box");
+    await tab("Home");
   }
   // A menu, a dialog launcher, the Info page.
   await tab("Layout");

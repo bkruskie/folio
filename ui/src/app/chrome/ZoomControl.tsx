@@ -60,7 +60,10 @@ export function ZoomControl() {
   const [isAuto, setIsAuto] = useState(auto);
   useEffect(() => { const l = () => setIsAuto(auto); autoListeners.add(l); return () => { autoListeners.delete(l); }; }, []);
   // Auto: fit again whenever the canvas changes size (window, panels, outline).
-  const setBy = useRef<number | null>(null);
+  // The zooms Auto set lately: two fits in quick succession (a resize and the comment margin
+  // appearing) must not read as the student choosing a zoom.
+  const setBy = useRef<number[]>([]);
+  const lastZoom = useRef<number | null>(null);
   const editor = paper?.editor ?? null;
   useEffect(() => {
     if (!isAuto || !editor) return;
@@ -70,7 +73,7 @@ export function ZoomControl() {
       const p = paperSnapshot();
       const z = autoZoom();
       if (!p || z == null || Math.abs(z - p.view.zoom) < 0.01) return;
-      setBy.current = z;
+      setBy.current = [...setBy.current.slice(-3), z];
       p.onView({ ...p.view, zoom: z });
     };
     fit();
@@ -83,8 +86,11 @@ export function ZoomControl() {
   // A zoom changed by something else (Ctrl+= in the page, View › 100%) is the student's: manual.
   const zoomNow = paper?.view.zoom;
   useEffect(() => {
-    if (!isAuto || zoomNow == null || setBy.current == null) return;
-    if (Math.abs(zoomNow - setBy.current) > 0.005) setZoomAuto(false);
+    // Judge only a change of zoom: turning Auto on (zoom not changed yet) is not a choice.
+    const changed = lastZoom.current != null && zoomNow != null && Math.abs(zoomNow - lastZoom.current) > 0.005;
+    lastZoom.current = zoomNow ?? null;
+    if (!changed || !isAuto || zoomNow == null || !setBy.current.length) return;
+    if (setBy.current.every((z) => Math.abs(zoomNow - z) > 0.005)) setZoomAuto(false);
   }, [zoomNow, isAuto]);
   const root = useRef<HTMLSpanElement>(null);
   // Ctrl+scroll over the page zooms it.
