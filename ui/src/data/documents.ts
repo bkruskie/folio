@@ -62,6 +62,8 @@ export interface DocumentsApi {
   members?(): Promise<{ person_id: string; display_name: string; role: string }[]>;
   /** This computer's person id (to tell "mine" and leave me out of mentions). */
   me?(): Promise<string | null>;
+  /** Comments changed elsewhere (instructor feedback, ADR-0069): the margin reloads. */
+  onCommentsChanged?(cb: () => void): () => void;
   /** resolve / reopen (open ↔ resolved); keep / dismiss (an assistant's suggestion). */
   setCommentState(projectId: string, c: CommentView, action: "resolve" | "reopen" | "keep" | "dismiss"): Promise<CommentView>;
   /** Two versions compared passage by passage. */
@@ -97,6 +99,10 @@ export interface DocumentsApi {
   /** The project's sources, to cite a work as a whole (with a page) before saving evidence. */
   sources?: (() => Promise<import("../contracts/SourceView").SourceView[]>) | undefined;
 }
+
+const commentListeners = new Set<() => void>();
+/** Comments were added outside the paper (instructor feedback opened, ADR-0069): margins reload. */
+export function notifyCommentsChanged(): void { for (const l of commentListeners) l(); }
 
 export function documentsFrom(t: CoreTransport): DocumentsApi {
   const on = (d: DocumentSummary) => ({ record_id: d.id, expected_revision: d.revision });
@@ -134,6 +140,7 @@ export function documentsFrom(t: CoreTransport): DocumentsApi {
       t.execute(makeCommand("comment.withdraw", p, {}, { record_id: c.id, expected_revision: c.revision })) as Promise<CommentView>,
     members: async () => (await t.query("people.members")).map((m) => ({ person_id: m.person_id, display_name: m.display_name, role: String(m.role) })),
     me: async () => (await t.query("people.me")).id ?? null,
+    onCommentsChanged: (cb) => { commentListeners.add(cb); return () => { commentListeners.delete(cb); }; },
     setCommentState: (p, c, action) =>
       t.execute(makeCommand(`comment.${action}`, p, {}, { record_id: c.id, expected_revision: c.revision })) as Promise<CommentView>,
     compare: (document_id, from, to) => t.query("document.compare", { document_id, from, to }),

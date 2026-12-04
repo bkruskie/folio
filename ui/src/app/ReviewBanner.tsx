@@ -3,18 +3,20 @@
 // record check and its fingerprint, the same one the student's copy has. It also compares the
 // project's data with its record and checks an earlier fingerprint (security audit 2026-12).
 import { useEffect, useId, useState } from "react";
-import { Eye } from "lucide-react";
+import { Eye, MessageSquareQuote } from "lucide-react";
 import type { ResearchApi } from "../data/research.ts";
 import type { RecordAnchor, RecordCheck } from "../data/transport.ts";
 import type { IntegrityApi } from "../data/integrity.ts";
 import { SubmittedFileCheck } from "./integrity/SubmittedFileCheck.tsx";
 import { t, useT } from "../i18n/index.ts";
 
-export function ReviewBanner({ research, integrity, onShowCheckpoints, onOpenNormally, onClose }: {
+export function ReviewBanner({ research, integrity, onFeedback, onShowCheckpoints, onOpenNormally, onClose }: {
   research?: ResearchApi | null | undefined;
   /** Checkpoints and "Check a submitted file" (audit O3/O4). */
   integrity?: IntegrityApi | null | undefined;
   onShowCheckpoints?: () => void;
+  /** Give feedback: the instructor's comments, rubric and questions (ADR-0069). */
+  onFeedback?: (() => void) | undefined;
   onOpenNormally: () => void; onClose: () => void;
 }) {
   const t = useT();
@@ -70,6 +72,7 @@ export function ReviewBanner({ research, integrity, onShowCheckpoints, onOpenNor
         {integrity && onShowCheckpoints ? <button type="button" className="fo-quiet" onClick={onShowCheckpoints}>{t("review.checkpointsRecordedInThisProject")}</button> : null}
       </div>
       <span className="fo-grow" />
+      {onFeedback ? <button type="button" className="fo-primary" onClick={onFeedback}><MessageSquareQuote size={14} aria-hidden="true" focusable="false" />{t("feedback.give")}</button> : null}
       <button type="button" className="fo-secondary" onClick={onOpenNormally}>{t("review.openNormally")}</button>
       <button type="button" className="fo-quiet" onClick={onClose}>{t("review.close")}</button>
     </section>

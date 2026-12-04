@@ -49,7 +49,7 @@ interface Geo {
   height: number;
 }
 
-export function MarginComments({ api, projectId, documentId, editor, refresh, panelOpen, commenting, onAdd, onCancelNew, readOnly, onProblem, onCount }: {
+export function MarginComments({ api, projectId, documentId, editor, refresh, panelOpen, commenting, onAdd, onCancelNew, readOnly, onlyOwn, onProblem, onCount }: {
   api: DocumentsApi; projectId: string; documentId: string; editor: Editor;
   /** Changes when the paper was saved or a comment was added elsewhere (reload). */
   refresh: number;
@@ -60,6 +60,8 @@ export function MarginComments({ api, projectId, documentId, editor, refresh, pa
   onAdd: (text: string, kind: CommentKind | null, mentions: string[]) => void;
   onCancelNew: () => void;
   readOnly?: boolean | undefined;
+  /** Only the person's own comments take actions (an instructor's feedback in review, ADR-0069). */
+  onlyOwn?: boolean | undefined;
   onProblem: (e: unknown) => void;
   /** How many comments are shown (the paper offers the margin only when there are some). */
   onCount?: ((n: number) => void) | undefined;
@@ -78,6 +80,10 @@ export function MarginComments({ api, projectId, documentId, editor, refresh, pa
     api.comments(documentId).then((l) => { if (live) setList(l); }, (e) => { if (live) onProblem(e); });
     return () => { live = false; };
   }, [api, documentId, refresh, own, onProblem]);
+  useEffect(() => {
+    const stop = api.onCommentsChanged?.(() => setOwn((n) => n + 1));
+    return typeof stop === "function" ? stop : undefined;
+  }, [api]);
   useEffect(() => {
     let live = true;
     api.members?.().then((m) => { if (!live) return; setMembers(m); setOwner(m.find((x) => x.role === "owner")?.person_id ?? null); }, () => {});
@@ -311,7 +317,7 @@ export function MarginComments({ api, projectId, documentId, editor, refresh, pa
               className="fo-margin-item" data-active={c.id === active || undefined}
               style={{ top: placed.get(c.id) ?? geo?.anchors.get(c.id)?.top ?? 0, visibility: placed.has(c.id) ? "visible" : "hidden" }}>
               <CommentCard c={c} number={i + 1} colour={colour(c)} by={prefs.colourBy} active={c.id === active} members={members} me={me}
-                readOnly={readOnly} onActivate={() => { if (active !== c.id) setActiveComment(c.id); }} onGo={() => go(c)}
+                readOnly={readOnly || (onlyOwn && !c.mine)} onActivate={() => { if (active !== c.id) setActiveComment(c.id); }} onGo={() => go(c)}
                 onAct={(a) => void act(c, a)} onReply={(tx, m) => void reply(c, tx, m)} onEdit={(tx) => void edit(c, tx)}
                 onWithdraw={() => void withdraw(c)} onEscape={() => go(c, true)} />
             </li>

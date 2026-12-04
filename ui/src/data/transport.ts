@@ -1,5 +1,6 @@
 // How the UI reaches the trusted core. Implemented by the desktop shell's IPC bridge (tauri.ts);
 // in a plain browser there is no transport and every feature says so instead of pretending.
+import type { FeedbackQueries, FeedbackQueryArgs } from "./feedback.ts";
 import type { AppearanceSettings } from "../contracts/AppearanceSettings";
 import type { CommandEnvelope } from "../contracts/CommandEnvelope";
 import type { DeletedProjectBackup } from "../contracts/DeletedProjectBackup";
@@ -35,7 +36,7 @@ import type { CitationStyle } from "../contracts/CitationStyle";
 import type { ReferenceEntry } from "../contracts/ReferenceEntry";
 
 /** Every read-only query the core answers, and what it returns. */
-export interface Queries extends ComputeQueries, SourceMgrQueries {
+export interface Queries extends ComputeQueries, SourceMgrQueries, FeedbackQueries {
   "settings.appearance": AppearanceSettings;
   "projects.list": ProjectSummary[];
   "projects.deleted": DeletedProjectBackup[];
@@ -229,7 +230,7 @@ export interface SourceMgrQueries {
 }
 
 /** Queries that take arguments. */
-export interface QueryArgs {
+export interface QueryArgs extends FeedbackQueryArgs {
   "compute.interpreters": { refresh?: boolean };
   "record.anchor": { fingerprint: string };
   "code.runs": { document_id: string; segment_id?: string };

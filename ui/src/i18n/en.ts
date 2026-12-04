@@ -6,10 +6,12 @@
 
 import { enGuide } from "./en.guide.ts";
 import { enScreens } from "./en.screens.ts";
+import { enFeedback } from "./en.feedback.ts";
 
 export const en = {
   ...enGuide,
   ...enScreens,
+  ...enFeedback,
   // Words used in many places
   "common.evidenceKind": "{kind, select, quote {Quote} paraphrase {Paraphrase} statistic {Statistic} figure {Figure} other {Your observation}}",
   // The window: projects, sources, evidence, status bar, commands

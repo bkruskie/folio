@@ -27,6 +27,7 @@ import { peopleFrom, setPeople, type PeopleApi } from "./data/people.ts";
 import { integrityFrom, type IntegrityApi } from "./data/integrity.ts";
 import { searchFrom, type SearchApi } from "./data/search.ts";
 import { setSourceMgr, sourceMgrFrom } from "./data/sourcemgr.ts";
+import { feedbackFrom, setFeedback } from "./data/feedback.ts";
 import { watchStateMotion } from "./motion/watch.ts";
 import { startAppearance } from "./app/appearance.ts";
 import { installCloseGuard } from "./app/closeGuard.ts";
@@ -78,6 +79,7 @@ if (core.kind === "connected") {
   setReference(referenceFrom(tauriTransport));
   people = peopleFrom(tauriTransport);
   setPeople(people);
+  setFeedback(feedbackFrom(tauriTransport, true));
   integrity = integrityFrom(tauriTransport);
   setSourceMgr(sourceMgrFrom(tauriTransport));
   search = searchFrom(tauriTransport);

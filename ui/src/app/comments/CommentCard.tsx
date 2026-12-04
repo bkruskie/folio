@@ -60,6 +60,8 @@ export function CommentCard(p: CommentCardProps) {
   const KindIcon = kind ? KIND_ICON[kind] : NO_KIND_ICON;
   const edited = (c.edits?.length ?? 0) > 0;
   const gone = c.anchor.state === "detached";
+  // An instructor's own feedback, still being written in review mode, has no thread yet (ADR-0069).
+  const draft = !!c.mine && c.source === "instructor_feedback";
   const headId = useId();
   return (
     <article className="fo-cmt" data-active={p.active || undefined} data-status={c.status} data-withdrawn={withdrawn || undefined}
@@ -111,11 +113,11 @@ export function CommentCard(p: CommentCardProps) {
             <button type="button" className="fo-secondary" onClick={() => p.onAct("keep")}><Check {...I} />{t("comments.keep")}</button>
             <button type="button" className="fo-secondary" onClick={() => p.onAct("dismiss")}><X {...I} />{t("comments.dismiss")}</button>
           </> : null}
-          {c.status === "open" || c.status === "resolved" ? (
+          {(c.status === "open" || c.status === "resolved") && !draft ? (
             <button type="button" className="fo-secondary" aria-expanded={replying} onClick={() => { p.onActivate(); setReplying((r) => !r); }}>
               <CornerDownRight {...I} />{t("comments.reply")}</button>
           ) : null}
-          {c.status === "open" ? <button type="button" className="fo-secondary" onClick={() => p.onAct("resolve")}><Check {...I} />{t("comments.resolve")}</button> : null}
+          {c.status === "open" && !draft ? <button type="button" className="fo-secondary" onClick={() => p.onAct("resolve")}><Check {...I} />{t("comments.resolve")}</button> : null}
           {c.status === "resolved" ? <button type="button" className="fo-secondary" onClick={() => p.onAct("reopen")}><RotateCcw {...I} />{t("comments.reopen")}</button> : null}
           {c.mine && (c.status === "open" || c.status === "resolved") && !editing ? (
             <button type="button" className="fo-iconbtn" aria-label={t("comments.edit")} data-tip={t("comments.edit")} onClick={() => { p.onActivate(); setEditing(true); }}><Pencil {...I} /></button>

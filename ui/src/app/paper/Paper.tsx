@@ -34,6 +34,9 @@ import { insertSuggestion, setPaperTarget, type PaperTarget } from "./paperTarge
 import { Caption, CommentMarks, FigureImage, rangeOf, refreshImages, selectedRange, type ImageStorage, type Selected } from "./review.ts";
 import { CommentsPanel } from "./CommentsPanel.tsx";
 import { MarginComments } from "../comments/MarginComments.tsx";
+import { HighlightBar } from "../feedback/HighlightBar.tsx";
+import { SpotCheck, citationFrom, type CitationClick, type SpotCheckSource } from "../feedback/SpotCheck.tsx";
+import type { Meaning } from "../../data/feedback.ts";
 import { CommentComposer } from "../comments/CommentCard.tsx";
 import { setActiveComment, useCommentPrefs, useMarginRoom } from "../comments/prefs.ts";
 import type { CommentKind } from "../../data/review.ts";
@@ -98,6 +101,16 @@ export interface PaperProps {
   writing?: WritingApi | null | undefined;
   /** Review mode (ADR-0053): the paper is shown, never changed. */
   readOnly?: boolean | undefined;
+  /** In review mode (ADR-0069): the instructor's feedback in the margin, and the citation spot-check. */
+  review?: PaperReview | undefined;
+}
+
+/** What review mode adds to the read-only paper (ADR-0069). */
+export interface PaperReview {
+  /** The instructor gives feedback: comments and highlights with meanings, kept in their own store. */
+  feedback?: { meanings: Meaning[]; highlight: (documentId: string, sel: Selected, meaning: string) => Promise<void> } | undefined;
+  /** Clicking a citation shows the passage or picture it rests on and its six steps. */
+  spotCheck?: SpotCheckSource | undefined;
 }
 
 let lastView: View = { print: true, zoom: 1, ruler: true };
@@ -132,7 +145,7 @@ export function paperExtensions() {
   ];
 }
 
-export function Paper({ api, projectId, evidence, claims, onProblem, references, writing, readOnly }: PaperProps) {
+export function Paper({ api, projectId, evidence, claims, onProblem, references, writing, readOnly, review }: PaperProps) {
   const t = useT();
   const [docs, setDocs] = useState<DocumentSummary[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -299,15 +312,15 @@ export function Paper({ api, projectId, evidence, claims, onProblem, references,
       ) : !view ? <div className="fo-empty"><p>{t("paper.opening")}</p></div> : (
         <PaperEditor key={`${view.summary.id}:${view.summary.revision}`}
           api={api} projectId={projectId} view={view} evidence={evidence} claims={claims} writing={writing} focus={fresh === view.summary.id}
-          onSaved={saved} onProblem={onProblem} flushRef={flushRef} references={references} readOnly={readOnly}
+          onSaved={saved} onProblem={onProblem} flushRef={flushRef} references={references} readOnly={readOnly} review={review}
           onReplaced={(v) => { saved(v.summary); setView(v); }} />
       )}
     </div>
   );
 }
 
-function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProblem, flushRef, onReplaced, references, writing, focus, readOnly }: {
-  focus?: boolean; readOnly?: boolean | undefined;
+function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProblem, flushRef, onReplaced, references, writing, focus, readOnly, review }: {
+  focus?: boolean; readOnly?: boolean | undefined; review?: PaperReview | undefined;
   api: DocumentsApi; projectId: string; view: DocumentView; evidence: EvidenceView[]; claims: ClaimView[]; writing?: WritingApi | null | undefined;
   references?: PaperProps["references"];
   onSaved: (s: DocumentSummary) => void; onProblem: (e: unknown) => void;
@@ -328,6 +341,9 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
   const [commenting, setCommenting] = useState<Selected | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [commentsKey, setCommentsKey] = useState(0);
+  // Review mode (ADR-0069): the instructor comments and highlights; a citation can be spot-checked.
+  const annotate = !!readOnly && !!review?.feedback;
+  const [spot, setSpot] = useState<{ cite: CitationClick; at: { top: number; left: number } } | null>(null);
   const commentPrefs = useCommentPrefs();
   const marginRoom = useMarginRoom();
   const inMargin = commentPrefs.mode === "margin" && marginRoom;
@@ -388,6 +404,41 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
     },
   });
   editorRef.current = editor;
+
+  // Citation spot-check (ADR-0069): in review mode each citation is a button (click, Enter or
+  // Space) that shows what it rests on, beside it in the page.
+  const spotOn = !!readOnly && !!review?.spotCheck;
+  useEffect(() => {
+    if (!spotOn || !editor || editor.isDestroyed) return;
+    const dom = editor.view.dom as HTMLElement;
+    const mark = () => {
+      for (const el of dom.querySelectorAll<HTMLElement>(".fo-cite")) {
+        el.tabIndex = 0;
+        el.setAttribute("role", "button");
+        el.setAttribute("aria-label", t("feedback.spot.open", { label: el.textContent ?? "" }));
+      }
+    };
+    const open = (el: HTMLElement) => {
+      const scroller = el.closest<HTMLElement>(".fo-paper-scroll");
+      if (!scroller) return;
+      const r = el.getBoundingClientRect();
+      const sr = scroller.getBoundingClientRect();
+      setSpot({ cite: citationFrom(el), at: { top: r.bottom - sr.top + scroller.scrollTop + 6, left: Math.max(8, r.left - sr.left + scroller.scrollLeft - 40) } });
+    };
+    const click = (e: MouseEvent) => {
+      const el = (e.target as HTMLElement | null)?.closest<HTMLElement>(".fo-cite");
+      if (el && dom.contains(el)) { e.preventDefault(); open(el); }
+    };
+    const key = (e: KeyboardEvent) => {
+      const el = (e.target as HTMLElement | null)?.closest<HTMLElement>(".fo-cite");
+      if (el && dom.contains(el) && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); open(el); }
+    };
+    mark();
+    editor.on("transaction", mark);
+    dom.addEventListener("click", click);
+    dom.addEventListener("keydown", key);
+    return () => { editor.off("transaction", mark); dom.removeEventListener("click", click); dom.removeEventListener("keydown", key); };
+  }, [spotOn, editor, t]);
 
   // The draft journal (ADR-0053): typing is kept on disk within a quarter second. Words a crash
   // left in the journal are offered back first; the journal starts once the student has answered.
@@ -533,7 +584,7 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
     if (!hosted || !editor) return;
     publishPaper({
       editor, documentId: view.summary.id, name: view.summary.name, settings, onSettings: (n) => saveSettingsRef.current(n), view: look, onView: setLook,
-      readOnly: !!readOnly, panel, setPanel: (p) => setPanelRef.current(p), writing: !!writing, synonyms: !!referenceApi(),
+      readOnly: !!readOnly, annotate, panel, setPanel: (p) => setPanelRef.current(p), writing: !!writing, synonyms: !!referenceApi(),
       act: {
         find: () => setFinding((f) => !f), cite: () => setCiting((c) => !c), note: () => setNoting((n) => !n), figure: () => setPlacing((p) => !p),
         comment: () => startCommentRef.current(), titlePage: () => setTitlePage(true), save: flushNow, font: () => setFontOpen(true), writingSettings: () => { setWcSettings((n) => n + 1); setPanelRef.current("writing"); },
@@ -547,7 +598,7 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
         onReplacedRef.current(await api.get(view.summary.id));
       },
     });
-  }, [hosted, editor, view.summary.id, view.summary.name, settings, look, setLook, readOnly, panel, writing, layoutApi, flushNow, saver, api]);
+  }, [hosted, editor, view.summary.id, view.summary.name, settings, look, setLook, readOnly, annotate, panel, writing, layoutApi, flushNow, saver, api]);
   useEffect(() => () => { if (editor) withdrawPaper(editor); }, [editor]);
 
   const restore = async (rev: number) => {
@@ -641,6 +692,10 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
         panel={panel} setPanel={setPanel} writing={!!writing} readOnly={readOnly} />}
       {offer ? <DraftRecovery offer={offer} onRecover={() => void recoverDraft()} onDiscard={() => void discardDraft()} /> : null}
       {readOnly ? null : <OldFiguresBanner api={api} documentId={view.summary.id} revision={revision} onConvert={convertFigures} />}
+      {annotate && review?.feedback ? <HighlightBar editor={editor} meanings={review.feedback.meanings} onComment={startComment} onNotice={setNotice}
+        onHighlight={async (sel, meaning) => {
+          try { await review.feedback!.highlight(view.summary.id, sel, meaning); setCommentsKey((k) => k + 1); } catch (e) { onProblem(e); }
+        }} /> : null}
       {notice ? <div className="fo-findbar" role="status"><span>{notice}</span><button className="fo-quiet" onClick={() => setNotice(null)}>{t("paper.close")}</button></div> : null}
       {commenting && (!inMargin || panel === "comments") ? (
         <CommentComposer bar quote={commenting.quote} onSubmit={(tx, k, m) => void addComment(tx, k, m)} onCancel={() => { setCommenting(null); editor.commands.focus(); }} />
@@ -676,9 +731,11 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
             <EditorContent editor={editor} />
           </div>
           <ConceptTip editor={editor} />
+          {spot && review?.spotCheck ? <SpotCheck at={spot.at} cite={spot.cite} evidence={evidence} source={review.spotCheck}
+            onClose={() => { setSpot(null); editor.commands.focus(); }} /> : null}
           <MarginComments api={api} projectId={projectId} documentId={view.summary.id} editor={editor} refresh={revision * 1000 + commentsKey}
             panelOpen={panel === "comments"} commenting={inMargin && panel !== "comments" ? commenting : null}
-            onAdd={(tx, k, m) => void addComment(tx, k, m)} onCancelNew={() => setCommenting(null)} readOnly={readOnly} onProblem={onProblem} />
+            onAdd={(tx, k, m) => void addComment(tx, k, m)} onCancelNew={() => setCommenting(null)} readOnly={readOnly && !annotate} onlyOwn={annotate} onProblem={onProblem} />
         </div>
         {panel && hosted ? (
           <PanelFrame name={RS_PANEL()} title={PANEL_TITLE(panel)} className="fo-paper-panel" onClose={() => setPanel(null)}
