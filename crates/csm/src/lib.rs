@@ -32,6 +32,7 @@ pub mod research;
 pub mod schema;
 pub mod search;
 pub mod settings;
+pub mod sources;
 pub mod task;
 pub mod vision;
 pub mod writing;
@@ -123,6 +124,12 @@ pub use search::{
     SearchHit, SearchResults, ShareInSearch, MATCH_END, MATCH_START,
 };
 pub use settings::{AppearanceSettings, MotionPreference, SetAppearance, ThemePreference};
+pub use sources::{
+    ChangeStyle, CitationChange, FedItem, HighlightMeaning, KindCount, LayoutChange, LikelyDuplicate,
+    LinkTypedCitation, ManagedSource, MeaningCount, MeaningName, MergeCounts, MergeSources, MergedSource,
+    ReadingSummary, ReferenceChange, ResearchMoment, ResearchTimeline, SetHighlightMeanings,
+    SourceExportFormat, SourceManagerView, SourceUsePlace, StyleNeed, StylePreview, TypedCitation,
+};
 pub use task::{ResourceClass, TaskState, TaskSummary};
 pub use vision::{
     AssetVisual, CaptureFigure, ConfirmNumber, DescribeFigure, FigureArea, FigureView, ImageFacts,

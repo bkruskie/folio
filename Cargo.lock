@@ -1024,6 +1024,7 @@ name = "cite"
 version = "0.1.0"
 dependencies = [
  "csm",
+ "serde_json",
 ]
 
 [[package]]

@@ -1217,6 +1217,52 @@ pub(crate) fn write_combined(
     )
 }
 
+/// Write the next version of a paper changed by another command on the student's behalf (a
+/// source merge re-pointing citations, a typed citation linked to its source; ADR-0066), in that
+/// command's transaction. `kind` names the version (`document.<kind>` is emitted); the body is
+/// validated as any save. Returns the new revision.
+pub(crate) fn write_rewritten(
+    ctx: &mut HandlerCtx<'_>,
+    id: Id<kinds::Document>,
+    kind: &'static str,
+    body: &Value,
+) -> Result<u64, ErrorEnvelope> {
+    let d = get(ctx.tx(), id).map_err(|e| storage(ctx, e))?.ok_or_else(|| {
+        ctx.error(
+            ErrorCode::NotFoundRecord,
+            "That document does not exist. Nothing was changed.",
+        )
+    })?;
+    body_ok(ctx, body)?;
+    let revision = d.summary.revision.0 + 1;
+    write_version(
+        ctx,
+        id,
+        revision,
+        NewVersion {
+            kind,
+            body,
+            previous: Some(&d.body),
+            origins: &HashMap::new(),
+            restored_from: None,
+            name: None,
+            settings: None,
+            status: None,
+        },
+    )?;
+    Ok(revision)
+}
+
+/// Change a paper's settings for another command (the citation-style change, ADR-0066), recorded
+/// as `document.settings_changed` like any settings change. Returns the result of the change.
+pub(crate) fn set_settings_for(
+    ctx: &mut HandlerCtx<'_>,
+    settings: &DocumentSettings,
+) -> Result<Value, ErrorEnvelope> {
+    settings_ok(ctx, settings)?;
+    meta_change(ctx, "settings_changed", None, Some(settings), None)
+}
+
 /// A thesaurus change names the word, its replacement (letters, spaces, ' and -) and the
 /// dictionary meaning it was offered for (`wn31:<n>`).
 fn thesaurus_ok(word: &str, replacement: &str, sense: &str) -> bool {

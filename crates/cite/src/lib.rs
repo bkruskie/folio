@@ -24,6 +24,7 @@ use std::collections::HashMap;
 
 pub use csm::{CitationStyle, SourceFields, SourceKind, TextRun};
 
+pub mod exchange;
 mod styles;
 
 pub use styles::{figure_credit, figure_label, label, Part, Rules, StyleDef};

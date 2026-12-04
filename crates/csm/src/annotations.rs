@@ -13,7 +13,7 @@ use crate::{EvidenceKind, Revision, TimestampMs};
 
 /// A highlight colour, named by role. The window draws each with its own design token
 /// (`--fo-mark-<role>`), never a raw colour.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
 pub enum HighlightColour {
@@ -21,16 +21,19 @@ pub enum HighlightColour {
     Sage,
     Sky,
     Rose,
+    /// The fifth colour (ADR-0066 highlight meanings: by default "definition").
+    Lilac,
 }
 
 impl HighlightColour {
-    pub const ALL: [Self; 4] = [Self::Gold, Self::Sage, Self::Sky, Self::Rose];
+    pub const ALL: [Self; 5] = [Self::Gold, Self::Sage, Self::Sky, Self::Rose, Self::Lilac];
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Gold => "gold",
             Self::Sage => "sage",
             Self::Sky => "sky",
             Self::Rose => "rose",
+            Self::Lilac => "lilac",
         }
     }
     pub fn parse(s: &str) -> Option<Self> {
