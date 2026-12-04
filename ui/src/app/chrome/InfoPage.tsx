@@ -26,7 +26,7 @@ export interface InfoPageProps {
   /** Each runs and closes the File page. */
   go: { details?: (() => void) | undefined; protect?: (() => void) | undefined; citations?: (() => void) | undefined; writing?: (() => void) | undefined;
     originality?: (() => void) | undefined; versions?: (() => void) | undefined; checkpoint?: (() => void) | undefined; group?: (() => void) | undefined; record?: (() => void) | undefined;
-    /** Statistics and the overview an instructor sees (ADR-0069). */
+    /** Statistics and the overview an instructor sees (ADR-0071). */
     statistics?: (() => void) | undefined; overview?: (() => void) | undefined };
   nextSteps?: ReactNode;
 }

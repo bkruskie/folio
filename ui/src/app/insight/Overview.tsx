@@ -1,4 +1,4 @@
-// The overview (ADR-0069): the first thing an instructor sees when a project opens in review
+// The overview (ADR-0071): the first thing an instructor sees when a project opens in review
 // mode, and what a student previews as "what my instructor will see". The record (intact or
 // altered, fingerprint, the student's checkpoints, breaks in plain words), the paper's health
 // (citations, writing, originality, accessibility; open issues go to the spot), AI use, hand-offs
@@ -100,6 +100,7 @@ function RecordPart({ data }: { data: OverviewData }) {
       {!r.data_agrees ? <p className="fo-warnline">{T("insight.ov.dataDisagrees", { count: r.data_problem_count })} {r.data_problems.join(" ")}</p> : null}
       {r.papers_not_covered ? <p className="fo-muted">{T("insight.ov.notCovered", { count: r.papers_not_covered })}</p> : null}
       {r.combination_problem ? <p className="fo-warnline">{r.combination_problem}</p> : r.combinations_checked ? <p className="fo-muted">{T("insight.ov.combinationsOk", { count: r.combinations_checked })}</p> : null}
+      {r.key_breaks.length ? <KeyBreaks breaks={r.key_breaks} /> : null}
       <p><span className="fo-muted">{T("insight.ov.fingerprint")}</span> <code className="fo-ov-fp">{grouped(r.fingerprint)}</code></p>
       <h4>{T("insight.ov.checkpoints")}</h4>
       {r.checkpoints.length === 0 ? <p className="fo-muted">{T("insight.ov.noCheckpoints")}</p> : (
@@ -195,10 +196,21 @@ function AiPart({ data, go }: { data: OverviewData; go: OverviewGo }) {
   );
 }
 
+/** Key breaks in plain words: where the record continues under a key no one confirmed. */
+function KeyBreaks({ breaks }: { breaks: OverviewData["record"]["key_breaks"] }) {
+  const T = useT();
+  return <>
+    <h4>{T("insight.ov.keyBreaks")}</h4>
+    <ul className="fo-ov-list">{breaks.map((b) => (
+      <li key={b.id} className="fo-warnline">{T("insight.ov.keyBreak", { name: b.name || T("insight.theStudent"), when: formatDateTime(b.at), old: b.old_fingerprint, new: b.new_fingerprint, reason: b.reason, event: b.events_before + 1 })}</li>
+    ))}</ul>
+  </>;
+}
+
 function Handoffs({ data }: { data: OverviewData }) {
   const T = useT();
   const h = data.handoffs;
-  if (!h.group && !h.handoffs.length) {
+  if (!h.group && !h.handoffs.length && !h.key_breaks.length) {
     return <Block id="handoffs" icon={Handshake} title={T("insight.ov.handoffs")} tip={T("insight.ov.handoffsTip")} anchor="overview-handoffs"><p className="fo-muted">{T("insight.ho.solo")}</p></Block>;
   }
   return (
@@ -215,6 +227,7 @@ function Handoffs({ data }: { data: OverviewData }) {
           ))}</tbody>
         </table>
       ) : <p className="fo-muted">{T("insight.ho.none")}</p>}
+      {h.key_breaks.length ? <KeyBreaks breaks={h.key_breaks} /> : null}
       {h.key_changes.length ? <><h4>{T("insight.ho.keys")}</h4><ul className="fo-ov-list">{h.key_changes.map((k, i) => (
         <li key={i}>{formatDateTime(k.at)} · {k.name} · {T("insight.ho.keyKind", { kind: k.kind })} · {k.signed_by_old_key ? T("insight.ho.signedOld") : k.confirmed_by ? T("insight.ho.confirmedBy", { name: k.confirmed_by }) : T("insight.ho.unconfirmed")}</li>
       ))}</ul></> : null}

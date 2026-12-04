@@ -63,6 +63,7 @@ export const tauriTransport: CoreTransport = {
   onHandoffReceived: (cb) => listenTo<import("./transport.ts").HandoffReceived>("handoff://received", cb),
   personNewKey: () => invoke("person_new_key"),
   memberReplaceKey: (personId) => invoke("member_replace_key", { personId }),
+  groupAct: (action, args) => invoke("group_act", { action, args }),
   handoffMergePlan: (token) => invoke("handoff_merge_plan", { token }),
   handoffMerge: (token, decisions) => invoke("handoff_merge", { token, decisions }),
   writingCheck: (request) => invoke<import("../contracts/WritingReport").WritingReport>("writing_check", { request }),

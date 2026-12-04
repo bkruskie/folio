@@ -1,4 +1,4 @@
-// Statistics, the overview and the class review (ADR-0069): charts with table alternatives and
+// Statistics, the overview and the class review (ADR-0071): charts with table alternatives and
 // keyboard drill-downs, no percentages or scores, honest "unclassified", the class list sorts,
 // filters and checks fingerprints from a CSV, and every screen passes axe.
 import { describe, expect, test, vi } from "vitest";
@@ -27,7 +27,7 @@ const stats: Stats = {
 const overview: OverviewData = {
   papers: [{ id: "doc_1", name: "Essay", title: "Bridges", author: "Ana", style: "apa7", words: 400, revision: 9 }],
   record: { events: 42, fingerprint: "a".repeat(64), intact: true, broken_at: null, data_agrees: true, data_problems: [], data_problem_count: 0, papers_not_covered: 0,
-    checkpoints: [{ at: 1_764_000_000_000, fingerprint: "b".repeat(64), events: 20, note: null, still_in_record: true }], combinations_checked: 0, combination_problem: null },
+    checkpoints: [{ at: 1_764_000_000_000, fingerprint: "b".repeat(64), events: 20, note: null, still_in_record: true }], combinations_checked: 0, combination_problem: null, key_breaks: [] },
   checks: [
     { check: "citations", ran: true, open: 1, more: 0, figures: [["units", 3], ["fully_checked", 2], ["waiting", 0]], findings: [{ kind: "missing_page", problem: true, message: "A quotation has no page.", record_id: "clm_1", document_id: null, segment_id: null, start: null, end: null }] },
     { check: "writing", ran: true, open: 0, more: 0, figures: [], findings: [] },
@@ -37,7 +37,7 @@ const overview: OverviewData = {
   ai: { sessions: 1, exchanges: 2, models: [{ model: "qwen", version: "2.5", backend: "llama.cpp", sessions: 1 }], inference_ms: 90_000, tokens_in: null, tokens_out: null,
     suggestions_made: 1, accepted: 1, partly_accepted: 0, modified: 0, rejected: 0, undecided: 0, deleted_sessions: 0, help: [],
     passages: [{ document_id: "doc_1", segment_id: "seg_ai", revision: 4, at: 1_764_000_000_000, person: "psn_a", suggestion_id: "sg", inserted: 30, kept: 30, outcome: "kept" }] },
-  handoffs: { group: false, members: [], handoffs: [], key_changes: [], combinations: [], unresolved: [] },
+  handoffs: { group: false, members: [], handoffs: [], key_changes: [], combinations: [], unresolved: [], key_breaks: [] },
 };
 const row = (i: number, over: Partial<ClassRow>): ClassRow => ({
   index: i, file_name: `s${i}.folio`, status: "intact", status_detail: null, project_name: "P", people: [], group: false, paper_title: `Paper ${i}`, author: `Student ${i}`,
@@ -104,6 +104,19 @@ describe("overview", () => {
     expect(record).toHaveBeenCalledWith("clm_1");
     expect(screen.getByText(/One person worked on this project/)).toBeTruthy();
     expect(screen.getByText("Kept as given")).toBeTruthy();
+    await screen.findByText("Final text by origin");
+    const r = await axe.run(container);
+    expect(r.violations.map((v) => v.id)).toEqual([]);
+  });
+});
+
+describe("key breaks", () => {
+  test("a key no one confirmed is said in plain words in the record and the hand-offs", async () => {
+    const kb = { id: "kbr_1", person_id: "psn_b", name: "Ben", new_person_id: "psn_c", old_fingerprint: "AAAA-BBBB", new_fingerprint: "CCCC-DDDD", reason: "laptop stolen", at: 1_764_000_000_000, events_before: 11, words: "" };
+    const data = { ...overview, record: { ...overview.record, key_breaks: [kb] }, handoffs: { ...overview.handoffs, group: true, key_breaks: [kb], unresolved: ["key_break:Ben"] } };
+    const { container } = render(<Overview api={api({ overview: async () => data })} go={{}} review onClose={() => {}} />);
+    expect((await screen.findAllByText(/Ben continued under a new key \(CCCC-DDDD\).*from event 12.*laptop stolen/)).length).toBe(2);
+    expect(screen.getByText(/Ben continued under a key no one has confirmed/)).toBeTruthy();
     await screen.findByText("Final text by origin");
     const r = await axe.run(container);
     expect(r.violations.map((v) => v.id)).toEqual([]);

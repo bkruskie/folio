@@ -1,4 +1,4 @@
-// Estadísticas, vista general y revisión de clase (ADR-0069). Parte del catálogo en español.
+// Estadísticas, vista general y revisión de clase (ADR-0071). Parte del catálogo en español.
 import type { enInsight } from "./en.insight.ts";
 
 export const esInsight: Record<keyof typeof enInsight, string> = {
@@ -93,6 +93,8 @@ export const esInsight: Record<keyof typeof enInsight, string> = {
   "insight.ov.notCovered": "{count, plural, one {# trabajo se guardó} other {# trabajos se guardaron}} por última vez antes de que los guardados registraran la huella del texto: su texto no queda cubierto por la comprobación.",
   "insight.ov.combinationsOk": "{count, plural, one {# combinación de copias del grupo comprobada} other {# combinaciones de copias del grupo comprobadas}}: firmadas y enlazadas.",
   "insight.ov.fingerprint": "Huella",
+  "insight.ov.keyBreaks": "Rupturas de clave",
+  "insight.ov.keyBreak": "{name} continuó con una clave nueva ({new}) el {when}, desde el evento {event}: la clave anterior ({old}) se perdió y ningún otro miembro ni profesor pudo confirmar que es esa persona. Motivo indicado: “{reason}”. Lo hecho después se cuenta a nombre de {name}, sin confirmar.",
   "insight.ov.checkpoints": "Los puntos de control del estudiante",
   "insight.ov.noCheckpoints": "El estudiante no creó puntos de control.",
   "insight.ov.covers": "Cubre",
@@ -149,7 +151,7 @@ export const esInsight: Record<keyof typeof enInsight, string> = {
   "insight.ho.combined": "Copias combinadas",
   "insight.ho.combinedFrom": "con la copia de {name}",
   "insight.ho.unresolved": "Pendiente",
-  "insight.ho.open": "{code, select, key_unconfirmed {Ningún otro miembro ha confirmado la clave nueva de {name}.} last_handoff_not_received {El último traspaso todavía no se ha recibido.} other {La firma de un traspaso no se verifica: el archivo se cambió después de firmarse, o lo firmó otra persona.}}",
+  "insight.ho.open": "{code, select, key_break {{name} continuó con una clave que nadie ha confirmado (una ruptura de clave).} key_unconfirmed {Ningún otro miembro ha confirmado la clave nueva de {name}.} last_handoff_not_received {El último traspaso todavía no se ha recibido.} other {La firma de un traspaso no se verifica: el archivo se cambió después de firmarse, o lo firmó otra persona.}}",
   "insight.class.title": "Revisión de clase",
   "insight.class.tip": "Cada archivo .folio de una carpeta, leído en su propia copia temporal: no se añade nada a tu biblioteca y no se escribe nada en los archivos. Elige una fila para abrirla en su vista general.",
   "insight.class.folder": "{folder} · {count, plural, one {# archivo} other {# archivos}}",

@@ -1,4 +1,4 @@
-//! Insight (ADR-0069): statistics, the overview, and the class review of a folder of `.folio`
+//! Insight (ADR-0071): statistics, the overview, and the class review of a folder of `.folio`
 //! submissions. Everything here reads: the open project's database through read-only queries,
 //! and each submission through its own temporary unpacked copy, removed once read. Folders come
 //! from the system's own dialogs; the window never sees a path, only file names.

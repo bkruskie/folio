@@ -1,4 +1,4 @@
-// Statistics (ADR-0069): per person, from observed record data only. Final text by origin
+// Statistics (ADR-0071): per person, from observed record data only. Final text by origin
 // (counted by character from the passage history), recorded actions per day, pastes and imports,
 // and reading and annotation. Every chart opens the record entries behind it. No authorship
 // score, no single "AI %": counts by origin, with unclassified text shown as unclassified; time

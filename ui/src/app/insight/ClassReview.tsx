@@ -1,4 +1,4 @@
-// Class review (ADR-0069): a folder of `.folio` submissions read in the background, each verified
+// Class review (ADR-0071): a folder of `.folio` submissions read in the background, each verified
 // and read in its own temporary copy, nothing written back. The class list: student or group,
 // paper, words, style, record status, checkpoint matched, open issues per check, AI sessions and
 // whether a submitted file matches a recorded export. Sortable and filterable; a row opens the

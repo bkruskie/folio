@@ -1,4 +1,4 @@
-//! Final text by origin, at the level of characters (ADR-0069).
+//! Final text by origin, at the level of characters (ADR-0071).
 //!
 //! The record keeps every change to every passage (`segment_history`: created, edited, moved,
 //! split, merged, deleted, with the old and new text and the origins the editor declared). This

@@ -21,7 +21,7 @@ export interface StartPageProps {
   onCreate: (name: string, style: StartStyle) => Promise<void>;
   onOpenFile?: (() => void) | undefined;
   onReviewFile?: (() => void) | undefined;
-  /** Review several .folio files: the class review (ADR-0069). */
+  /** Review several .folio files: the class review (ADR-0071). */
   onReviewSeveral?: (() => void) | undefined;
   onReceive?: (() => void) | undefined;
   /** Save as .folio, duplicate, backups: File › Files and backups. */

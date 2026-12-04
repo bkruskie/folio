@@ -1,4 +1,4 @@
-# ADR-0069: Statistics, the instructor's overview, and class review
+# ADR-0071: Statistics, the instructor's overview, and class review
 
 Status: accepted (built). Plan: the instructor workspace (approved Dec 3), sections 1, 2 and the
 statistics of 6.

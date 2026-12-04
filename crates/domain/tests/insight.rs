@@ -1,4 +1,4 @@
-//! Insight (ADR-0069): statistics per person from a real record, the overview, and the class
+//! Insight (ADR-0071): statistics per person from a real record, the overview, and the class
 //! review over several `.folio` packages (an altered and a sealed one among them), including a
 //! hundred small packages in reasonable time.
 
@@ -191,6 +191,16 @@ fn statistics_per_person_come_from_the_record_with_the_entries_behind_them() {
     assert!(entries
         .iter()
         .any(|e| e.segment_id.as_deref() == Some(s2.as_str())));
+    // An instructor is never counted: were Ben the project's instructor, he would not be listed.
+    fx.conn()
+        .execute(
+            "INSERT INTO members (person_id, display_name, public_key, role, joined_at) VALUES (?1, 'Ben', ?2, 'instructor', 0)",
+            params![b, "a".repeat(64)],
+        )
+        .expect("instructor");
+    let without = insight::statistics(fx.conn()).expect("stats");
+    assert!(without.people.iter().all(|p| p.key != b), "an instructor is not counted");
+    assert!(!without.group);
     // No single percentage anywhere: the figures are counts by origin.
     let text = serde_json::to_string(&st).expect("json");
     assert!(!text.contains("percent") && !text.contains("score"));

@@ -507,6 +507,14 @@ fn invoke(cmd: &str, args: &Value, root: &Path) -> Result<Value, Value> {
             emit_all(evs);
             Ok(r)
         }
+        // The Group dialog's actions (ADR-0069), as the app's command.
+        "group_act" => {
+            let (r, evs) = host
+                .group_act(args["action"].as_str().unwrap_or(""), &args["args"])
+                .map_err(env)?;
+            emit_all(evs);
+            Ok(r)
+        }
         "handoff_merge_plan" => host
             .merge_plan(args["token"].as_str().unwrap_or(""))
             .map(|p| serde_json::to_value(p).unwrap_or(Value::Null))
@@ -574,7 +582,7 @@ fn invoke(cmd: &str, args: &Value, root: &Path) -> Result<Value, Value> {
             emit(folio_app::SUBMITTED_CHECKED, said.clone());
             Ok(said)
         }
-        // The class review (ADR-0069), as the app's dialogs: the folder the instructor would
+        // The class review (ADR-0071), as the app's dialogs: the folder the instructor would
         // have picked is `<data>/fixtures/<name>` (`name`, default `class`); submitted papers
         // `<data>/fixtures/<name>` (default `submitted`). Progress goes out as `class://progress`.
         "class_review_dialog" => {

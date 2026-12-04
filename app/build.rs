@@ -63,6 +63,7 @@ fn main() {
             "class_review_close",
             "class_submitted_dialog",
             "class_review_open",
+            "group_act",
         ]),
     ))
     .expect("tauri build script");

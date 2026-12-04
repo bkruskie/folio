@@ -51,6 +51,7 @@
     "allow-class-review-close",
     "allow-class-submitted-dialog",
     "allow-class-review-open",
+    "allow-group-act",
     "core:event:allow-listen",
     "core:event:allow-unlisten",
     "core:window:allow-destroy"

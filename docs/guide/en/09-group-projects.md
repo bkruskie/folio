@@ -39,3 +39,35 @@ passage that differs, and you choose.
 - **A member left**: record it, so their part stays theirs and the project can carry on.
 
 All three are in the command palette (**Ctrl+K**, type "key" or "member").
+
+## Key history {#group-key-history}
+
+The launcher ↘ on **Review › Group** opens the Group dialog. **Key history** lists every key each
+member held, as the record gives it: the key they joined with, each new key (signed by the old key
+and the new one), a key replaced without the old one (signed by the new key only, a claim until
+someone confirms it), who confirmed it and when, and any key break. Each step shows its fingerprints
+and which key signed it. If a change does not verify, the record was altered outside Folio and the
+dialog says so.
+
+## Lost key with no one to confirm it {#key-breaks}
+
+On a new computer, record that your old key is lost (**Review › Group**, "Lost the computer you
+used before?"). Then:
+
+- **Another member** compares your new fingerprint with you in person and confirms it.
+- **The instructor** (if one was added) compares it with you and chooses **Sign a confirmation**.
+  They give you a short text starting with `folio-confirm/1.`; paste it under **Your new key** in
+  Key history and choose **Record it**. Folio checks it against the instructor's key in the record.
+- **No one left?** Choose **Continue under a new key…** and say what happened to the old key.
+  Folio records a **key break**. Your later work counts under your name, with the break named next
+  to it in contributions, the provenance report, the replay and the instructor's overview. It is
+  never hidden and cannot be removed.
+
+## Problems and fixes {#problems-and-fixes}
+
+Every hand-off, import or key action Folio refused on this computer is kept under **Problems and
+fixes**, with the reason in plain words and one next step as a button: **Compare fingerprints**,
+**Open as separate copy…**, **Combine copies…**, **Paste a confirmation…** or **Choose the file
+again…**. These are kept on this computer only, never in the project's record: a refused file
+changed nothing. Mark one **Dealt with** when it is.
+

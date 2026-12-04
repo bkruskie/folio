@@ -1,4 +1,4 @@
-// Mounting statistics, the overview and the class review in the window (ADR-0069): the commands
+// Mounting statistics, the overview and the class review in the window (ADR-0071): the commands
 // (palette and ribbon) and the views shown in the middle. App.tsx keeps which one is showing.
 import { BarChart3, FolderSearch, LayoutDashboard } from "lucide-react";
 import type { Command } from "../commands.ts";

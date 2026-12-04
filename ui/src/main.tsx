@@ -24,6 +24,7 @@ import { annotationsFrom, type AnnotationsApi } from "./data/annotations.ts";
 import { writingFrom, type WritingApi } from "./data/writing.ts";
 import { referenceFrom, setReference } from "./data/reference.ts";
 import { peopleFrom, setPeople, type PeopleApi } from "./data/people.ts";
+import { groupworkFrom, setGroupwork } from "./data/groupwork.ts";
 import { integrityFrom, type IntegrityApi } from "./data/integrity.ts";
 import { insightFrom, setInsight } from "./data/insight.ts";
 import { searchFrom, type SearchApi } from "./data/search.ts";
@@ -79,6 +80,7 @@ if (core.kind === "connected") {
   setReference(referenceFrom(tauriTransport));
   people = peopleFrom(tauriTransport);
   setPeople(people);
+  setGroupwork(groupworkFrom(tauriTransport));
   integrity = integrityFrom(tauriTransport);
   setSourceMgr(sourceMgrFrom(tauriTransport));
   search = searchFrom(tauriTransport);

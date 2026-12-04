@@ -1,4 +1,4 @@
-// Folio's own charts (ADR-0069): SVG drawn here, Folio tokens only, every one with a legend,
+// Folio's own charts (ADR-0071): SVG drawn here, Folio tokens only, every one with a legend,
 // direct labels where they fit, a screen-reader summary, a keyboard path to every mark (Tab to a
 // mark, Enter shows the entries behind it) and a table that shows the same figures. Counts only:
 // never a percentage of anything, never a score.

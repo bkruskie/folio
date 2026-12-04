@@ -10,7 +10,8 @@
 //! * **Deep** (optional, cargo feature `harper`, asked for after the fast pass answers): Harper's
 //!   grammar rules ([harper-core](https://github.com/automattic/harper), Apache-2.0), also per
 //!   passage and cached; with Harper chosen, spelling uses Harper's dictionary too.
-//!   [`Engine::Own`] (or turning off [`HARPER_SWITCH`] for a paper) uses Folio's engine alone.
+//!   [`Engine::Own`] is the default: Folio's engine alone. Turning on [`HARPER_SWITCH`] for a paper
+//!   adds Harper as a second opinion.
 //!
 //! Quoted words are never corrected: any issue inside a quotation (or a block quotation) is
 //! dropped unless the rule is about the quotation itself. Fixes are only ever suggestions; the
@@ -86,12 +87,10 @@ pub enum Engine {
 }
 
 impl Default for Engine {
+    /// Folio's own engine alone (owner's decision, Dec 4 2026: fewer wrong flags). Harper is an
+    /// opt-in second opinion per paper ([`HARPER_SWITCH`] in `rules_on`).
     fn default() -> Self {
-        if HARPER {
-            Engine::WithHarper
-        } else {
-            Engine::Own
-        }
+        Engine::Own
     }
 }
 
@@ -114,6 +113,8 @@ impl Options {
     pub fn effective_engine(&self) -> Engine {
         if !HARPER || self.rules_off.contains(HARPER_SWITCH) {
             Engine::Own
+        } else if self.rules_on.contains(HARPER_SWITCH) {
+            Engine::WithHarper
         } else {
             self.engine
         }
@@ -621,9 +622,9 @@ fn harper_switch_info() -> WritingRuleInfo {
         category: WritingCategory::Grammar,
         severity: WritingSeverity::Suggestion,
         title: "Harper's second opinion".into(),
-        explanation: "Also use Harper (an open-source grammar checker, run on this computer): its dictionary for spelling and its grammar rules after Folio's. Turned off, Folio's own engine checks this paper alone.".into(),
+        explanation: "Also use Harper (an open-source grammar checker, run on this computer): its dictionary for spelling and its grammar rules after Folio's. Off by default: Folio's own engine checks the paper alone, with fewer wrong flags.".into(),
         why: "Two engines catch more slips; one engine gives fewer, more predictable notes. Either way every change is yours.".into(),
-        default_on: true,
+        default_on: false,
         engine: "harper".into(),
     }
 }

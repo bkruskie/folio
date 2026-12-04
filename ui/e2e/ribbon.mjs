@@ -350,7 +350,7 @@ try {
   await shot("15-library");
   await page.getByRole("button", { name: /^Options for / }).first().click();
   await page.getByRole("button", { name: "Open for review (read-only)" }).click();
-  // Review mode opens on its overview (ADR-0069); the paper is one button away.
+  // Review mode opens on its overview (ADR-0071); the paper is one button away.
   await page.getByRole("heading", { name: "Overview", exact: true }).waitFor({ timeout: 15000 });
   await shot("14-review-overview");
   await page.getByRole("button", { name: "Go to the paper" }).click();

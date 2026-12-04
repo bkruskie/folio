@@ -1,4 +1,4 @@
-// Statistics, the overview and the class review (ADR-0069). Part of the English catalogue.
+// Statistics, the overview and the class review (ADR-0071). Part of the English catalogue.
 export const enInsight = {
   "insight.reading": "Reading the record…",
   "insight.close": "Close",
@@ -94,6 +94,8 @@ export const enInsight = {
   "insight.ov.notCovered": "{count, plural, one {# paper was} other {# papers were}} last saved before saves recorded the text's fingerprint: their text is not covered by the check.",
   "insight.ov.combinationsOk": "{count, plural, one {# combination of group copies} other {# combinations of group copies}} checked: signed and linked.",
   "insight.ov.fingerprint": "Fingerprint",
+  "insight.ov.keyBreaks": "Key breaks",
+  "insight.ov.keyBreak": "{name} continued under a new key ({new}) on {when}, from event {event}: the old key ({old}) was lost and no other member or instructor could confirm it is them. Reason given: “{reason}”. Work after this point is counted under {name}, unconfirmed.",
   "insight.ov.checkpoints": "The student's checkpoints",
   "insight.ov.noCheckpoints": "The student made no checkpoints.",
   "insight.ov.covers": "Covers",
@@ -150,7 +152,7 @@ export const enInsight = {
   "insight.ho.combined": "Copies combined",
   "insight.ho.combinedFrom": "with the copy from {name}",
   "insight.ho.unresolved": "Still open",
-  "insight.ho.open": "{code, select, key_unconfirmed {{name}'s new key has not been confirmed by another member.} last_handoff_not_received {The last hand-off has not been received yet.} other {A hand-off's signature does not verify: the file was changed after it was signed, or someone else signed it.}}",
+  "insight.ho.open": "{code, select, key_break {{name} continued under a key no one has confirmed (a key break).} key_unconfirmed {{name}'s new key has not been confirmed by another member.} last_handoff_not_received {The last hand-off has not been received yet.} other {A hand-off's signature does not verify: the file was changed after it was signed, or someone else signed it.}}",
   // Class review
   "insight.class.title": "Class review",
   "insight.class.tip": "Every .folio file in a folder, each read in its own temporary copy: nothing is added to your library and nothing is written back to the files. Choose a row to open it on its overview.",

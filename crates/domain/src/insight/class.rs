@@ -1,4 +1,4 @@
-//! Class review (ADR-0069): a folder of `.folio` submissions read one by one, each verified and
+//! Class review (ADR-0071): a folder of `.folio` submissions read one by one, each verified and
 //! unpacked into its own temporary copy, read, and removed. Nothing is written back to any
 //! file, nothing is added to the library, nothing is recorded. A package Folio refuses (altered,
 //! sealed, from a newer Folio) gets a row that says so.
@@ -175,7 +175,12 @@ fn fill(c: &Connection, project_id: &str, row: &mut ClassRow) -> rusqlite::Resul
     }
     row.words = papers.iter().map(|p| p.words).sum();
     if super::has_table(c, "members") {
-        let members = crate::people::members(c, None).unwrap_or_default();
+        // Instructors review; they are not the students whose work this is.
+        let members: Vec<_> = crate::people::members(c, None)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|m| !crate::roles::is_instructor(c, &m.person_id.to_string()))
+            .collect();
         row.group = members.len() > 1;
         row.people = members
             .into_iter()

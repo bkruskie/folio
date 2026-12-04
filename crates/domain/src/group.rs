@@ -448,9 +448,17 @@ pub struct KeyStep {
 /// change is signed by the key before it and by itself. A change that does not verify is an
 /// error (the record was altered), never skipped.
 pub fn key_history(conn: &Connection, person: &str) -> Result<Vec<KeyStep>, String> {
-    let evs = group_events(conn, &["member.joined", "member.key_rotated"], Some(person))
-        .map_err(|e| e.to_string())?;
-    let Some(joined) = evs.iter().find(|e| e.event_type == "member.joined") else {
+    let evs = group_events(
+        conn,
+        &["member.joined", "member.instructor_added", "member.key_rotated"],
+        Some(person),
+    )
+    .map_err(|e| e.to_string())?;
+    // An instructor's first key is the one the owner recorded (ADR-0069).
+    let Some(joined) = evs
+        .iter()
+        .find(|e| e.event_type == "member.joined" || e.event_type == "member.instructor_added")
+    else {
         return Ok(Vec::new());
     };
     let Some(first) = joined.payload["public_key"].as_str() else {
@@ -515,7 +523,8 @@ pub fn current_key(conn: &Connection, person: &str) -> Result<Option<String>, St
 /// A confirmed replacement: the member a person continues (for counting their work under the
 /// member's name). Unconfirmed claims are not followed.
 pub fn continues(conn: &Connection) -> HashMap<String, String> {
-    let mut out = HashMap::new();
+    // A recorded key break continues the member too, shown as a break everywhere (ADR-0069).
+    let mut out = crate::roles::break_continues(conn);
     if !table_exists(conn, "key_replacements") {
         return out;
     }
@@ -541,7 +550,7 @@ pub fn effective(conn: &Connection, person: &str) -> String {
 
 /// An unconfirmed claim by `person` to continue a member: (member, member's name).
 pub fn unconfirmed_claim(conn: &Connection, person: &str) -> Option<(String, String)> {
-    if !table_exists(conn, "key_replacements") {
+    if !table_exists(conn, "key_replacements") || crate::roles::has_break(conn, person) {
         return None;
     }
     conn.query_row(
@@ -823,6 +832,12 @@ fn replace_key(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, Error
         return Err(ctx.error(
             ErrorCode::ValidationPayload,
             "Choose the member whose key was lost (not yourself on this computer).",
+        ));
+    }
+    if crate::roles::is_instructor(ctx.tx(), &me) || crate::roles::is_instructor(ctx.tx(), &p.person_id) {
+        return Err(ctx.error(
+            ErrorCode::ValidationPayload,
+            "An instructor confirms keys; a key is not carried between an instructor and a student. Nothing was changed.",
         ));
     }
     let old_member: Option<String> = ctx

@@ -41,6 +41,9 @@ pub enum MemberRole {
     /// The first member recorded; records made before people were recorded are theirs.
     Owner,
     Member,
+    /// Added by the owner with the instructor's own key (ADR-0069): reviews, comments and
+    /// confirms keys; not an author, and never passes the project on.
+    Instructor,
 }
 
 /// A member of a project, as its record says.

@@ -1,4 +1,4 @@
-//! Insight through the shell's host (ADR-0069): the class review reads a folder of submissions
+//! Insight through the shell's host (ADR-0071): the class review reads a folder of submissions
 //! in the background without writing anything, a row opens for review, and the overview,
 //! statistics and drill-down queries read the reviewed project without recording anything.
 

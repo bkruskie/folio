@@ -1,4 +1,4 @@
-//! Insight for students and instructors (ADR-0069): statistics per person, the overview an
+//! Insight for students and instructors (ADR-0071): statistics per person, the overview an
 //! instructor sees first, and the class review over a folder of `.folio` files.
 //!
 //! Measurements, not verdicts. Every number is counted from recorded events and tables and
@@ -377,6 +377,8 @@ pub fn statistics(conn: &Connection) -> rusqlite::Result<Statistics> {
         evidence: BTreeMap<String, u32>,
         moments: Vec<ReadingMoment>,
     }
+    // Instructors review; they are never counted (ADR-0069).
+    let instructors: HashSet<String> = crate::roles::instructors(conn).into_iter().collect();
     let mut acc: BTreeMap<String, Acc> = BTreeMap::new();
     let mut order: Vec<String> = Vec::new();
     let touch = |k: &str, order: &mut Vec<String>| {
@@ -389,6 +391,9 @@ pub fn statistics(conn: &Connection) -> rusqlite::Result<Statistics> {
             continue;
         }
         let key = person_key(&e.contributor);
+        if instructors.contains(&key) {
+            continue;
+        }
         let Some(kind) = activity_of(&e.event_type) else {
             continue;
         };
@@ -548,7 +553,7 @@ pub fn statistics(conn: &Connection) -> rusqlite::Result<Statistics> {
         )
     });
     let mut people = Vec::new();
-    for key in order {
+    for key in order.into_iter().filter(|k| !instructors.contains(k)) {
         let (name, fingerprint) = if key.is_empty() {
             (String::new(), None)
         } else {

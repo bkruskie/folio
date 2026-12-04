@@ -38,6 +38,8 @@ pub struct RecordPart {
     /// Combinations of group copies checked, and the first problem in words.
     pub combinations_checked: u32,
     pub combination_problem: Option<String>,
+    /// Members who continued under a new key no one could confirm (ADR-0069).
+    pub key_breaks: Vec<csm::KeyBreakView>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -135,6 +137,7 @@ pub struct HandoffPart {
     pub combinations: Vec<(i64, String)>,
     /// Things still open, in words: a hand-off not received, a key not confirmed.
     pub unresolved: Vec<String>,
+    pub key_breaks: Vec<csm::KeyBreakView>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -193,6 +196,7 @@ pub fn record(conn: &Connection, project_id: &str) -> rusqlite::Result<RecordPar
         checkpoints: crate::integrity::checkpoints(conn)?,
         combinations_checked,
         combination_problem,
+        key_breaks: crate::roles::key_breaks(conn),
     })
 }
 
@@ -399,12 +403,20 @@ pub fn handoffs(conn: &Connection, project_id: &str) -> rusqlite::Result<Handoff
         key_changes: Vec::new(),
         combinations: Vec::new(),
         unresolved: Vec::new(),
+        key_breaks: crate::roles::key_breaks(conn),
     };
+    for b in &part.key_breaks {
+        part.unresolved.push(format!("key_break:{}", b.name));
+    }
     if !has_table(conn, "members") {
         return Ok(part);
     }
     let members = crate::people::members(conn, None).unwrap_or_default();
-    part.group = members.len() > 1;
+    part.group = members
+        .iter()
+        .filter(|m| !crate::roles::is_instructor(conn, &m.person_id.to_string()))
+        .count()
+        > 1;
     for m in &members {
         part.members.push(MemberItem {
             name: m.display_name.clone(),

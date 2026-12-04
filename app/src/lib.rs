@@ -689,7 +689,7 @@ fn review_package_dialog(app: tauri::AppHandle) {
         });
 }
 
-/// Events of the class review (ADR-0069): progress after each submission read
+/// Events of the class review (ADR-0071): progress after each submission read
 /// (`{ running, done, total }`), and the result of matching a folder of submitted files
 /// (`{ ok, files, matched }` or `{ ok: false, summary }`). File names only, never folders.
 pub const CLASS_PROGRESS: &str = "class://progress";
@@ -1004,6 +1004,19 @@ async fn member_replace_key(app: tauri::AppHandle, person_id: String) -> Result<
         .map_err(|_| ErrorEnvelope::new(csm::ErrorCode::ValidationPayload, "Which member?", "group"))?;
     tauri::async_runtime::spawn_blocking(move || {
         let (r, events) = app.state::<CoreHost>().replace_lost_key(member)?;
+        emit_all(&app, events);
+        Ok(r)
+    })
+    .await
+    .map_err(|_| blocking_failed())?
+}
+
+/// One Group dialog action (ADR-0069): add an instructor from their key card, continue a member
+/// under a new key with a visible break, or sign a confirmation of a replaced key as text.
+#[tauri::command]
+async fn group_act(app: tauri::AppHandle, action: String, args: Value) -> Result<Value, ErrorEnvelope> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let (r, events) = app.state::<CoreHost>().group_act(&action, &args)?;
         emit_all(&app, events);
         Ok(r)
     })
@@ -1642,7 +1655,8 @@ pub fn run() {
             class_review_cancel,
             class_review_close,
             class_submitted_dialog,
-            class_review_open
+            class_review_open,
+            group_act
         ])
         .on_window_event(|window, event| {
             // Files dropped on the window go to the core from here; the window only learns that

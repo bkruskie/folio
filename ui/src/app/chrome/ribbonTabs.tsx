@@ -77,11 +77,12 @@ export function ribbonTabs({ paper, research }: { paper: PaperChrome | null; res
       { id: "comments", label: G.comments, icon: MessageSquare, items: [{ cmd: "p-comment", short: RS.rb.newComment, big: true },
         { cmd: "p-comment-delete", short: t("comments.ribbon.delete"), row: true }, { cmd: "p-comment-prev", short: t("comments.ribbon.prev"), row: true },
         { cmd: "p-comment-next", short: t("comments.ribbon.next"), row: true }, { ...commentsMenu(paper), big: true }] },
-      { id: "tracking", label: G.tracking, icon: History, items: [{ cmd: "p-history", short: RS.rb.passageHistory, big: true }, { cmd: "p-versions", short: P.versions, big: true }, { cmd: "p-compare", short: P.compareShort, row: true }] },
+      { id: "tracking", label: G.tracking, icon: History, items: [{ cmd: "p-history", short: RS.rb.passageHistory, big: true }, { cmd: "p-versions", short: P.versions, big: true }, { cmd: "p-compare", short: P.compareShort, row: true },
+        { cmd: "replay", short: t("replay.short"), row: true }] },
       { id: "integrity", label: G.integrity, icon: ShieldCheck, items: [{ cmd: "originality", short: RS.rb.originality, big: true }, { cmd: "checkpoint", short: RS.rb.checkpoint, big: true },
         { cmd: "provenance-report", short: RS.rb.provenance, row: true }, { cmd: "ai-statement", short: RS.rb.aiStatement, row: true },
         { cmd: "overview", short: t("insight.rb.overview"), row: true }, { cmd: "statistics", short: t("insight.rb.statistics"), row: true }] },
-      { id: "group", label: G.group, icon: Users, items: [{ cmd: "group", short: RS.rb.group, big: true }, { cmd: "pass-on", short: RS.rb.passOn, row: true }, { cmd: "receive", short: RS.rb.receive, row: true }] },
+      { id: "group", label: G.group, icon: Users, launcher: { cmd: "group-details", label: t("gw.launcher") }, items: [{ cmd: "group", short: RS.rb.group, big: true }, { cmd: "pass-on", short: RS.rb.passOn, row: true }, { cmd: "receive", short: RS.rb.receive, row: true }] },
     ] },
     // As Word's View tab: how you look at the paper, nothing else (settings are in File › Options).
     { id: "view", label: T.view.label, tip: T.view.tip, groups: [

@@ -1,4 +1,4 @@
-// Insight (ADR-0069): statistics per person, the overview an instructor sees first, and the
+// Insight (ADR-0071): statistics per person, the overview an instructor sees first, and the
 // class review of a folder of `.folio` submissions. The figures are the core's, counted from the
 // record; this file only carries them. Folders are chosen in the system's dialogs; the window
 // gets file names, never paths.
@@ -58,13 +58,15 @@ export interface CheckSummary {
   check: "citations" | "writing" | "originality" | "accessibility"; ran: boolean; open: number;
   findings: Finding[]; more: number; figures: [string, number][];
 }
+/** A member who continued under a new key no one could confirm (ADR-0069, `group.key_breaks`). */
+export interface KeyBreak { id: string; person_id: string; name: string; new_person_id: string; old_fingerprint: string; new_fingerprint: string; reason: string; at: number; events_before: number; words: string }
 export interface Checkpoint { at: number; fingerprint: string; events: number; note: string | null; still_in_record: boolean }
 export interface Overview {
   papers: { id: string; name: string; title: string; author: string; style: string; words: number; revision: number }[];
   record: {
     events: number; fingerprint: string; intact: boolean; broken_at: number | null; data_agrees: boolean;
     data_problems: string[]; data_problem_count: number; papers_not_covered: number; checkpoints: Checkpoint[];
-    combinations_checked: number; combination_problem: string | null;
+    combinations_checked: number; combination_problem: string | null; key_breaks: KeyBreak[];
   };
   checks: CheckSummary[];
   ai: {
@@ -77,7 +79,7 @@ export interface Overview {
     group: boolean; members: { name: string; fingerprint: string; role: string; departed: boolean }[];
     handoffs: { at: number; from: string; to: string; note: string; events_before: number; signature_ok: boolean; received: [string, number][] }[];
     key_changes: { at: number; name: string; kind: string; signed_by_old_key: boolean; confirmed_by: string | null }[];
-    combinations: [number, string][]; unresolved: string[];
+    combinations: [number, string][]; unresolved: string[]; key_breaks: KeyBreak[];
   };
 }
 

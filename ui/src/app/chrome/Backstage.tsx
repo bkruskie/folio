@@ -23,7 +23,7 @@ export interface BackstageProps {
   onOpenProject: (id: string) => void;
   onAllProjects?: (() => void) | undefined;
   onReviewFile?: (() => void) | undefined;
-  /** Review several .folio files: the class review (ADR-0069). */
+  /** Review several .folio files: the class review (ADR-0071). */
   onReviewSeveral?: (() => void) | undefined;
   onNewProject: () => void;
   onNewPaper?: (() => void) | undefined;

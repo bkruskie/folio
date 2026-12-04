@@ -1,4 +1,4 @@
-// Statistics, the overview and the class review (ADR-0069). Three students finish their papers:
+// Statistics, the overview and the class review (ADR-0071). Three students finish their papers:
 // one types everything, one pastes from the web and quotes evidence, one types and pastes in the
 // same saves. Each exports a Word file and the project file. Mina previews "what my instructor will
 // see" and her statistics (File › Info). Their instructor, Dr. Ortiz, opens the folder of project

@@ -12,6 +12,25 @@ mode and whether the record is intact. Every tool that reads stays: the paper, s
 passage history, versions, compare, maps and reports. Nothing can be changed, and your notes are
 not added to the student's record. Closing the review leaves nothing on your computer.
 
+## The instructor role {#instructor-role}
+
+A group can add you as its **instructor**. Open **Review › Group ↘ › Instructor**, copy **your key
+card** and give it to the project's owner; they paste it, compare the fingerprint with you and add
+you. As instructor you review, comment and confirm keys. You are not an author: nothing you do is
+counted in contributions or statistics, and Folio refuses to let you pass the project on. When a
+student lost their key, open their file for review, compare the new fingerprint with them, and
+choose **Sign a confirmation** in Key history; give them the text it shows.
+
+## Replay {#replay}
+
+**Review › Replay** (also in the review banner) plays the paper's history version by version.
+Markers show what happened after each version: research, AI sessions, hand-offs, checkpoints, code
+runs and key changes. Pause on any version to see it beside the final paper, passage by passage;
+click a passage of the final paper to see its story: who wrote it, the sources and evidence it
+cites, and any AI suggestion and what the student did with it. **Space** plays or pauses, the
+**arrow keys** step, **Home** and **End** jump. With reduced motion the replay steps without
+animating, and each step is announced to screen readers.
+
 ## Checking a fingerprint {#fingerprint}
 
 If the student gave you a checkpoint earlier, paste it into **Earlier fingerprint** in the banner

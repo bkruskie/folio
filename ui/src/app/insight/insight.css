@@ -1,4 +1,4 @@
-/* Statistics, the overview and the class review (ADR-0069). Folio tokens only; text stays in the
+/* Statistics, the overview and the class review (ADR-0071). Folio tokens only; text stays in the
    text inks (never the series colour); marks carry identity, labels and tables carry figures. */
 .fo-overview, .fo-class { max-width: 1180px; }
 .fo-ins-error { color: var(--fo-danger); background: var(--fo-danger-bg); border-radius: var(--fo-radius-md); padding: var(--fo-space-2) var(--fo-space-3); }
