@@ -54,7 +54,7 @@ verifica, el registro se alteró fuera de Folio y el diálogo lo dice.
 ## Clave perdida sin nadie que la confirme {#key-breaks}
 
 En un equipo nuevo, registra que perdiste tu clave anterior (**Revisar › Grupo**, «¿Perdiste el
-ordenador que usabas?»). Después:
+equipo que usabas?»). Después:
 
 - **Otro miembro** compara contigo en persona tu nueva huella y la confirma.
 - **El docente** (si se añadió uno) la compara contigo y elige **Firmar una confirmación**. Te da
