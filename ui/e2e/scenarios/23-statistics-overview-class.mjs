@@ -115,7 +115,7 @@ d=bytearray(d); d[len(d)//2]^=1; c.execute("UPDATE entries SET data=? WHERE key=
   await page.locator("input[type=file]").setInputFiles(csv);
   await page.getByText(/Continues \(event/).first().waitFor({ timeout: 10000 }).catch(() => {});
   s.expect(await page.getByText(/Continues \(event/).first().isVisible().catch(() => false), "Mina's checkpoint: her record continues from it");
-  s.expect(await page.getByText("Not in this record").first().isVisible().catch(() => false), "a fingerprint from another project is not in Leo's record");
+  s.expect(await page.getByText("Not in this record").first().waitFor({ timeout: 10000 }).then(() => true, () => false), "a fingerprint from another project is not in Leo's record");
   // The folder of submitted Word files, matched by their bytes.
   await page.getByRole("button", { name: /Match submitted files/ }).click();
   await page.getByText(/submitted files read/).waitFor({ timeout: 15000 }).catch(() => {});
