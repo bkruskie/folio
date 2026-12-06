@@ -89,15 +89,20 @@ defecto, como en Word), así que un trabajo puede tener los dos tipos.
 
 - El iniciador ↘ del grupo Notas al pie abre **Notas al pie y al final**: la numeración de cada
   tipo (1, 2, 3 · i, ii, iii · a, b, c…) y dónde van las notas al final: **antes de las
-  referencias** (la página de "Notas" de Chicago) o **al final del documento**, después de ellas
-  (lo predeterminado en Word).
+  referencias** (la página de "Notas" de Chicago), **al final de cada sección** ("Final de la
+  sección" en Word: las notas de cada sección siguen a su última línea; las de la última sección
+  van antes de las referencias) o **al final del documento**, después de ellas (lo predeterminado
+  en Word).
 - **Convertir** pasa todas las notas al pie a notas al final, todas las notas al final a notas al
   pie, o las intercambia. Si el cursor está sobre una nota, puedes convertir solo esa.
-- El trabajo muestra las notas al final después de su última línea, cada una con su número; haz
-  clic en una para ir al lugar que la llama.
+- El trabajo muestra las notas al final después de su última línea (o, al final de cada sección,
+  antes de cada salto de sección), cada una con su número; haz clic en una para ir al lugar que la
+  llama. La numeración continúa a lo largo del trabajo.
 - Las exportaciones las conservan: notas al final reales de Word en DOCX (Word las renumera
   mientras editas) y una página de "Notas" en PDF, página web, Markdown y texto sin formato. Si el
-  trabajo tiene también notas al pie, esa página se llama "Endnotes".
+  trabajo tiene también notas al pie, esa página se llama "Endnotes". Al final de cada sección, el
+  PDF, la página web, Markdown y el texto imprimen en su lugar una breve lista de "Notes" bajo la
+  última línea de cada sección, y el DOCX pide a Word que haga lo mismo.
 
 ## Índice alfabético {#index}
 
@@ -109,18 +114,29 @@ Un índice alfabético enumera las palabras importantes del trabajo con las pág
    aparecen las mismas palabras, con mayúsculas o sin ellas; cada entrada conserva las palabras tal
    como las escribiste. Los espacios y signos de puntuación alrededor de la selección quedan fuera
    de la entrada, y una entrada que solo tiene puntuación se rechaza.
-2. Coloca el cursor donde debe ir el índice (normalmente al final) y elige **Insertar índice**.
+   En **Opciones**, **Referencia cruzada: Véase …** hace que la entrada remita a otra en lugar de a
+   una página ("Asphalt. See Pavement"; junto a páginas se lee "See also").
+2. Coloca el cursor donde debe ir el índice (normalmente al final) y elige **Insertar índice**. El
+   diálogo **Índice** lo organiza: **Columnas** 1 o 2, y **Encabezados por letra** (A, B, C…) antes
+   de las entradas de cada letra. Si el trabajo ya tiene un índice, volver a elegir **Insertar
+   índice** cambia ese índice.
 3. **Actualizar índice** lo pone al día después de editar. También se actualiza solo mientras
    escribes.
+
+Las páginas seguidas se imprimen como intervalo ("Light, 3–5"); el mismo término en una misma
+página aparece una sola vez.
 
 En el diseño de impresión, el índice muestra los números de página de la paginación en vivo de
 Folio; en el diseño web, donde no hay páginas, muestra "–" hasta que pasas al diseño de impresión.
 Una entrada marcada no se ve en el trabajo, salvo una fina marca punteada que puedes señalar para
 leerla.
 
-Exportaciones: en DOCX cada marca es un campo **XE** de Word y el índice es un campo **INDEX**, así
-que *Actualizar campo* de Word lo reconstruye; PDF, página web, Markdown y texto sin formato
-imprimen el índice con las páginas del diseño del PDF.
+Exportaciones: en DOCX cada marca es un campo **XE** de Word (una referencia cruzada lleva
+`\t "See …"`) y el índice es un campo **INDEX** con los modificadores de Word (`\c "2"` para dos
+columnas, `\h "A"` para encabezados por letra), así que *Actualizar campo* de Word lo reconstruye;
+un índice a dos columnas queda entre saltos de sección continuos, como lo coloca Word. PDF, página
+web, Markdown y texto sin formato imprimen el índice con las páginas del diseño del PDF, a dos
+columnas cuando se pide (PDF y página web).
 
 ## Índices de figuras y de tablas {#captions}
 

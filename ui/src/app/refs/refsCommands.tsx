@@ -2,7 +2,7 @@
 // (Mark Entry, Insert Index, Update Index) and Layout › Hyphenation ▾ as window commands and ribbon
 // items (ADR-0072). Each says why it cannot run while no paper is open or the paper is read-only.
 import {
-  ArrowDownToLine, ArrowUpToLine, BookMarked, FileStack, ListOrdered, RefreshCw, Rows4, SquareAsterisk, Tag, WrapText, Ban, Pilcrow, FileX2, Info,
+  ArrowDownToLine, ArrowUpToLine, BookMarked, FileStack, ListOrdered, RefreshCw, Rows4, SquareAsterisk, Tag, WrapText, Ban, Pilcrow, FileX2, FileCheck2, Languages,
 } from "lucide-react";
 import type { Command } from "../commands.ts";
 import type { RibbonItem } from "../chrome/Ribbon.tsx";
@@ -11,9 +11,9 @@ import { RS } from "../chrome/ribbonStrings.ts";
 import { announce } from "../../components/guide.tsx";
 import { t } from "../../i18n/index.ts";
 import { goToNote, type NoteKind } from "./notes.ts";
-import { hasIndex, insertIndex } from "./indexing.ts";
+import { hasIndex } from "./indexing.ts";
 import { refreshLayout } from "../paper/layoutExtensions.ts";
-import { hyphenationOf, paragraphRefuses, toggleParagraphHyphenation, withHyphenation } from "./hyphenation.ts";
+import { hyphenationOf, languageName, languageOf, paragraphRefuses, pdfHyphenates, toggleParagraphHyphenation, withHyphenation } from "./hyphenation.ts";
 import { openRefsDialog } from "./RefsDialogs.tsx";
 
 const P = RS.paper;
@@ -30,7 +30,7 @@ export function refsCommands(paper: PaperChrome | null): Command[] {
     { id: "p-mark-entry", group: g, label: t("refs.mark"), shortcut: "Alt+Shift+X", global: true, icon: Tag, keywords: t("refs.markKw"), edits: true,
       unavailable: edit, run: () => openRefsDialog("mark") },
     { id: "p-insert-index", group: g, label: t("refs.insertIndex"), icon: BookMarked, keywords: t("refs.insertIndexKw"), edits: true, unavailable: edit,
-      run: () => { if (ed) insertIndex(ed); } },
+      run: () => openRefsDialog("index") },
     { id: "p-update-index", group: g, label: t("refs.updateIndex"), icon: RefreshCw, keywords: t("refs.insertIndexKw"),
       unavailable: why ?? (ed && !hasIndex(ed.state.doc) ? t("refs.noIndex") : undefined),
       run: () => { if (ed) { refreshLayout(ed); announce(t("refs.updated")); } } },
@@ -42,6 +42,7 @@ export function refsCommands(paper: PaperChrome | null): Command[] {
         void paper.onSettings(withHyphenation(paper.settings, h)).then(() => announce(t(`refs.hyph.done.${h}`)), () => {});
       },
     })),
+    { id: "p-hyph-options", group: g, label: t("refs.hyphOptions"), icon: Languages, keywords: t("refs.hyphKw"), edits: true, unavailable: edit, run: () => openRefsDialog("hyph") },
     { id: "p-hyph-para", group: g, label: t("refs.hyph.para"), icon: Pilcrow, keywords: t("refs.hyphKw"), edits: true, unavailable: edit,
       pressed: ed ? paragraphRefuses(ed) : undefined,
       run: () => { if (ed) announce(t(toggleParagraphHyphenation(ed) ? "refs.hyph.done.paraOn" : "refs.hyph.done.paraOff")); } },
@@ -75,6 +76,14 @@ export function hyphenationMenu(p: PaperChrome | null): RibbonItem {
     { label: t("refs.hyph.para"), icon: Pilcrow, checked: p ? paragraphRefuses(p.editor) : false,
       run: () => { if (p) announce(t(toggleParagraphHyphenation(p.editor) ? "refs.hyph.done.paraOn" : "refs.hyph.done.paraOff")); } },
     { sep: true, label: "", run: () => {} },
-    { label: t("refs.hyph.pdf"), icon: cur === "automatic" ? FileX2 : Info, disabled: true, run: () => {} },
+    { label: t("refs.hyphOptions"), icon: Languages, run: () => openRefsDialog("hyph") },
+    // What the PDF does with the paper's language (patterns for English and Spanish).
+    { label: pdfLine(p), icon: p && !pdfHyphenates(languageOf(p.settings)) ? FileX2 : FileCheck2, disabled: true, run: () => {} },
   ] };
+}
+
+function pdfLine(p: PaperChrome | null): string {
+  const lang = p ? languageOf(p.settings) : "";
+  const name = languageName(lang);
+  return pdfHyphenates(lang) ? t("refs.hyph.pdfYes", { language: name }) : t("refs.hyph.pdfNo", { language: name });
 }

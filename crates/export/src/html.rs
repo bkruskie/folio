@@ -522,7 +522,7 @@ pub fn write(doc: &Doc, assets: &Assets) -> String {
                 cur.push_str("</nav>\n");
             }
             // Expanded into "Notes" before the page is written (`Doc::expand_endnotes`).
-            Block::Endnotes => {}
+            Block::Endnotes | Block::SectionEndnotes(_) => {}
             Block::Toc(t) => {
                 cur.push_str("<nav class=\"toc\">\n");
                 if let Some(title) = &t.title {
@@ -605,14 +605,15 @@ pub fn write(doc: &Doc, assets: &Assets) -> String {
         styles.push_str(&format!(".s-{k}{{{}}}\n", style_css(s)));
     }
     let mut out = format!(
-        "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"generator\" content=\"Folio\">\n<title>{}</title>\n<style>\n{CSS}\n{styles}{}{}\n</style>\n</head>\n<body{}>\n",
+        "<!DOCTYPE html>\n<html lang=\"{}\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"generator\" content=\"Folio\">\n<title>{}</title>\n<style>\n{CSS}\n{styles}{}{}\n</style>\n</head>\n<body{}>\n",
+        esc(doc.language.as_deref().unwrap_or("en")),
         esc(&doc.title),
         crate::mathcode::HTML_CSS,
         if doc.comments.is_empty() { "" } else { NOTES_CSS },
         if doc.comments.is_empty() { "" } else { " class=\"fo-commented\"" }
     );
     if doc.hyphenate {
-        // Automatic hyphenation (the browser breaks words in the page's language, "en").
+        // Automatic hyphenation (the browser breaks words in the page's language).
         out = out.replacen("</style>", "body{hyphens:auto;-webkit-hyphens:auto}\n</style>", 1);
     }
     let total = pages.len().to_string();

@@ -149,8 +149,14 @@ fn run_xml(r: &Run, links: &mut Links) -> String {
     }
     if let Some(xe) = &r.xe {
         // An index entry: Word's XE field (hidden text), which its INDEX field collects.
+        // A "See" cross-reference is the field's \t text, printed instead of the page.
+        let see = r
+            .xe_see
+            .as_ref()
+            .map(|s| format!("\\t \"{}\" ", esc(s)))
+            .unwrap_or_default();
         return format!(
-            "<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText xml:space=\"preserve\"> XE \"{}\" </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r>",
+            "<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText xml:space=\"preserve\"> XE \"{}\" {see}</w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r>",
             esc(xe)
         );
     }
@@ -837,32 +843,40 @@ fn index_xml(
         out.push_str(&para_xml(&p, brk, links, marks));
         brk = false;
     }
-    let begin = "<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText xml:space=\"preserve\"> INDEX \\e \", \" \\c \"1\" </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r>";
+    // Word's switches: \e the separator before pages, \c the columns, \h a letter heading.
+    let begin = format!(
+        "<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText xml:space=\"preserve\"> INDEX \\e \", \" \\c \"{}\" {}</w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r>",
+        x.columns.max(1),
+        if x.letters { "\\h \"A\" " } else { "" }
+    );
     let end = "<w:r><w:fldChar w:fldCharType=\"end\"/></w:r>";
-    let lines: Vec<(u8, String)> = if x.entries.is_empty() {
-        vec![(1, "No index entries yet.".to_string())]
+    // (style, runs): letter headings in Word's "Index Heading", entries in Index 1 / Index 2.
+    let lines: Vec<(&str, String)> = if x.entries.is_empty() {
+        vec![("Index1", text_xml("No index entries yet.", ""))]
     } else {
-        x.entries
-            .iter()
-            .map(|e| {
-                let words = e.sub.as_deref().unwrap_or(&e.term);
-                let pages: Vec<&str> = e.pages.iter().map(|(p, _)| p.as_str()).collect();
-                let text = if pages.is_empty() {
-                    words.to_string()
-                } else {
-                    format!("{words}, {}", pages.join(", "))
-                };
-                (if e.sub.is_some() { 2 } else { 1 }, text)
+        x.grouped()
+            .into_iter()
+            .map(|(letter, e)| match (letter, e) {
+                (Some(l), _) => ("IndexHeading", text_xml(&l, "")),
+                (None, Some(e)) => {
+                    let runs: String = x
+                        .line_runs(e)
+                        .iter()
+                        .map(|r| text_xml(&r.text, if r.italic { "<w:rPr><w:i/></w:rPr>" } else { "" }))
+                        .collect();
+                    (if e.sub.is_some() { "Index2" } else { "Index1" }, runs)
+                }
+                (None, None) => ("Index1", String::new()),
             })
             .collect()
     };
     let n = lines.len();
-    for (k, (level, text)) in lines.iter().enumerate() {
+    for (k, (style, runs)) in lines.iter().enumerate() {
         let pb = if k == 0 && brk { "<w:pageBreakBefore/>" } else { "" };
         out.push_str(&format!(
-            "<w:p><w:pPr><w:pStyle w:val=\"Index{level}\"/>{pb}</w:pPr>{}{}{}</w:p>",
-            if k == 0 { begin } else { "" },
-            text_xml(text, ""),
+            "<w:p><w:pPr><w:pStyle w:val=\"{style}\"/>{pb}</w:pPr>{}{}{}</w:p>",
+            if k == 0 { begin.as_str() } else { "" },
+            runs,
             if k + 1 == n { end } else { "" }
         ));
     }
@@ -1024,11 +1038,13 @@ fn styles_xml(doc: &Doc) -> String {
     let mut x = format!(
         "{XML}<w:styles {NS}>\
          <w:docDefaults><w:rPrDefault><w:rPr>{}\
-         <w:sz w:val=\"{}\"/><w:szCs w:val=\"{}\"/><w:lang w:val=\"en-US\"/></w:rPr></w:rPrDefault>\
+         <w:sz w:val=\"{}\"/><w:szCs w:val=\"{}\"/><w:lang w:val=\"{}\"/></w:rPr></w:rPrDefault>\
          <w:pPrDefault><w:pPr><w:spacing w:after=\"0\" w:line=\"{}\" w:lineRule=\"auto\"/></w:pPr></w:pPrDefault></w:docDefaults>",
         fonts_xml(normal.font),
         normal.size,
         normal.size,
+        // Word hyphenates and checks spelling in the run's language (ADR-0076).
+        esc(doc.language.as_deref().unwrap_or("en-US")),
         normal.line
     );
     x.push_str(&style_xml("Normal", "Normal", &normal, None, ""));
@@ -1077,7 +1093,9 @@ fn styles_xml(doc: &Doc) -> String {
          <w:style w:type=\"paragraph\" w:styleId=\"Index1\"><w:name w:val=\"index 1\"/><w:basedOn w:val=\"Normal\"/>\
          <w:pPr><w:spacing w:line=\"240\" w:lineRule=\"auto\"/><w:ind w:left=\"240\" w:hanging=\"240\"/></w:pPr></w:style>\
          <w:style w:type=\"paragraph\" w:styleId=\"Index2\"><w:name w:val=\"index 2\"/><w:basedOn w:val=\"Normal\"/>\
-         <w:pPr><w:spacing w:line=\"240\" w:lineRule=\"auto\"/><w:ind w:left=\"480\" w:hanging=\"240\"/></w:pPr></w:style>",
+         <w:pPr><w:spacing w:line=\"240\" w:lineRule=\"auto\"/><w:ind w:left=\"480\" w:hanging=\"240\"/></w:pPr></w:style>\
+         <w:style w:type=\"paragraph\" w:styleId=\"IndexHeading\"><w:name w:val=\"index heading\"/><w:basedOn w:val=\"Normal\"/><w:next w:val=\"Index1\"/>\
+         <w:pPr><w:keepNext/><w:spacing w:before=\"160\" w:line=\"240\" w:lineRule=\"auto\"/><w:ind w:firstLine=\"0\"/></w:pPr><w:rPr><w:b/><w:bCs/></w:rPr></w:style>",
     );
     x.push_str(crate::mathcode::DOCX_STYLES);
     x.push_str("</w:styles>");
@@ -1133,6 +1151,15 @@ pub fn write(doc: &Doc, assets: &Assets) -> Vec<u8> {
     let mut sec = 0usize;
     // Endnotes collected before the references: every section before them keeps its endnotes
     // for the section that ends there (ADR-0072).
+    let by_section =
+        !doc.endnotes.is_empty() && doc.endnote_place == crate::model::EndnotePlace::EndOfSection;
+    // At the end of each section: Word prints them itself (`sectEnd`); the last section's
+    // section ends where they are collected, before the references (ADR-0076).
+    let last_section_notes = doc
+        .blocks
+        .iter()
+        .rposition(|b| matches!(b, Block::SectionEndnotes(_)))
+        .filter(|i| by_section && i + 1 < doc.blocks.len());
     let endnotes_early = !doc.endnotes.is_empty()
         && doc.endnote_place == crate::model::EndnotePlace::BeforeReferences
         // (Only when something follows them: otherwise the end of the document is the place.)
@@ -1144,7 +1171,7 @@ pub fn write(doc: &Doc, assets: &Assets) -> Vec<u8> {
     let mut endnotes_done = false;
     let mut skip_break = false;
     let section = |i: usize| &doc.sections[i.min(doc.sections.len() - 1)];
-    for b in &doc.blocks {
+    for (bi, b) in doc.blocks.iter().enumerate() {
         let s = section(sec);
         let col_w = (s.text_width() - s.gap * (s.columns as u32 - 1)) / s.columns.max(1) as u32;
         if let Block::P(Para {
@@ -1171,11 +1198,24 @@ pub fn write(doc: &Doc, assets: &Assets) -> Vec<u8> {
                 } else {
                     ""
                 };
+                // Sections Folio sets around a two-column index keep their endnotes for the
+                // student's section they are in.
+                let around = by_section && doc.sections[*n].around_index;
                 body.push_str(&format!(
                     "<w:p><w:pPr>{pb}<w:sectPr>{}</w:sectPr></w:pPr></w:p>",
-                    sect_xml_notes(s, doc, &mut parts, endnotes_early && !endnotes_done)
+                    sect_xml_notes(s, doc, &mut parts, (endnotes_early && !endnotes_done) || around)
                 ));
                 sec = *n;
+            }
+            Block::SectionEndnotes(_) => {
+                if last_section_notes == Some(bi) {
+                    pending_break = false;
+                    body.push_str(&format!(
+                        "<w:p><w:pPr><w:sectPr>{}</w:sectPr></w:pPr></w:p>",
+                        sect_xml(s, doc, &mut parts)
+                    ));
+                    skip_break = true;
+                }
             }
             Block::Endnotes => {
                 // Word prints endnotes itself: at the end of the document, or (before the
@@ -1363,7 +1403,7 @@ pub fn write(doc: &Doc, assets: &Assets) -> Vec<u8> {
         if doc.hyphenate { "<w:autoHyphenation/>" } else { "" },
         if odd_even { "<w:evenAndOddHeaders/>" } else { "" },
         num_fmt(doc.footnote_format),
-        if endnotes_early { "sectEnd" } else { "docEnd" },
+        if endnotes_early || by_section { "sectEnd" } else { "docEnd" },
         num_fmt(doc.endnote_format)
     );
     let mut endnotes = format!(

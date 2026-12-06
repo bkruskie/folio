@@ -34,12 +34,21 @@ page; drag its markers to set indents.
 **Don't hyphenate this paragraph** keeps the paragraph the cursor is in whole, whatever the
 setting, as Word's paragraph option does.
 
-- The paper hyphenates as you type, using the paper's language (English, US or UK under
-  **Review › Language**).
-- DOCX turns on Word's automatic hyphenation (and keeps your paragraph exceptions); a web page
-  hyphenates in the reader's browser.
-- The PDF export does not hyphenate yet: words wrap whole there, so a justified PDF can have wider
-  gaps than the paper on screen.
+- **Hyphenation options** (at the foot of the menu) turns automatic hyphenation on or off and
+  sets the **language of the paper**: English as the writing check reads it (US or UK under
+  **Review › Language**), English (United States), English (United Kingdom), Spanish, or another
+  language.
+- The paper hyphenates as you type, in that language.
+- DOCX turns on Word's automatic hyphenation (and keeps your paragraph exceptions) and tells Word
+  the paper's language; a web page hyphenates in the reader's browser, in the same language.
+- **The PDF hyphenates too**, with the same patterns TeX uses (Liang's method), bundled with
+  Folio: American and British English and Spanish. Words in body text, quotations, lists and
+  captions break at the end of a line where the language allows, with at least two letters
+  before the hyphen and three after it in English (two and two in Spanish). Headings, title-page
+  lines, the reference list, citations, web addresses and words in capitals are never broken,
+  nor is a paragraph set to **Don't hyphenate**.
+- In any other language the PDF wraps words whole; the menu and the options say so ("The PDF has
+  no hyphenation patterns for French").
 
 ## Headers, footers and page numbers {#headers-footers}
 
