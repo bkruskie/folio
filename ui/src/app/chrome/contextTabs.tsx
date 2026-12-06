@@ -12,6 +12,10 @@ import {
 import type { Command } from "../commands.ts";
 import { CODE_LANGUAGES, mathStorage } from "../paper/mathcode.ts";
 import { ALIGNS, WIDTHS, WRAPS, arrangePicture, type Align, type Wrap } from "../paper/insertObjects.ts";
+import { flipPicture, resetPicture, rotatePicture, transformed } from "../paper/pictureTransform.ts";
+import { setCropping } from "../paper/review.ts";
+import { PictureWidthField } from "../paper/PictureDialogs.tsx";
+import { Crop, FlipHorizontal2, FlipVertical2, RotateCcw, RotateCcwSquare, RotateCw } from "lucide-react";
 import { t } from "../../i18n/index.ts";
 import type { PaperChrome } from "./paperBridge.ts";
 import type { RibbonTab } from "./Ribbon.tsx";
@@ -44,7 +48,7 @@ export type ObjectContext =
   | { kind: "table" }
   | { kind: "equation"; pos: number; display: boolean }
   | { kind: "code" | "lean"; pos: number; language: string }
-  | { kind: "picture"; pos: number; wrap: Wrap; align: Align; width: number | null; figure?: boolean }
+  | { kind: "picture"; pos: number; wrap: Wrap; align: Align; width: number | null; figure?: boolean; changed?: boolean }
   | null;
 
 /** What kind of object the cursor is in. */
@@ -57,7 +61,8 @@ export function useObjectContext(p: PaperChrome | null): ObjectContext {
       if (sel instanceof NodeSelection && (sel.node.type.name === "mathBlock" || sel.node.type.name === "math")) return { kind: "equation", pos: sel.from, display: sel.node.type.name === "mathBlock" };
       if (sel instanceof NodeSelection && sel.node.type.name === "image") {
         const a = sel.node.attrs;
-        return { kind: "picture", pos: sel.from, wrap: (a.wrap as Wrap | null) ?? "inline", align: (a.align as Align | null) ?? "center", width: (a.width as number | null) ?? null, figure: !!a.figure };
+        return { kind: "picture", pos: sel.from, wrap: (a.wrap as Wrap | null) ?? "inline", align: (a.align as Align | null) ?? "center", width: (a.width as number | null) ?? null, figure: !!a.figure,
+          changed: transformed(a) || a.width != null };
       }
       const $f = sel.$from;
       for (let d = $f.depth; d > 0; d -= 1) {
@@ -176,6 +181,15 @@ function pictureTab(p: PaperChrome, ctx: Extract<ObjectContext, { kind: "picture
       { pressed: ctx.align === a, keywords: t("insert.kw.align") })),
     // The figure's words are edited here, not on the page (wave 16): its title (the Caption
     // dialog), its alt text and the source it credits.
+    // Size, Crop and Rotate (wave 17): attributes of the picture; the file itself never changes.
+    cmd("pic-crop", t("insert.crop.drag"), Crop, () => setCropping(ed, ctx.pos), { keywords: t("insert.kw.crop") }),
+    cmd("pic-crop-margins", t("insert.crop.margins"), Crop, () => p.act.crop?.(), { keywords: t("insert.kw.crop") }),
+    cmd("pic-rotate-right", t("insert.rotate.right"), RotateCw, () => rotatePicture(ed, ctx.pos, "right"), { keywords: t("insert.kw.rotate") }),
+    cmd("pic-rotate-left", t("insert.rotate.left"), RotateCcw, () => rotatePicture(ed, ctx.pos, "left"), { keywords: t("insert.kw.rotate") }),
+    cmd("pic-flip-v", t("insert.rotate.flipV"), FlipVertical2, () => flipPicture(ed, ctx.pos, "v"), { keywords: t("insert.kw.rotate") }),
+    cmd("pic-flip-h", t("insert.rotate.flipH"), FlipHorizontal2, () => flipPicture(ed, ctx.pos, "h"), { keywords: t("insert.kw.rotate") }),
+    cmd("pic-reset", t("insert.reset.long"), RotateCcwSquare, () => resetPicture(ed, ctx.pos), { keywords: t("insert.kw.size"),
+      unavailable: ctx.changed ? undefined : t("insert.reset.nothing") }),
     cmd("pic-alt", t("insert.figure.altCmd"), ScanText, () => p.act.altText?.(), { keywords: t("insert.kw.alt"), edits: true }),
     cmd("pic-credit", t("insert.figure.creditCmd"), BadgeCheck, () => p.act.credit?.(), { keywords: t("insert.kw.credit"), edits: true }),
   ];
@@ -187,10 +201,24 @@ function pictureTab(p: PaperChrome, ctx: Extract<ObjectContext, { kind: "picture
       { cmd: "pic-align-left", short: t("insert.arrange.align.leftShort"), row: true },
       { cmd: "pic-align-center", short: t("insert.arrange.align.centerShort"), row: true },
       { cmd: "pic-align-right", short: t("insert.arrange.align.rightShort"), row: true },
+      { menu: "pic-rotate", label: t("insert.rotate.long"), short: t("insert.rotate.short"), icon: RotateCw, big: true, edits: true,
+        entries: () => [
+          { label: t("insert.rotate.right"), icon: RotateCw, run: () => rotatePicture(ed, ctx.pos, "right") },
+          { label: t("insert.rotate.left"), icon: RotateCcw, run: () => rotatePicture(ed, ctx.pos, "left") },
+          { label: t("insert.rotate.flipV"), icon: FlipVertical2, run: () => flipPicture(ed, ctx.pos, "v") },
+          { label: t("insert.rotate.flipH"), icon: FlipHorizontal2, run: () => flipPicture(ed, ctx.pos, "h") },
+        ] },
     ] },
     { id: "size", label: t("insert.arrange.sizeGroup"), icon: Scaling, items: [
       { menu: "pic-width", label: t("insert.arrange.widthLong"), short: width(ctx.width), icon: Scaling, big: true, edits: true,
         entries: () => WIDTHS.map((w) => ({ label: width(w), checked: ctx.width === w, run: () => arrangePicture(ed, ctx.pos, { width: w }) })) },
+      { custom: "pic-width-field", label: t("insert.size.fieldLong"), edits: true, render: () => <PictureWidthField key={ctx.pos} editor={ed} pos={ctx.pos} /> },
+      { menu: "pic-crop-menu", label: t("insert.crop.long"), short: t("insert.crop.short"), icon: Crop, big: true, edits: true,
+        entries: () => [
+          { label: t("insert.crop.drag"), icon: Crop, run: () => setCropping(ed, ctx.pos) },
+          { label: t("insert.crop.margins"), icon: Crop, run: () => p.act.crop?.() },
+        ] },
+      { cmd: "pic-reset", short: t("insert.reset.short"), row: true },
     ] },
     { id: "caption", label: t("insert.arrange.figureGroup"), icon: ImageIcon, items: [
       { cmd: "p-caption", short: ctx.figure ? t("insert.figure.editTitle") : t("insert.caption.short"), big: true },

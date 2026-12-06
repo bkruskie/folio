@@ -11,6 +11,7 @@ import {
   Type, Users, Bookmark, BookA, HelpCircle, Maximize2, SquareCheck, ZoomIn, Columns2, Omega, BadgeCheck, Radical, SquareFunction, Sigma as SigmaIcon, Divide, Triangle, Infinity as InfinityIcon, Superscript, Heading, Heading1, Heading2, Heading3, Languages, Sparkles, Play, CircleCheck,
   MessageSquareQuote, Images, FileImage, ImagePlus, BookMarked,
 } from "lucide-react";
+import { Code2 } from "lucide-react";
 import type { RibbonItem, RibbonTab } from "./Ribbon.tsx";
 import { RS } from "./ribbonStrings.ts";
 import { FontTool, IndentSpacingTool, ParagraphTool, StyleTool, TableTool, paperMenus } from "./PaperTools.tsx";
@@ -176,6 +177,8 @@ function referenceMenus(p: PaperChrome | null): Record<string, RibbonItem> {
       { label: P.toc, icon: ListTree, run: () => { if (ed) insertBlockAtCaret(ed, "tableOfContents", { kind: "contents", levels: 3, title: null }); } },
       { label: P.lof, icon: ImageIcon, run: () => { if (ed) insertBlockAtCaret(ed, "tableOfContents", { kind: "figures", levels: 3, title: null }); } },
       { label: P.lot, icon: Table2, run: () => { if (ed) insertBlockAtCaret(ed, "tableOfContents", { kind: "tables", levels: 3, title: null }); } },
+      // Captioned code listings (wave 17), kept up to date like the lists of figures and tables.
+      { label: t("insert.caption.lol"), icon: Code2, run: () => { if (ed) insertBlockAtCaret(ed, "tableOfContents", { kind: "listings", levels: 3, title: null }); } },
       { sep: true, label: "", run: () => {} },
       { label: P.tocUpdates, disabled: true, run: () => {} },
     ] },

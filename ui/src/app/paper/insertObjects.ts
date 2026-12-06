@@ -12,6 +12,8 @@ import { NodeSelection, TextSelection } from "@tiptap/pm/state";
 import { t } from "../../i18n/index.ts";
 import { figurePlace } from "./review.ts";
 import { roman } from "./layoutExtensions.ts";
+import { numberAt, numberText } from "./captionNumbers.ts";
+import type { CaptionSetup } from "../../contracts/CaptionSetup";
 
 export const TextBox = Node.create({
   name: "textBox",
@@ -75,15 +77,16 @@ export function arrangePicture(editor: Editor, pos: number, attrs: { wrap?: Wrap
 // ---------------------------------------------------------------------------------------------
 // Captions: References › Insert caption
 
-export type CaptionLabel = "figure" | "table" | "equation";
-export const CAPTION_LABELS: CaptionLabel[] = ["figure", "table", "equation"];
+export type CaptionLabel = "figure" | "table" | "equation" | "listing";
+export const CAPTION_LABELS: CaptionLabel[] = ["figure", "table", "equation", "listing"];
+
+const kindOf = (n: PMNode): CaptionLabel | null =>
+  n.type.name === "image" ? "figure" : n.type.name === "table" ? "table" : n.type.name === "mathBlock" ? "equation" : n.type.name === "codeBlock" ? "listing" : null;
 
 /** The nearest picture, table and display equation to the cursor: the one selected or holding
  *  the cursor, else the block just before the cursor's block, else the one just after. */
 export function captionTargets(doc: PMNode, selection: { from: number; to: number; node?: PMNode | null }): Partial<Record<CaptionLabel, number>> {
   const out: Partial<Record<CaptionLabel, number>> = {};
-  const kindOf = (n: PMNode): CaptionLabel | null =>
-    n.type.name === "image" ? "figure" : n.type.name === "table" ? "table" : n.type.name === "mathBlock" ? "equation" : null;
   // Selected or containing the cursor.
   if (selection.node) {
     const k = kindOf(selection.node);
@@ -111,8 +114,6 @@ export function captionTargets(doc: PMNode, selection: { from: number; to: numbe
 
 /** The kind of object selected or holding the cursor, if any (the caption dialog starts there). */
 export function captionHere(doc: PMNode, selection: { from: number; node?: PMNode | null }): CaptionLabel | null {
-  const kindOf = (n: PMNode): CaptionLabel | null =>
-    n.type.name === "image" ? "figure" : n.type.name === "table" ? "table" : n.type.name === "mathBlock" ? "equation" : null;
   if (selection.node) return kindOf(selection.node);
   const $f = doc.resolve(selection.from);
   for (let d = $f.depth; d > 0; d -= 1) {
@@ -123,19 +124,24 @@ export function captionHere(doc: PMNode, selection: { from: number; node?: PMNod
 }
 
 /** The label the object at `pos` has (or would have) in the paper's style: "Figure 3", "Fig. 3",
- *  "Table 2", "TABLE II", "(4)". Numbered by place, as the paper and its export number them. */
-export function captionLabelAt(doc: PMNode, pos: number, style: string): string {
+ *  "Table 2", "TABLE II", "Listing 1", "(4)". Numbered by place, as the paper and its export
+ *  number them, with the chapter where the paper's caption numbering asks (wave 17). */
+export function captionLabelAt(doc: PMNode, pos: number, style: string, setup: CaptionSetup = {}): string {
   const node = doc.nodeAt(pos);
   if (!node) return "";
-  let n = 0;
-  doc.descendants((x, p) => {
-    if (p > pos) return false;
-    if (x.type.name === node.type.name && (node.type.name !== "mathBlock" || x.attrs.numbered !== false || p === pos)) n += 1;
-    return true;
-  });
-  if (node.type.name === "image") return style === "mla9" || style === "ieee" ? t("insert.caption.labelFig", { n }) : t("insert.caption.labelFigure", { n });
-  if (node.type.name === "table") return style === "ieee" ? t("insert.caption.labelTableIeee", { n: roman(n).toUpperCase() }) : t("insert.caption.labelTable", { n });
-  return `(${n})`;
+  if (node.type.name === "mathBlock") {
+    let n = 0;
+    doc.descendants((x, p) => {
+      if (p > pos) return false;
+      if (x.type.name === "mathBlock" && (x.attrs.numbered !== false || p === pos)) n += 1;
+      return true;
+    });
+    return `(${n})`;
+  }
+  const c = numberAt(doc, pos, setup);
+  if (node.type.name === "image") return style === "mla9" || style === "ieee" ? t("insert.caption.labelFig", { n: numberText(c) }) : t("insert.caption.labelFigure", { n: numberText(c) });
+  if (node.type.name === "table") return style === "ieee" ? t("insert.caption.labelTableIeee", { n: numberText(c, (k) => roman(k).toUpperCase()) }) : t("insert.caption.labelTable", { n: numberText(c) });
+  return t("insert.caption.labelListing", { n: numberText(c) });
 }
 
 /** What the caption of the object at `pos` says now: its title and chosen position. */
@@ -145,6 +151,7 @@ export function captionOf(doc: PMNode, pos: number): { title: string; position: 
   const position = (n.attrs.captionPosition as "above" | "below" | null) ?? null;
   if (n.type.name === "image") return { title: (n.attrs.figureTitle as string | null) ?? "", position, numbered: !!n.attrs.figure };
   if (n.type.name === "table") return { title: (n.attrs.tableTitle as string | null) ?? "", position, numbered: !!((n.attrs.tableTitle as string | null) ?? "").trim() };
+  if (n.type.name === "codeBlock") return { title: (n.attrs.caption as string | null) ?? "", position: null, numbered: !!((n.attrs.caption as string | null) ?? "").trim() };
   return { title: "", position: null, numbered: n.attrs.numbered !== false };
 }
 
@@ -158,6 +165,8 @@ export function setCaption(editor: Editor, pos: number, title: string, position:
   if (n.type.name === "image") attrs = { ...n.attrs, figure: true, figureTitle: clean, captionPosition: position };
   else if (n.type.name === "table") attrs = { ...n.attrs, tableTitle: clean, captionPosition: position };
   else if (n.type.name === "mathBlock") attrs = { ...n.attrs, numbered: true };
+  // A listing's caption is its code block's caption (printed with "Listing N" above the code).
+  else if (n.type.name === "codeBlock") attrs = { ...n.attrs, caption: clean || null };
   else return false;
   editor.view.dispatch(editor.state.tr.setNodeMarkup(pos, undefined, attrs));
   editor.view.focus();

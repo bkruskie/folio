@@ -12,18 +12,6 @@
 /* Selected, as in Word: a thin outline round the picture with small square handles. */
 .fo-prose .fo-figure.ProseMirror-selectednode { outline: none; }
 .fo-prose .fo-figure.ProseMirror-selectednode .fo-figure-frame { outline: 1px solid var(--fo-accent); outline-offset: 1px; }
-.fo-prose .fo-figure.ProseMirror-selectednode .fo-figure-frame::after {
-  content: ""; position: absolute; inset: -5px; pointer-events: none;
-  background:
-    linear-gradient(var(--fo-accent), var(--fo-accent)) left top / 7px 7px no-repeat,
-    linear-gradient(var(--fo-accent), var(--fo-accent)) right top / 7px 7px no-repeat,
-    linear-gradient(var(--fo-accent), var(--fo-accent)) left bottom / 7px 7px no-repeat,
-    linear-gradient(var(--fo-accent), var(--fo-accent)) right bottom / 7px 7px no-repeat,
-    linear-gradient(var(--fo-accent), var(--fo-accent)) center top / 7px 7px no-repeat,
-    linear-gradient(var(--fo-accent), var(--fo-accent)) center bottom / 7px 7px no-repeat,
-    linear-gradient(var(--fo-accent), var(--fo-accent)) left center / 7px 7px no-repeat,
-    linear-gradient(var(--fo-accent), var(--fo-accent)) right center / 7px 7px no-repeat;
-}
 .fo-prose .fo-figure-status { font: var(--fo-type-body-sm-size)/1.4 var(--fo-font-ui); color: var(--fo-muted); text-align: center; }
 /* Caption lines are the paper's caption paragraphs (the named style "Caption" draws them). */
 .fo-prose .fo-figure .fo-figure-line { margin: 0; text-indent: 0; text-align: start; }

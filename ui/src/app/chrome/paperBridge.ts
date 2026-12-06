@@ -42,6 +42,8 @@ export interface PaperChrome {
     picture?: () => void; caption?: () => void;
     /** Picture Format › Alt text and Credit for the selected picture (wave 16). */
     altText?: () => void; credit?: () => void;
+    /** Picture Format › Crop › Crop margins… (wave 17). */
+    crop?: () => void;
   };
   /** Whether a picture can be brought in from a file here (the desktop app). */
   pictureFile?: boolean;

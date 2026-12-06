@@ -193,6 +193,7 @@ export function LayoutBar({ editor, settings, onSettings, view, onView, commands
       { label: t("layout.tableOfContents"), run: () => contents("contents") },
       { label: t("layout.listOfFigures"), run: () => contents("figures") },
       { label: t("layout.listOfTables"), run: () => contents("tables") },
+      { label: t("insert.caption.lol"), run: () => contents("listings") },
       { label: t("layout.comment"), run: commands.comment },
     ]],
     [t("layout.format"), [

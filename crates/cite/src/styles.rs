@@ -1369,6 +1369,11 @@ fn ieee_in_text(
 /// A figure's label in the style: "Figure 1" (APA 7, Chicago), "Fig. 1." (MLA 9, IEEE).
 /// APA prints it bold on its own line above the figure; the others start the caption with it.
 pub fn figure_label(style: CitationStyle, number: u32) -> String {
+    figure_label_text(style, &number.to_string())
+}
+
+/// [`figure_label`] with a number already written ("2-3" when numbered with chapters).
+pub fn figure_label_text(style: CitationStyle, number: &str) -> String {
     match style {
         CitationStyle::Apa7 => format!("Figure {number}"),
         CitationStyle::Mla9 | CitationStyle::Ieee => format!("Fig. {number}."),

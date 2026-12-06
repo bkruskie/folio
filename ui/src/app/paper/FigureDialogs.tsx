@@ -3,6 +3,8 @@
 // - Alt text: what the picture shows for readers who cannot see it (required to save).
 // - Credit: the source the figure credits and the page as printed; the credit itself is written
 //   by the citation engine in the paper's style (previewed here), never typed or invented.
+import type { CaptionSetup } from "../../contracts/CaptionSetup";
+import { captionNumbers } from "./captionNumbers.ts";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Editor } from "@tiptap/core";
 import { NodeSelection } from "@tiptap/pm/state";
@@ -94,6 +96,12 @@ export function CreditDialog({ editor, pos, api, style, onClose }: {
   const [page, setPage] = useState<string>(String(attrs.figurePage ?? ""));
   const [preview, setPreview] = useState<FigureCaption | null>(null);
   const number = useRef(figureNumberAt(editor.state.doc, pos)).current;
+  // With chapters where the paper numbers figures so (wave 17), as the page shows it.
+  const chapter = useRef((() => {
+    const setup = (editor.storage as unknown as { crossRef?: { captions?: CaptionSetup } }).crossRef?.captions ?? {};
+    const c = captionNumbers(editor.state.doc, setup).get(pos);
+    return c && c.chapter != null && c.separator ? { chapter: c.chapter, separator: c.separator, n: c.n } : null;
+  })()).current;
   const figure = !!attrs.figure;
   useEffect(() => {
     let live = true;
@@ -103,12 +111,12 @@ export function CreditDialog({ editor, pos, api, style, onClose }: {
   useEffect(() => {
     if (!figure) return;
     let live = true;
-    api.figureCaption(style, number, { ...attrs, sourceId: source || null, figurePage: page.trim() || null })
+    api.figureCaption(style, chapter?.n ?? number, { ...attrs, sourceId: source || null, figurePage: page.trim() || null }, chapter)
       .then((c) => { if (live) setPreview(c); }, () => { if (live) setPreview(null); });
     return () => { live = false; };
     // attrs is read once for the picture this dialog opened on.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [api, style, number, source, page, figure]);
+  }, [api, style, number, chapter, source, page, figure]);
   const close = () => { onClose(); backToPaper(editor, pos); };
   const save = () => {
     setPictureAttrs(editor, pos, { sourceId: source || null, figurePage: page.trim().slice(0, 40) || null });

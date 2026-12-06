@@ -272,7 +272,7 @@ export interface QueryArgs extends FeedbackQueryArgs {
   "document.compare": { document_id: string; from: number; to: number };
   "figure.placement": import("./review.ts").PlacementRequest;
   "figure.image": { evidence_id: string };
-  "figure.caption": { style: string; number: number; attrs: Record<string, unknown> };
+  "figure.caption": { style: string; number: number; attrs: Record<string, unknown>; chapter?: number; separator?: import("../contracts/ChapterSeparator").ChapterSeparator };
   "document.old_figures": { document_id: string };
   "citations.check": { style?: CitationStyle };
   "references.list": { style?: CitationStyle; cited_only?: boolean };

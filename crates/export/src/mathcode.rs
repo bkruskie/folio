@@ -22,8 +22,8 @@ pub struct Numbers {
     by_segment: HashMap<String, String>,
     /// Equation number by label.
     by_label: HashMap<String, String>,
-    /// Listing number by segment id.
-    listings: HashMap<String, u32>,
+    /// Listing label ("Listing 2", "Listing 1-2") by segment id.
+    listings: HashMap<String, String>,
 }
 
 fn attr<'a>(n: &'a Value, k: &str) -> Option<&'a Value> {
@@ -82,7 +82,7 @@ impl Numbers {
                         .is_some_and(|c| !c.trim().is_empty()) =>
                 {
                     *listing += 1;
-                    n.listings.insert(seg, *listing);
+                    n.listings.insert(seg, format!("Listing {listing}"));
                 }
                 _ => {}
             }
@@ -92,6 +92,11 @@ impl Numbers {
         }
         go(body, &mut n, &mut eq, &mut listing);
         n
+    }
+
+    /// A listing's label as numbered with the paper's caption numbering (chapters, wave 17).
+    pub fn set_listing(&mut self, seg: &str, label: &str) {
+        self.listings.insert(seg.to_string(), label.to_string());
     }
 
     /// The printed reference to an equation label: "(3)", or "(??)" when no numbered equation
@@ -120,7 +125,7 @@ impl Numbers {
                         .unwrap_or("plain")
                         .to_string(),
                     code: code_text(n),
-                    label: self.listings.get(seg).map(|k| format!("Listing {k}")),
+                    label: self.listings.get(seg).cloned(),
                     caption,
                     line_numbers: attr(n, "lineNumbers").and_then(Value::as_bool).unwrap_or(false),
                     output: false,

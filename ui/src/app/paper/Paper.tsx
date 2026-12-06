@@ -46,6 +46,7 @@ import { ComparePanel } from "./ComparePanel.tsx";
 import { FigurePicker } from "./FigurePicker.tsx";
 import { TextBox } from "./insertObjects.ts";
 import { CaptionDialog } from "./CaptionDialog.tsx";
+import { CropDialog } from "./PictureDialogs.tsx";
 import { AltTextDialog, CreditDialog } from "./FigureDialogs.tsx";
 import { selectedPicture } from "./insertObjects.ts";
 import { TitlePageDialog } from "./TitlePageDialog.tsx";
@@ -354,8 +355,8 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
   const [imported, setImported] = useState<AssetSummary | undefined>(undefined);
   const [captioning, setCaptioning] = useState(false);
   // Picture Format › Alt text and Credit (wave 16): the dialog open, and the picture it is for.
-  const [figureDialog, setFigureDialog] = useState<{ kind: "alt" | "credit"; pos: number } | null>(null);
-  const openFigureDialog = useCallback((kind: "alt" | "credit", at?: number) => {
+  const [figureDialog, setFigureDialog] = useState<{ kind: "alt" | "credit" | "crop"; pos: number } | null>(null);
+  const openFigureDialog = useCallback((kind: "alt" | "credit" | "crop", at?: number) => {
     const pos = at ?? (editorRef.current ? selectedPicture(editorRef.current)?.pos : undefined);
     if (pos == null) return;
     setFigureDialog({ kind, pos });
@@ -554,11 +555,18 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
     refreshCitations(s.citation);
   }, [editor, evidence, claims]);
 
-  // Cross-references and contents lists number figures and tables in the paper's style.
+  // Cross-references and contents lists number figures and tables in the paper's style, with
+  // chapters where the paper's caption numbering asks (wave 17).
+  const captionsKey = JSON.stringify(settings.layout?.captions ?? {});
   useEffect(() => {
-    (editor.storage as unknown as { crossRef: LayoutStorage }).crossRef.style = settings.style;
+    const s = (editor.storage as unknown as { crossRef: LayoutStorage }).crossRef;
+    s.style = settings.style;
+    s.captions = JSON.parse(captionsKey) as NonNullable<LayoutStorage["captions"]>;
     refreshLayout(editor);
-  }, [editor, settings.style]);
+    // Table titles, listing labels and figure captions redraw with the new numbers.
+    if (!editor.isDestroyed) editor.view.dispatch(editor.state.tr.setMeta("addToHistory", false));
+    for (const v of (editor.storage as unknown as { image: ImageStorage }).image.views) v();
+  }, [editor, settings.style, captionsKey]);
 
   // Pictures in the paper are drawn by the core (a figure's region, or the picture file).
   useEffect(() => {
@@ -578,10 +586,10 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
   // paper's current style; a change of style redraws every figure.
   useEffect(() => {
     const image = (editor.storage as unknown as { image: ImageStorage }).image;
-    image.caption = (a, number) => api.figureCaption(settings.style, number, {
+    image.caption = (a, number, chapter) => api.figureCaption(settings.style, number, {
       assetId: a.assetId, alt: a.alt, evidenceId: a.evidenceId, sourceId: a.sourceId,
       figure: a.figure, figureTitle: a.figureTitle, figurePage: a.figurePage, captionPosition: a.captionPosition ?? null,
-    });
+    }, chapter ?? null);
     for (const v of image.views) v();
   }, [editor, api, settings.style]);
 
@@ -639,7 +647,7 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
         find: () => setFinding((f) => !f), cite: () => setCiting((c) => !c), note: () => setNoting((n) => !n), figure: () => setPlacing((p) => !p),
         comment: () => startCommentRef.current(), titlePage: () => setTitlePage(true), save: flushNow, font: () => setFontOpen(true), writingSettings: () => { setWcSettings((n) => n + 1); setPanelRef.current("writing"); },
         picture: () => void pictureFromFile(), caption: () => setCaptioning(true),
-        altText: () => openFigureDialog("alt"), credit: () => openFigureDialog("credit"),
+        altText: () => openFigureDialog("alt"), credit: () => openFigureDialog("credit"), crop: () => openFigureDialog("crop"),
         dialog: (d) => layoutApi?.dialog(d), equation: () => mathApi.current?.equation(), equationInline: () => mathApi.current?.equationInline(), formula: (l) => mathApi.current?.insert(l), equationRef: () => mathApi.current?.equationRef(), code: () => mathApi.current?.code(),
       },
       painter: !!layoutApi?.painter, applyPainter: () => layoutApi?.applyPainter(), pictureFile: !!api.pictureFromFile,
@@ -754,7 +762,8 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
       ) : null}
       {placing ? <FigurePicker key={imported?.id ?? "library"} api={api} editor={editor} evidence={evidence} style={settings.style} preset={imported}
         onDone={() => { setPlacing(false); setImported(undefined); }} onProblem={onProblem} /> : null}
-      {captioning ? <CaptionDialog editor={editor} style={settings.style} onClose={() => setCaptioning(false)} /> : null}
+      {captioning ? <CaptionDialog editor={editor} style={settings.style} settings={settings} onSettings={saveSettings} onClose={() => setCaptioning(false)} /> : null}
+      {figureDialog?.kind === "crop" ? <CropDialog key={`crop-${figureDialog.pos}`} editor={editor} pos={figureDialog.pos} onClose={() => setFigureDialog(null)} /> : null}
       {figureDialog?.kind === "alt" ? <AltTextDialog key={`alt-${figureDialog.pos}`} editor={editor} pos={figureDialog.pos} onClose={() => setFigureDialog(null)} /> : null}
       {figureDialog?.kind === "credit" ? <CreditDialog key={`credit-${figureDialog.pos}`} editor={editor} pos={figureDialog.pos} api={api} style={settings.style} onClose={() => setFigureDialog(null)} /> : null}
       {fontOpen ? <FontDialog editor={editor} settings={settings} onSettings={saveSettings} onClose={() => setFontOpen(false)} /> : null}

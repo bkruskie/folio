@@ -1537,6 +1537,7 @@ impl<'a> Writer<'a> {
             let what = match t.kind.as_str() {
                 "figures" => "No figures yet.",
                 "tables" => "No tables yet.",
+                "listings" => "No listings yet.",
                 _ => "No headings yet.",
             };
             let p = Para::new(PKind::Body, "toc", vec![Run::plain(what)]);
@@ -1892,7 +1893,8 @@ impl<'a> Writer<'a> {
             .assets
             .get(asset_id)
             .and_then(Asset::picture)
-            .map(image_object);
+            // Cropped, mirrored and turned as the paper shows it (the original is untouched).
+            .map(|p| image_object(&img::shown(p, &layout)));
         let s = self.section();
         let lead = self.normal().size * SINGLE * 2.0;
         match obj {

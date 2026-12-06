@@ -6,6 +6,8 @@
 // - `codeBlock`: plain text with a language, a caption ("Listing N") and line numbers, coloured
 //   by Prism's tokenizer (MIT) with Folio's own small grammars;
 // - `computedOutput`: an output of a recorded run, shown as it was produced and marked computed.
+import { captionNumbers, numberText } from "./captionNumbers.ts";
+import type { CaptionSetup } from "../../contracts/CaptionSetup";
 import { Node, mergeAttributes } from "@tiptap/core";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
@@ -68,16 +70,18 @@ export interface Numbering {
   /** Equation number by segment id: "(3)". */
   bySegment: Map<string, string>;
   byLabel: Map<string, string>;
-  /** Listing number by segment id. */
-  listings: Map<string, number>;
+  /** Listing number by segment id ("1-2" when listings are numbered with chapters). */
+  listings: Map<string, number | string>;
 }
 
 /** Number display equations and captioned listings in document order (as the exports do). */
-export function numberDocument(doc: PMNode): Numbering {
+export function numberDocument(doc: PMNode, captions: CaptionSetup = {}): Numbering {
   const n: Numbering = { bySegment: new Map(), byLabel: new Map(), listings: new Map() };
+  // Listings follow the paper's caption numbering (with chapters, wave 17).
+  const chaptered = captions.listing ? captionNumbers(doc, captions) : null;
   let eq = 0;
   let listing = 0;
-  doc.descendants((node) => {
+  doc.descendants((node, pos) => {
     const seg = node.attrs.segmentId as string | null;
     if (node.type.name === "mathBlock") {
       const latex = (node.attrs.latex as string) ?? "";
@@ -92,7 +96,11 @@ export function numberDocument(doc: PMNode): Numbering {
       return false;
     }
     if (node.type.name === "codeBlock") {
-      if (seg && ((node.attrs.caption as string | null) ?? "").trim()) n.listings.set(seg, (listing += 1));
+      if (seg && ((node.attrs.caption as string | null) ?? "").trim()) {
+        listing += 1;
+        const c = chaptered?.get(pos);
+        n.listings.set(seg, c ? numberText(c) : listing);
+      }
       return false;
     }
     return true;
@@ -219,15 +227,20 @@ export const MathBlock = Node.create<object, MathCodeStorage>({
   // Equation and listing numbers follow the document: recomputed after every change.
   addProseMirrorPlugins() {
     const storage = this.storage;
+    const editor = this.editor;
+    const captions = () => (editor.storage as unknown as { crossRef?: { captions?: CaptionSetup } }).crossRef?.captions ?? {};
+    let counted = "";
     const recount = (doc: PMNode) => {
-      storage.numbering = numberDocument(doc);
+      counted = JSON.stringify(captions());
+      storage.numbering = numberDocument(doc, captions());
       for (const v of storage.views) v();
     };
     return [new Plugin({
       key: numberingKey,
       view: (view) => {
         recount(view.state.doc);
-        return { update: (v, prev) => { if (!v.state.doc.eq(prev.doc)) recount(v.state.doc); } };
+        // A change of caption numbering (a settings change) recounts too.
+        return { update: (v, prev) => { if (!v.state.doc.eq(prev.doc) || JSON.stringify(captions()) !== counted) recount(v.state.doc); } };
       },
     })];
   },

@@ -7,10 +7,15 @@
 // - highlights of commented words, drawn as decorations (the document is not changed).
 import { Extension, Node, mergeAttributes } from "@tiptap/core";
 import type { Node as PMNode } from "@tiptap/pm/model";
-import { Plugin, PluginKey } from "@tiptap/pm/state";
+import { NodeSelection, Plugin, PluginKey } from "@tiptap/pm/state";
+import type { Editor } from "@tiptap/core";
+import { columnWidth, cropOf, currentWidth, paintTransform, snapWidth, stepWidth, type Crop } from "./pictureTransform.ts";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import type { FigureCaption } from "../../data/review.ts";
 import { t } from "../../i18n/index.ts";
+import type { CaptionSetup } from "../../contracts/CaptionSetup";
+import type { ChapterSeparator } from "../../contracts/ChapterSeparator";
+import { captionNumbers } from "./captionNumbers.ts";
 
 export interface ImageAttrs {
   assetId: string; alt: string; evidenceId: string | null; sourceId: string | null;
@@ -20,18 +25,31 @@ export interface ImageAttrs {
   wrap?: "inline" | "square" | "topBottom" | null; align?: "left" | "center" | "right" | null; width?: number | null;
   /** References › Insert caption: where the label goes (null: the paper's style decides). */
   captionPosition?: "above" | "below" | null;
+  /** Picture Format › Crop and Rotate (wave 17): per cent cut from each side of the original,
+   *  a clockwise quarter turn and mirroring (the picture file is never changed). */
+  cropTop?: number | null; cropRight?: number | null; cropBottom?: number | null; cropLeft?: number | null;
+  rotate?: number | null; flipH?: boolean | null; flipV?: boolean | null;
 }
 /** How the paper turns an image's ids into something to show, and a figure's structure into
  *  its label and credit (set by the paper; the core renders both). */
 export interface ImageStorage {
   resolve: ((a: ImageAttrs) => Promise<string>) | null;
-  caption: ((a: ImageAttrs, number: number) => Promise<FigureCaption>) | null;
+  caption: ((a: ImageAttrs, number: number, chapter?: { chapter: number; separator: ChapterSeparator } | null) => Promise<FigureCaption>) | null;
   /** Figure views to redraw when the order of figures or the paper's style changes. */
   views: Set<() => void>;
   /** The screen-only notices' buttons: Picture Format › Credit and Alt text for the picture at
    *  `pos` (set by the paper; the picture is selected first). */
   onCredit?: ((pos: number) => void) | null;
   onAlt?: ((pos: number) => void) | null;
+  /** Picture Format › Crop by dragging: the picture being cropped (its position), if any. */
+  cropping?: number | null;
+}
+
+/** Start (or, with null, end) cropping a picture by dragging its crop handles. */
+export function setCropping(editor: Editor, pos: number | null): void {
+  const s = (editor.storage as unknown as { image: ImageStorage }).image;
+  s.cropping = pos;
+  for (const v of s.views) v();
 }
 
 type Inline = { type?: string; text?: string; marks?: { type?: string }[]; attrs?: Record<string, unknown> };
@@ -118,6 +136,14 @@ export function refreshImages(s: ImageStorage): void {
 }
 
 const SVG = "http://www.w3.org/2000/svg";
+/** Word's eight selection handles: corners and sides. */
+const HANDLES = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
+
+/** A crop as `image` attributes (zero sides unset). */
+function cropAttrs(c: Crop): Record<string, number | null> {
+  const r = (n: number) => (n > 0.05 ? Math.round(n * 10) / 10 : null);
+  return { cropTop: r(c.top), cropRight: r(c.right), cropBottom: r(c.bottom), cropLeft: r(c.left) };
+}
 /** A small "info" icon (Lucide's shape) for the screen-only notices. */
 function infoIcon(): SVGElement {
   const svg = document.createElementNS(SVG, "svg");
@@ -159,13 +185,23 @@ export const FigureImage = Node.create<object, ImageStorage>({
   draggable: true,
   selectable: true,
   addStorage() {
-    return { resolve: null, caption: null, views: new Set<() => void>(), onCredit: null, onAlt: null };
+    return { resolve: null, caption: null, views: new Set<() => void>(), onCredit: null, onAlt: null, cropping: null };
   },
   addAttributes() {
     const plain = (name: string, html: string, fallback: string | null) => ({
       default: fallback,
       parseHTML: (el: HTMLElement) => el.getAttribute(html) ?? fallback,
       renderHTML: (a: Record<string, unknown>) => (a[name] != null ? { [html]: a[name] } : {}),
+    });
+    const num = (name: string) => ({
+      default: null,
+      parseHTML: (el: HTMLElement) => { const v = Number(el.getAttribute(`data-${name.toLowerCase()}`)); return el.hasAttribute(`data-${name.toLowerCase()}`) && Number.isFinite(v) ? v : null; },
+      renderHTML: (a: Record<string, unknown>) => (a[name] != null ? { [`data-${name.toLowerCase()}`]: String(a[name]) } : {}),
+    });
+    const flag = (name: string) => ({
+      default: null,
+      parseHTML: (el: HTMLElement) => (el.hasAttribute(`data-${name.toLowerCase()}`) ? true : null),
+      renderHTML: (a: Record<string, unknown>) => (a[name] ? { [`data-${name.toLowerCase()}`]: "" } : {}),
     });
     return {
       assetId: plain("assetId", "data-asset", null),
@@ -187,6 +223,8 @@ export const FigureImage = Node.create<object, ImageStorage>({
         renderHTML: (a: Record<string, unknown>) => (a.width != null ? { "data-width": String(a.width) } : {}),
       },
       captionPosition: plain("captionPosition", "data-caption-position", null),
+      cropTop: num("cropTop"), cropRight: num("cropRight"), cropBottom: num("cropBottom"), cropLeft: num("cropLeft"), rotate: num("rotate"),
+      flipH: flag("flipH"), flipV: flag("flipV"),
     };
   },
   parseHTML() {
@@ -194,6 +232,20 @@ export const FigureImage = Node.create<object, ImageStorage>({
   },
   renderHTML({ HTMLAttributes }) {
     return ["img", mergeAttributes(HTMLAttributes, { class: "fo-figure-img" })];
+  },
+  // The keyboard way to resize (wave 17): with the picture selected, Alt+Shift+→ and ← make it
+  // 5 points of the column wider or narrower (Picture Format's Width field does the same).
+  addKeyboardShortcuts() {
+    const step = (dir: 1 | -1) => () => {
+      const sel = this.editor.state.selection;
+      if (!(sel instanceof NodeSelection) || sel.node.type.name !== "image" || !this.editor.isEditable) return false;
+      const w = stepWidth(currentWidth(this.editor, sel.from, sel.node), dir);
+      const tr = this.editor.state.tr.setNodeMarkup(sel.from, undefined, { ...sel.node.attrs, width: w });
+      tr.setSelection(NodeSelection.create(tr.doc, sel.from));
+      this.editor.view.dispatch(tr);
+      return true;
+    };
+    return { "Alt-Shift-ArrowRight": step(1), "Alt-Shift-ArrowLeft": step(-1) };
   },
   addProseMirrorPlugins() {
     const storage = this.storage;
@@ -226,11 +278,48 @@ export const FigureImage = Node.create<object, ImageStorage>({
       frame.className = "fo-figure-body";
       const box = document.createElement("span");
       box.className = "fo-figure-frame";
+      // The cropped picture, turned about its centre (Picture Format › Crop and Rotate).
+      const clip = document.createElement("span");
+      clip.className = "fo-figure-clip";
       const img = document.createElement("img");
       img.className = "fo-figure-img";
       img.draggable = false;
-      box.appendChild(img);
+      clip.appendChild(img);
+      box.appendChild(clip);
+      // Word's selection handles: drag to resize (the proportions stay), snapping to the size steps.
+      const handles = HANDLES.map((h) => {
+        const el = document.createElement("span");
+        el.className = "fo-figure-handle";
+        el.dataset.h = h;
+        el.setAttribute("aria-hidden", "true");
+        el.contentEditable = "false";
+        box.appendChild(el);
+        return el;
+      });
+      const live = document.createElement("span");
+      live.className = "fo-figure-size";
+      live.setAttribute("aria-live", "polite");
+      live.contentEditable = "false";
+      box.appendChild(live);
+      // Crop by dragging: the whole picture with the kept part outlined and black crop handles.
+      const cropLayer = document.createElement("span");
+      cropLayer.className = "fo-crop-layer";
+      cropLayer.contentEditable = "false";
+      const cropRect = document.createElement("span");
+      cropRect.className = "fo-crop-rect";
+      cropLayer.appendChild(cropRect);
+      for (const h of HANDLES) {
+        const el = document.createElement("span");
+        el.className = "fo-crop-handle";
+        el.dataset.h = h;
+        el.title = t("insert.crop.handle");
+        cropRect.appendChild(el);
+      }
+      const cropBar = document.createElement("div");
+      cropBar.className = "fo-crop-bar";
+      cropBar.contentEditable = "false";
       frame.appendChild(box);
+      frame.appendChild(cropBar);
       const below = document.createElement("div");
       below.className = "fo-figure-caption";
       const status = document.createElement("div");
@@ -262,12 +351,16 @@ export const FigureImage = Node.create<object, ImageStorage>({
       const drawCaptionNow = () => {
         if (!a().figure) { above.replaceChildren(); below.replaceChildren(); caption = null; captionNote = null; drawNotices(); return; }
         const pos = position();
-        const number = pos == null ? 1 : figureNumberAt(editor.state.doc, pos);
-        const key = `${number}:${JSON.stringify(a())}`;
+        // Numbered as the export numbers it: by place, with the chapter where the paper asks.
+        const setup = (editor.storage as unknown as { crossRef?: { captions?: CaptionSetup } }).crossRef?.captions ?? {};
+        const c = pos == null ? null : captionNumbers(editor.state.doc, setup).get(pos) ?? null;
+        const number = c?.n ?? (pos == null ? 1 : figureNumberAt(editor.state.doc, pos));
+        const chapter = c && c.chapter != null && c.separator ? { chapter: c.chapter, separator: c.separator } : null;
+        const key = `${number}:${JSON.stringify(chapter)}:${JSON.stringify(a())}`;
         if (!storage.caption) { captionNote = t("paper.figure.captionsDesktop"); drawNotices(); return; }
         if (key === drawn) return;
         drawn = key;
-        storage.caption(a(), number).then(
+        storage.caption(a(), number, chapter).then(
           (c) => { if (drawn === key) { caption = c; captionNote = null; drawCaption(c, above, below, a().captionPosition ?? null, cite); drawNotices(); } },
           () => { if (drawn === key) { caption = null; captionNote = t("paper.figure.captionFailed"); drawNotices(); } },
         );
@@ -288,7 +381,139 @@ export const FigureImage = Node.create<object, ImageStorage>({
         const w = a().width;
         dom.style.width = floats ? `${w ?? 50}%` : "";
         box.style.width = !floats && w != null ? `${w}%` : "";
+        const cropping = storage.cropping != null && storage.cropping === position();
+        if (cropping) paintCrop();
+        else {
+          cropLayer.remove();
+          cropBar.replaceChildren();
+          delete dom.dataset.cropping;
+          paintTransform(box, clip, img, a() as unknown as Record<string, unknown>, natural, !floats && w == null);
+        }
       };
+      // The original's size, once the picture has loaded (crop and turn need its proportions).
+      let natural: [number, number] | null = null;
+      img.addEventListener("load", () => { natural = img.naturalWidth && img.naturalHeight ? [img.naturalWidth, img.naturalHeight] : null; arrange(); });
+
+      // ---- Resizing with the handles -------------------------------------------------------
+      const commitWidth = (pct: number) => {
+        const pos = position();
+        if (pos == null) return;
+        const n = editor.state.doc.nodeAt(pos);
+        if (!n || n.type.name !== "image") return;
+        const tr = editor.state.tr.setNodeMarkup(pos, undefined, { ...n.attrs, width: pct });
+        tr.setSelection(NodeSelection.create(tr.doc, pos));
+        editor.view.dispatch(tr);
+      };
+      for (const el of handles) {
+        el.addEventListener("pointerdown", (e) => {
+          if (!editor.isEditable || storage.cropping != null) return;
+          e.preventDefault();
+          e.stopPropagation();
+          const h = el.dataset.h ?? "se";
+          const start = box.getBoundingClientRect();
+          const col = columnWidth(editor) || frame.getBoundingClientRect().width || 1;
+          const aspect = start.width / Math.max(1, start.height);
+          const floats = dom.dataset.float != null;
+          let pct = (start.width / col) * 100;
+          el.setPointerCapture?.(e.pointerId);
+          const move = (m: PointerEvent) => {
+            const dx = (m.clientX - e.clientX) * (h.includes("w") ? -1 : 1);
+            const dy = (m.clientY - e.clientY) * (h.includes("n") ? -1 : 1);
+            // Corners follow the larger pull; sides their own direction. The height follows.
+            const grow = h.length === 2 ? Math.max(dx, dy * aspect) : h === "n" || h === "s" ? dy * aspect : dx;
+            pct = snapWidth(((start.width + grow) / col) * 100, m.altKey);
+            if (floats) dom.style.width = `${pct}%`; else box.style.width = `${pct}%`;
+            live.textContent = t("insert.resize.live", { n: Math.round(pct) });
+            dom.dataset.resizing = "";
+          };
+          const up = () => {
+            window.removeEventListener("pointermove", move);
+            window.removeEventListener("pointerup", up);
+            delete dom.dataset.resizing;
+            live.textContent = "";
+            if (Math.abs(pct - (start.width / col) * 100) >= 0.5) commitWidth(pct); else arrange();
+          };
+          window.addEventListener("pointermove", move);
+          window.addEventListener("pointerup", up);
+        });
+      }
+
+      // ---- Cropping by dragging ------------------------------------------------------------
+      let crop: Crop = cropOf(a() as unknown as Record<string, unknown>);
+      const placeRect = () => {
+        Object.assign(cropRect.style, { top: `${crop.top}%`, right: `${crop.right}%`, bottom: `${crop.bottom}%`, left: `${crop.left}%` });
+      };
+      const endCrop = (keep: boolean) => {
+        document.removeEventListener("keydown", cropKeys, true);
+        const pos = position();
+        storage.cropping = null;
+        if (keep && pos != null) {
+          const n = editor.state.doc.nodeAt(pos);
+          if (n) {
+            const tr = editor.state.tr.setNodeMarkup(pos, undefined, { ...n.attrs, ...cropAttrs(crop) });
+            tr.setSelection(NodeSelection.create(tr.doc, pos));
+            editor.view.dispatch(tr);
+          }
+        }
+        for (const v of storage.views) v();
+        editor.view.focus();
+      };
+      const cropKeys = (e: KeyboardEvent) => {
+        if (storage.cropping == null || storage.cropping !== position()) return;
+        if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); endCrop(true); }
+        else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); endCrop(false); }
+      };
+      const paintCrop = () => {
+        if (!cropLayer.isConnected) {
+          crop = cropOf(a() as unknown as Record<string, unknown>);
+          box.appendChild(cropLayer);
+          document.addEventListener("keydown", cropKeys, true);
+          const hint = document.createElement("span");
+          hint.className = "fo-crop-hint";
+          hint.textContent = t("insert.crop.modeHint");
+          const keepBtn = document.createElement("button");
+          keepBtn.type = "button";
+          keepBtn.className = "fo-primary";
+          keepBtn.textContent = t("insert.crop.keep");
+          keepBtn.addEventListener("click", (e) => { e.preventDefault(); endCrop(true); });
+          const cancelBtn = document.createElement("button");
+          cancelBtn.type = "button";
+          cancelBtn.className = "fo-secondary";
+          cancelBtn.textContent = t("insert.crop.cancel");
+          cancelBtn.addEventListener("click", (e) => { e.preventDefault(); endCrop(false); });
+          cropBar.replaceChildren(hint, keepBtn, cancelBtn);
+        }
+        dom.dataset.cropping = "";
+        // The whole original, upright, so every side can be pulled in or let out.
+        paintTransform(box, clip, img, {}, null, false);
+        if (natural) box.style.aspectRatio = `${natural[0]} / ${natural[1]}`;
+        placeRect();
+      };
+      cropRect.addEventListener("pointerdown", (e) => {
+        const el = e.target instanceof HTMLElement ? e.target : null;
+        const h = el?.dataset.h;
+        if (!h) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const r = box.getBoundingClientRect();
+        const from = { ...crop };
+        const move = (m: PointerEvent) => {
+          const dx = ((m.clientX - e.clientX) / Math.max(1, r.width)) * 100;
+          const dy = ((m.clientY - e.clientY) / Math.max(1, r.height)) * 100;
+          const next = { ...from };
+          if (h.includes("n")) next.top = Math.min(90, Math.max(0, from.top + dy));
+          if (h.includes("s")) next.bottom = Math.min(90, Math.max(0, from.bottom - dy));
+          if (h.includes("w")) next.left = Math.min(90, Math.max(0, from.left + dx));
+          if (h.includes("e")) next.right = Math.min(90, Math.max(0, from.right - dx));
+          if (next.top + next.bottom > 95) { if (h.includes("n")) next.top = 95 - next.bottom; else next.bottom = 95 - next.top; }
+          if (next.left + next.right > 95) { if (h.includes("w")) next.left = 95 - next.right; else next.right = 95 - next.left; }
+          crop = next;
+          placeRect();
+        };
+        const up = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); };
+        window.addEventListener("pointermove", move);
+        window.addEventListener("pointerup", up);
+      });
       const drawAll = () => {
         arrange();
         img.alt = a().alt ?? "";
@@ -309,7 +534,7 @@ export const FigureImage = Node.create<object, ImageStorage>({
           () => { status.textContent = t("paper.figure.pictureFailed"); },
         );
       };
-      const redrawAll = () => { load(); redraw(); drawNotices(); };
+      const redrawAll = () => { load(); redraw(); arrange(); drawNotices(); };
       load();
       drawAll();
       storage.views.add(redrawAll);
@@ -322,9 +547,10 @@ export const FigureImage = Node.create<object, ImageStorage>({
           drawAll();
           return true;
         },
-        stopEvent: (e) => e.target instanceof Element && notices.contains(e.target) && e.target.closest("button") != null,
+        stopEvent: (e) => e.target instanceof Element && ((notices.contains(e.target) && e.target.closest("button") != null)
+          || e.target.closest(".fo-figure-handle, .fo-crop-layer, .fo-crop-bar") != null),
         ignoreMutation: () => true,
-        destroy: () => { storage.views.delete(redrawAll); },
+        destroy: () => { storage.views.delete(redrawAll); document.removeEventListener("keydown", cropKeys, true); },
       };
     };
   },

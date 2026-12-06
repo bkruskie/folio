@@ -556,7 +556,7 @@ pub fn write(doc: &Doc, assets: &Assets) -> String {
             } => match assets.get(asset_id).and_then(Asset::picture) {
                 Some(a) => cur.push_str(&format!(
                     "<img src=\"data:image/png;base64,{}\" alt=\"{}\" style=\"{}\">\n",
-                    img::base64(&a.to_png()),
+                    img::base64(&img::shown(a, layout).to_png()),
                     esc(alt),
                     picture_style(layout)
                 )),

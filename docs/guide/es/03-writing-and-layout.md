@@ -103,6 +103,26 @@ la columna. Los documentos de Word conservan las tres cosas. El PDF conserva el 
 pone una imagen con ajuste cuadrado en sus propias líneas. HTML conserva las tres. El texto sin
 formato y Markdown conservan solo la imagen.
 
+## Cambiar el tamaño, recortar y girar una imagen {#picture-resize-crop}
+
+Selecciona una imagen y arrastra uno de sus ocho **controladores** cuadrados para cambiar su tamaño,
+como en Word. Las proporciones se mantienen siempre (Folio nunca deforma una figura); el tamaño se
+ajusta al 25, 33, 50, 75 y 100 % de la columna, y si mantienes pulsada **Alt** mientras arrastras,
+el ajuste se desactiva. Con el teclado, escribe el tamaño en el campo **Ancho** de la pestaña
+**Formato de imagen** (las flechas lo cambian de 1 en 1, Mayús+flecha de 10 en 10), o pulsa
+**Alt+Mayús+→** y **Alt+Mayús+←** con la imagen seleccionada.
+
+**Recortar › Recortar arrastrando** muestra la imagen entera con controladores de recorte negros:
+arrástralos hacia dentro para ocultar los bordes y pulsa **Intro** (o **Conservar recorte**); **Esc**
+lo cancela. **Recortar › Márgenes de recorte…** fija cuánto se recorta de cada lado, en porcentaje,
+con una vista previa. **Girar** gira la imagen 90° a la derecha o a la izquierda y la voltea vertical
+u horizontalmente. **Restablecer** la deja como se colocó.
+
+Nada de esto cambia la imagen en sí: el original se queda en tu proyecto, y el recorte, el giro y el
+tamaño son ajustes de la imagen en el trabajo, registrados como formato (nunca como escritura). Los
+documentos de Word los conservan como recorte y giro propios de Word, así que también se pueden
+deshacer en Word; el PDF y HTML muestran la imagen recortada y girada.
+
 ## Título, texto alternativo y crédito de una figura {#picture-figure}
 
 Selecciona una figura y usa la pestaña **Formato de imagen**: **Editar título** abre el diálogo
@@ -116,18 +136,40 @@ imprimirá; nunca inventa un dato que falta.
 **Insertar › Cuadro de texto** añade un cuadro con borde después del párrafo en el que estás, con el
 cursor dentro. Lo que escribes en él es tu escritura como cualquier otra, registrada como
 escritura. Como en Word, los párrafos de un cuadro de texto no llevan sangría de primera línea, ni
-en pantalla ni en ninguna exportación. Las exportaciones lo dibujan como un cuadro con borde (en Word, una tabla de una sola
-celda); el texto sin formato lo marca con líneas y Markdown como una cita.
+en pantalla ni en ninguna exportación. En un documento de Word es un cuadro de texto de Word de
+verdad, anclado a su párrafo con el texto encima y debajo, así que se puede mover y cambiar de
+tamaño en Word (los lectores antiguos reciben un dibujo más sencillo del mismo cuadro). Word no
+admite notas al pie en un cuadro de texto, así que un cuadro con una nota se escribe como una tabla
+de una sola celda con borde. El PDF y HTML lo dibujan como un cuadro con borde; el texto sin formato
+lo marca con líneas y Markdown como una cita.
 
 ## Títulos {#insert-caption}
 
 **Referencias › Insertar título** (también en la pestaña **Formato de imagen**) rotula la imagen, la
-tabla o la ecuación destacada que está en el cursor o junto a él: elige **Figura**, **Tabla** o
-**Ecuación**, escribe qué muestra y elige dónde va el título (donde lo pone tu estilo de citas,
-encima o debajo). Nunca escribes el número: Folio numera figuras, tablas y ecuaciones según su
-lugar y las vuelve a numerar al mover, añadir o quitar una. El título de una tabla necesita texto,
-porque las tablas con título son las que se numeran y enumeran. El número de una ecuación va junto
-a ella.
+tabla, la ecuación destacada o el bloque de código que está en el cursor o junto a él: elige
+**Figura**, **Tabla**, **Ecuación** o **Listado**, escribe qué muestra y elige dónde va el título
+(donde lo pone tu estilo de citas, encima o debajo; el rótulo y el título de un listado van siempre
+encima del código). Nunca escribes el número: Folio numera figuras, tablas, ecuaciones y listados
+según su lugar y los vuelve a numerar al mover, añadir o quitar uno. El título de una tabla
+necesita texto, porque las tablas con título son las que se numeran y enumeran. El número de una
+ecuación va junto a ella.
+
+### Numeración de títulos por capítulos {#caption-numbering}
+
+**Numeración…** en el diálogo Título es la numeración de títulos de Word, para el rótulo elegido:
+marca **Incluir el número de capítulo** y elige el separador, **-** (guion) o **.** (punto). El
+capítulo se cuenta a partir de tus títulos de nivel 1 (**Título 1**), y los números vuelven a
+empezar en 1 en cada capítulo: la Figura 2-1 es la primera figura después del segundo Título 1.
+Antes del primer Título 1 el capítulo es 0, como en Word. Las remisiones, las listas de figuras,
+tablas y listados, el trabajo en pantalla y todas las exportaciones usan los mismos números. Las
+ecuaciones siguen siendo (1), (2), (3).
+
+### Títulos de listados de código {#listing-captions}
+
+Un bloque de código con título es un **Listado** numerado, impreso con su rótulo y su
+título encima del código. **Referencias › Tabla de contenido › Lista de listados** inserta una
+lista de ellos que se mantiene al día sola, como las listas de figuras y tablas, y una remisión
+puede apuntar a un listado.
 
 ## Ecuaciones {#equations}
 

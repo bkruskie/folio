@@ -24,6 +24,7 @@ use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use csm::layout::{CaptionCounter, CaptionKind, CaptionNumber, CaptionSetup, ChapterSeparator};
 use csm::{kinds, CitationStyle, Id, TextRun};
 
 /// What to place: a saved figure (evidence of kind figure) or a whole picture source.
@@ -211,6 +212,16 @@ pub fn caption(
     number: u32,
     image: &Value,
 ) -> Result<FigureCaption, String> {
+    caption_numbered(conn, style, &number.to_string(), image)
+}
+
+/// [`caption`] with the number already written ("2-3" when figures are numbered with chapters).
+pub fn caption_numbered(
+    conn: &Connection,
+    style: CitationStyle,
+    number: &str,
+    image: &Value,
+) -> Result<FigureCaption, String> {
     let read = |_| "Folio could not read the figure's source.".to_string();
     let title = str_attr(image, "figureTitle").unwrap_or("").trim().to_string();
     let page = str_attr(image, "figurePage")
@@ -240,7 +251,7 @@ pub fn caption(
         "This picture has no source record, so Folio wrote no credit. Add its source (who made it, when, where it was published) and Folio will credit it, or write the credit yourself.".to_string()
     });
     Ok(FigureCaption {
-        label: cite::figure_label(style, number),
+        label: cite::figure_label_text(style, number),
         title,
         credit_runs: credit.as_ref().map(|c| c.runs.clone()),
         credit: credit.as_ref().map(|c| cite::plain(&c.runs)),
@@ -316,40 +327,70 @@ pub fn caption_blocks(cap: &FigureCaption, image: &Value) -> (Vec<Value>, Vec<Va
 }
 
 /// The paper as it is shown and exported: every structured figure written out with its label
-/// (numbered by its place among the paper's pictures) and its credit in `style`. Older figures
-/// (image plus written caption) are left as written but counted. Read-only.
+/// (numbered by its place among the paper's pictures and charts) and its credit in `style`.
+/// Older figures (image plus written caption) are left as written but counted. Read-only.
 pub fn expand(conn: &Connection, body: &Value, style: CitationStyle) -> Result<Value, String> {
-    fn go(conn: &Connection, n: &Value, style: CitationStyle, count: &mut u32) -> Result<Value, String> {
+    expand_numbered(conn, body, style, None)
+}
+
+/// [`expand`] with the paper's caption numbering (figures numbered with chapters, wave 17).
+pub fn expand_numbered(
+    conn: &Connection,
+    body: &Value,
+    style: CitationStyle,
+    captions: Option<&CaptionSetup>,
+) -> Result<Value, String> {
+    fn go(
+        conn: &Connection,
+        n: &Value,
+        style: CitationStyle,
+        count: &mut CaptionCounter,
+    ) -> Result<Value, String> {
         let mut out = n.clone();
         let Some(kids) = n.get("content").and_then(Value::as_array) else {
             return Ok(out);
         };
         let mut next = Vec::with_capacity(kids.len());
         for k in kids {
-            if k.get("type").and_then(Value::as_str) == Some("image") {
-                *count += 1;
-                if is_structured(k) {
-                    let cap = caption(conn, style, *count, k)?;
-                    let (above, below) = caption_blocks(&cap, k);
-                    next.extend(above);
-                    next.push(k.clone());
-                    next.extend(below);
-                    continue;
+            match k.get("type").and_then(Value::as_str) {
+                Some("heading") => {
+                    count.heading(k.pointer("/attrs/level").and_then(Value::as_u64).unwrap_or(1));
                 }
+                // A chart from a table is a figure too (ADR-0075): counted as the export counts it.
+                Some("chart") => {
+                    count.next(CaptionKind::Figure);
+                }
+                Some("image") => {
+                    let number = count.next(CaptionKind::Figure);
+                    if is_structured(k) {
+                        let cap = caption_numbered(conn, style, &number.plain(), k)?;
+                        let (above, below) = caption_blocks(&cap, k);
+                        next.extend(above);
+                        next.push(k.clone());
+                        next.extend(below);
+                        continue;
+                    }
+                }
+                _ => {}
             }
             next.push(go(conn, k, style, count)?);
         }
         out["content"] = Value::Array(next);
         Ok(out)
     }
-    go(conn, body, style, &mut 0)
+    go(conn, body, style, &mut CaptionCounter::new(captions))
 }
 
 /// `figure.caption {style, number, image}`: one figure's label and credit as the paper shows it.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 pub struct CaptionRequest {
     pub style: Option<String>,
     pub number: u32,
+    /// The chapter, when figures are numbered with chapters ("Figure 2-3"), and its separator.
+    #[serde(default)]
+    pub chapter: Option<u32>,
+    #[serde(default)]
+    pub separator: Option<ChapterSeparator>,
     /// The figure's `image` node attributes (as in the paper).
     pub attrs: Value,
 }
@@ -360,13 +401,19 @@ pub fn caption_for(conn: &Connection, req: &CaptionRequest) -> Result<FigureCapt
         .as_deref()
         .and_then(CitationStyle::parse)
         .unwrap_or(CitationStyle::Apa7);
-    if req.number == 0 || req.number > 10_000 {
+    if req.number == 0 || req.number > 10_000 || req.chapter.is_some_and(|c| c > 10_000) {
         return Err("A figure number must be 1 or more.".into());
     }
-    caption(
+    let number = CaptionNumber {
+        chapter: req
+            .chapter
+            .map(|c| (c, req.separator.unwrap_or(ChapterSeparator::Hyphen))),
+        n: req.number,
+    };
+    caption_numbered(
         conn,
         style,
-        req.number,
+        &number.plain(),
         &json!({ "type": "image", "attrs": req.attrs }),
     )
 }

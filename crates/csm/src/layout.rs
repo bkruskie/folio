@@ -516,6 +516,129 @@ pub struct PaperLayout {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub hyphenation: Option<Hyphenation>,
+    /// Caption numbering (References › Insert caption › Numbering); unset: 1, 2, 3 for every
+    /// label, as Word.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub captions: Option<CaptionSetup>,
+}
+
+/// What separates the chapter number from the caption's own number ("Figure 2-3", "Figure 2.3").
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum ChapterSeparator {
+    Hyphen,
+    Period,
+}
+
+impl ChapterSeparator {
+    pub fn as_char(self) -> char {
+        match self {
+            Self::Hyphen => '-',
+            Self::Period => '.',
+        }
+    }
+}
+
+/// Word's Caption Numbering, per label: with a separator set, the number includes the chapter
+/// (the count of Heading 1 headings so far) and starts again at 1 after each Heading 1. Unset:
+/// 1, 2, 3 through the paper.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields, default)]
+#[ts(export)]
+pub struct CaptionSetup {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub figure: Option<ChapterSeparator>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub table: Option<ChapterSeparator>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub listing: Option<ChapterSeparator>,
+}
+
+/// The kinds of caption that can be numbered with chapters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CaptionKind {
+    Figure,
+    Table,
+    Listing,
+}
+
+impl CaptionSetup {
+    pub fn of(&self, k: CaptionKind) -> Option<ChapterSeparator> {
+        match k {
+            CaptionKind::Figure => self.figure,
+            CaptionKind::Table => self.table,
+            CaptionKind::Listing => self.listing,
+        }
+    }
+}
+
+/// Numbers captions in the order of the paper, as Word's SEQ fields with `\s 1`: call
+/// [`CaptionCounter::heading`] for every heading and [`CaptionCounter::next`] for every
+/// numbered object, in document order.
+#[derive(Debug, Clone, Default)]
+pub struct CaptionCounter {
+    setup: CaptionSetup,
+    chapter: u32,
+    counts: [u32; 3],
+}
+
+/// A caption's number: its chapter (when numbered with chapters) and its place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CaptionNumber {
+    pub chapter: Option<(u32, ChapterSeparator)>,
+    pub n: u32,
+}
+
+impl CaptionNumber {
+    /// "3", "2-3" or "2.3", the place written by `place` (IEEE tables use Roman numerals).
+    pub fn format(&self, place: impl Fn(u32) -> String) -> String {
+        match self.chapter {
+            Some((c, sep)) => format!("{c}{}{}", sep.as_char(), place(self.n)),
+            None => place(self.n),
+        }
+    }
+    pub fn plain(&self) -> String {
+        self.format(|n| n.to_string())
+    }
+}
+
+impl CaptionCounter {
+    pub fn new(setup: Option<&CaptionSetup>) -> Self {
+        Self {
+            setup: setup.copied().unwrap_or_default(),
+            ..Self::default()
+        }
+    }
+    /// A heading of `level`: a Heading 1 starts a new chapter, and the labels numbered with
+    /// chapters start again at 1.
+    pub fn heading(&mut self, level: u64) {
+        if level != 1 {
+            return;
+        }
+        self.chapter += 1;
+        for (i, k) in [CaptionKind::Figure, CaptionKind::Table, CaptionKind::Listing]
+            .into_iter()
+            .enumerate()
+        {
+            if self.setup.of(k).is_some() {
+                self.counts[i] = 0;
+            }
+        }
+    }
+    /// The next object of kind `k`.
+    pub fn next(&mut self, k: CaptionKind) -> CaptionNumber {
+        let i = k as usize;
+        self.counts[i] += 1;
+        CaptionNumber {
+            chapter: self.setup.of(k).map(|s| (self.chapter, s)),
+            n: self.counts[i],
+        }
+    }
 }
 
 /// Where a paper's endnotes are collected.
@@ -870,6 +993,35 @@ mod tests {
             serde_json::json!({ "page": {}, "styles": {} })
         );
         assert!(serde_json::from_value::<NoteSetup>(serde_json::json!({ "bogus": 1 })).is_err());
+    }
+
+    #[test]
+    fn captions_number_with_chapters_like_word() {
+        let l: PaperLayout =
+            serde_json::from_value(serde_json::json!({ "page": {}, "styles": {} })).expect("old layout");
+        assert_eq!(l.captions, None);
+        let v = serde_json::json!({ "page": {}, "styles": {}, "captions": { "figure": "hyphen", "listing": "period" } });
+        let l: PaperLayout = serde_json::from_value(v.clone()).expect("captions");
+        assert_eq!(serde_json::to_value(&l).expect("json"), v);
+        assert!(serde_json::from_value::<CaptionSetup>(serde_json::json!({ "equation": "hyphen" })).is_err());
+        let mut c = CaptionCounter::new(l.captions.as_ref());
+        // Before the first Heading 1 the chapter is 0 (Word's own count of no heading).
+        assert_eq!(c.next(CaptionKind::Figure).plain(), "0-1");
+        c.heading(1);
+        assert_eq!(c.next(CaptionKind::Figure).plain(), "1-1");
+        assert_eq!(c.next(CaptionKind::Table).plain(), "1");
+        c.heading(2);
+        assert_eq!(c.next(CaptionKind::Figure).plain(), "1-2");
+        c.heading(1);
+        assert_eq!(c.next(CaptionKind::Figure).plain(), "2-1");
+        // Tables are not numbered with chapters, so they go on counting.
+        assert_eq!(c.next(CaptionKind::Table).plain(), "2");
+        assert_eq!(c.next(CaptionKind::Listing).plain(), "2.1");
+        let roman = |n: u32| ["I", "II", "III"][n as usize - 1].to_string();
+        assert_eq!(c.next(CaptionKind::Listing).format(roman), "2.II");
+        let mut plain = CaptionCounter::new(None);
+        plain.heading(1);
+        assert_eq!(plain.next(CaptionKind::Figure).plain(), "1");
     }
 
     #[test]

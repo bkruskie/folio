@@ -10,6 +10,7 @@ import { esRefs } from "./es.refs.ts";
 import { esInsight } from "./es.insight.ts";
 import { esMathsci } from "./es.mathsci.ts";
 import { esInsert } from "./es.insert.ts";
+import { esPics } from "./es.pics.ts";
 
 export const es: Catalog = {
   ...esGuide,
@@ -19,6 +20,7 @@ export const es: Catalog = {
   ...esInsight,
   ...esMathsci,
   ...esInsert,
+  ...esPics,
   // Words used in many places
   "common.evidenceKind": "{kind, select, quote {Cita textual} paraphrase {Paráfrasis} statistic {Dato estadístico} figure {Figura} other {Tu observación}}",
   // The window: projects, sources, evidence, status bar, commands

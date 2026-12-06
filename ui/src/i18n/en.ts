@@ -11,6 +11,7 @@ import { enRefs } from "./en.refs.ts";
 import { enInsight } from "./en.insight.ts";
 import { enMathsci } from "./en.mathsci.ts";
 import { enInsert } from "./en.insert.ts";
+import { enPics } from "./en.pics.ts";
 
 export const en = {
   ...enGuide,
@@ -20,6 +21,7 @@ export const en = {
   ...enInsight,
   ...enMathsci,
   ...enInsert,
+  ...enPics,
   // Words used in many places
   "common.evidenceKind": "{kind, select, quote {Quote} paraphrase {Paraphrase} statistic {Statistic} figure {Figure} other {Your observation}}",
   // The window: projects, sources, evidence, status bar, commands

@@ -154,22 +154,19 @@ fn boxed() -> Value {
 }
 
 #[test]
-fn a_text_box_is_a_bordered_box_in_every_export() {
+fn a_text_box_is_a_box_in_every_export() {
     let s = settings("apa7");
     let docx_bytes = render(&boxed(), &s, &[], &Assets::new(), Format::Docx).expect("docx");
     let xml = docx_part(&read_stored(&docx_bytes).expect("zip"), "word/document.xml");
-    let tbl = &xml[xml.find("<w:tbl>").expect("a one-cell table")..];
-    assert!(tbl.contains("Key term: threshold.") && tbl.contains("Set in advance."));
-    assert_eq!(tbl.matches("<w:tc>").count(), 1, "one cell");
-    assert!(
-        tbl.contains("<w:top w:val=\"single\"") && tbl.contains("<w:left w:val=\"single\""),
-        "a box border: {tbl}"
-    );
+    // A Word text box (wave 17): a bordered shape holding ordinary paragraphs.
+    let tbx = &xml[xml.find("<w:txbxContent>").expect("a Word text box")..];
+    assert!(tbx.contains("Key term: threshold.") && tbx.contains("Set in advance."));
+    assert!(xml.contains("<a:ln w=\"9525\">"), "a box border");
     // It is not a numbered table.
-    assert!(!xml.contains("Table 1"));
+    assert!(!xml.contains("Table 1") && !xml.contains("<w:tbl>"));
     // No first-line indent inside a text box, whatever the body's Normal style says (Word's
     // way; the paper on screen agrees).
-    assert!(tbl.contains("<w:ind w:firstLine=\"0\"/>"), "{tbl}");
+    assert!(tbx.contains("<w:ind w:firstLine=\"0\"/>"), "{tbx}");
     let html = String::from_utf8(render(&boxed(), &s, &[], &Assets::new(), Format::Html).expect("html"))
         .expect("utf8");
     assert!(html.contains("<div class=\"textbox\" style=\"border:1px solid #000;"));

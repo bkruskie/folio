@@ -720,6 +720,7 @@ fn figures_renumber_by_order_and_credits_follow_the_current_style() {
             style: Some("mla9".into()),
             number: 3,
             attrs: fig_a["attrs"].clone(),
+            ..Default::default()
         },
     )
     .expect("caption");
@@ -1532,6 +1533,7 @@ fn a_chosen_caption_position_moves_the_label_and_the_style_decides_otherwise() {
             style: Some("mla9".into()),
             number: 1,
             attrs: above["attrs"].clone(),
+            ..Default::default()
         },
     )
     .expect("caption");
@@ -1543,6 +1545,7 @@ fn a_chosen_caption_position_moves_the_label_and_the_style_decides_otherwise() {
         style: Some(style.into()),
         number: 1,
         attrs,
+        ..Default::default()
     };
     let v = paperfigures::caption_view(fx.conn(), &req("mla9", above["attrs"].clone())).expect("view");
     assert_eq!((v.above_blocks.len(), v.below_blocks.len()), (1, 0));
@@ -1731,4 +1734,144 @@ fn replies_are_edited_only_by_their_writer_and_instructor_feedback_never_here() 
     .expect("edit own reply");
     assert_eq!(fb.text, "Cite this.", "the instructor's words are untouched");
     assert_eq!(fb.replies[0].text, "Added Smith (2021).");
+}
+
+// Picture Format › Crop, Rotate and caption numbering with chapters (wave 17).
+
+#[test]
+fn a_pictures_crop_and_turn_are_checked_kept_and_recorded_as_formatting() {
+    let mut fx = Fx::new();
+    let photo = fx.import("photo.png");
+    let p = seg();
+    let d = fx.paper(vec![para(&p, "Before the picture.")]);
+    let fig = place(&fx, photo, "The harbour at dawn");
+    let d = fx
+        .save_with(
+            &d,
+            doc(vec![para(&p, "Before the picture."), fig.clone()]),
+            json!([]),
+        )
+        .expect("placed");
+    let with = |attrs: Value| {
+        let mut f = fig.clone();
+        for (k, v) in attrs.as_object().expect("attrs") {
+            f["attrs"][k] = v.clone();
+        }
+        doc(vec![para(&p, "Before the picture."), f])
+    };
+    // Refused: more than 90 % from a side, less than 5 % left, a turn that is not a quarter,
+    // a mirror that is not true or false.
+    for bad in [
+        json!({ "cropLeft": 95 }),
+        json!({ "cropLeft": 60, "cropRight": 40 }),
+        json!({ "rotate": 45 }),
+        json!({ "flipH": "yes" }),
+        json!({ "cropTop": -5 }),
+    ] {
+        let e = fx
+            .save_with(&d, with(bad.clone()), json!([]))
+            .expect_err("refused");
+        assert_eq!(e.code, ErrorCode::ValidationPayload, "{bad}");
+    }
+    let before = fx.payloads("document.formatted").len();
+    let placed = fx.payloads("document.picture_inserted").len();
+    let changed = json!({ "cropLeft": 12.5, "cropBottom": 20, "rotate": 270, "flipH": true, "width": 40 });
+    let d = fx.save_with(&d, with(changed.clone()), json!([])).expect("kept");
+    let stored = documents::get(fx.conn(), d.summary.id)
+        .expect("get")
+        .expect("doc");
+    let a = &stored.body["content"][1]["attrs"];
+    for (k, v) in changed.as_object().expect("o") {
+        assert_eq!(&a[k], v, "{k}");
+    }
+    // The original file is untouched: the picture still names the same file.
+    assert_eq!(a["assetId"], json!(photo.to_string()));
+    // Formatting, never authorship: one document.formatted naming the picture's attributes.
+    let formatted = fx.payloads("document.formatted");
+    assert_eq!(formatted.len(), before + 1, "{formatted:?}");
+    let last = formatted.last().expect("formatted").to_string();
+    assert!(last.contains("rotate") && last.contains("cropLeft"), "{last}");
+    assert_eq!(
+        fx.payloads("document.picture_inserted").len(),
+        placed,
+        "nothing placed anew"
+    );
+    // Reset (Word's Reset Picture): the attributes go, the picture stays.
+    let d = fx
+        .save_with(
+            &d,
+            doc(vec![para(&p, "Before the picture."), fig.clone()]),
+            json!([]),
+        )
+        .expect("reset");
+    let stored = documents::get(fx.conn(), d.summary.id)
+        .expect("get")
+        .expect("doc");
+    assert!(stored.body["content"][1]["attrs"].get("rotate").is_none());
+}
+
+#[test]
+fn figures_number_with_chapters_and_charts_count_as_figures() {
+    let mut fx = Fx::new();
+    let (asset, _) = picture_source(&mut fx, "c.png", "Ports of the north", "Carver");
+    let fig = |title: &str| {
+        let mut f = place(&fx, asset, title);
+        f["attrs"]["segmentId"] = json!(seg());
+        f
+    };
+    let h1 = |w: &str| json!({ "type": "heading", "attrs": { "segmentId": seg(), "level": 1 }, "content": [{ "type": "text", "text": w }] });
+    let h2 = json!({ "type": "heading", "attrs": { "segmentId": seg(), "level": 2 }, "content": [{ "type": "text", "text": "Sub" }] });
+    let chart = json!({ "type": "chart", "attrs": { "segmentId": seg(), "table": seg(), "kind": "bar" } });
+    let body = doc(vec![h1("Method"), fig("A"), h1("Results"), chart, h2, fig("B")]);
+    let labels = |x: &Value| -> Vec<String> {
+        x["content"]
+            .as_array()
+            .expect("c")
+            .iter()
+            .filter(|b| b["type"] == "caption")
+            .map(|b| b["content"][0]["text"].as_str().unwrap_or("").to_string())
+            .filter(|t| t.starts_with("Fig"))
+            .collect()
+    };
+    // Without chapter numbering: 1, 2, 3 through the paper, the chart counted as a figure (as
+    // the export and the paper count it).
+    let plain = paperfigures::expand(fx.conn(), &body, csm::CitationStyle::Apa7).expect("x");
+    assert_eq!(labels(&plain), vec!["Figure 1", "Figure 3"]);
+    // With chapters from Heading 1 (a Heading 2 does not restart), separator "-" or ".".
+    let setup = csm::layout::CaptionSetup {
+        figure: Some(csm::layout::ChapterSeparator::Hyphen),
+        ..Default::default()
+    };
+    let x =
+        paperfigures::expand_numbered(fx.conn(), &body, csm::CitationStyle::Apa7, Some(&setup)).expect("x");
+    assert_eq!(labels(&x), vec!["Figure 1-1", "Figure 2-2"]);
+    let dot = csm::layout::CaptionSetup {
+        figure: Some(csm::layout::ChapterSeparator::Period),
+        ..Default::default()
+    };
+    let mla =
+        paperfigures::expand_numbered(fx.conn(), &body, csm::CitationStyle::Mla9, Some(&dot)).expect("x");
+    assert!(labels(&mla)[0].starts_with("Fig. 1.1. A."), "{:?}", labels(&mla));
+    // The screen asks for the same label (figure.caption with the chapter).
+    let v = paperfigures::caption_view(
+        fx.conn(),
+        &paperfigures::CaptionRequest {
+            style: Some("apa7".into()),
+            number: 2,
+            chapter: Some(3),
+            separator: Some(csm::layout::ChapterSeparator::Period),
+            attrs: fig("C")["attrs"].clone(),
+        },
+    )
+    .expect("view");
+    assert_eq!(v.caption.label, "Figure 3.2");
+    // A contents list of listings is accepted; another kind is not.
+    let d = fx.paper(vec![para(&seg(), "Text.")]);
+    let list =
+        |kind: &str| json!({ "type": "tableOfContents", "attrs": { "segmentId": seg(), "kind": kind } });
+    assert!(fx.save_with(&d, doc(vec![list("listings")]), json!([])).is_ok());
+    let d = documents::get(fx.conn(), d.summary.id)
+        .expect("get")
+        .expect("doc");
+    assert!(fx.save_with(&d, doc(vec![list("recipes")]), json!([])).is_err());
 }

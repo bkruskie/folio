@@ -539,6 +539,14 @@ pub struct PictureLayout {
     pub align: HAlign,
     /// Width as a share of the column, 10–100 per cent; `None`: as large as fits.
     pub width_pct: Option<u8>,
+    /// What is cut from each side of the original picture, in tenths of a per cent: top, right,
+    /// bottom, left (Picture Format › Crop; the original file is kept whole).
+    pub crop: [u16; 4],
+    /// Clockwise quarter turns, in degrees: 0, 90, 180 or 270.
+    pub rotate: u16,
+    /// Mirrored left to right / top to bottom (before the turn, as Word applies them).
+    pub flip_h: bool,
+    pub flip_v: bool,
 }
 
 impl PictureLayout {
@@ -560,6 +568,63 @@ impl PictureLayout {
                 .and_then(Value::as_f64)
                 .filter(|w| w.is_finite())
                 .map(|w| w.clamp(10.0, 100.0).round() as u8),
+            crop: ["cropTop", "cropRight", "cropBottom", "cropLeft"].map(|k| {
+                a.get(k)
+                    .and_then(Value::as_f64)
+                    .filter(|v| v.is_finite())
+                    .map(|v| (v.clamp(0.0, 90.0) * 10.0).round() as u16)
+                    .unwrap_or(0)
+            }),
+            rotate: match a.get("rotate").and_then(Value::as_u64) {
+                Some(r @ (90 | 180 | 270)) => r as u16,
+                _ => 0,
+            },
+            flip_h: a.get("flipH").and_then(Value::as_bool).unwrap_or(false),
+            flip_v: a.get("flipV").and_then(Value::as_bool).unwrap_or(false),
+        }
+        .sane()
+    }
+    /// A crop that leaves at least 5 per cent each way (the core refuses more; this is a second
+    /// check for bodies from elsewhere).
+    fn sane(mut self) -> Self {
+        if self.crop[0] + self.crop[2] > 950 {
+            self.crop[0] = 0;
+            self.crop[2] = 0;
+        }
+        if self.crop[1] + self.crop[3] > 950 {
+            self.crop[1] = 0;
+            self.crop[3] = 0;
+        }
+        self
+    }
+    /// Whether the picture is cropped, turned or mirrored.
+    pub fn transforms(&self) -> bool {
+        self.crop != [0; 4] || self.rotate != 0 || self.flip_h || self.flip_v
+    }
+    /// Whether the turn swaps width and height.
+    pub fn sideways(&self) -> bool {
+        self.rotate == 90 || self.rotate == 270
+    }
+    /// The pixels of a `pw` × `ph` picture left after the crop: (x, y, width, height).
+    pub fn crop_rect(&self, pw: u32, ph: u32) -> (u32, u32, u32, u32) {
+        let cut = |n: u32, k: u16| ((u64::from(n) * u64::from(k) + 500) / 1000) as u32;
+        let (t, r, b, l) = (
+            cut(ph, self.crop[0]),
+            cut(pw, self.crop[1]),
+            cut(ph, self.crop[2]),
+            cut(pw, self.crop[3]),
+        );
+        let w = pw.saturating_sub(l + r).max(1);
+        let h = ph.saturating_sub(t + b).max(1);
+        (l.min(pw - 1), t.min(ph - 1), w, h)
+    }
+    /// The size, in pixels, of the picture as shown: cropped, then turned.
+    pub fn shown_px(&self, pw: u32, ph: u32) -> (u32, u32) {
+        let (_, _, w, h) = self.crop_rect(pw, ph);
+        if self.sideways() {
+            (h, w)
+        } else {
+            (w, h)
         }
     }
     /// Display size in points of a `pw` × `ph` pixel picture in a column `col` points wide with
@@ -1299,7 +1364,11 @@ struct Builder<'a> {
     headings: Vec<(u8, String, String)>,
     figures: Vec<(String, String)>,
     tables: Vec<(String, String)>,
+    /// Captioned code listings, for a List of Listings (wave 17).
+    listings: Vec<(String, String)>,
     tables_seen: u32,
+    /// How captions are numbered (with chapters or not, per label).
+    captions: Option<csm::layout::CaptionSetup>,
     /// Section setups so far (each break's setup on top of the one before).
     setup: SectionSetup,
     sections: Vec<Section>,
@@ -1338,9 +1407,22 @@ pub fn figure_label(style: CitationStyle, n: u32) -> String {
 }
 
 pub fn table_label(style: CitationStyle, n: u32) -> String {
+    table_label_numbered(style, &csm::layout::CaptionNumber { chapter: None, n })
+}
+
+/// A figure's label with its number as numbered (with the chapter when asked: "Figure 2-3").
+pub fn figure_label_numbered(style: CitationStyle, n: &csm::layout::CaptionNumber) -> String {
     match style {
-        CitationStyle::Ieee => format!("TABLE {}", roman(n as u64).to_uppercase()),
-        _ => format!("Table {n}"),
+        CitationStyle::Mla9 | CitationStyle::Ieee => format!("Fig. {}", n.plain()),
+        _ => format!("Figure {}", n.plain()),
+    }
+}
+
+/// A table's label with its number as numbered ("Table 2-3", IEEE's "TABLE 2-III").
+pub fn table_label_numbered(style: CitationStyle, n: &csm::layout::CaptionNumber) -> String {
+    match style {
+        CitationStyle::Ieee => format!("TABLE {}", n.format(|k| roman(k as u64).to_uppercase())),
+        _ => format!("Table {}", n.plain()),
     }
 }
 
@@ -1375,8 +1457,8 @@ impl Builder<'_> {
     /// Number figures and tables, and note every place a cross-reference or contents list can
     /// point at, in the order of the paper.
     fn collect(&mut self, body: &Value) {
-        let mut figures = 0u32;
-        let mut tables = 0u32;
+        use csm::layout::{CaptionCounter, CaptionKind};
+        let mut count = CaptionCounter::new(self.captions.as_ref());
         let mut items: Vec<&Value> = Vec::new();
         fn flat<'v>(n: &'v Value, out: &mut Vec<&'v Value>) {
             out.push(n);
@@ -1391,8 +1473,7 @@ impl Builder<'_> {
             match ty {
                 // A chart made from a table counts as a figure, as a picture does (ADR-0075).
                 "image" | "chart" => {
-                    figures += 1;
-                    let label = figure_label(self.style, figures);
+                    let label = figure_label_numbered(self.style, &count.next(CaptionKind::Figure));
                     let title = n
                         .pointer("/attrs/figureTitle")
                         .and_then(Value::as_str)
@@ -1422,8 +1503,7 @@ impl Builder<'_> {
                     }
                 }
                 "table" => {
-                    tables += 1;
-                    let label = table_label(self.style, tables);
+                    let label = table_label_numbered(self.style, &count.next(CaptionKind::Table));
                     let title = n
                         .pointer("/attrs/tableTitle")
                         .and_then(Value::as_str)
@@ -1440,12 +1520,32 @@ impl Builder<'_> {
                         self.targets.insert(s, Target { label, text: title });
                     }
                 }
+                // A captioned listing ("Listing 2-1"): numbered, listed and a cross-reference target.
+                "codeBlock"
+                    if n.pointer("/attrs/caption")
+                        .and_then(Value::as_str)
+                        .is_some_and(|c| !c.trim().is_empty()) =>
+                {
+                    let label = format!("Listing {}", count.next(CaptionKind::Listing).plain());
+                    let title = n
+                        .pointer("/attrs/caption")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .trim()
+                        .to_string();
+                    if let Some(s) = seg {
+                        self.numbers.set_listing(&s, &label);
+                        self.listings.push((format!("{label}. {title}"), s.clone()));
+                        self.targets.insert(s, Target { label, text: title });
+                    }
+                }
                 "heading" => {
                     let level = n
                         .pointer("/attrs/level")
                         .and_then(Value::as_u64)
                         .unwrap_or(1)
                         .clamp(1, 6) as u8;
+                    count.heading(u64::from(level));
                     let w = words_of(n);
                     if let Some(s) = seg {
                         self.headings.push((level, w.clone(), s.clone()));
@@ -1946,6 +2046,7 @@ impl Builder<'_> {
                             match kind.as_str() {
                                 "figures" => "List of Figures",
                                 "tables" => "List of Tables",
+                                "listings" => "List of Listings",
                                 "index" => "Index",
                                 _ => "Contents",
                             }
@@ -1969,6 +2070,7 @@ impl Builder<'_> {
                     let entries = match kind.as_str() {
                         "figures" => self.figures.iter().map(|(t, s)| entry(1, t, s)).collect(),
                         "tables" => self.tables.iter().map(|(t, s)| entry(1, t, s)).collect(),
+                        "listings" => self.listings.iter().map(|(t, s)| entry(1, t, s)).collect(),
                         _ => self
                             .headings
                             .iter()
@@ -2083,7 +2185,10 @@ impl Builder<'_> {
         if !title.is_empty() {
             // Numbered like figures, the label and title above the table (APA, MLA, Chicago,
             // IEEE each as they print it).
-            let label = table_label(self.style, self.tables_seen);
+            let label = seg_of(n)
+                .and_then(|s| self.targets.get(&s))
+                .map(|t| t.label.clone())
+                .unwrap_or_else(|| table_label(self.style, self.tables_seen));
             let cap = |runs: Vec<Run>, align: Option<TextAlign>| {
                 let mut p = Para::new(PKind::Caption, "caption", runs);
                 p.fmt.keep_next = Some(!below);
@@ -2361,7 +2466,9 @@ pub fn build(body: &Value, settings: &Settings, sources: &[Source]) -> Result<Do
         headings: Vec::new(),
         figures: Vec::new(),
         tables: Vec::new(),
+        listings: Vec::new(),
         tables_seen: 0,
+        captions: layout.captions,
         setup,
         sections: vec![first],
         numbers: crate::mathcode::Numbers::of(body),

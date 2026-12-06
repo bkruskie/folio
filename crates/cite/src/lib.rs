@@ -27,7 +27,7 @@ pub use csm::{CitationStyle, SourceFields, SourceKind, TextRun};
 pub mod exchange;
 mod styles;
 
-pub use styles::{figure_credit, figure_label, label, Part, Rules, StyleDef};
+pub use styles::{figure_credit, figure_label, figure_label_text, label, Part, Rules, StyleDef};
 
 /// A source to cite: its stable key (the source id), kind and fields.
 #[derive(Debug, Clone, PartialEq, Eq)]

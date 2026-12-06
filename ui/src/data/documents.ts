@@ -1,6 +1,7 @@
 // Documents client: the project's papers, their versions and each passage's history. The core's
 // `documents` module owns them; this only asks it. A save states the revision it was based on,
 // and the core refuses it if the paper changed since (nothing is overwritten silently).
+import type { ChapterSeparator } from "../contracts/ChapterSeparator";
 import type { DocumentSettings } from "../contracts/DocumentSettings";
 import type { DocumentSummary } from "../contracts/DocumentSummary";
 import type { DocumentVersionSummary } from "../contracts/DocumentVersionSummary";
@@ -79,8 +80,9 @@ export interface DocumentsApi {
   readings(evidenceId: string): Promise<ModelReading[]>;
   /** The image and caption(s) for a figure or picture, in the paper's style. */
   placement(req: PlacementRequest): Promise<Placement>;
-  /** A figure's label (at `number`) and credit in `style`, as the paper shows it now. */
-  figureCaption(style: string, number: number, attrs: Record<string, unknown>): Promise<FigureCaption>;
+  /** A figure's label (at `number`, in `chapter` when figures are numbered with chapters) and
+   *  credit in `style`, as the paper shows it now. */
+  figureCaption(style: string, number: number, attrs: Record<string, unknown>, chapter?: { chapter: number; separator: ChapterSeparator } | null): Promise<FigureCaption>;
   /** Older figures (picture + written caption) in the paper, with what converting keeps. */
   oldFigures(id: string): Promise<OldFigures>;
   /** Convert the older figures the student confirmed (picture passage ids); a new version. */
@@ -159,7 +161,7 @@ export function documentsFrom(t: CoreTransport): DocumentsApi {
     pictures: async () => (await t.query("assets.list")).filter((a) => /^image\/(png|jpeg|webp)$/.test(a.media_type)),
     readings: (evidence_id) => t.query("figure.readings", { evidence_id }),
     placement: (req) => t.query("figure.placement", req),
-    figureCaption: (style, number, attrs) => t.query("figure.caption", { style, number, attrs }),
+    figureCaption: (style, number, attrs, chapter) => t.query("figure.caption", chapter ? { style, number, attrs, chapter: chapter.chapter, separator: chapter.separator } : { style, number, attrs }),
     oldFigures: (document_id) => t.query("document.old_figures", { document_id }),
     convertFigures: (p, d, segment_ids) => run("document.convert_figures", p, { segment_ids }, on(d)),
     sources: () => t.query("sources.list"),

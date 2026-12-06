@@ -1332,10 +1332,12 @@ impl CoreHost {
             let body = domain::citecheck::with_evidence_places(conn, &body)
                 .map_err(|_| internal("Could not read the evidence."))?;
             // Figures are numbered by their place and credited in the paper's style now.
-            let body = domain::paperfigures::expand(
+            let paper_settings = export::Settings::from_json(&settings);
+            let body = domain::paperfigures::expand_numbered(
                 conn,
                 &body,
-                export::Settings::from_json(&settings).citation_style(),
+                paper_settings.citation_style(),
+                paper_settings.layout.as_ref().and_then(|l| l.captions.as_ref()),
             )
             .map_err(|why| ErrorEnvelope::new(ErrorCode::ValidationPayload, why, "export"))?;
             // Computed outputs print as what they show: a picture, a table or text (ADR-0049).
@@ -1420,10 +1422,12 @@ impl CoreHost {
             let body = body.filter(|b| b["type"] == "doc").unwrap_or(saved);
             let body = domain::citecheck::with_evidence_places(conn, &body)
                 .map_err(|_| internal("Could not read the evidence."))?;
-            let body = domain::paperfigures::expand(
+            let paper_settings = export::Settings::from_json(&settings);
+            let body = domain::paperfigures::expand_numbered(
                 conn,
                 &body,
-                export::Settings::from_json(&settings).citation_style(),
+                paper_settings.citation_style(),
+                paper_settings.layout.as_ref().and_then(|l| l.captions.as_ref()),
             )
             .map_err(|why| ErrorEnvelope::new(ErrorCode::ValidationPayload, why, "pages"))?;
             let (body, computed) = domain::compute::expand_outputs(conn, &body)

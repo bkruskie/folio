@@ -51,7 +51,7 @@ pub const NUMBERINGS: &[&str] = &[
 ];
 const BORDERS: &[&str] = &["academic", "all", "outer", "horizontal", "none"];
 const SECTION_STARTS: &[&str] = &["nextPage", "continuous", "oddPage", "evenPage"];
-const CONTENTS: &[&str] = &["contents", "figures", "tables", "index"];
+const CONTENTS: &[&str] = &["contents", "figures", "tables", "listings", "index"];
 const CROSS_REF_SHOW: &[&str] = &["label", "text", "page", "labelPage"];
 
 fn null(v: Option<&Value>) -> bool {
@@ -189,6 +189,7 @@ pub fn check_attrs(ty: &str, a: &Map<String, Value>, setup: Option<&Value>) -> R
                 "A picture's width (per cent of the column)",
             )?;
             one_of(a, "captionPosition", CAPTION_POSITIONS, "That caption position")?;
+            check_picture_crop(a)?;
         }
         "tableCell" | "tableHeader" => {
             num(a, "colspan", 1.0, 100.0, "A cell's column span")?;
@@ -225,7 +226,10 @@ pub fn check_attrs(ty: &str, a: &Map<String, Value>, setup: Option<&Value>) -> R
             match a.get("kind") {
                 Some(Value::String(s)) if CONTENTS.contains(&s.as_str()) => {}
                 _ => {
-                    return Err("A contents list must be of contents, figures or tables, or an index.".into())
+                    return Err(
+                        "A contents list must be of contents, figures, tables or listings, or an index."
+                            .into(),
+                    )
                 }
             }
             num(a, "levels", 1.0, 6.0, "A contents list's levels")?;
@@ -241,6 +245,30 @@ pub fn check_attrs(ty: &str, a: &Map<String, Value>, setup: Option<&Value>) -> R
         _ => {}
     }
     Ok(())
+}
+
+/// The sides of a picture that can be cropped (per cent of the original picture cut from that
+/// side; Picture Format › Crop, wave 17).
+pub const CROP_SIDES: &[&str] = &["cropTop", "cropRight", "cropBottom", "cropLeft"];
+/// Quarter turns a picture can be rotated by (clockwise, degrees).
+pub const PICTURE_ROTATIONS: &[u64] = &[0, 90, 180, 270];
+
+/// A picture's crop, rotation and flips: kept as attributes; the original file is untouched.
+fn check_picture_crop(a: &Map<String, Value>) -> Result<(), String> {
+    for k in CROP_SIDES {
+        num(a, k, 0.0, 90.0, "A picture's crop (per cent of a side)")?;
+    }
+    let side = |k: &str| a.get(k).and_then(Value::as_f64).unwrap_or(0.0);
+    if side("cropTop") + side("cropBottom") > 95.0 || side("cropLeft") + side("cropRight") > 95.0 {
+        return Err("A crop must leave at least 5 per cent of the picture each way.".into());
+    }
+    match a.get("rotate") {
+        None | Some(Value::Null) => {}
+        Some(Value::Number(n)) if n.as_u64().is_some_and(|r| PICTURE_ROTATIONS.contains(&r)) => {}
+        _ => return Err("A picture turns by 0, 90, 180 or 270 degrees.".into()),
+    }
+    flag(a, "flipH")?;
+    flag(a, "flipV")
 }
 
 /// Check a mark beyond its name.
@@ -429,6 +457,9 @@ pub fn layout_changes(
     if o.page != n.page {
         out.push("page".to_string());
     }
+    if o.captions != n.captions {
+        out.push("captions".to_string());
+    }
     let ids: BTreeSet<&String> = o.styles.keys().chain(n.styles.keys()).collect();
     for id in ids {
         if o.styles.get(id) != n.styles.get(id) {
@@ -436,4 +467,32 @@ pub fn layout_changes(
         }
     }
     (!out.is_empty()).then_some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn caption_numbering_is_a_layout_change_and_crop_attributes_are_checked() {
+        let with = |v: Value| -> csm::layout::PaperLayout { serde_json::from_value(v).expect("layout") };
+        let plain = with(json!({ "page": {}, "styles": {} }));
+        let chaptered = with(json!({ "page": {}, "styles": {}, "captions": { "table": "period" } }));
+        assert_eq!(
+            layout_changes(Some(&plain), Some(&chaptered)),
+            Some(vec!["captions".to_string()])
+        );
+        assert_eq!(layout_changes(Some(&chaptered), Some(&chaptered)), None);
+        let attrs = |v: Value| v.as_object().cloned().expect("object");
+        assert!(check_attrs(
+            "image",
+            &attrs(json!({ "cropTop": 12.5, "rotate": 180, "flipV": true })),
+            None
+        )
+        .is_ok());
+        assert!(check_attrs("image", &attrs(json!({ "cropTop": 50, "cropBottom": 46 })), None).is_err());
+        assert!(check_attrs("image", &attrs(json!({ "rotate": 30 })), None).is_err());
+        assert!(check_attrs("image", &attrs(json!({ "rotate": -90 })), None).is_err());
+        assert!(check_attrs("tableOfContents", &attrs(json!({ "kind": "listings" })), None).is_ok());
+    }
 }

@@ -26,7 +26,12 @@ xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" 
 xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\" \
 xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" \
 xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\" \
-xmlns:m=\"http://schemas.openxmlformats.org/officeDocument/2006/math\"";
+xmlns:m=\"http://schemas.openxmlformats.org/officeDocument/2006/math\" \
+xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\" \
+xmlns:wps=\"http://schemas.microsoft.com/office/word/2010/wordprocessingShape\" \
+xmlns:v=\"urn:schemas-microsoft-com:vml\" \
+xmlns:o=\"urn:schemas-microsoft-com:office:office\" \
+xmlns:w10=\"urn:schemas-microsoft-com:office:word\"";
 
 const XML: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n";
 
@@ -470,6 +475,99 @@ fn para_xml(p: &Para, page_break_before: bool, links: &mut Links, marks: &mut Bo
     format!("<w:p><w:pPr>{pr}</w:pPr>{body}</w:p>")
 }
 
+/// A text box as Word's own (wave 17): a DrawingML text box shape (`wps:wsp` with `txbx`),
+/// anchored to its paragraph across the column with words above and below, so Word users can
+/// move and resize it; a VML text box (`v:shape` with `v:textbox`) as the fallback for older
+/// readers. The box grows to fit its words (`spAutoFit`); the height written is an estimate
+/// that Word and LibreOffice correct when they lay the page out. `None` when a paragraph holds a
+/// footnote or endnote, which Word does not allow in a text box.
+fn text_box_xml(
+    paras: &[Vec<Run>],
+    seg: &Option<String>,
+    id: u32,
+    col_w: u32,
+    links: &mut Links,
+    marks: &mut Bookmarks,
+) -> Option<String> {
+    if paras
+        .iter()
+        .flatten()
+        .any(|r| r.note.is_some() || r.endnote.is_some())
+    {
+        return None;
+    }
+    let ppr = "<w:pPr><w:spacing w:before=\"0\" w:after=\"0\" w:line=\"240\" w:lineRule=\"auto\"/><w:ind w:firstLine=\"0\"/></w:pPr>";
+    let content = |links: &mut Links, plain: bool| -> String {
+        let mut x = String::from("<w:txbxContent>");
+        for p in paras {
+            let runs: Vec<Run> = if plain {
+                // The fallback repeats the words without comments or index entries (a reader
+                // that understands the shape never reads it; one that reads it must not count
+                // them twice).
+                p.iter()
+                    .filter(|r| r.xe.is_none())
+                    .map(|r| Run {
+                        comments: Vec::new(),
+                        ..r.clone()
+                    })
+                    .collect()
+            } else {
+                p.clone()
+            };
+            x.push_str(&format!("<w:p>{ppr}{}</w:p>", runs_xml(&runs, links)));
+        }
+        if paras.is_empty() {
+            x.push_str(&format!("<w:p>{ppr}</w:p>"));
+        }
+        x.push_str("</w:txbxContent>");
+        x
+    };
+    let main = content(links, false);
+    let fallback = content(links, true);
+    // The column's width; the height from the lines the words take (12 pt type, single spaced,
+    // about two characters to the em), plus the box's insets.
+    let w_pt = f64::from(col_w) / 20.0;
+    let inner = (w_pt - 18.0).max(36.0);
+    let per_line = (inner / 6.0).max(1.0);
+    let lines: f64 = paras
+        .iter()
+        .map(|p| {
+            let n: usize = p.iter().map(|r| r.text.chars().count()).sum();
+            (n as f64 / per_line).ceil().max(1.0)
+        })
+        .sum::<f64>()
+        .max(1.0);
+    let h_pt = lines * 13.8 + 12.0;
+    let (cx, cy) = ((w_pt * 12700.0) as u64, (h_pt * 12700.0) as u64);
+    let anchor = format!(
+        "<w:r><mc:AlternateContent><mc:Choice Requires=\"wps\"><w:drawing>\
+         <wp:anchor distT=\"45720\" distB=\"45720\" distL=\"114300\" distR=\"114300\" simplePos=\"0\" relativeHeight=\"{rel}\" behindDoc=\"0\" locked=\"0\" layoutInCell=\"1\" allowOverlap=\"0\">\
+         <wp:simplePos x=\"0\" y=\"0\"/><wp:positionH relativeFrom=\"column\"><wp:align>center</wp:align></wp:positionH>\
+         <wp:positionV relativeFrom=\"paragraph\"><wp:posOffset>0</wp:posOffset></wp:positionV>\
+         <wp:extent cx=\"{cx}\" cy=\"{cy}\"/><wp:effectExtent l=\"0\" t=\"0\" r=\"0\" b=\"0\"/><wp:wrapTopAndBottom/>\
+         <wp:docPr id=\"{id}\" name=\"Text Box {id}\"/><wp:cNvGraphicFramePr/>\
+         <a:graphic><a:graphicData uri=\"http://schemas.microsoft.com/office/word/2010/wordprocessingShape\"><wps:wsp>\
+         <wps:cNvSpPr txBox=\"1\"/>\
+         <wps:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"{cx}\" cy=\"{cy}\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom>\
+         <a:solidFill><a:srgbClr val=\"FFFFFF\"/></a:solidFill><a:ln w=\"9525\"><a:solidFill><a:srgbClr val=\"000000\"/></a:solidFill><a:miter lim=\"800000\"/></a:ln></wps:spPr>\
+         <wps:txbx>{main}</wps:txbx>\
+         <wps:bodyPr rot=\"0\" vert=\"horz\" wrap=\"square\" lIns=\"114300\" tIns=\"76200\" rIns=\"114300\" bIns=\"76200\" anchor=\"t\" anchorCtr=\"0\"><a:spAutoFit/></wps:bodyPr>\
+         </wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing></mc:Choice>\
+         <mc:Fallback><w:pict>\
+         <v:shapetype id=\"_x0000_t202\" coordsize=\"21600,21600\" o:spt=\"202\" path=\"m,l,21600r21600,l21600,xe\"><v:stroke joinstyle=\"miter\"/><v:path gradientshapeok=\"t\" o:connecttype=\"rect\"/></v:shapetype>\
+         <v:shape id=\"Text Box {id}\" o:spid=\"_x0000_s{spid}\" type=\"#_x0000_t202\" style=\"position:absolute;margin-left:0;margin-top:0;width:{w_pt:.1}pt;height:{h_pt:.1}pt;z-index:{rel};mso-position-horizontal:center;mso-position-horizontal-relative:text;mso-position-vertical-relative:text;mso-wrap-style:square;v-text-anchor:top\" fillcolor=\"white\" strokeweight=\".75pt\">\
+         <v:textbox style=\"mso-fit-shape-to-text:t\">{fallback}</v:textbox><w10:wrap type=\"topAndBottom\"/></v:shape>\
+         </w:pict></mc:Fallback></mc:AlternateContent></w:r>",
+        rel = 251_659_264 + id,
+        spid = 2048 + id,
+    );
+    let names: Vec<&str> = seg.iter().map(String::as_str).collect();
+    Some(format!(
+        "<w:p><w:pPr><w:spacing w:before=\"0\" w:after=\"0\" w:line=\"240\" w:lineRule=\"auto\"/><w:ind w:firstLine=\"0\"/></w:pPr>{}</w:p>",
+        marks.wrap(&names, anchor)
+    ))
+}
+
 /// One list's numbering: its own marker style at its level, Word's defaults at the others.
 fn abstract_num(id: u32, ordered: bool, level: u8, style: &str) -> String {
     let lvls: String = (0..9u8)
@@ -727,6 +825,7 @@ fn toc_xml(
         let what = match t.kind.as_str() {
             "figures" => "No figures yet.",
             "tables" => "No tables yet.",
+            "listings" => "No listings yet.",
             _ => "No headings yet.",
         };
         x.push_str(&format!(
@@ -1247,14 +1346,18 @@ pub fn write(doc: &Doc, assets: &Assets) -> Vec<u8> {
                     body.push_str("<w:p><w:pPr><w:pageBreakBefore/></w:pPr></w:p>");
                     pending_break = false;
                 }
-                // A one-cell table with a box border: Word opens it as a bordered box whose words
-                // are ordinary paragraphs (ADR-0074).
-                body.push_str(&table_xml(
-                    &crate::model::text_box_table(paras, seg),
-                    col_w,
-                    &mut links,
-                    &mut marks,
-                ));
+                pic += 1;
+                match text_box_xml(paras, seg, pic, col_w, &mut links, &mut marks) {
+                    Some(x) => body.push_str(&x),
+                    // Word allows no footnote or endnote in a text box: a box holding one is
+                    // written as a one-cell table with a box border, as before (ADR-0074).
+                    None => body.push_str(&table_xml(
+                        &crate::model::text_box_table(paras, seg),
+                        col_w,
+                        &mut links,
+                        &mut marks,
+                    )),
+                }
             }
             Block::Image {
                 asset_id,
@@ -1271,8 +1374,36 @@ pub fn write(doc: &Doc, assets: &Assets) -> Vec<u8> {
                         let (pw, ph) = (a.width(), a.height());
                         pic += 1;
                         let room_h = (s.height - s.top - s.bottom) as f64 / 20.0 - 48.0;
-                        let (w, h) = layout.fit(pw, ph, col_w as f64 / 20.0, room_h.max(72.0));
-                        let (cx, cy) = ((w * 12700.0) as u64, (h * 12700.0) as u64);
+                        // Sized as shown (cropped, then turned); Word gets the whole original
+                        // with the crop as `a:srcRect` and the turn and mirroring on the shape, so
+                        // Word users can still undo them (Picture Format › Reset, wave 17).
+                        let (vw, vh) = layout.shown_px(pw, ph);
+                        let (w, h) = layout.fit(vw, vh, col_w as f64 / 20.0, room_h.max(72.0));
+                        let (cx, cy) = ((w * 12700.0) as i64, (h * 12700.0) as i64);
+                        // The shape before its turn: a quarter turn swaps its sides; the space the
+                        // turned picture takes is told to Word as the effect extent.
+                        let (sx, sy) = if layout.sideways() { (cy, cx) } else { (cx, cy) };
+                        let effect = format!(
+                            "<wp:effectExtent l=\"{0}\" t=\"{1}\" r=\"{0}\" b=\"{1}\"/>",
+                            (cx - sx) / 2,
+                            (cy - sy) / 2
+                        );
+                        let src_rect = if layout.crop == [0; 4] {
+                            String::new()
+                        } else {
+                            let [t, r, b, l] = layout.crop.map(|v| u32::from(v) * 100);
+                            format!("<a:srcRect l=\"{l}\" t=\"{t}\" r=\"{r}\" b=\"{b}\"/>")
+                        };
+                        let xfrm_attrs = format!(
+                            "{}{}{}",
+                            if layout.rotate != 0 {
+                                format!(" rot=\"{}\"", u32::from(layout.rotate) * 60_000)
+                            } else {
+                                String::new()
+                            },
+                            if layout.flip_h { " flipH=\"1\"" } else { "" },
+                            if layout.flip_v { " flipV=\"1\"" } else { "" },
+                        );
                         let name = format!("image{pic}.png");
                         rels.push_str(&format!(
                             "<Relationship Id=\"rIdImg{pic}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image\" Target=\"media/{name}\"/>"
@@ -1289,7 +1420,7 @@ pub fn write(doc: &Doc, assets: &Assets) -> Vec<u8> {
                         // own wrapping (ADR-0074).
                         let (open, close) = match layout.wrap {
                             Wrap::Inline => (
-                                format!("<wp:inline distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\"><wp:extent cx=\"{cx}\" cy=\"{cy}\"/>"),
+                                format!("<wp:inline distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\"><wp:extent cx=\"{sx}\" cy=\"{sy}\"/>{effect}"),
                                 "</wp:inline>",
                             ),
                             wrap => {
@@ -1303,7 +1434,7 @@ pub fn write(doc: &Doc, assets: &Assets) -> Vec<u8> {
                                         "<wp:anchor distT=\"0\" distB=\"91440\" distL=\"114300\" distR=\"114300\" simplePos=\"0\" relativeHeight=\"{pic}\" behindDoc=\"0\" locked=\"0\" layoutInCell=\"1\" allowOverlap=\"0\">\
                                          <wp:simplePos x=\"0\" y=\"0\"/><wp:positionH relativeFrom=\"column\"><wp:align>{jc}</wp:align></wp:positionH>\
                                          <wp:positionV relativeFrom=\"paragraph\"><wp:posOffset>0</wp:posOffset></wp:positionV>\
-                                         <wp:extent cx=\"{cx}\" cy=\"{cy}\"/><wp:effectExtent l=\"0\" t=\"0\" r=\"0\" b=\"0\"/>{how}"
+                                         <wp:extent cx=\"{sx}\" cy=\"{sy}\"/>{effect}{how}"
                                     ),
                                     "</wp:anchor>",
                                 )
@@ -1314,8 +1445,8 @@ pub fn write(doc: &Doc, assets: &Assets) -> Vec<u8> {
                              <wp:docPr id=\"{pic}\" name=\"Picture {pic}\" descr=\"{alt}\"/>\
                              <a:graphic><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:pic>\
                              <pic:nvPicPr><pic:cNvPr id=\"{pic}\" name=\"{name}\" descr=\"{alt}\"/><pic:cNvPicPr/></pic:nvPicPr>\
-                             <pic:blipFill><a:blip r:embed=\"rIdImg{pic}\"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>\
-                             <pic:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"{cx}\" cy=\"{cy}\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></pic:spPr>\
+                             <pic:blipFill><a:blip r:embed=\"rIdImg{pic}\"/>{src_rect}<a:stretch><a:fillRect/></a:stretch></pic:blipFill>\
+                             <pic:spPr><a:xfrm{xfrm_attrs}><a:off x=\"0\" y=\"0\"/><a:ext cx=\"{sx}\" cy=\"{sy}\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></pic:spPr>\
                              </pic:pic></a:graphicData></a:graphic>{close}</w:drawing></w:r></w:p>"
                         ));
                     }

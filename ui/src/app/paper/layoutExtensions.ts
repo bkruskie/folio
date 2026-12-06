@@ -4,6 +4,8 @@
 // style, bookmark, tab stops), list marker styles and continued numbering, table borders,
 // shading, cell alignment and titles, and the layout nodes: section break, contents lists and
 // cross-references. Every value is what the core checks on save and the export writes.
+import { captionNumbers, numberText, type CaptionNumber } from "./captionNumbers.ts";
+import type { CaptionSetup } from "../../contracts/CaptionSetup";
 import { Extension, Mark, Node, mergeAttributes, type Editor } from "@tiptap/core";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
@@ -130,8 +132,8 @@ export const ListTableLayout = Extension.create({
       key: new PluginKey("folioTableTitles"),
       props: {
         decorations: (state) => {
-          const style = (editor.storage as unknown as { crossRef?: LayoutStorage }).crossRef?.style ?? "apa7";
-          return DecorationSet.create(state.doc, tableTitleWidgets(state.doc, style));
+          const s = (editor.storage as unknown as { crossRef?: LayoutStorage }).crossRef;
+          return DecorationSet.create(state.doc, tableTitleWidgets(state.doc, s?.style ?? "apa7", s?.captions ?? {}));
         },
       },
     })];
@@ -155,15 +157,14 @@ export const ListTableLayout = Extension.create({
 });
 
 /** The label and title drawn above each titled table ("Table 2", "TABLE II" in IEEE). */
-export function tableTitleWidgets(doc: PMNode, style: string): Decoration[] {
+export function tableTitleWidgets(doc: PMNode, style: string, setup: CaptionSetup = {}): Decoration[] {
   const out: Decoration[] = [];
-  let tab = 0;
+  const numbers = captionNumbers(doc, setup);
   doc.descendants((n, pos) => {
     if (n.type.name !== "table") return true;
-    tab += 1;
     const title = ((n.attrs.tableTitle as string | null) ?? "").trim();
     if (!title) return false;
-    const label = style === "ieee" ? `TABLE ${roman(tab).toUpperCase()}` : `Table ${tab}`;
+    const label = tableLabel(style, numbers.get(pos) ?? { chapter: null, separator: null, n: 1 });
     const below = n.attrs.captionPosition === "below";
     out.push(Decoration.widget(below ? pos + n.nodeSize : pos, () => {
       const d = document.createElement("div");
@@ -197,24 +198,33 @@ export const SectionBreak = Node.create({
   },
 });
 
-export interface Target { segmentId: string; kind: "heading" | "figure" | "table" | "bookmark"; label: string; text: string; level: number }
+export interface Target { segmentId: string; kind: "heading" | "figure" | "table" | "listing" | "bookmark"; label: string; text: string; level: number }
 
-/** Headings, figures, tables and bookmarked passages, numbered as the export numbers them. */
-export function targets(doc: PMNode, style: string): Target[] {
+/** "Figure 3", "Fig. 2-1" (MLA, IEEE), as the export labels a figure. */
+export function figureLabel(style: string, c: CaptionNumber): string {
+  return style === "mla9" || style === "ieee" ? `Fig. ${numberText(c)}` : `Figure ${numberText(c)}`;
+}
+/** "Table 2", "TABLE 1-II" (IEEE), as the export labels a table. */
+export function tableLabel(style: string, c: CaptionNumber): string {
+  return style === "ieee" ? `TABLE ${numberText(c, (k) => roman(k).toUpperCase())}` : `Table ${numberText(c)}`;
+}
+
+/** Headings, figures, tables, captioned listings and bookmarked passages, numbered as the export
+ *  numbers them (with chapters where the paper asks, wave 17). */
+export function targets(doc: PMNode, style: string, setup: CaptionSetup = {}): Target[] {
   const out: Target[] = [];
-  let fig = 0;
-  let tab = 0;
+  const numbers = captionNumbers(doc, setup);
   const words = (n: PMNode) => n.textContent.trim();
-  doc.descendants((n) => {
+  doc.descendants((n, pos) => {
     const seg = n.attrs.segmentId as string | null;
-    if (n.type.name === "image" || n.type.name === "chart") {
-      fig += 1;
-      const label = style === "mla9" || style === "ieee" ? `Fig. ${fig}` : `Figure ${fig}`;
-      if (seg) out.push({ segmentId: seg, kind: "figure", label, text: (n.attrs.figureTitle as string | null) ?? "", level: 1 });
-    } else if (n.type.name === "table") {
-      tab += 1;
-      const label = style === "ieee" ? `TABLE ${roman(tab).toUpperCase()}` : `Table ${tab}`;
-      if (seg) out.push({ segmentId: seg, kind: "table", label, text: (n.attrs.tableTitle as string | null) ?? "", level: 1 });
+    const c = numbers.get(pos);
+    if ((n.type.name === "image" || n.type.name === "chart") && c) {
+      if (seg) out.push({ segmentId: seg, kind: "figure", label: figureLabel(style, c), text: (n.attrs.figureTitle as string | null) ?? "", level: 1 });
+    } else if (n.type.name === "table" && c) {
+      if (seg) out.push({ segmentId: seg, kind: "table", label: tableLabel(style, c), text: (n.attrs.tableTitle as string | null) ?? "", level: 1 });
+    } else if (n.type.name === "codeBlock" && c) {
+      if (seg) out.push({ segmentId: seg, kind: "listing", label: `Listing ${numberText(c)}`, text: ((n.attrs.caption as string | null) ?? "").trim(), level: 1 });
+      return false;
     } else if (n.type.name === "heading" && seg) {
       out.push({ segmentId: seg, kind: "heading", label: words(n), text: words(n), level: n.attrs.level as number });
     } else if (n.isTextblock && seg && n.attrs.bookmark) {
@@ -232,7 +242,7 @@ export function roman(n: number): string {
   return s;
 }
 
-export interface LayoutStorage { style: string; views: Set<() => void> }
+export interface LayoutStorage { style: string; views: Set<() => void>; captions?: CaptionSetup }
 
 function layoutStorage(editor: Editor): LayoutStorage {
   return (editor.storage as unknown as { crossRef: LayoutStorage }).crossRef;
@@ -267,7 +277,7 @@ export const CrossRef = Node.create<object, LayoutStorage>({
       dom.setAttribute("data-xref", String(node.attrs.targetId));
       const paint = () => {
         const s = layoutStorage(editor);
-        const t = targets(editor.state.doc, s.style).find((x) => x.segmentId === node.attrs.targetId);
+        const t = targets(editor.state.doc, s.style, s.captions).find((x) => x.segmentId === node.attrs.targetId);
         const show = node.attrs.show as string;
         dom.textContent = !t ? "[missing cross-reference]"
           : show === "text" ? (t.text || t.label)
@@ -305,14 +315,15 @@ export const TableOfContents = Node.create({
         // An index (References › Insert Index, ADR-0072) is drawn from the marked entries.
         if (kind === "index") { paintIndex(dom, editor, node); return; }
         const s = layoutStorage(editor);
-        const all = targets(editor.state.doc, s.style);
-        const entries = kind === "figures" ? all.filter((t) => t.kind === "figure").map((t) => ({ ...t, label: t.text ? `${t.label}. ${t.text}` : t.label }))
-          : kind === "tables" ? all.filter((t) => t.kind === "table").map((t) => ({ ...t, label: t.text ? `${t.label}. ${t.text}` : t.label }))
+        const all = targets(editor.state.doc, s.style, s.captions);
+        const listed = (k: Target["kind"]) => all.filter((t) => t.kind === k).map((t) => ({ ...t, label: t.text ? `${t.label}. ${t.text}` : t.label }));
+        const entries = kind === "figures" ? listed("figure") : kind === "tables" ? listed("table") : kind === "listings" ? listed("listing")
           : all.filter((t) => t.kind === "heading" && t.level <= (node.attrs.levels as number));
-        const title = node.attrs.title ?? (kind === "figures" ? "List of Figures" : kind === "tables" ? "List of Tables" : "Contents");
+        // The paper's own words (as the export prints them), in the paper's language.
+        const title = node.attrs.title ?? (kind === "figures" ? "List of Figures" : kind === "tables" ? "List of Tables" : kind === "listings" ? "List of Listings" : "Contents");
         dom.replaceChildren();
         if (title) { const h = document.createElement("p"); h.className = "fo-toc-title"; h.textContent = title; dom.append(h); }
-        if (!entries.length) { const e = document.createElement("p"); e.className = "fo-toc-entry fo-muted"; e.textContent = kind === "contents" ? "No headings yet." : kind === "figures" ? "No figures yet." : "No tables yet."; dom.append(e); }
+        if (!entries.length) { const e = document.createElement("p"); e.className = "fo-toc-entry fo-muted"; e.textContent = kind === "contents" ? "No headings yet." : kind === "figures" ? "No figures yet." : kind === "listings" ? "No listings yet." : "No tables yet."; dom.append(e); }
         for (const e of entries) {
           const p = document.createElement("p");
           p.className = "fo-toc-entry";

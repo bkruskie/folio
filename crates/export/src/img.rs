@@ -16,6 +16,37 @@ pub struct Planes {
     pub alpha: Option<Vec<u8>>,
 }
 
+/// The picture as shown in the paper: cropped, mirrored, then turned clockwise (Picture Format,
+/// wave 17). The decoded original is untouched; PDF and the web page draw this copy, Word gets
+/// the original with the crop and turn as its own picture settings.
+pub fn shown(p: &Picture, l: &crate::model::PictureLayout) -> Picture {
+    if !l.transforms() {
+        return p.clone();
+    }
+    let (sw, src) = (p.width() as usize, p.rgba());
+    let (x0, y0, w, h) = l.crop_rect(p.width(), p.height());
+    let (x0, y0, w, h) = (x0 as usize, y0 as usize, w as usize, h as usize);
+    let (ow, oh) = if l.sideways() { (h, w) } else { (w, h) };
+    let mut out = vec![0u8; ow * oh * 4];
+    for y in 0..h {
+        for x in 0..w {
+            let s = ((y0 + y) * sw + x0 + x) * 4;
+            // Mirrored within the cropped picture first, then turned.
+            let fx = if l.flip_h { w - 1 - x } else { x };
+            let fy = if l.flip_v { h - 1 - y } else { y };
+            let (dx, dy) = match l.rotate {
+                90 => (h - 1 - fy, fx),
+                180 => (w - 1 - fx, h - 1 - fy),
+                270 => (fy, w - 1 - fx),
+                _ => (fx, fy),
+            };
+            let d = (dy * ow + dx) * 4;
+            out[d..d + 4].copy_from_slice(&src[s..s + 4]);
+        }
+    }
+    Picture::new(ow as u32, oh as u32, out).unwrap_or_else(|| p.clone())
+}
+
 pub fn planes(p: &Picture) -> Planes {
     let px = p.rgba().as_chunks::<4>().0.iter();
     let grey = px.clone().all(|c| c[0] == c[1] && c[1] == c[2]);

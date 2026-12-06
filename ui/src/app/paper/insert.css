@@ -31,3 +31,47 @@
 .fo-place-preview figcaption { font-size: var(--fo-type-body-sm-size); }
 .fo-place-list { display: flex; flex-direction: column; gap: 6px; }
 @media (max-width: 640px) { .fo-place-grid { grid-template-columns: 1fr; } }
+/* Caption numbering (wave 17). */
+.fo-numbering-fact { margin: 0; display: flex; gap: 8px; align-items: baseline; }
+.fo-caption-numbering { margin-right: auto; }
+/* Picture Format › Size, Crop and Rotate (wave 17). Word's eight square handles on a selected
+   picture: drag to resize (the proportions stay). */
+.fo-prose .fo-figure-clip { display: inline; }
+.fo-prose .fo-figure-frame[data-transformed] { display: inline-block; vertical-align: top; }
+.fo-prose .fo-figure-handle { display: none; position: absolute; width: 9px; height: 9px; background: var(--fo-paper); border: 1px solid var(--fo-accent); z-index: 2; touch-action: none; }
+.fo-prose .fo-figure.ProseMirror-selectednode:not([data-cropping]) .fo-figure-handle { display: block; }
+.fo-figure-handle[data-h="nw"] { left: -5px; top: -5px; cursor: nwse-resize; }
+.fo-figure-handle[data-h="n"] { left: calc(50% - 5px); top: -5px; cursor: ns-resize; }
+.fo-figure-handle[data-h="ne"] { right: -5px; top: -5px; cursor: nesw-resize; }
+.fo-figure-handle[data-h="e"] { right: -5px; top: calc(50% - 5px); cursor: ew-resize; }
+.fo-figure-handle[data-h="se"] { right: -5px; bottom: -5px; cursor: nwse-resize; }
+.fo-figure-handle[data-h="s"] { left: calc(50% - 5px); bottom: -5px; cursor: ns-resize; }
+.fo-figure-handle[data-h="sw"] { left: -5px; bottom: -5px; cursor: nesw-resize; }
+.fo-figure-handle[data-h="w"] { left: -5px; top: calc(50% - 5px); cursor: ew-resize; }
+.fo-prose .fo-figure-size { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 3; line-height: 1.4; font: var(--fo-type-body-sm-size)/1.4 var(--fo-font-ui); color: var(--fo-paper); background: var(--fo-ink); padding: 1px 6px; border-radius: var(--fo-radius-sm); pointer-events: none; }
+.fo-prose .fo-figure-size:empty { display: none; }
+.fo-prose .fo-figure[data-resizing] .fo-figure-frame { outline-style: dashed; }
+/* Crop by dragging: the whole picture, the parts to cut dimmed, Word's black crop handles. */
+.fo-prose .fo-figure[data-cropping] .fo-figure-frame { overflow: visible; }
+.fo-prose .fo-crop-layer { position: absolute; inset: 0; z-index: 2; overflow: hidden; }
+.fo-prose .fo-crop-rect { position: absolute; outline: 1px solid var(--fo-ink); box-shadow: 0 0 0 9999px color-mix(in srgb, var(--fo-ink) 55%, transparent); }
+.fo-prose .fo-crop-handle { position: absolute; width: 12px; height: 12px; border: 0 solid var(--fo-ink); touch-action: none; }
+.fo-crop-handle[data-h="nw"] { left: 0; top: 0; border-left-width: 4px; border-top-width: 4px; cursor: nwse-resize; }
+.fo-crop-handle[data-h="ne"] { right: 0; top: 0; border-right-width: 4px; border-top-width: 4px; cursor: nesw-resize; }
+.fo-crop-handle[data-h="se"] { right: 0; bottom: 0; border-right-width: 4px; border-bottom-width: 4px; cursor: nwse-resize; }
+.fo-crop-handle[data-h="sw"] { left: 0; bottom: 0; border-left-width: 4px; border-bottom-width: 4px; cursor: nesw-resize; }
+.fo-crop-handle[data-h="n"] { left: calc(50% - 8px); top: 0; width: 16px; height: 4px; background: var(--fo-ink); cursor: ns-resize; }
+.fo-crop-handle[data-h="s"] { left: calc(50% - 8px); bottom: 0; width: 16px; height: 4px; background: var(--fo-ink); cursor: ns-resize; }
+.fo-crop-handle[data-h="w"] { top: calc(50% - 8px); left: 0; width: 4px; height: 16px; background: var(--fo-ink); cursor: ew-resize; }
+.fo-crop-handle[data-h="e"] { top: calc(50% - 8px); right: 0; width: 4px; height: 16px; background: var(--fo-ink); cursor: ew-resize; }
+.fo-prose .fo-crop-bar { display: flex; gap: 8px; align-items: center; justify-content: center; flex-wrap: wrap; margin-top: 6px; line-height: 1.4; font: var(--fo-type-body-sm-size)/1.4 var(--fo-font-ui); }
+.fo-prose .fo-crop-bar:empty { display: none; }
+.fo-prose .fo-crop-hint { color: var(--fo-muted); }
+/* The Crop dialog. */
+.fo-crop-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }
+.fo-crop-grid input { width: 6em; }
+.fo-crop-preview { display: flex; justify-content: center; padding: 8px; border: 1px solid var(--fo-line); border-radius: var(--fo-radius-sm); background: var(--fo-sunken); }
+.fo-crop-preview .fo-figure-frame { position: relative; display: inline-block; max-width: 100%; }
+.fo-crop-preview .fo-figure-img { max-width: 100%; max-height: 200px; display: block; }
+.fo-rb-size { display: flex; align-items: center; gap: 4px; }
+.fo-rb-size input { width: 4.5em; }

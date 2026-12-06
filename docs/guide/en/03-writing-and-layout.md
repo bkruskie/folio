@@ -95,6 +95,24 @@ room for the words beside it.
 column. Word documents keep all three. PDF keeps the side and the width, and puts a square-wrapped
 picture on its own lines. HTML keeps all three. Plain text and Markdown keep only the picture.
 
+## Resize, crop and rotate a picture {#picture-resize-crop}
+
+Select a picture and drag one of its eight square **handles** to resize it, as in Word. The
+proportions always stay (Folio never stretches a figure out of shape); the size snaps to 25, 33,
+50, 75 and 100 % of the column, and holding **Alt** while you drag turns the snapping off. From the
+keyboard, type the size in the **Width** field on the **Picture Format** tab (the arrow keys change
+it by 1, Shift+arrow by 10), or press **Alt+Shift+→** and **Alt+Shift+←** with the picture selected.
+
+**Crop › Crop by dragging** shows the whole picture with black crop handles: drag them in to hide
+the edges, then press **Enter** (or **Keep crop**); **Esc** cancels. **Crop › Crop margins…** sets
+what is cut from each side in per cent, with a preview. **Rotate** turns the picture 90° right or
+left and flips it vertically or horizontally. **Reset** puts it back as placed.
+
+None of this changes the picture itself: the original stays in your project and the crop, turn and
+size are settings of the picture in the paper, recorded as formatting (never as writing). Word
+documents keep them as Word's own crop and rotation, so they can be undone in Word too; PDF and
+HTML show the picture cropped and turned.
+
 ## Figure title, alt text and credit {#picture-figure}
 
 Select a figure and use the **Picture Format** tab: **Edit title** opens the Caption dialog for its
@@ -107,18 +125,38 @@ invents a missing detail.
 
 **Insert › Text box** adds a bordered box after the paragraph you are in, with the cursor inside.
 What you type in it is your writing like any other, recorded as typing. As in Word, paragraphs
-in a text box have no first-line indent, on screen and in every export. Exports draw it as a box
-with a border (in Word, a one-cell table); plain text marks it with rules and Markdown as a
+in a text box have no first-line indent, on screen and in every export. In a Word document it is a
+real Word text box, anchored to its paragraph with the words above and below, so it can be moved
+and resized in Word (older readers get a simpler drawing of the same box). Word allows no
+footnotes in a text box, so a box holding a note is written as a bordered one-cell table instead.
+PDF and HTML draw it as a box with a border; plain text marks it with rules and Markdown as a
 quotation.
 
 ## Captions {#insert-caption}
 
-**References › Insert caption** (also on the **Picture Format** tab) labels the picture, table or
-display equation at or next to the cursor: choose **Figure**, **Table** or **Equation**, write what
-it shows, and choose where the caption goes (where your citation style puts it, above or below).
-You never type the number: Folio numbers figures, tables and equations by their place and
+**References › Insert caption** (also on the **Picture Format** tab) labels the picture, table,
+display equation or code block at or next to the cursor: choose **Figure**, **Table**, **Equation**
+or **Listing**, write what it shows, and choose where the caption goes (where your citation style
+puts it, above or below; a listing's label and caption always go above the code).
+You never type the number: Folio numbers figures, tables, equations and listings by their place and
 renumbers them when you move, add or remove one. A table's caption needs a title, because titled
 tables are the ones numbered and listed. An equation's number goes beside it.
+
+### Caption numbering with chapters {#caption-numbering}
+
+**Numbering…** in the Caption dialog is Word's Caption Numbering, for the label chosen: tick
+**Include chapter number** and choose the separator, **-** (hyphen) or **.** (period). The chapter
+is counted from your **Heading 1** headings, and the numbers start again at 1 in each chapter:
+Figure 2-1 is the first figure after the second Heading 1. Before the first Heading 1 the chapter is
+0, as in Word. Cross-references, the lists of figures, tables and listings, the paper on screen and
+every export use the same numbers. Equations stay (1), (2), (3).
+
+### Captions for code listings {#listing-captions}
+
+A code block with a caption is a numbered **Listing** ("Listing 3"), printed with its label and
+caption above the code. **References › Table of contents › List of listings** inserts a list of
+them that keeps itself up to date, like the lists of figures and tables, and a cross-reference can
+point at a listing.
 
 ## Equations {#equations}
 
