@@ -5,7 +5,7 @@
 // decision is made; both records are kept whole. Native radios in fieldsets, labelled for screen
 // readers; tokens and the shared system classes only.
 import { useMemo, useState } from "react";
-import { GitMerge, KeyRound, MessageSquareQuote } from "lucide-react";
+import { GitMerge, KeyRound, MessageSquareQuote, Pin } from "lucide-react";
 import { InfoTip } from "../chrome/InfoTip.tsx";
 import type { MergeChoice } from "../../contracts/MergeChoice";
 import type { MergeDecision } from "../../contracts/MergeDecision";
@@ -14,6 +14,7 @@ import type { MergePassage } from "../../contracts/MergePassage";
 import type { MergePlan } from "../../contracts/MergePlan";
 import { Button, Dialog } from "../../components/index.tsx";
 import { formatDate, t, useT } from "../../i18n/index.ts";
+import type { MessageId } from "../../i18n/en.ts";
 import "./merge.css";
 
 export function outcomeWords(o: MergeOutcome, from: string): string {
@@ -29,6 +30,35 @@ export function outcomeWords(o: MergeOutcome, from: string): string {
 }
 
 type Choice = { choice: MergeChoice; text: string };
+
+// Kinds of records a combination joins (ADR-0079), by their stable key; the English words the
+// record keeps are shown if a key is new to this window.
+const KINDS: Record<string, MessageId> = {
+  member_keys: "combine.kind.member_keys", members: "combine.kind.members",
+  key_replacements: "combine.kind.key_replacements", key_breaks: "combine.kind.key_breaks",
+  member_departures: "combine.kind.member_departures", handoffs: "combine.kind.handoffs",
+  handoff_receipts: "combine.kind.handoff_receipts", merges: "combine.kind.merges",
+  merged_events: "combine.kind.merged_events", files: "combine.kind.files", sources: "combine.kind.sources",
+  source_marks: "combine.kind.source_marks", evidence: "combine.kind.evidence", figures: "combine.kind.figures",
+  claims: "combine.kind.claims", claim_links: "combine.kind.claim_links", highlights: "combine.kind.highlights",
+  source_notes: "combine.kind.source_notes", ai_sessions: "combine.kind.ai_sessions",
+  ai_suggestions: "combine.kind.ai_suggestions", concepts: "combine.kind.concepts",
+  questions: "combine.kind.questions", learning_links: "combine.kind.learning_links",
+  connection_suggestions: "combine.kind.connection_suggestions",
+  position_suggestions: "combine.kind.position_suggestions", learning_entries: "combine.kind.learning_entries",
+  milestones: "combine.kind.milestones", work_sessions: "combine.kind.work_sessions",
+  work_activity: "combine.kind.work_activity", recording_pauses: "combine.kind.recording_pauses",
+  research_activity: "combine.kind.research_activity", code_runs: "combine.kind.code_runs",
+  feedback_imports: "combine.kind.feedback_imports", paper_comments: "combine.kind.paper_comments",
+  paper_comment_replies: "combine.kind.paper_comment_replies", paper_comment_edits: "combine.kind.paper_comment_edits",
+  paper_comment_reply_edits: "combine.kind.paper_comment_reply_edits", paper_title: "combine.kind.paper_title",
+  paper_settings: "combine.kind.paper_settings",
+};
+
+export function kindName(key: string | undefined, kind: string): string {
+  const id = key ? KINDS[key] : undefined;
+  return id ? t(id) : kind;
+}
 
 function Words({ label, text, by }: { label: string; text: string | null | undefined; by?: string[] }) {
   const t = useT();
@@ -156,28 +186,65 @@ export function MergeView({ plan, isOpen, busy, onCombine, onCancel }: {
 
         {plan.items.length ? (
           <section aria-labelledby="fo-merge-items">
-            <h3 id="fo-merge-items" className="fo-label">{t("people.sourcesEvidenceClaimsCommentsAnd")}</h3>
+            <h3 id="fo-merge-items" className="fo-label">{t("combine.itemsTitle")}
+              {" "}<InfoTip title={t("combine.itemsTitle")} text={t("combine.itemsTip")} anchor="combine-kinds" /></h3>
             <table className="fo-people-table">
               <caption className="fo-muted">{t("people.joinedByIdentityWhatIs", { from })}</caption>
-              <thead><tr><th scope="col">{t("people.kind")}</th><th scope="col">{t("people.added")}</th><th scope="col">{t("people.takenFromSCopy", { from })}</th></tr></thead>
-              <tbody>{plan.items.map((c) => <tr key={c.kind}><th scope="row">{c.kind}</th><td>{c.added}</td><td>{c.taken}</td></tr>)}</tbody>
+              <thead><tr>
+                <th scope="col">{t("people.kind")}</th><th scope="col">{t("people.added")}</th>
+                <th scope="col">{t("people.takenFromSCopy", { from })}</th><th scope="col">{t("combine.keptColumn")}</th>
+                <th scope="col">{t("combine.madeBy")}</th>
+              </tr></thead>
+              <tbody>{plan.items.map((c) => (
+                <tr key={c.kind_key || c.kind} data-kind={c.kind_key}>
+                  <th scope="row">{kindName(c.kind_key, c.kind)}</th><td>{c.added}</td><td>{c.taken}</td><td>{c.kept}</td>
+                  <td>{c.authors.join(", ")}</td>
+                </tr>
+              ))}</tbody>
             </table>
           </section>
         ) : null}
 
-        {plan.item_conflicts.map((c) => {
-          const name = `fo-merge-${c.key}`;
-          const v = chosen[c.key];
-          return (
-            <fieldset key={c.key} className="fo-merge-conflict">
-              <legend>{t("people.changedInBothCopies", { kind: c.kind, label: c.label })}</legend>
-              <label className="fo-check"><input type="radio" name={name} checked={v?.choice === "ours"} onChange={() => set(c.key, { choice: "ours", text: "" })} />
-                <span>{t("people.keepYours", { ours: c.ours })}</span></label>
-              <label className="fo-check"><input type="radio" name={name} checked={v?.choice === "theirs"} onChange={() => set(c.key, { choice: "theirs", text: "" })} />
-                <span>{t("people.takeS", { from, theirs: c.theirs })}</span></label>
-            </fieldset>
-          );
-        })}
+        {plan.item_conflicts.length ? (
+          <section aria-labelledby="fo-merge-item-conflicts">
+            <h3 id="fo-merge-item-conflicts" className="fo-label">{t("combine.conflictsTitle", { count: plan.item_conflicts.length })}</h3>
+            {plan.item_conflicts.map((c) => {
+              const name = `fo-merge-${c.key}`;
+              const v = chosen[c.key];
+              // One version removed it (ADR-0079): the choice is keeping it or removing it.
+              const oursLabel = c.removed_in === "ours" ? t("combine.keepRemoved")
+                : c.removed_in === "theirs" ? t("combine.keepChanged", { ours: c.ours }) : t("people.keepYours", { ours: c.ours });
+              const theirsLabel = c.removed_in === "ours" ? t("combine.takeReplacement", { from, theirs: c.theirs })
+                : c.removed_in === "theirs" ? t("combine.removeAsIn", { from }) : t("people.takeS", { from, theirs: c.theirs });
+              return (
+                <fieldset key={c.key} className="fo-merge-conflict" data-removed-in={c.removed_in ?? undefined}>
+                  <legend>{t("people.changedInBothCopies", { kind: kindName(c.kind_key, c.kind), label: c.label })}</legend>
+                  {c.removed_in === "ours" ? <p className="fo-muted">{c.ours}</p> : null}
+                  {c.removed_in === "theirs" ? <p className="fo-muted">{t("combine.removedThere", { from })}: {c.theirs}</p> : null}
+                  <label className="fo-check"><input type="radio" name={name} checked={v?.choice === "ours"} onChange={() => set(c.key, { choice: "ours", text: "" })} />
+                    <span>{oursLabel}</span></label>
+                  <label className="fo-check"><input type="radio" name={name} checked={v?.choice === "theirs"} onChange={() => set(c.key, { choice: "theirs", text: "" })} />
+                    <span>{theirsLabel}</span></label>
+                </fieldset>
+              );
+            })}
+          </section>
+        ) : null}
+
+        {plan.kept?.length ? (
+          <section aria-labelledby="fo-merge-kept" className="fo-merge-carried">
+            <h3 id="fo-merge-kept" className="fo-label">{t("combine.keptTitle")} ({t("combine.keptCount", { count: plan.kept.length })})
+              {" "}<InfoTip title={t("combine.keptTitle")} text={t("combine.itemsTip")} anchor="combine-kinds" /></h3>
+            <ul className="fo-people-passages">
+              {plan.kept.map((k, i) => (
+                <li key={`${k.kind_key}-${i}`} data-kind={k.kind_key}>
+                  <Pin size={14} aria-hidden="true" />{" "}<strong>{kindName(k.kind_key, k.kind)}</strong>{" "}{k.label}
+                  <div className="fo-muted">{k.why}</div>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
       </div>
     </Dialog>
   );

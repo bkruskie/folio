@@ -1967,16 +1967,18 @@ fn group_blocks(conn: &Connection) -> Vec<crate::provreport::Block> {
         ));
         b.push(Block::Bullets(gone));
     }
-    let merges: Vec<(i64, String, String, i64, i64, String)> = conn
+    let merges: Vec<(i64, String, String, i64, i64, String, String)> = conn
         .prepare(
             "SELECT m.at, COALESCE(a.display_name, ''), COALESCE(f.display_name, ''), m.ours_events - m.base_events,
-                    m.theirs_events - m.base_events, m.decisions
+                    m.theirs_events - m.base_events, m.decisions, m.id
              FROM merges m LEFT JOIN members a ON a.person_id = m.by_person LEFT JOIN members f ON f.person_id = m.from_person
              ORDER BY m.at",
         )
         .and_then(|mut st| {
-            st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))?
-                .collect()
+            st.query_map([], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?))
+            })?
+            .collect()
         })
         .unwrap_or_default();
     if !merges.is_empty() {
@@ -1987,23 +1989,90 @@ fn group_blocks(conn: &Connection) -> Vec<crate::provreport::Block> {
         b.push(Block::Bullets(
             merges
                 .into_iter()
-                .map(|(at, by, from, o, t, d)| {
+                .map(|(at, by, from, o, t, d, id)| {
                     let n = serde_json::from_str::<Value>(&d)
                         .ok()
                         .and_then(|v| v.as_array().map(Vec::len))
                         .unwrap_or(0);
                     format!(
-                        "{} — {} combined {}'s copy ({t} events) with their own ({o} events); {n} decision{} on passages or items changed in both (signed)",
+                        "{} — {} combined {}'s copy ({t} events) with their own ({o} events); {n} decision{} on passages or items changed in both (signed){}",
                         when(at),
                         or_unnamed(&by),
                         or_unnamed(&from),
-                        if n == 1 { "" } else { "s" }
+                        if n == 1 { "" } else { "s" },
+                        merge_kinds_words(conn, &id)
                     )
                 })
                 .collect(),
         ));
     }
     b
+}
+
+/// What one combination took in, kind by kind, as its signed event records it (ADR-0079).
+fn merge_kinds_words(conn: &Connection, merge_id: &str) -> String {
+    let payload: Option<String> = conn
+        .query_row(
+            "SELECT payload FROM audit WHERE event_type = 'merge.recorded' AND record_id = ?1",
+            [merge_id],
+            |r| r.get(0),
+        )
+        .ok();
+    let Some(p) = payload.and_then(|p| serde_json::from_str::<Value>(&p).ok()) else {
+        return String::new();
+    };
+    let mut parts: Vec<String> = Vec::new();
+    for k in p["items"].as_array().into_iter().flatten() {
+        let n = |f: &str| k[f].as_u64().unwrap_or(0);
+        let mut bits = Vec::new();
+        if n("added") > 0 {
+            bits.push(format!("{} added", n("added")));
+        }
+        if n("taken") > 0 {
+            bits.push(format!("{} taken", n("taken")));
+        }
+        if n("kept") > 0 {
+            bits.push(format!("{} kept as they were", n("kept")));
+        }
+        if bits.is_empty() {
+            continue;
+        }
+        let authors: Vec<&str> = k["authors"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        parts.push(format!(
+            "{} {}{}",
+            k["kind"].as_str().unwrap_or(""),
+            bits.join(", "),
+            if authors.is_empty() {
+                String::new()
+            } else {
+                format!(" (made by {})", authors.join(", "))
+            }
+        ));
+    }
+    let files = p["files"].as_array().map_or(0, Vec::len);
+    if files > 0 {
+        parts.push(format!(
+            "{files} file{} held by both stored once",
+            if files == 1 { "" } else { "s" }
+        ));
+    }
+    let moved = p["reanchored"].as_array().map_or(0, Vec::len);
+    if moved > 0 {
+        parts.push(format!(
+            "{moved} highlight{} or evidence placed again on the same words",
+            if moved == 1 { "" } else { "s" }
+        ));
+    }
+    if parts.is_empty() {
+        String::new()
+    } else {
+        format!(". Taken in: {}", parts.join("; "))
+    }
 }
 
 #[cfg(test)]

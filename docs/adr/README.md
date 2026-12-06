@@ -74,5 +74,6 @@
 | [0070](0070-instructor-feedback-layer.md) | The instructor feedback layer: signed feedback files, rubrics, questions from the record, citation spot-check, feedback PDF | accepted (built) |
 | [0072](0072-endnotes-index-hyphenation-comment-undo.md) | Endnotes, the index, hyphenation, and undo after deleting a comment | accepted (built) |
 | [0076](0076-pdf-hyphenation-index-layout-endnotes-per-section.md) | PDF hyphenation, index layout and cross-references, endnotes per section, no tooltip over an open menu | accepted (built) |
+| [0079](0079-combining-files-ai-sessions-concepts-highlights.md) | Combining copies that changed files, AI sessions, code runs, concepts, highlights and notes | accepted (built) |
 
 ADRs 0001–0022 and 0026 were written for Blueprint and carry over with its code. ADR-0001 says "Windows first"; Folio targets Windows, macOS and Linux (owner decision, 1 Dec 2026) and needs an amendment.

@@ -9,6 +9,7 @@ import { esFeedback } from "./es.feedback.ts";
 import { esRefs } from "./es.refs.ts";
 import { esInsight } from "./es.insight.ts";
 import { esMathsci } from "./es.mathsci.ts";
+import { esCombine } from "./es.combine.ts";
 import { esInsert } from "./es.insert.ts";
 
 export const es: Catalog = {
@@ -18,6 +19,7 @@ export const es: Catalog = {
   ...esRefs,
   ...esInsight,
   ...esMathsci,
+  ...esCombine,
   ...esInsert,
   // Words used in many places
   "common.evidenceKind": "{kind, select, quote {Cita textual} paraphrase {Paráfrasis} statistic {Dato estadístico} figure {Figura} other {Tu observación}}",

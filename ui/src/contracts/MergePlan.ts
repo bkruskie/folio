@@ -3,6 +3,7 @@ import type { MergeCarried } from "./MergeCarried";
 import type { MergeDocument } from "./MergeDocument";
 import type { MergeItemConflict } from "./MergeItemConflict";
 import type { MergeItemCount } from "./MergeItemCount";
+import type { MergeKept } from "./MergeKept";
 
 /**
  * What combining a received copy with this one would do, before anything is changed.
@@ -24,4 +25,8 @@ explanation: string,
  * Layers the other copy carries that are kept apart, intact, and shown (ADR-0073): key
  * breaks and instructor feedback. Never mixed into the student's work, never hidden.
  */
-carried: Array<MergeCarried>, };
+carried: Array<MergeCarried>, 
+/**
+ * What the other copy holds differently that stays as it is here, each with why (ADR-0079).
+ */
+kept: Array<MergeKept>, };
