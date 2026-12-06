@@ -14,7 +14,7 @@
 //! comment commands, all recorded. The paper's text and its history are never touched.
 //! `feedback.imported` names the instructor's key fingerprint.
 //!
-//! **A later file from the same instructor (ADR-0072).** An item already placed by an earlier
+//! **A later file from the same instructor (ADR-0073).** An item already placed by an earlier
 //! file of theirs is not placed twice: when its words changed, the new words are kept as an edit
 //! of that margin comment written by the instructor (the earlier words stay, the comment shows
 //! "edited"); unchanged ones are left as they are. Only the instructor's signed file can change
@@ -78,7 +78,7 @@ pub struct Placed {
     /// `exact` (same words, same place), `moved` (same words elsewhere in the passage),
     /// `elsewhere` (the same words once in another passage), `unplaced`; for an item an earlier
     /// file of the same instructor placed: `updated` (new words kept as the instructor's edit) or
-    /// `unchanged` (ADR-0072).
+    /// `unchanged` (ADR-0073).
     pub how: String,
     /// The margin comment made for it (none when unplaced).
     pub comment_id: Option<String>,

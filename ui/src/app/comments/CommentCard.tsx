@@ -43,7 +43,7 @@ export interface CommentCardProps {
   onAct: (a: CommentAction) => void;
   onReply: (text: string, mentions: string[]) => void;
   onEdit: (text: string) => void;
-  /** Edit one of this person's own replies (ADR-0072). */
+  /** Edit one of this person's own replies (ADR-0073). */
   onEditReply?: ((seq: number, text: string) => void) | undefined;
   onWithdraw: () => void;
   /** Esc: back to the paper's words. */
@@ -241,7 +241,7 @@ export function CommentComposer({ quote, members, me, onSubmit, onCancel, bar }:
   );
 }
 
-/** The earlier words of an edited comment or reply, oldest first: never lost (ADR-0072). */
+/** The earlier words of an edited comment or reply, oldest first: never lost (ADR-0073). */
 function Earlier({ first, edits, instructor }: { first: string; edits: { seq: number; text: string; at: number }[]; instructor: boolean }) {
   const t = useT();
   // The words before each edit: the first words, then every edit but the last (which is shown).

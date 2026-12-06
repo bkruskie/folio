@@ -27,7 +27,7 @@ export const BLOCK_TYPES = [
 const IDS_META = "folioIds";
 /** Transactions with this meta carry the origin of what they insert (e.g. a quotation). */
 export const ORIGIN_META = "folioOrigin";
-/** Transactions with this meta carry one origin per change, each for its own passage (ADR-0072:
+/** Transactions with this meta carry one origin per change, each for its own passage (ADR-0073:
  *  the writing check's "apply all" is one undo step whose fixes are recorded one by one). */
 export const ORIGINS_META = "folioOrigins";
 /** Transactions with this meta insert something whose origin Folio cannot name (left unreported). */
@@ -271,13 +271,15 @@ export const Footnote = Node.create({
     return {
       id: { default: null, parseHTML: (el) => el.getAttribute("data-footnote"), renderHTML: (a) => ({ "data-footnote": a.id }) },
       text: { default: "", parseHTML: (el) => el.getAttribute("title") ?? "", renderHTML: (a) => ({ title: a.text }) },
+      // An endnote (References › Insert Endnote, ADR-0072): numbered apart, collected at the end.
+      kind: { default: null, parseHTML: (el) => (el.getAttribute("data-kind") === "endnote" ? "endnote" : null), renderHTML: (a) => (a.kind === "endnote" ? { "data-kind": "endnote" } : {}) },
     };
   },
   parseHTML() {
     return [{ tag: "sup[data-footnote]" }];
   },
-  renderHTML({ HTMLAttributes }) {
-    return ["sup", mergeAttributes(HTMLAttributes, { class: "fo-fn" })];
+  renderHTML({ node, HTMLAttributes }) {
+    return ["sup", mergeAttributes(HTMLAttributes, { class: node.attrs.kind === "endnote" ? "fo-en" : "fo-fn" })];
   },
 });
 

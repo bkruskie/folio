@@ -32,8 +32,8 @@ use sha2::{Digest, Sha256};
 
 use csm::{
     Actor, ChangeOrigin, CombinedSide, DocumentSettings, ErrorCode, ErrorEnvelope, MergeCarried,
-    MergeCarriedKind, MergeChoice,
-    MergeDecision, MergeDocument, MergeItemConflict, MergeItemCount, MergeOutcome, MergePassage,
+    MergeCarriedKind, MergeChoice, MergeDecision, MergeDocument, MergeItemConflict, MergeItemCount,
+    MergeOutcome, MergePassage,
 };
 
 use crate::audit::{rows_link, StoredRow};
@@ -114,7 +114,7 @@ pub fn takes_in(event_type: &str) -> bool {
             | "project.opened"
             | "project.imported"
             // Instructor feedback opened in the other copy: carried as its own layer, checked
-            // against the instructor's signature (ADR-0072).
+            // against the instructor's signature (ADR-0073).
             | "feedback.imported"
     )
 }
@@ -230,7 +230,7 @@ const SPECS: &[Spec] = &[
         after_docs: false,
     },
     // Key breaks (ADR-0069 §5) are kept as recorded; `prepare` checked each against its signed
-    // event and refused two different breaks for one member (ADR-0072).
+    // event and refused two different breaks for one member (ADR-0073).
     Spec {
         table: "key_breaks",
         key: &["id"],
@@ -402,7 +402,7 @@ const SPECS: &[Spec] = &[
         touch: &[],
         after_docs: true,
     },
-    // Edits of replies (ADR-0072), following their reply when it was numbered again.
+    // Edits of replies (ADR-0073), following their reply when it was numbered again.
     Spec {
         table: "paper_comment_reply_edits",
         key: &["comment_id", "reply_seq", "seq"],
@@ -490,7 +490,7 @@ pub fn read_side(conn: &Connection) -> rusqlite::Result<Side> {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Layers carried across whole (ADR-0072): key breaks and instructor feedback
+// Layers carried across whole (ADR-0073): key breaks and instructor feedback
 
 /// The other copy's rows, ready to join, and the layers it carries across unchanged.
 #[derive(Debug, Clone)]
@@ -876,7 +876,7 @@ fn blocks(body: &Value) -> (Vec<String>, HashMap<String, Value>) {
 fn has_atoms(node: &Value) -> bool {
     matches!(
         node["type"].as_str(),
-        Some("citation" | "footnote" | "image" | "table")
+        Some("citation" | "footnote" | "indexEntry" | "image" | "table")
     ) || node["content"]
         .as_array()
         .is_some_and(|c| c.iter().any(has_atoms))
@@ -1266,7 +1266,11 @@ pub fn compute(
                 let mut next: HashMap<(String, i64), i64> = HashMap::new();
                 let mut have: HashSet<(String, i64, String)> = HashSet::new();
                 for o in &ours_rows {
-                    let c = o.get("comment_id").and_then(Value::as_str).unwrap_or("").to_string();
+                    let c = o
+                        .get("comment_id")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string();
                     let rs = o.get("reply_seq").and_then(Value::as_i64).unwrap_or(0);
                     let s = o.get("seq").and_then(Value::as_i64).unwrap_or(0);
                     let t = o.get("text").and_then(Value::as_str).unwrap_or("").to_string();
@@ -1277,7 +1281,11 @@ pub fn compute(
                 for r in their_rows {
                     let mut r = r.clone();
                     r.retain(|c, _| cols.contains(c));
-                    let c = r.get("comment_id").and_then(Value::as_str).unwrap_or("").to_string();
+                    let c = r
+                        .get("comment_id")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string();
                     let rs = r.get("reply_seq").and_then(Value::as_i64).unwrap_or(0);
                     let rs = reseq.get(&(c.clone(), rs)).copied().unwrap_or(rs);
                     let t = r.get("text").and_then(Value::as_str).unwrap_or("").to_string();
@@ -1778,8 +1786,10 @@ fn apply(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvelo
     let ours_after = crate::audit::rows_after(ctx.tx(), p.base_events)
         .map_err(|_| bad(ctx, "Could not read the record."))?;
     let project = ctx.project_id().map(|x| x.to_string()).unwrap_or_default();
-    let prepared = prepare(ctx.tx(), &project, &p.theirs, &p.branch, "the other member").map_err(|e| bad(ctx, &e))?;
-    let c = compute(ctx.tx(), p.base_events, &ours_after, &prepared.side, &p.branch).map_err(|e| bad(ctx, &e))?;
+    let prepared =
+        prepare(ctx.tx(), &project, &p.theirs, &p.branch, "the other member").map_err(|e| bad(ctx, &e))?;
+    let c =
+        compute(ctx.tx(), p.base_events, &ours_after, &prepared.side, &p.branch).map_err(|e| bad(ctx, &e))?;
     let decided: HashMap<&str, &MergeDecision> = p.decisions.iter().map(|d| (d.key.as_str(), d)).collect();
     let need = needed(&c);
     for k in &need {
@@ -1860,7 +1870,7 @@ fn apply(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvelo
             "decisions": decisions_value, "at": p.at, "signature": p.signature,
             "passages_chosen": { "theirs": theirs_n, "ours": kept_n, "edited": edited_n },
             "items": c.items,
-            // Key breaks and instructor feedback carried across whole, named (ADR-0072).
+            // Key breaks and instructor feedback carried across whole, named (ADR-0073).
             "carried": prepared.carried,
         }),
     );
@@ -1886,7 +1896,9 @@ fn apply(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvelo
         run_op(ctx.tx(), op, choice)
             .map_err(|e| bad(ctx, &format!("Folio could not join one item ({e}).")))?;
     }
-    Ok(json!({ "merge_id": p.merge_id, "papers": papers, "decisions": p.decisions.len(), "items": c.items, "carried": prepared.carried }))
+    Ok(
+        json!({ "merge_id": p.merge_id, "papers": papers, "decisions": p.decisions.len(), "items": c.items, "carried": prepared.carried }),
+    )
 }
 
 /// Every key the sender held, from this copy's record and the other copy's rows and record.
@@ -2276,7 +2288,7 @@ mod tests {
     }
 
     // -----------------------------------------------------------------------------------------
-    // Carried layers (ADR-0072): key breaks and instructor feedback, and forged ones refused.
+    // Carried layers (ADR-0073): key breaks and instructor feedback, and forged ones refused.
 
     mod carried {
         use super::super::*;
@@ -2349,7 +2361,14 @@ mod tests {
         #[test]
         fn a_signed_key_break_is_carried_and_named() {
             let (row, ev) = a_break("kbr_1", 2, 2, "Laptop stolen");
-            let p = prepare(&ours(), PROJECT, &side(vec![("key_breaks", vec![row])]), &[ev], "Ben").expect("carried");
+            let p = prepare(
+                &ours(),
+                PROJECT,
+                &side(vec![("key_breaks", vec![row])]),
+                &[ev],
+                "Ben",
+            )
+            .expect("carried");
             assert_eq!(p.carried.len(), 1);
             assert_eq!(p.carried[0].kind, MergeCarriedKind::KeyBreak);
             assert_eq!(p.carried[0].name, "Ana Lima");
@@ -2361,16 +2380,37 @@ mod tests {
         fn forged_key_breaks_are_refused_with_the_reason() {
             // Signed by another key than the new one it names.
             let (row, ev) = a_break("kbr_1", 2, 9, "Laptop stolen");
-            let e = prepare(&ours(), PROJECT, &side(vec![("key_breaks", vec![row])]), &[ev], "Ben").expect_err("forged");
+            let e = prepare(
+                &ours(),
+                PROJECT,
+                &side(vec![("key_breaks", vec![row])]),
+                &[ev],
+                "Ben",
+            )
+            .expect_err("forged");
             assert!(e.contains("not signed by the new key"), "{e}");
             // The reason changed in the table after it was recorded.
             let (mut row, ev) = a_break("kbr_1", 2, 2, "Laptop stolen");
             row.insert("reason".into(), json!("I just felt like it"));
-            let e = prepare(&ours(), PROJECT, &side(vec![("key_breaks", vec![row])]), &[ev], "Ben").expect_err("forged");
+            let e = prepare(
+                &ours(),
+                PROJECT,
+                &side(vec![("key_breaks", vec![row])]),
+                &[ev],
+                "Ben",
+            )
+            .expect_err("forged");
             assert!(e.contains("does not match its record"), "{e}");
             // A break the record never shows.
             let (row, _) = a_break("kbr_1", 2, 2, "Laptop stolen");
-            let e = prepare(&ours(), PROJECT, &side(vec![("key_breaks", vec![row])]), &[], "Ben").expect_err("forged");
+            let e = prepare(
+                &ours(),
+                PROJECT,
+                &side(vec![("key_breaks", vec![row])]),
+                &[],
+                "Ben",
+            )
+            .expect_err("forged");
             assert!(e.contains("record does not show"), "{e}");
         }
 
@@ -2381,19 +2421,36 @@ mod tests {
             let cols: Vec<String> = mine.keys().cloned().collect();
             let vals: Vec<rusqlite::types::Value> = mine.values().map(sql_value).collect();
             c.execute(
-                &format!("INSERT INTO key_breaks ({}) VALUES ({})", cols.join(","), vec!["?"; cols.len()].join(",")),
+                &format!(
+                    "INSERT INTO key_breaks ({}) VALUES ({})",
+                    cols.join(","),
+                    vec!["?"; cols.len()].join(",")
+                ),
                 params_from_iter(vals),
             )
             .expect("ours");
             let (row, ev) = a_break("kbr_theirs", 2, 2, "Stolen");
-            let e = prepare(&c, PROJECT, &side(vec![("key_breaks", vec![row.clone()])]), &[ev.clone()], "Ben")
-                .expect_err("conflict");
-            assert!(e.contains("Both copies continued Ana Lima") && e.contains("separate copy"), "{e}");
+            let e = prepare(
+                &c,
+                PROJECT,
+                &side(vec![("key_breaks", vec![row.clone()])]),
+                std::slice::from_ref(&ev),
+                "Ben",
+            )
+            .expect_err("conflict");
+            assert!(
+                e.contains("Both copies continued Ana Lima") && e.contains("separate copy"),
+                "{e}"
+            );
             // A confirmed replacement here and a break there: also refused.
             let c = ours();
-            c.execute("INSERT INTO key_replacements VALUES ('krp_1', 'per_ana', 'per_ana3', 'per_ben')", [])
-                .expect("replacement");
-            let e = prepare(&c, PROJECT, &side(vec![("key_breaks", vec![row])]), &[ev], "Ben").expect_err("conflict");
+            c.execute(
+                "INSERT INTO key_replacements VALUES ('krp_1', 'per_ana', 'per_ana3', 'per_ben')",
+                [],
+            )
+            .expect("replacement");
+            let e = prepare(&c, PROJECT, &side(vec![("key_breaks", vec![row])]), &[ev], "Ben")
+                .expect_err("conflict");
             assert!(e.contains("replaced and confirmed"), "{e}");
         }
 
@@ -2417,13 +2474,16 @@ mod tests {
             })
             .to_string();
             let sig = sign(&signer, &crate::feedback::file::message(&content));
-            let placement = json!([{ "item": "fbi_1", "kind": "comment", "how": "exact", "comment_id": comment,
+            let placement =
+                json!([{ "item": "fbi_1", "kind": "comment", "how": "exact", "comment_id": comment,
                 "quote": "Rain", "text": text }])
-            .to_string();
-            let row = obj(json!({ "id": import, "file_sha256": sha, "instructor_person": "per_rosa",
+                .to_string();
+            let row = obj(
+                json!({ "id": import, "file_sha256": sha, "instructor_person": "per_rosa",
                 "instructor_name": "Dr Rosa Reyes", "instructor_key": ikey, "instructor_fingerprint": crate::people::fingerprint(&ikey),
                 "submission_fingerprint": "fp", "submission_events": 9, "found_at": 9, "events_at_import": 9,
-                "made_at": 77, "imported_at": 80, "content": content, "signature": sig, "placement": placement }));
+                "made_at": 77, "imported_at": 80, "content": content, "signature": sig, "placement": placement }),
+            );
             let ev = event(
                 "feedback.imported",
                 import,
@@ -2431,8 +2491,10 @@ mod tests {
                 &json!({ "file_sha256": sha, "instructor_person": "per_rosa",
                     "instructor_fingerprint": crate::people::fingerprint(&ikey) }),
             );
-            let c = obj(json!({ "id": comment, "text": text, "person_id": "per_rosa", "source": "instructor_feedback",
-                "feedback_import": import }));
+            let c = obj(
+                json!({ "id": comment, "text": text, "person_id": "per_rosa", "source": "instructor_feedback",
+                "feedback_import": import }),
+            );
             (row, ev, c)
         }
 
@@ -2473,7 +2535,10 @@ mod tests {
             assert!(e.contains("does not match"), "{e}");
             // The signed content changed afterwards.
             let (mut imp, ev, c) = feedback("fbk_1", "cmt_1", "sha1", "Cite this.", 7, PROJECT);
-            let changed = imp["content"].as_str().expect("c").replace("Cite this.", "Well done.");
+            let changed = imp["content"]
+                .as_str()
+                .expect("c")
+                .replace("Cite this.", "Well done.");
             imp.insert("content".into(), json!(changed));
             let e = run(imp, ev, c).expect_err("forged");
             assert!(e.contains("does not match"), "{e}");
@@ -2484,7 +2549,10 @@ mod tests {
             let (imp, ev, mut c) = feedback("fbk_1", "cmt_1", "sha1", "Cite this.", 7, PROJECT);
             c.insert("text".into(), json!("Excellent, no changes needed."));
             let e = run(imp, ev, c).expect_err("forged");
-            assert!(e.contains("not one the instructor's signed feedback placed"), "{e}");
+            assert!(
+                e.contains("not one the instructor's signed feedback placed"),
+                "{e}"
+            );
             // A student's comment passed off as the instructor's (another writer).
             let (imp, ev, mut c) = feedback("fbk_1", "cmt_1", "sha1", "Cite this.", 7, PROJECT);
             c.insert("person_id".into(), json!("per_ben"));
@@ -2507,7 +2575,10 @@ mod tests {
             let e = prepare(
                 &c,
                 PROJECT,
-                &side(vec![("feedback_imports", vec![imp]), ("paper_comments", vec![cm])]),
+                &side(vec![
+                    ("feedback_imports", vec![imp]),
+                    ("paper_comments", vec![cm]),
+                ]),
                 &[ev],
                 "Ben",
             )
@@ -2523,13 +2594,18 @@ mod tests {
                 let cols: Vec<String> = row.keys().cloned().collect();
                 let vals: Vec<rusqlite::types::Value> = row.values().map(sql_value).collect();
                 c.execute(
-                    &format!("INSERT INTO {table} ({}) VALUES ({})", cols.join(","), vec!["?"; cols.len()].join(",")),
+                    &format!(
+                        "INSERT INTO {table} ({}) VALUES ({})",
+                        cols.join(","),
+                        vec!["?"; cols.len()].join(",")
+                    ),
                     params_from_iter(vals),
                 )
                 .expect("ours");
             }
             let (imp, ev, theirs_c) = feedback("fbk_theirs", "cmt_theirs", "sha1", "Cite this.", 7, PROJECT);
-            let reply = obj(json!({ "comment_id": "cmt_theirs", "seq": 1, "text": "Added Smith (2020).", "at": 90 }));
+            let reply =
+                obj(json!({ "comment_id": "cmt_theirs", "seq": 1, "text": "Added Smith (2020).", "at": 90 }));
             let p = prepare(
                 &c,
                 PROJECT,
@@ -2544,9 +2620,11 @@ mod tests {
             .expect("folded");
             assert!(p.carried[0].already_here);
             assert!(p.side.rows["feedback_imports"].is_empty(), "kept once");
-            assert!(p.side.rows["paper_comments"].is_empty(), "their copy of the comment is ours");
+            assert!(
+                p.side.rows["paper_comments"].is_empty(),
+                "their copy of the comment is ours"
+            );
             assert_eq!(p.side.rows["paper_comment_replies"][0]["comment_id"], "cmt_mine");
         }
     }
-
 }

@@ -66,8 +66,8 @@ pub use envelope::{
 pub use error::{ErrorCode, ErrorEnvelope, FieldError};
 pub use fileintel::{CapabilityLevel, EvidenceGrade, FileFact, FileIdentity, LevelClaim};
 pub use groupwork::{
-    GroupProblem, KeyBreakView, KeyEvent, KeyEventKind, MarkerKind, MemberKeyHistory, NextStep, ProblemFix,
-    PassageEvidence, PassageSource, PassageStory, PassageSuggestion, ProblemKind, ReplayMarker,
+    GroupProblem, KeyBreakView, KeyEvent, KeyEventKind, MarkerKind, MemberKeyHistory, NextStep,
+    PassageEvidence, PassageSource, PassageStory, PassageSuggestion, ProblemFix, ProblemKind, ReplayMarker,
     ReplayTimeline, ReplayVersion,
 };
 pub use id::{kinds, Id, IdError, RecordKind};
@@ -95,8 +95,9 @@ pub use package::{BackupEntry, BackupSettings, NetworkStatus, PackageInfo, SetBa
 pub use people::{
     AreaCount, Continuity, ContributionArea, Contributor, DepartureView, HandoffInspection, HandoffPassed,
     HandoffReceipt, HandoffView, HoldingState, KeyChangeKind, KeyChangeView, LocalPerson, MemberRole,
-    MemberView, MergeCarried, MergeCarriedKind, MergeChoice, MergeDecision, MergeDocument, MergeItemConflict, MergeItemCount, MergeOutcome,
-    MergePassage, MergePlan, PassageChange, PassageStep, PersonContribution, RenamePerson,
+    MemberView, MergeCarried, MergeCarriedKind, MergeChoice, MergeDecision, MergeDocument, MergeItemConflict,
+    MergeItemCount, MergeOutcome, MergePassage, MergePlan, PassageChange, PassageStep, PersonContribution,
+    RenamePerson,
 };
 pub use project::{
     ActivityEntry, CreateProject, DeleteProject, DeletedProjectBackup, ProjectActivity, ProjectStatus,

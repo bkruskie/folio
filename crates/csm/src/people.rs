@@ -419,7 +419,7 @@ pub struct MergePlan {
     pub decisions_needed: u32,
     /// Plain explanation of what combining keeps and what it asks.
     pub explanation: String,
-    /// Layers the other copy carries that are kept apart, intact, and shown (ADR-0072): key
+    /// Layers the other copy carries that are kept apart, intact, and shown (ADR-0073): key
     /// breaks and instructor feedback. Never mixed into the student's work, never hidden.
     #[serde(default)]
     pub carried: Vec<MergeCarried>,
@@ -436,7 +436,7 @@ pub enum MergeCarriedKind {
     Feedback,
 }
 
-/// One key break or instructor feedback file the other copy carries (ADR-0072).
+/// One key break or instructor feedback file the other copy carries (ADR-0073).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct MergeCarried {

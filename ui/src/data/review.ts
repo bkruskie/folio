@@ -23,7 +23,7 @@ export interface Mention { person_id: string; name: string }
 export interface CommentReply {
   seq: number; text: string; at: number;
   person_id?: string | null; author_name?: string | null; mentions?: Mention[];
-  /** Written by this computer's person: they may edit it (ADR-0072). */
+  /** Written by this computer's person: they may edit it (ADR-0073). */
   mine?: boolean;
   /** The words as first written; `text` is the latest edit. */
   original_text?: string;

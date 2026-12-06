@@ -60,7 +60,7 @@ impl CoreHost {
         }
     }
 
-    /// A suggested fix succeeded: resolve every open problem it answers (ADR-0072). Called right
+    /// A suggested fix succeeded: resolve every open problem it answers (ADR-0073). Called right
     /// after the successful action (never by polling); never fails the caller.
     pub(crate) fn problems_fixed(
         &self,

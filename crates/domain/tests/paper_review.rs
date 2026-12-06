@@ -1209,6 +1209,36 @@ fn comments_name_their_writer_and_are_edited_or_withdrawn_only_by_them_on_record
             .is_err(),
         "and stays withdrawn"
     );
+    // Undo after Delete (ADR-0072): only Ben puts it back, recorded; then he deletes it again.
+    let e = as_ana_on(&mut fx, comments::RESTORE, &w, json!({})).expect_err("not hers");
+    assert_eq!(e.code, ErrorCode::AuthDenied);
+    let ben_on = |fx: &mut Fx, ty: &str, c: &CommentView| {
+        let mut cmd = CommandEnvelope::new(ty, Some(fx.project), json!({}));
+        cmd.target = Some(Target {
+            record_id: c.id.clone(),
+            expected_revision: Some(Revision(c.revision)),
+        });
+        fx.core
+            .execute(&as_ben, &cmd)
+            .map(|o| serde_json::from_value::<CommentView>(o.result).expect("view"))
+    };
+    let back = ben_on(&mut fx, comments::RESTORE, &w).expect("restore");
+    assert!(back.withdrawn_at.is_none());
+    assert!(back.revision > w.revision);
+    assert_eq!(back.text, w.text, "it comes back as it was");
+    assert_eq!(fx.events("comment.restored"), 1);
+    ben_on(&mut fx, comments::RESTORE, &back).expect_err("not withdrawn now");
+    let w = ben_on(&mut fx, comments::WITHDRAW, &back).expect("withdrawn again");
+    assert!(w.withdrawn_at.is_some());
+    assert!(
+        fx.conn()
+            .execute(
+                "UPDATE paper_comments SET withdrawn_at = withdrawn_at + 1 WHERE withdrawn_at IS NOT NULL",
+                []
+            )
+            .is_err(),
+        "a withdrawal is never re-dated"
+    );
     assert!(
         fx.conn()
             .execute("UPDATE paper_comments SET person_id = 'x'", [])
@@ -1289,7 +1319,7 @@ fn older_comments_belong_to_the_owner() {
     );
 }
 
-/// ADR-0072: a reply's writer edits it (the first words stay, every edit is kept and recorded
+/// ADR-0073: a reply's writer edits it (the first words stay, every edit is kept and recorded
 /// with the words before); nobody else can. An instructor's feedback comment is never edited
 /// here, not even by the person it names: only a later signed file changes it.
 #[test]
@@ -1329,15 +1359,36 @@ fn replies_are_edited_only_by_their_writer_and_instructor_feedback_never_here() 
         .expect("comment"),
     )
     .expect("view");
-    let c = on(&mut fx, &as_ana, comments::REPLY, &c, json!({ "text": "The IEA, 2024." })).expect("reply");
-    assert!(!comments::list_for(fx.conn(), d.summary.id, Some(&ben.to_string())).expect("l")[0].replies[0].mine);
+    let c = on(
+        &mut fx,
+        &as_ana,
+        comments::REPLY,
+        &c,
+        json!({ "text": "The IEA, 2024." }),
+    )
+    .expect("reply");
+    assert!(
+        !comments::list_for(fx.conn(), d.summary.id, Some(&ben.to_string())).expect("l")[0].replies[0].mine
+    );
     // Ben cannot edit Ana's reply.
-    let e = on(&mut fx, &as_ben, comments::REPLY_EDIT, &c, json!({ "reply_seq": 1, "text": "Wikipedia." }))
-        .expect_err("not his");
+    let e = on(
+        &mut fx,
+        &as_ben,
+        comments::REPLY_EDIT,
+        &c,
+        json!({ "reply_seq": 1, "text": "Wikipedia." }),
+    )
+    .expect_err("not his");
     assert_eq!(e.code, ErrorCode::AuthDenied);
     // Ana edits hers: the first words stay, the edit is kept and recorded with the words before.
-    let c = on(&mut fx, &as_ana, comments::REPLY_EDIT, &c, json!({ "reply_seq": 1, "text": "The IEA, 2025 report." }))
-        .expect("edit");
+    let c = on(
+        &mut fx,
+        &as_ana,
+        comments::REPLY_EDIT,
+        &c,
+        json!({ "reply_seq": 1, "text": "The IEA, 2025 report." }),
+    )
+    .expect("edit");
     let r = &c.replies[0];
     assert_eq!(r.text, "The IEA, 2025 report.");
     assert_eq!(r.original_text, "The IEA, 2024.");
@@ -1352,11 +1403,31 @@ fn replies_are_edited_only_by_their_writer_and_instructor_feedback_never_here() 
         .expect("event");
     assert!(payload.contains("The IEA, 2024."), "{payload}");
     // The same words again, and a reply that is not there, are refused.
-    assert!(on(&mut fx, &as_ana, comments::REPLY_EDIT, &c, json!({ "reply_seq": 1, "text": "The IEA, 2025 report." })).is_err());
-    assert!(on(&mut fx, &as_ana, comments::REPLY_EDIT, &c, json!({ "reply_seq": 9, "text": "x" })).is_err());
+    assert!(on(
+        &mut fx,
+        &as_ana,
+        comments::REPLY_EDIT,
+        &c,
+        json!({ "reply_seq": 1, "text": "The IEA, 2025 report." })
+    )
+    .is_err());
+    assert!(on(
+        &mut fx,
+        &as_ana,
+        comments::REPLY_EDIT,
+        &c,
+        json!({ "reply_seq": 9, "text": "x" })
+    )
+    .is_err());
     // Kept for good.
-    assert!(fx.conn().execute("DELETE FROM paper_comment_reply_edits", []).is_err());
-    assert!(fx.conn().execute("UPDATE paper_comment_reply_edits SET text = 'x'", []).is_err());
+    assert!(fx
+        .conn()
+        .execute("DELETE FROM paper_comment_reply_edits", [])
+        .is_err());
+    assert!(fx
+        .conn()
+        .execute("UPDATE paper_comment_reply_edits SET text = 'x'", [])
+        .is_err());
     // The export shows the reply's words now.
     let ex = comments::for_export(fx.conn(), d.summary.id).expect("export");
     assert_eq!(ex[0].replies[0].text, "The IEA, 2025 report.");
@@ -1375,13 +1446,33 @@ fn replies_are_edited_only_by_their_writer_and_instructor_feedback_never_here() 
     let fb = comments::get_for(fx.conn(), &fb_id, Some(&ana.to_string()))
         .expect("get")
         .expect("there");
-    let e = on(&mut fx, &as_ana, comments::EDIT, &fb, json!({ "text": "Well done." })).expect_err("instructor's");
+    let e = on(
+        &mut fx,
+        &as_ana,
+        comments::EDIT,
+        &fb,
+        json!({ "text": "Well done." }),
+    )
+    .expect_err("instructor's");
     assert_eq!(e.code, ErrorCode::AuthDenied, "{}", e.summary);
     assert!(e.summary.contains("instructor"), "{}", e.summary);
     // Replying to it is the student's own (and editable by them).
-    let fb = on(&mut fx, &as_ana, comments::REPLY, &fb, json!({ "text": "Added Smith (2020)." })).expect("reply");
-    let fb = on(&mut fx, &as_ana, comments::REPLY_EDIT, &fb, json!({ "reply_seq": 1, "text": "Added Smith (2021)." }))
-        .expect("edit own reply");
+    let fb = on(
+        &mut fx,
+        &as_ana,
+        comments::REPLY,
+        &fb,
+        json!({ "text": "Added Smith (2020)." }),
+    )
+    .expect("reply");
+    let fb = on(
+        &mut fx,
+        &as_ana,
+        comments::REPLY_EDIT,
+        &fb,
+        json!({ "reply_seq": 1, "text": "Added Smith (2021)." }),
+    )
+    .expect("edit own reply");
     assert_eq!(fb.text, "Cite this.", "the instructor's words are untouched");
     assert_eq!(fb.replies[0].text, "Added Smith (2021).");
 }

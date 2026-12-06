@@ -264,7 +264,7 @@ describe("bringing an issue into view", () => {
   });
 });
 
-describe("apply all (ADR-0072)", () => {
+describe("apply all (ADR-0073)", () => {
   const twice = (): JSONContent[] => [
     { type: "paragraph", attrs: { segmentId: S1 }, content: [{ type: "text", text: "Its late and its cold." }] },
     { type: "paragraph", attrs: { segmentId: S2 }, content: [{ type: "text", text: "Its over." }] },

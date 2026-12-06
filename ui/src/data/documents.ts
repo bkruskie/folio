@@ -56,10 +56,12 @@ export interface DocumentsApi {
   reply(projectId: string, c: CommentView, text: string, mentions?: string[]): Promise<CommentView>;
   /** The writer changes their comment's words (the earlier words stay on record; ADR-0066). */
   editComment?(projectId: string, c: CommentView, text: string): Promise<CommentView>;
-  /** A reply's writer changes its words; the earlier words stay in the record (ADR-0072). */
+  /** A reply's writer changes its words; the earlier words stay in the record (ADR-0073). */
   editReply?(projectId: string, c: CommentView, replySeq: number, text: string): Promise<CommentView>;
   /** The writer withdraws their comment: out of the margin, kept on record. */
   withdrawComment?(projectId: string, c: CommentView): Promise<CommentView>;
+  /** The writer puts back a comment they withdrew (Undo after Delete; recorded, ADR-0072). */
+  restoreComment?(projectId: string, c: CommentView): Promise<CommentView>;
   /** The group's members, for @mentions (absent where people are not available). */
   members?(): Promise<{ person_id: string; display_name: string; role: string }[]>;
   /** This computer's person id (to tell "mine" and leave me out of mentions). */
@@ -142,6 +144,8 @@ export function documentsFrom(t: CoreTransport): DocumentsApi {
       t.execute(makeCommand("comment.reply_edit", p, { reply_seq, text }, { record_id: c.id, expected_revision: c.revision })) as Promise<CommentView>,
     withdrawComment: (p, c) =>
       t.execute(makeCommand("comment.withdraw", p, {}, { record_id: c.id, expected_revision: c.revision })) as Promise<CommentView>,
+    restoreComment: (p, c) =>
+      t.execute(makeCommand("comment.restore", p, {}, { record_id: c.id, expected_revision: c.revision })) as Promise<CommentView>,
     members: async () => (await t.query("people.members")).map((m) => ({ person_id: m.person_id, display_name: m.display_name, role: String(m.role) })),
     me: async () => (await t.query("people.me")).id ?? null,
     onCommentsChanged: (cb) => { commentListeners.add(cb); return () => { commentListeners.delete(cb); }; },

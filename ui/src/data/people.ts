@@ -82,7 +82,7 @@ export function peopleFrom(t: CoreTransport): PeopleApi {
       if (!t.subscribe) return subscription(() => {});
       const client = new EventClient({
         onEvent: (d) => { const e = d.event.event_type; if (e.startsWith("member.") || e.startsWith("handoff.") || e.startsWith("person.")
-          // A problem resolved by its fix (ADR-0072), or a combination: re-read at once, no polling.
+          // A problem resolved by its fix (ADR-0073), or a combination: re-read at once, no polling.
           || e.startsWith("group.problem.") || e === "merge.recorded") onChanged(); },
         onGap: () => onChanged(),
       });

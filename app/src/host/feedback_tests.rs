@@ -561,7 +561,7 @@ fn an_instructor_whose_key_differs_from_the_groups_record_is_refused() {
     assert!(e.summary.contains("group records"), "{}", e.summary);
 }
 
-/// ADR-0072: the instructor edits a comment after sending feedback. Their store keeps the earlier
+/// ADR-0073: the instructor edits a comment after sending feedback. Their store keeps the earlier
 /// words; the next file says the comment was edited and is signed over that; the student's Folio
 /// keeps the earlier words and shows the new ones as the instructor's edit of the same margin
 /// comment (no duplicate). Only the instructor's signed file changes their words.
@@ -611,7 +611,9 @@ fn an_instructors_later_file_edits_their_comment_and_keeps_the_earlier_words() {
         .expect("reply");
 
     // The instructor edits their comment: the earlier words stay in their store.
-    let cur = instructor.query("feedback.current", &Value::Null).expect("current");
+    let cur = instructor
+        .query("feedback.current", &Value::Null)
+        .expect("current");
     let item = &cur["submission"]["comments"][0];
     let (v, _) = instructor
         .execute(cmd(

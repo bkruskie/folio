@@ -164,13 +164,13 @@ pub struct GroupProblem {
     /// When the student marked it as dealt with, or when the suggested fix succeeded.
     #[ts(type = "number | null")]
     pub resolved_at: Option<TimestampMs>,
-    /// The fix that succeeded and resolved it by itself (ADR-0072); none when the student marked
+    /// The fix that succeeded and resolved it by itself (ADR-0073); none when the student marked
     /// it dealt with (or it is still open).
     #[serde(default)]
     pub fixed_by: Option<ProblemFix>,
 }
 
-/// A suggested fix that succeeded, resolving the problems it answers (ADR-0072).
+/// A suggested fix that succeeded, resolving the problems it answers (ADR-0073).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export)]

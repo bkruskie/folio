@@ -140,7 +140,7 @@ pub enum ChangeOrigin {
     /// applied with a click; `rule` names the rule that suggested it.
     WritingCheck {
         rule: String,
-        /// The words the fix replaced and what replaced them (ADR-0072: every fix of an "apply
+        /// The words the fix replaced and what replaced them (ADR-0073: every fix of an "apply
         /// all" is recorded on its own). Absent in older records.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]

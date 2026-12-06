@@ -383,13 +383,13 @@ impl CoreHost {
         token: &str,
         separate: bool,
     ) -> Result<(Value, Vec<EventDelivery>), ErrorEnvelope> {
-        let project = self
-            .pending_handoff
-            .lock()
-            .ok()
-            .and_then(|g| g.as_ref().filter(|p| p.token == token).map(|p| p.package.project_id));
+        let project = self.pending_handoff.lock().ok().and_then(|g| {
+            g.as_ref()
+                .filter(|p| p.token == token)
+                .map(|p| p.package.project_id)
+        });
         let (out, mut events) = self.accept_handoff_inner(token, separate)?;
-        // The problems this answers resolve by themselves (ADR-0072).
+        // The problems this answers resolve by themselves (ADR-0073).
         let fix = if separate {
             csm::ProblemFix::OpenedSeparate
         } else {

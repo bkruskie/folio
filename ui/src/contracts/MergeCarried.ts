@@ -2,7 +2,7 @@
 import type { MergeCarriedKind } from "./MergeCarriedKind";
 
 /**
- * One key break or instructor feedback file the other copy carries (ADR-0072).
+ * One key break or instructor feedback file the other copy carries (ADR-0073).
  */
 export type MergeCarried = { kind: MergeCarriedKind, 
 /**

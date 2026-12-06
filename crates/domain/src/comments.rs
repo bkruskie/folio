@@ -27,7 +27,7 @@
 //!   words (`comment.edit`: the original stays, every edit is kept in `paper_comment_edits` and
 //!   recorded with the words before and after) or withdraw it (`comment.withdraw`: it leaves the
 //!   margin, and stays in the record and the list as withdrawn).
-//! * **Replies edited, never silently (ADR-0072).** Only a reply's writer changes its words
+//! * **Replies edited, never silently (ADR-0073).** Only a reply's writer changes its words
 //!   (`comment.reply_edit`): the first words stay in the reply, every edit is kept in
 //!   `paper_comment_reply_edits`, and the event carries the words before. Both a comment and a
 //!   reply show "edited", with the earlier words in the record.
@@ -38,7 +38,11 @@
 //!
 //! Events: `comment.added`, `comment.proposed`, `comment.kept`, `comment.dismissed`,
 //! `comment.replied`, `comment.resolved`, `comment.reopened`, `comment.edited`,
-//! `comment.withdrawn`.
+//! `comment.withdrawn`, `comment.restored`.
+//!
+//! * **Delete is undoable, on record (ADR-0072).** Review › Delete withdraws the comment; Undo
+//!   puts it back (`comment.restore`, the writer only): both stay in the record, so the margin
+//!   is never changed silently.
 
 use std::collections::HashMap;
 
@@ -62,6 +66,8 @@ pub const REOPEN: &str = "comment.reopen";
 pub const EDIT: &str = "comment.edit";
 pub const WITHDRAW: &str = "comment.withdraw";
 pub const REPLY_EDIT: &str = "comment.reply_edit";
+/// Undo of a withdrawal (Word's Ctrl+Z after Delete Comment), by the writer, recorded.
+pub const RESTORE: &str = "comment.restore";
 
 /// The kinds a comment can be (chosen when writing it).
 pub const KINDS: [&str; 4] = ["praise", "suggestion", "question", "must_fix"];
@@ -125,10 +131,10 @@ pub const REVIEW_COMMENTS_V2: Migration = Migration {
     ",
 };
 
-/// Project-database migration (ADR-0072): kept edits of replies (the first words stay in the
+/// Project-database migration (ADR-0073): kept edits of replies (the first words stay in the
 /// reply; replies themselves are still never changed or deleted).
-pub const COMMENTS_V4: Migration = Migration {
-    version: 41,
+pub const COMMENTS_V5: Migration = Migration {
+    version: 42,
     name: "paper_comment_reply_edits",
     sql: "
         CREATE TABLE paper_comment_reply_edits (
@@ -183,19 +189,37 @@ pub const COMMENTS_V3: Migration = Migration {
     ",
 };
 
+/// Project-database migration (ADR-0072): a withdrawn comment can be put back by its writer
+/// (Undo after Delete). The row still refuses a silent change: a withdrawal can only be undone
+/// together with a new revision (what `comment.restore` writes), and never re-dated.
+pub const COMMENTS_V4: Migration = Migration {
+    version: 41,
+    name: "paper_comments_restore",
+    sql: "
+        DROP TRIGGER paper_comments_withdrawn_kept;
+        CREATE TRIGGER paper_comments_withdrawn_kept BEFORE UPDATE OF withdrawn_at ON paper_comments
+            WHEN OLD.withdrawn_at IS NOT NULL
+                AND (NEW.withdrawn_at IS NOT NULL OR NEW.revision <= OLD.revision)
+            BEGIN SELECT RAISE(ABORT, 'a withdrawn comment stays withdrawn unless its writer puts it back'); END;
+    ",
+};
+
 pub fn grant(policy: &mut Policy) {
-    for c in [ADD, KEEP, DISMISS, REPLY, RESOLVE, REOPEN, EDIT, WITHDRAW, REPLY_EDIT] {
+    for c in [
+        ADD, KEEP, DISMISS, REPLY, RESOLVE, REOPEN, EDIT, WITHDRAW, RESTORE, REPLY_EDIT,
+    ] {
         policy.grant(c, &[ActorClass::User]);
     }
     policy.grant(PROPOSE, &[ActorClass::Assistant]);
 }
 
 pub fn register(core: &mut Core) {
-    let handlers: [(&'static str, crate::Handler); 10] = [
+    let handlers: [(&'static str, crate::Handler); 11] = [
         (ADD, add),
         (REPLY_EDIT, reply_edit),
         (EDIT, edit),
         (WITHDRAW, withdraw),
+        (RESTORE, restore),
         (PROPOSE, propose),
         (KEEP, keep),
         (DISMISS, dismiss),
@@ -266,7 +290,7 @@ pub struct Reply {
     /// The words as first written (equal to `text` when never edited).
     #[serde(default)]
     pub original_text: String,
-    /// Every edit, oldest first (ADR-0072).
+    /// Every edit, oldest first (ADR-0073).
     #[serde(default)]
     pub edits: Vec<CommentEdit>,
 }
@@ -596,7 +620,10 @@ fn replies(conn: &Connection, id: &str, people: &People) -> rusqlite::Result<Vec
             let edits = edits.remove(&seq).unwrap_or_default();
             Reply {
                 seq,
-                text: edits.last().map(|e| e.text.clone()).unwrap_or_else(|| text.clone()),
+                text: edits
+                    .last()
+                    .map(|e| e.text.clone())
+                    .unwrap_or_else(|| text.clone()),
                 original_text: text,
                 at,
                 author_name: people.name(person_id.as_deref()),
@@ -1415,7 +1442,7 @@ struct ReplyEdit {
     text: String,
 }
 
-/// `comment.reply_edit` (ADR-0072): a reply's writer changes its words. The reply keeps its
+/// `comment.reply_edit` (ADR-0073): a reply's writer changes its words. The reply keeps its
 /// first words; every edit is kept in `paper_comment_reply_edits`; the event carries the words
 /// before, so the change is never silent.
 fn reply_edit(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvelope> {
@@ -1431,7 +1458,12 @@ fn reply_edit(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorE
         .iter()
         .find(|r| r.seq == p.reply_seq)
         .cloned()
-        .ok_or_else(|| ctx.error(ErrorCode::NotFoundRecord, "That reply is not here. Nothing was changed."))?;
+        .ok_or_else(|| {
+            ctx.error(
+                ErrorCode::NotFoundRecord,
+                "That reply is not here. Nothing was changed.",
+            )
+        })?;
     if !r.mine {
         return Err(ctx.error(
             ErrorCode::AuthDenied,
@@ -1465,6 +1497,42 @@ fn withdraw(ctx: &mut HandlerCtx<'_>, _p: &Value) -> Result<Value, ErrorEnvelope
     let c = own(ctx, "withdraw")?;
     bump(ctx, &c, csm::now_ms(), true)?;
     emit(ctx, "comment.withdrawn", &c.id)
+}
+
+/// `comment.restore`: the writer undoes their withdrawal (Undo after Delete, ADR-0072). The
+/// comment comes back as it was; the withdrawal and the restoration both stay in the record.
+fn restore(ctx: &mut HandlerCtx<'_>, _p: &Value) -> Result<Value, ErrorEnvelope> {
+    let c = current(ctx)?;
+    if !c.mine {
+        return Err(ctx.error(
+            ErrorCode::AuthDenied,
+            "Only the person who wrote a comment can put it back. Nothing was changed.",
+        ));
+    }
+    if c.withdrawn_at.is_none() {
+        return Err(invalid(ctx, "This comment was not withdrawn."));
+    }
+    let now = csm::now_ms();
+    let n = ctx
+        .tx()
+        .execute(
+            "UPDATE paper_comments SET withdrawn_at = NULL, revision = revision + 1, updated_at = ?1
+             WHERE id = ?2 AND revision = ?3",
+            params![now, c.id, c.revision],
+        )
+        .map_err(|e| storage(ctx, e))?;
+    if n != 1 {
+        return Err(ctx.error(
+            ErrorCode::ConflictStaleRevision,
+            "This comment changed. Nothing was changed.",
+        ));
+    }
+    emit_with(
+        ctx,
+        "comment.restored",
+        &c.id,
+        json!({ "withdrawn_at": c.withdrawn_at }),
+    )
 }
 
 // ---------------------------------------------------------------------------------------------

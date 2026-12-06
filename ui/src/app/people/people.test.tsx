@@ -245,7 +245,7 @@ describe("group work", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Combine the copies…" }));
     const merge = await screen.findByRole("dialog", { name: "Combine Ben Okafor's copy with yours" });
     expect(within(merge).getByRole("status").textContent).toMatch(/0 of 2 decisions made/);
-    // Key breaks and instructor feedback are carried as they are, and shown (ADR-0072).
+    // Key breaks and instructor feedback are carried as they are, and shown (ADR-0073).
     const carried = within(merge).getByRole("region", { name: /Kept as they are/ });
     expect(within(carried).getByText(/Key break: in Ben Okafor's copy, Ana Lima continued under a new key \(1234-5678-9abc-def0\)/)).toBeTruthy();
     expect(within(carried).getByText(/Laptop stolen/)).toBeTruthy();

@@ -1,0 +1,31 @@
+/* Endnotes, the index and hyphenation in the paper (ADR-0072). */
+
+/* Note marks: footnotes and endnotes counted apart, each in the paper's number format. */
+.ProseMirror.fo-prose { counter-reset: fo-fn fo-en; }
+.fo-prose sup.fo-fn::after { content: counter(fo-fn, var(--fo-fn-style, decimal)); }
+.fo-prose sup.fo-en { counter-increment: fo-en; color: var(--fo-info); cursor: help; }
+.fo-prose sup.fo-en::after { content: counter(fo-en, var(--fo-en-style, lower-roman)); }
+
+/* The endnotes after the paper's last line (not part of the document). */
+.fo-prose .fo-endnotes { margin-top: 24pt; padding-top: 8pt; border-top: 1px solid var(--fo-rule); user-select: text; }
+.fo-prose .fo-endnotes-title { text-align: center; text-indent: 0; font-weight: 700; }
+.fo-prose .fo-endnotes-where { font: var(--fo-type-body-sm-size) / 1.4 var(--fo-font-ui); font-weight: 400; color: var(--fo-muted); }
+.fo-prose .fo-endnotes ol { list-style: none; padding: 0; margin: 0; }
+.fo-prose .fo-endnotes li { text-indent: .5in; }
+.fo-prose .fo-endnotes-mark { all: unset; cursor: pointer; color: var(--fo-info); font: inherit; }
+.fo-prose .fo-endnotes-mark:focus-visible { outline: 2px solid var(--fo-accent); outline-offset: 2px; }
+
+/* An index entry: invisible in the text but for a thin dotted mark to hover. */
+.fo-prose .fo-xe { display: inline-block; width: 0; height: 1em; vertical-align: text-bottom; border-left: 1px dotted var(--fo-muted); margin: 0 1px; }
+.fo-prose .fo-xe.ProseMirror-selectednode { outline: 2px solid var(--fo-accent); }
+.fo-prose .fo-index .fo-index-entry { text-indent: -1.5em; padding-left: 1.5em; }
+.fo-prose .fo-index .fo-index-entry[data-sub] { padding-left: 3em; }
+
+/* Hyphenation in the paper's language (the element's lang). */
+.fo-prose[data-hyphenate="automatic"] { hyphens: auto; -webkit-hyphens: auto; }
+.fo-prose[data-hyphenate="automatic"] [data-nohyphen] { hyphens: manual; -webkit-hyphens: manual; }
+.fo-prose [data-nohyphen] { hyphens: manual; }
+
+.fo-refs-convert { display: flex; flex-wrap: wrap; gap: var(--fo-space-2, 8px); margin-top: 8px; }
+.fo-refs-grid { display: grid; grid-template-columns: max-content 1fr; gap: 8px 12px; align-items: center; }
+.fo-refs-note { width: 100%; min-height: 5em; font: inherit; }

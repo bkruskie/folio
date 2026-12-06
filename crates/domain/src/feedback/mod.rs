@@ -76,7 +76,7 @@ pub const MAX_MEANINGS: usize = 12;
 /// The kinds a comment (and a meaning's tone) can be, as margin comments (ADR-0066).
 pub const KINDS: [&str; 4] = ["praise", "suggestion", "question", "must_fix"];
 
-/// App-database migration (ADR-0072): the earlier words of an edited feedback item, kept.
+/// App-database migration (ADR-0073): the earlier words of an edited feedback item, kept.
 pub const FEEDBACK_APP_V2: Migration = Migration {
     version: 19,
     name: "instructor_feedback_item_edits",
@@ -239,7 +239,7 @@ pub struct ItemView {
     pub revision: u64,
     pub created_at: i64,
     pub updated_at: i64,
-    /// When its words were last changed after it was written (ADR-0072); none: never edited.
+    /// When its words were last changed after it was written (ADR-0073); none: never edited.
     #[serde(default)]
     pub edited_at: Option<i64>,
     /// Its earlier words, oldest first (kept in the instructor's store; never lost).
@@ -880,7 +880,7 @@ fn item_edit(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEn
     let now = csm::now_ms();
     let rev = v.revision + 1;
     if new_text != v.text {
-        // The earlier words stay (ADR-0072): the next file says the item was edited.
+        // The earlier words stay (ADR-0073): the next file says the item was edited.
         ctx.tx()
             .execute(
                 "INSERT INTO feedback_item_edits (item_id, seq, text_before, at)

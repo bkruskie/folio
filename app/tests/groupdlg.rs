@@ -636,7 +636,7 @@ fn replay_and_passage_story_come_from_a_crafted_history() {
     assert_eq!(t2["versions"].as_array().map(Vec::len), Some(versions.len()));
 }
 
-/// ADR-0072: when the step a problem suggested succeeds, the problem resolves by itself and says
+/// ADR-0073: when the step a problem suggested succeeds, the problem resolves by itself and says
 /// by what; problems the fix does not answer stay open.
 #[test]
 fn a_problem_resolves_by_itself_when_its_fix_succeeds() {
@@ -670,7 +670,9 @@ fn a_problem_resolves_by_itself_when_its_fix_succeeds() {
     assert_eq!(plan.decisions_needed, 0);
     let (_, events) = cam.host.merge_decide(&i.token, vec![]).expect("combined");
     assert!(
-        events.iter().any(|e| e.event.event_type == "group.problem.resolved"),
+        events
+            .iter()
+            .any(|e| e.event.event_type == "group.problem.resolved"),
         "the window hears of it at once"
     );
     assert!(open(&cam, "from-ben.folio").is_empty());

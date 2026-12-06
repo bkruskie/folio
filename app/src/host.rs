@@ -751,7 +751,7 @@ impl CoreHost {
             return r;
         }
         let (out, mut events) = self.run(&cmd)?;
-        // A problem whose suggested step this was resolves by itself (ADR-0072).
+        // A problem whose suggested step this was resolves by itself (ADR-0073).
         let fix = match cmd.command_type.as_str() {
             domain::people::RENAME => Some(csm::ProblemFix::NameWritten),
             domain::group::CONFIRM_KEY | domain::roles::CONFIRM_SIGNED => Some(csm::ProblemFix::KeyConfirmed),

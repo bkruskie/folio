@@ -1,4 +1,4 @@
-// "Apply all" for findings that make the same change (ADR-0072): the same rule, the same words,
+// "Apply all" for findings that make the same change (ADR-0073): the same rule, the same words,
 // the same fix. The student sees every change in its sentence and can untick any; nothing changes
 // until they apply. The chosen fixes go in as one undo step, each recorded on its own as a
 // writing-check change (never as typing).

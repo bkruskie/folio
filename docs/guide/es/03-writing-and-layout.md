@@ -30,6 +30,21 @@ paso.
 **Vista › Regla** muestra una regla sobre la página; arrastra sus marcadores para fijar las
 sangrías.
 
+### Guiones {#hyphenation}
+
+**Disposición › Guiones ▾** elige **Ninguno** (las palabras nunca se dividen; es lo
+predeterminado) o **Automático** (las palabras largas se dividen al final de la línea donde el
+inglés lo permite, lo que iguala el texto justificado). **No dividir con guiones este párrafo**
+mantiene entero el párrafo donde está el cursor, sea cual sea la opción, como la opción de párrafo
+de Word.
+
+- El trabajo se divide mientras escribes, en su idioma (inglés de EE. UU. o del Reino Unido en
+  **Revisar › Idioma**).
+- DOCX activa la división automática de Word (y conserva tus excepciones de párrafo); una página
+  web se divide en el navegador de quien la lee.
+- La exportación a PDF todavía no divide palabras: allí las palabras pasan enteras a la línea
+  siguiente, así que un PDF justificado puede tener espacios más anchos que el trabajo en pantalla.
+
 ## Encabezados, pies y números de página {#headers-footers}
 
 **Insertar › Encabezado**, **Pie de página** y **Número de página** editan lo que se repite en cada
@@ -85,7 +100,8 @@ lo dice claramente y no registra nada como comprobado.
 ## Notas al pie, vínculos y comentarios {#footnotes}
 
 **Insertar › Nota al pie** (o **Referencias › Insertar nota al pie**) añade una nota numerada al pie
-de la página. **Insertar › Vínculo** vincula un texto a un título, un marcador o una dirección web.
+de la página; **Referencias › Insertar nota al final** la reúne al final (consulta
+[Notas al final](#endnotes)). **Insertar › Vínculo** vincula un texto a un título, un marcador o una dirección web.
 **Insertar › Comentario** deja un comentario en el margen, junto al texto; consulta
 [Comentarios en el margen](#comments).
 

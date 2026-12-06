@@ -21,7 +21,7 @@ decisions_needed: number,
  */
 explanation: string, 
 /**
- * Layers the other copy carries that are kept apart, intact, and shown (ADR-0072): key
+ * Layers the other copy carries that are kept apart, intact, and shown (ADR-0073): key
  * breaks and instructor feedback. Never mixed into the student's work, never hidden.
  */
 carried: Array<MergeCarried>, };

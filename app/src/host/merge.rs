@@ -210,9 +210,16 @@ impl CoreHost {
         } else {
             inspection.handoff.from_name.clone()
         };
-        let prepared = merge::prepare(&local, &info.project_id.to_string(), &side, &theirs_after, &from_words)
+        let prepared = merge::prepare(
+            &local,
+            &info.project_id.to_string(),
+            &side,
+            &theirs_after,
+            &from_words,
+        )
+        .map_err(|e| refuse(&e))?;
+        let c = merge::compute(&local, since, &ours_after, &prepared.side, &theirs_after)
             .map_err(|e| refuse(&e))?;
-        let c = merge::compute(&local, since, &ours_after, &prepared.side, &theirs_after).map_err(|e| refuse(&e))?;
         let ours_by = passage_people(&local, since).map_err(read)?;
         let theirs_by = passage_people(&staged, since).map_err(read)?;
         let documents = merge::passages(&c, &ours_by, &theirs_by);

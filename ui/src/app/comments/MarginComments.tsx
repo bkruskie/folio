@@ -17,6 +17,7 @@ import { CommentCard, CommentComposer, writerName, type CommentAction, type Memb
 import { commentColour } from "./colours.ts";
 import { setActiveComment, setCommentsController, setMarginRoom, useActiveComment, useCommentPrefs } from "./prefs.ts";
 import { stack, stackHeight } from "./stack.ts";
+import { forgetDeleted, onUndoKey, rememberDeleted, type Step } from "./undo.ts";
 import "./comments.css";
 
 /** The margin's width and its distance from the page (CSS px, not zoomed). */
@@ -144,10 +145,39 @@ export function MarginComments({ api, projectId, documentId, editor, refresh, pa
     if (!api.editReply) return;
     try { replace(await api.editReply(projectId, c, seq, text)); } catch (e) { onProblem(e); }
   };
-  const withdraw = useCallback(async (c: CommentView) => {
-    if (!api.withdrawComment) return;
-    try { replace(await api.withdrawComment(projectId, c)); setActiveComment(null); announce(t("comments.done.withdraw")); } catch (e) { onProblem(e); }
+  // Delete, and Undo after it as in Word (ADR-0072): each step returns the one that undoes it;
+  // putting a comment back is recorded as `comment.restored`.
+  const deleteStep = useCallback((c: CommentView): Step => async () => {
+    if (!api.withdrawComment) return null;
+    try {
+      const gone = await api.withdrawComment(projectId, c);
+      replace(gone);
+      setActiveComment(null);
+      if (!api.restoreComment) { announce(t("comments.done.withdraw")); return null; }
+      announce(t("refs.cmt.deleted"));
+      const restore: Step = async () => {
+        try {
+          const back = await api.restoreComment!(projectId, gone);
+          replace(back);
+          setActiveComment(back.id);
+          announce(t("refs.cmt.restored"));
+          return stepRef.current(back);
+        } catch (e) { onProblem(e); return null; }
+      };
+      return restore;
+    } catch (e) { onProblem(e); return null; }
   }, [api, projectId, onProblem, t]);
+  const stepRef = useRef(deleteStep);
+  stepRef.current = deleteStep;
+  const withdraw = useCallback(async (c: CommentView) => {
+    const undo = await deleteStep(c)();
+    if (undo) rememberDeleted(undo);
+  }, [deleteStep]);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => onUndoKey(e, editor);
+    window.addEventListener("keydown", key);
+    return () => { window.removeEventListener("keydown", key); forgetDeleted(); };
+  }, [editor]);
 
   // Select a comment's words in the paper (and bring them into view).
   const go = useCallback((c: CommentView, focusText = false) => {

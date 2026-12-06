@@ -151,7 +151,7 @@ export function issueElement(view: { dom: Element; nodeDOM: (pos: number) => Nod
 }
 
 /** Findings that make the same change: the same rule, the same words, the same first fix. Only
- *  groups of two or more are offered as "apply all" (ADR-0072). */
+ *  groups of two or more are offered as "apply all" (ADR-0073). */
 export function fixGroups(issues: WritingIssue[]): Map<string, WritingIssue[]> {
   const m = new Map<string, WritingIssue[]>();
   for (const i of issues) {

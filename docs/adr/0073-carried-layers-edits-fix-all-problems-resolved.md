@@ -1,4 +1,4 @@
-# ADR-0072: Combining with key breaks and instructor feedback; edited replies and instructor edits; fix all; problems resolved by their fix
+# ADR-0073: Combining with key breaks and instructor feedback; edited replies and instructor edits; fix all; problems resolved by their fix
 
 Status: accepted (built). Leftovers of the instructor workspace plan (Dec 3) and of ADR-0050,
 0060, 0066, 0069 and 0070.
@@ -38,7 +38,7 @@ The writing check fixed one finding at a time, even when the same fix applied in
      with them). `MergePlan.carried` (csm `MergeCarried`, kind `key_break | feedback`) lists them;
      `merge.recorded` and the apply result name them. The combine window shows them under
      **Kept as they are** (guide `combine-carried`).
-2. **Edited replies (project migration 41, `paper_comment_reply_edits`).** `comment.reply_edit`
+2. **Edited replies (project migration 42, `paper_comment_reply_edits`).** `comment.reply_edit`
    (window, writer only, checked against the actor's person): the reply keeps its first words,
    every edit is kept (triggers refuse change and deletion), `comment.reply_edited` carries the
    words before. `Reply` gains `mine`, `original_text`, `edits`; exports use the latest words.
@@ -71,7 +71,7 @@ The writing check fixed one finding at a time, even when the same fix applied in
 
 ## Consequences
 
-- Migrations: project 41 (`paper_comment_reply_edits`), app 18 (`group_problems.fixed_by`), app
+- Migrations: project 42 (`paper_comment_reply_edits`), app 18 (`group_problems.fixed_by`), app
   19 (`feedback_item_edits`). The integrator renumbers.
 - Commands reviewed in `policy_audit.rs`: `comment.reply_edit` (u, window), `group.problem.fixed`
   (s, host-only).

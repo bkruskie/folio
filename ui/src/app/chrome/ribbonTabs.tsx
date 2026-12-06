@@ -9,7 +9,7 @@ import {
   BookOpen, Clipboard, Columns3, Eye, FileSearch, GraduationCap, Highlighter, History, Image as ImageIcon, Library, Link, ListTree,
   MessageSquare, Network, PanelTop, PanelsTopLeft, Pilcrow, Quote, Search, SeparatorHorizontal, ShieldCheck, Sigma, SpellCheck, Table2,
   Type, Users, Bookmark, BookA, HelpCircle, Maximize2, SquareCheck, ZoomIn, Columns2, Omega, BadgeCheck, Radical, SquareFunction, Sigma as SigmaIcon, Divide, Triangle, Infinity as InfinityIcon, Superscript, Heading, Heading1, Heading2, Heading3, Languages, Sparkles, Play, CircleCheck,
-  MessageSquareQuote,
+  MessageSquareQuote, BookMarked,
 } from "lucide-react";
 import type { RibbonItem, RibbonTab } from "./Ribbon.tsx";
 import { RS } from "./ribbonStrings.ts";
@@ -19,6 +19,7 @@ import { SYMBOLS } from "../paper/LayoutBar.tsx";
 import { insertBlockAtCaret } from "../paper/mathcode.ts";
 import { TOUR_CHAPTERS, resumeTour, startTour, tourChapterName, tourState } from "../guide/Tour.tsx";
 import { commentsMenu } from "../comments/commentsRibbon.tsx";
+import { hyphenationMenu, notesMenu } from "../refs/refsCommands.tsx";
 
 const G = RS.groups;
 const P = RS.paper;
@@ -50,17 +51,21 @@ export function ribbonTabs({ paper, research }: { paper: PaperChrome | null; res
       { id: "cite", label: G.citations, icon: Quote, items: [{ cmd: "p-cite", short: P.citeShort, big: true }] },
     ] },
     { id: "layout", label: T.layout.label, tip: T.layout.tip, groups: [
-      { id: "setup", label: G.setup, icon: PanelsTopLeft, launcher: { cmd: "p-pagesetup", label: RS.launcher.setup }, items: [menus.margins!, menus.orientation!, menus.size!, menus.columns!, menus.breaks!, menus.lineNumbers!] },
+      { id: "setup", label: G.setup, icon: PanelsTopLeft, launcher: { cmd: "p-pagesetup", label: RS.launcher.setup }, items: [menus.margins!, menus.orientation!, menus.size!, menus.columns!, menus.breaks!, menus.lineNumbers!, hyphenationMenu(paper)] },
       { id: "paragraph", label: G.paragraph, icon: Pilcrow, launcher: { cmd: "p-paragraph", label: RS.launcher.paragraph }, items: [{ custom: "indents", label: G.paragraph, edits: true, render: () => <IndentSpacingTool /> }] },
       { id: "stylerules", label: G.styleRules, icon: BadgeCheck, items: [menus.styleRules!] },
     ] },
     { id: "references", label: T.references.label, tip: T.references.tip, groups: [
       { id: "contents", label: G.contents, icon: ListTree, items: [menus.toc!, menus.addText!] },
-      { id: "footnotes", label: G.footnotes, icon: Bookmark, items: [{ cmd: "p-footnote", short: P.insertFootnote, big: true }, { cmd: "p-next-footnote", short: P.nextFootnote, row: true }] },
+      // Footnotes and endnotes (ADR-0072): the ↘ opens Footnote and Endnote, as in Word.
+      { id: "footnotes", label: G.footnotes, icon: Bookmark, launcher: { cmd: "p-notes-dialog", label: t("refs.launcher") }, items: [{ cmd: "p-footnote", short: P.insertFootnote, big: true },
+        { cmd: "p-endnote", short: t("refs.endnoteShort"), row: true }, notesMenu(paper)] },
       { id: "citations", label: G.citationsBib, icon: Quote, launcher: { cmd: "style-change", label: RS.launcher.citeStyle }, items: [{ cmd: "p-cite", short: P.insertCitation, big: true }, { cmd: "source-manager", short: P.manageSources, row: true },
         { ...menus.citeStyle!, big: false }, { cmd: "bibliography", short: P.bibliography, row: true }] },
       { id: "check", label: G.check, icon: BookOpen, items: [{ cmd: "cite", short: RS.rb.citationCheck, big: true }] },
       { id: "captions", label: G.captions, icon: ImageIcon, items: [{ cmd: "p-toc-figures", short: P.tableOfFigures, big: true }, { cmd: "p-toc-tables", short: P.listOfTables, row: true }, { cmd: "p-xref", short: P.xrefShort, row: true }] },
+      { id: "index", label: t("refs.group.index"), icon: BookMarked, items: [{ cmd: "p-mark-entry", short: t("refs.markShort"), big: true },
+        { cmd: "p-insert-index", short: t("refs.insertIndexShort"), row: true }, { cmd: "p-update-index", short: t("refs.updateIndexShort"), row: true }] },
     ] },
     { id: "research", label: T.research.label, tip: T.research.tip, groups: [
       { id: "sources", label: G.sources, icon: Library, launcher: { cmd: "source-manager", label: RS.launcher.sources }, items: [{ cmd: "source-manager", short: RS.rb.sources, big: true }, research.importMenu!,

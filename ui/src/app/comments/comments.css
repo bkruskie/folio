@@ -59,7 +59,7 @@
 /* The side panel's list uses the same cards. */
 .fo-cmt-panel-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 
-/* Earlier words of an edited comment or reply (ADR-0072). */
+/* Earlier words of an edited comment or reply (ADR-0073). */
 .fo-cmt-earlier { margin: 2px 0 4px; font-size: 0.85em; }
 .fo-cmt-earlier summary { cursor: pointer; color: var(--fo-ink-soft); }
 .fo-cmt-earlier ol { margin: 4px 0 0; padding-left: 1.2em; }

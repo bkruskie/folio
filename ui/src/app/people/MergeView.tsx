@@ -111,7 +111,7 @@ export function MergeView({ plan, isOpen, busy, onCombine, onCancel }: {
         </p>
 
         {plan.carried?.length ? (
-          // Key breaks and instructor feedback are carried across whole and shown (ADR-0072).
+          // Key breaks and instructor feedback are carried across whole and shown (ADR-0073).
           <section aria-labelledby="fo-merge-carried" className="fo-merge-carried">
             <h3 id="fo-merge-carried" className="fo-label">{t("people.carriedTitle")}
               {" "}<InfoTip title={t("people.carriedTitle")} text={t("people.carriedTip")} anchor="combine-carried" /></h3>

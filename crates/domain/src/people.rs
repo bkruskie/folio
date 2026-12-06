@@ -1662,7 +1662,7 @@ pub fn inspect(
         merge_refusal = match local.conn {
             None => Some("Your copy is not on this computer any more, so there is nothing to combine it with. Open it as a separate copy.".to_string()),
             Some(ours) => crate::merge::refusal(&theirs_after, or_unnamed(&handoff.from_name)).or_else(|| {
-                // Key breaks and instructor feedback it carries must check (ADR-0072).
+                // Key breaks and instructor feedback it carries must check (ADR-0073).
                 let side = crate::merge::read_side(staged).map_err(|e| e.to_string()).ok()?;
                 crate::merge::prepare(
                     ours,

@@ -899,7 +899,7 @@ fn the_window_cannot_sign_or_combine_by_itself() {
     }
 }
 
-/// ADR-0072: a copy whose new events include a key break is combined, and the break is kept as
+/// ADR-0073: a copy whose new events include a key break is combined, and the break is kept as
 /// recorded and shown — in the plan, the combined record, the names and the report.
 #[test]
 fn a_key_break_in_the_other_copy_is_combined_and_shown() {
@@ -963,7 +963,7 @@ fn a_key_break_in_the_other_copy_is_combined_and_shown() {
     ben.intact();
 }
 
-/// ADR-0072: two copies that continued one member under two different keys are refused, with
+/// ADR-0073: two copies that continued one member under two different keys are refused, with
 /// the reason and the two fingerprints.
 #[test]
 fn two_key_breaks_for_one_member_are_refused_with_the_reason() {
@@ -987,13 +987,16 @@ fn two_key_breaks_for_one_member_are_refused_with_the_reason() {
     assert!(!i.can_merge);
     let why = i.merge_refusal.clone().expect("why");
     assert!(why.contains("Both copies continued Ana Lima"), "{why}");
-    assert!(why.contains(ana3.me()["fingerprint"].as_str().expect("fp")), "{why}");
+    assert!(
+        why.contains(ana3.me()["fingerprint"].as_str().expect("fp")),
+        "{why}"
+    );
     assert!(ana2.host.merge_plan(&i.token).is_err());
     // Opening it as a separate copy is still offered.
     ana2.host.accept_handoff(&i.token, true).expect("separate");
 }
 
-/// ADR-0072: instructor feedback opened in the other copy is carried across whole, with its
+/// ADR-0073: instructor feedback opened in the other copy is carried across whole, with its
 /// signature, as a separate layer: the instructor's comments stay theirs.
 #[test]
 fn instructor_feedback_in_the_other_copy_is_carried_with_its_signature() {

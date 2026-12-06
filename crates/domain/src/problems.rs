@@ -5,7 +5,7 @@
 //! Recording is Folio's own act (`group.problem.record`, host-only), audited in the app record;
 //! the student may mark one as dealt with (`group.problem.resolve`). Nothing is deleted.
 //!
-//! **Resolved when the fix works (ADR-0072).** When the step a problem suggested succeeds — the
+//! **Resolved when the fix works (ADR-0073).** When the step a problem suggested succeeds — the
 //! copies are combined, the file opened as a separate copy, a hand-off received, the key
 //! confirmed, the name written, the project passed on or the file imported — the host tells the
 //! core at that moment (`group.problem.fixed`, Folio's own act, host-only): every open problem
@@ -29,7 +29,7 @@ pub const RESOLVE: &str = "group.problem.resolve";
 /// Payload: [`Fixed`].
 pub const FIXED: &str = "group.problem.fixed";
 
-/// App migration (ADR-0072): which fix resolved a problem by itself.
+/// App migration (ADR-0073): which fix resolved a problem by itself.
 pub const PROBLEMS_APP_V2: Migration = Migration {
     version: 18,
     name: "group_problems_fixed_by",

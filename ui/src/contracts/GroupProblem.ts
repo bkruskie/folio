@@ -32,7 +32,7 @@ fingerprints: Array<[string, string]>,
  */
 resolved_at: number | null, 
 /**
- * The fix that succeeded and resolved it by itself (ADR-0072); none when the student marked
+ * The fix that succeeded and resolved it by itself (ADR-0073); none when the student marked
  * it dealt with (or it is still open).
  */
 fixed_by: ProblemFix | null, };

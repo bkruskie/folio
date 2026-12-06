@@ -49,9 +49,11 @@ const REVIEWED: &[(&str, &str, bool)] = &[
     ("comment.propose", "a", false),
     ("comment.reopen", "u", true),
     ("comment.reply", "u", true),
-    // ADR-0072: only the reply's writer (checked in the handler against the actor's person).
+    // ADR-0073: only the reply's writer (checked in the handler against the actor's person).
     ("comment.reply_edit", "u", true),
     ("comment.resolve", "u", true),
+    // ADR-0072: Undo after Delete; only the comment's writer (checked in the handler).
+    ("comment.restore", "u", true),
     ("comment.withdraw", "u", true),
     ("compute.lake.set", "u", false),
     ("compute.limits.set", "u", true),
@@ -97,7 +99,7 @@ const REVIEWED: &[(&str, &str, bool)] = &[
     ("figure.visible", "s", false),
     // ADR-0069: Folio keeps refused attempts in the app database (never the project record);
     // the student may only mark one as dealt with.
-    // ADR-0072: Folio resolves problems a successful fix answers (host-only, after the fix).
+    // ADR-0073: Folio resolves problems a successful fix answers (host-only, after the fix).
     ("group.problem.fixed", "s", false),
     ("group.problem.record", "s", false),
     ("group.problem.resolve", "u", true),

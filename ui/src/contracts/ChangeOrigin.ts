@@ -16,7 +16,7 @@ ref_id: string | null, } | { "type": "pasted_external", url: string | null,
  */
 source_id?: string, } | { "type": "ai_inserted", suggestion_id: string, } | { "type": "writing_check", rule: string, 
 /**
- * The words the fix replaced and what replaced them (ADR-0072: every fix of an "apply
+ * The words the fix replaced and what replaced them (ADR-0073: every fix of an "apply
  * all" is recorded on its own). Absent in older records.
  */
 flagged?: string, fix?: string, 
