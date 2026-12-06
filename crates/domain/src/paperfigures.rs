@@ -186,6 +186,10 @@ pub struct FigureCaption {
     /// APA puts the label and title above the figure and the note below; the others put one
     /// caption below.
     pub above: bool,
+    /// Where the label (and title) go: the style's place (APA above, the others below) unless
+    /// the student chose a position in References › Insert caption (`captionPosition`,
+    /// ADR-0072). APA's note with the credit stays below the figure either way.
+    pub label_above: bool,
     /// IEEE credits through a citation numbered with the reference list.
     pub by_reference: bool,
 }
@@ -243,6 +247,11 @@ pub fn caption(
         missing: credit.as_ref().map(|c| c.missing.clone()).unwrap_or_default(),
         note,
         above: style == CitationStyle::Apa7,
+        label_above: match str_attr(image, "captionPosition") {
+            Some("above") => true,
+            Some("below") => false,
+            _ => style == CitationStyle::Apa7,
+        },
         by_reference: style == CitationStyle::Ieee,
     })
 }
@@ -263,7 +272,11 @@ pub fn caption_blocks(cap: &FigureCaption, image: &Value) -> (Vec<Value>, Vec<Va
             line.push(json!({ "type": "hardBreak" }));
             line.extend(text(&cap.title, Some("italic")));
         }
-        above.push(caption_node(line));
+        if cap.label_above {
+            above.push(caption_node(line));
+        } else {
+            below.push(caption_node(line));
+        }
         if let Some(r) = &cap.credit_runs {
             below.push(caption_node(runs(r)));
         }
@@ -294,7 +307,11 @@ pub fn caption_blocks(cap: &FigureCaption, image: &Value) -> (Vec<Value>, Vec<Va
         }
         _ => line.extend(text(head.trim_end(), None)),
     }
-    below.push(caption_node(line));
+    if cap.label_above {
+        above.push(caption_node(line));
+    } else {
+        below.push(caption_node(line));
+    }
     (above, below)
 }
 

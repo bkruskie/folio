@@ -30,8 +30,8 @@ use miniz_oxide::deflate::compress_to_vec_zlib;
 use crate::font::{self, Face, FACES};
 use crate::img;
 use crate::model::{
-    fill_fields, format_number, Block, Borders, Code, Doc, FontFamily, LineNumberRestart, PKind, Para, Run,
-    Section, Start, Style, Table, TextAlign, Toc, VAlign, Vert,
+    fill_fields, format_number, Block, Borders, Code, Doc, FontFamily, HAlign, LineNumberRestart, PKind, Para,
+    PictureLayout, Run, Section, Start, Style, Table, TextAlign, Toc, VAlign, Vert,
 };
 use crate::{placeholder, Asset, Assets, Picture};
 
@@ -1848,7 +1848,9 @@ impl<'a> Writer<'a> {
         items
     }
 
-    fn image_item(&mut self, asset_id: &str, alt: &str, col_w: f64) -> Vec<Item> {
+    /// A picture on its own lines, at its side of the column and its width (ADR-0072). PDF does
+    /// not flow words beside a picture: a square wrap is laid out as top-and-bottom.
+    fn image_item(&mut self, asset_id: &str, alt: &str, layout: PictureLayout, col_w: f64) -> Vec<Item> {
         let obj = self
             .assets
             .get(asset_id)
@@ -1859,7 +1861,7 @@ impl<'a> Writer<'a> {
         match obj {
             Some((im, pw, ph)) => {
                 let room = s.h() - pt(s.top) - pt(s.bottom) - lead;
-                let (w, h) = img::fit_points(pw, ph, col_w, room);
+                let (w, h) = layout.fit(pw, ph, col_w, room);
                 self.images.push(im);
                 let n = self.images.len();
                 vec![Item {
@@ -1867,7 +1869,11 @@ impl<'a> Writer<'a> {
                     fit: h,
                     draws: vec![Draw::Image {
                         n,
-                        x: (col_w - w) / 2.0,
+                        x: match layout.align {
+                            HAlign::Left => 0.0,
+                            HAlign::Center => (col_w - w) / 2.0,
+                            HAlign::Right => col_w - w,
+                        },
                         w,
                         h,
                     }],
@@ -1913,9 +1919,18 @@ impl<'a> Writer<'a> {
                     }
                     self.push_from(items, o);
                 }
-                Block::Image { asset_id, alt } => {
-                    let items = self.image_item(asset_id, alt, col_w);
+                Block::Image { asset_id, alt, layout } => {
+                    let items = self.image_item(asset_id, alt, *layout, col_w);
                     self.push(items);
+                }
+                Block::TextBox { paras, seg } => {
+                    let t = crate::model::text_box_table(paras, seg);
+                    let items = self.table_items(&t, col_w);
+                    let mut o = vec![None; items.len()];
+                    if let (Some(first), Some(seg)) = (o.first_mut(), t.seg.as_ref()) {
+                        *first = Some((seg.clone(), 0.0));
+                    }
+                    self.push_from(items, o);
                 }
                 Block::Rule => {
                     let it = self.rule_item(col_w);

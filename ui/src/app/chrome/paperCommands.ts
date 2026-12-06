@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import type { Command } from "../commands.ts";
 import { insertBlockAtCaret } from "../paper/mathcode.ts";
+import { insertTextBox } from "../paper/insertObjects.ts";
 import { clearFormatting } from "../paper/layoutExtensions.ts";
 import type { PaperChrome, PaperPanel } from "./paperBridge.ts";
 import { RS } from "./ribbonStrings.ts";
@@ -20,7 +21,7 @@ import { markSelectionAsConcept } from "../learning/ConceptDialog.tsx";
 import { conceptStore } from "../learning/conceptStore.ts";
 import { MARK_KEYS } from "../learning/ConceptLayer.tsx";
 import { commentPrefs, commentsController, setCommentPrefs } from "../comments/prefs.ts";
-import { ChevronLeft, ChevronRight, MessageSquareX, MessageSquareText } from "lucide-react";
+import { ChevronLeft, ChevronRight, MessageSquareX, MessageSquareText, FileImage, TextCursorInput, Captions } from "lucide-react";
 
 const P = RS.paper;
 
@@ -38,6 +39,13 @@ export function paperCommands(paper: PaperChrome | null): Command[] {
     { id: "p-cite", group: g, label: P.cite, icon: Quote, keywords: RS.kw["p-cite"], edits: true, unavailable: edit, run: () => paper?.act.cite() },
     { id: "p-footnote", group: g, label: P.footnote, icon: Asterisk, keywords: RS.kw["p-footnote"], edits: true, unavailable: edit, run: () => paper?.act.note() },
     { id: "p-figure", group: g, label: P.figure, icon: ImagePlus, keywords: RS.kw["p-figure"], edits: true, unavailable: edit, run: () => paper?.act.figure() },
+    // Insert › Picture › From a file, Insert › Text box, References › Insert caption (ADR-0072).
+    { id: "p-picture-file", group: g, label: t("insert.cmd.pictureFile"), icon: FileImage, keywords: t("insert.kw.pictureFile"), edits: true,
+      unavailable: edit ?? (paper?.pictureFile ? undefined : t("insert.why.desktopOnly")), run: () => paper?.act.picture?.() },
+    { id: "p-textbox", group: g, label: t("insert.cmd.textBox"), icon: TextCursorInput, keywords: t("insert.kw.textBox"), edits: true, unavailable: edit,
+      run: () => { if (ed) insertTextBox(ed); } },
+    { id: "p-caption", group: g, label: t("insert.cmd.caption"), icon: Captions, keywords: t("insert.kw.caption"), edits: true, unavailable: edit,
+      run: () => paper?.act.caption?.() },
     { id: "p-comment", group: g, label: P.comment, shortcut: "Mod+Alt+M", global: true, icon: MessageSquarePlus, keywords: RS.kw["p-comment"], edits: true, unavailable: paper?.annotate ? why : edit, run: () => paper?.act.comment() },
     { id: "p-equation", group: g, label: P.equation, icon: Radical, keywords: RS.kw["p-equation"], edits: true, unavailable: edit, run: () => paper?.act.equation() },
     { id: "p-eqref", group: g, label: P.eqref, icon: SquareFunction, keywords: RS.kw["p-eqref"], edits: true, unavailable: edit, run: () => paper?.act.equationRef() },

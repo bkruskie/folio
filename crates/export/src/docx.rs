@@ -14,10 +14,9 @@
 use std::collections::HashSet;
 
 use crate::html::esc;
-use crate::img;
 use crate::model::{
-    Block, Borders, Cell, Doc, FontFamily, LineNumberRestart, NumberFormat, PKind, Para, ParaFmt, Run,
-    Section, Start, Style, Table, TextAlign, Toc, VAlign, Vert,
+    Block, Borders, Cell, Doc, FontFamily, HAlign, LineNumberRestart, NumberFormat, PKind, Para, ParaFmt, Run,
+    Section, Start, Style, Table, TextAlign, Toc, VAlign, Vert, Wrap,
 };
 use crate::zip::Zip;
 use crate::{placeholder, Asset, Assets};
@@ -1119,7 +1118,16 @@ pub fn write(doc: &Doc, assets: &Assets) -> Vec<u8> {
                 }
                 body.push_str(&table_xml(t, col_w, &mut links, &mut marks));
             }
-            Block::Image { asset_id, alt } => {
+            Block::TextBox { paras, seg } => {
+                if pending_break {
+                    body.push_str("<w:p><w:pPr><w:pageBreakBefore/></w:pPr></w:p>");
+                    pending_break = false;
+                }
+                // A one-cell table with a box border: Word opens it as a bordered box whose words
+                // are ordinary paragraphs (ADR-0072).
+                body.push_str(&table_xml(&crate::model::text_box_table(paras, seg), col_w, &mut links, &mut marks));
+            }
+            Block::Image { asset_id, alt, layout } => {
                 let brk = if std::mem::take(&mut pending_break) {
                     "<w:pageBreakBefore/>"
                 } else {
@@ -1130,7 +1138,7 @@ pub fn write(doc: &Doc, assets: &Assets) -> Vec<u8> {
                         let (pw, ph) = (a.width(), a.height());
                         pic += 1;
                         let room_h = (s.height - s.top - s.bottom) as f64 / 20.0 - 48.0;
-                        let (w, h) = img::fit_points(pw, ph, col_w as f64 / 20.0, room_h.max(72.0));
+                        let (w, h) = layout.fit(pw, ph, col_w as f64 / 20.0, room_h.max(72.0));
                         let (cx, cy) = ((w * 12700.0) as u64, (h * 12700.0) as u64);
                         let name = format!("image{pic}.png");
                         rels.push_str(&format!(
@@ -1138,14 +1146,44 @@ pub fn write(doc: &Doc, assets: &Assets) -> Vec<u8> {
                         ));
                         media.push((format!("word/media/{name}"), a.to_png()));
                         let alt = esc(alt);
+                        let jc = match layout.align {
+                            HAlign::Left => "left",
+                            HAlign::Center => "center",
+                            HAlign::Right => "right",
+                        };
+                        // In line: the picture on its own line, aligned like a paragraph. Square and
+                        // top-and-bottom: anchored to this paragraph at the chosen side, with Word's
+                        // own wrapping (ADR-0072).
+                        let (open, close) = match layout.wrap {
+                            Wrap::Inline => (
+                                format!("<wp:inline distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\"><wp:extent cx=\"{cx}\" cy=\"{cy}\"/>"),
+                                "</wp:inline>",
+                            ),
+                            wrap => {
+                                let how = if wrap == Wrap::Square {
+                                    "<wp:wrapSquare wrapText=\"bothSides\"/>"
+                                } else {
+                                    "<wp:wrapTopAndBottom/>"
+                                };
+                                (
+                                    format!(
+                                        "<wp:anchor distT=\"0\" distB=\"91440\" distL=\"114300\" distR=\"114300\" simplePos=\"0\" relativeHeight=\"{pic}\" behindDoc=\"0\" locked=\"0\" layoutInCell=\"1\" allowOverlap=\"0\">\
+                                         <wp:simplePos x=\"0\" y=\"0\"/><wp:positionH relativeFrom=\"column\"><wp:align>{jc}</wp:align></wp:positionH>\
+                                         <wp:positionV relativeFrom=\"paragraph\"><wp:posOffset>0</wp:posOffset></wp:positionV>\
+                                         <wp:extent cx=\"{cx}\" cy=\"{cy}\"/><wp:effectExtent l=\"0\" t=\"0\" r=\"0\" b=\"0\"/>{how}"
+                                    ),
+                                    "</wp:anchor>",
+                                )
+                            }
+                        };
                         body.push_str(&format!(
-                            "<w:p><w:pPr>{brk}<w:ind w:firstLine=\"0\"/><w:jc w:val=\"center\"/></w:pPr><w:r><w:drawing><wp:inline distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\">\
-                             <wp:extent cx=\"{cx}\" cy=\"{cy}\"/><wp:docPr id=\"{pic}\" name=\"Picture {pic}\" descr=\"{alt}\"/>\
+                            "<w:p><w:pPr>{brk}<w:ind w:firstLine=\"0\"/><w:jc w:val=\"{jc}\"/></w:pPr><w:r><w:drawing>{open}\
+                             <wp:docPr id=\"{pic}\" name=\"Picture {pic}\" descr=\"{alt}\"/>\
                              <a:graphic><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:pic>\
                              <pic:nvPicPr><pic:cNvPr id=\"{pic}\" name=\"{name}\" descr=\"{alt}\"/><pic:cNvPicPr/></pic:nvPicPr>\
                              <pic:blipFill><a:blip r:embed=\"rIdImg{pic}\"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>\
                              <pic:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"{cx}\" cy=\"{cy}\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></pic:spPr>\
-                             </pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"
+                             </pic:pic></a:graphicData></a:graphic>{close}</w:drawing></w:r></w:p>"
                         ));
                     }
                     None => body.push_str(&format!(

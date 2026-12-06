@@ -13,7 +13,15 @@ use csm::{kinds, Id};
 use serde_json::{json, Map, Value};
 
 /// Block nodes added for layout (they carry no words).
-pub const LAYOUT_BLOCKS: &[&str] = &["horizontalRule", "sectionBreak", "tableOfContents"];
+/// A text box (ADR-0072) is a layout block too: the box is formatting, the words in it are the
+/// student's passages like any other.
+pub const LAYOUT_BLOCKS: &[&str] = &["horizontalRule", "sectionBreak", "tableOfContents", "textBox"];
+/// How a picture sits among the words (Picture Format › Arrange, ADR-0072).
+pub const PICTURE_WRAPS: &[&str] = &["inline", "square", "topBottom"];
+/// Where a picture goes across the column.
+pub const BLOCK_ALIGNS: &[&str] = &["left", "center", "right"];
+/// Where a figure's or a table's caption goes (absent: where the paper's style puts it).
+pub const CAPTION_POSITIONS: &[&str] = &["above", "below"];
 /// Inline atoms added for layout.
 pub const LAYOUT_INLINES: &[&str] = &["crossRef"];
 /// Marks: the three the contract always had plus these.
@@ -162,6 +170,13 @@ pub fn check_attrs(ty: &str, a: &Map<String, Value>, setup: Option<&Value>) -> R
             colour(a, "borderColor")?;
             flag(a, "repeatHeader")?;
             text(a, "tableTitle", 500, "A table's title")?;
+            one_of(a, "captionPosition", CAPTION_POSITIONS, "That caption position")?;
+        }
+        "image" => {
+            one_of(a, "wrap", PICTURE_WRAPS, "That text wrapping")?;
+            one_of(a, "align", BLOCK_ALIGNS, "That picture alignment")?;
+            num(a, "width", 10.0, 100.0, "A picture's width (per cent of the column)")?;
+            one_of(a, "captionPosition", CAPTION_POSITIONS, "That caption position")?;
         }
         "tableCell" | "tableHeader" => {
             num(a, "colspan", 1.0, 100.0, "A cell's column span")?;

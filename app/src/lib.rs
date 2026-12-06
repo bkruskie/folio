@@ -8,6 +8,7 @@
 //! * `import_dialog`: opens the native file picker; the chosen paths go straight to the core and
 //!   never through the window (drag-and-drop is handled the same way, in Rust);
 //! * `add_model_dialog`: the same for a GGUF model file (registered, never copied);
+//! * `insert_picture_dialog`: the same for one picture placed in the paper (ADR-0072);
 //! * `capture_set_enabled`, `capture_pairing_code`: Folio Capture's switch and pairing code
 //!   (the receiver itself is in `capture_server`, loopback only, off by default);
 //! * `assistant_ask`, `test_model_role`: a question streamed as it is answered, and a role's
@@ -24,6 +25,8 @@ use feedback_dialogs::*;
 pub mod host;
 pub mod models;
 pub mod ocr;
+pub mod picture_dialog;
+use picture_dialog::insert_picture_dialog;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -1656,6 +1659,7 @@ pub fn run() {
             feedback_export_dialog,
             feedback_pdf_dialog,
             feedback_open_dialog,
+            insert_picture_dialog,
             feedback_open_unlock,
             feedback_open_cancel,
             class_review_dialog,

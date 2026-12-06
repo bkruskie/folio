@@ -49,6 +49,7 @@
     "allow-feedback-export-dialog",
     "allow-feedback-pdf-dialog",
     "allow-feedback-open-dialog",
+    "allow-insert-picture-dialog",
     "allow-feedback-open-unlock",
     "allow-feedback-open-cancel",
     "allow-class-review-dialog",

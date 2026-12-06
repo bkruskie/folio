@@ -265,6 +265,14 @@ pub fn get(conn: &Connection, id: Id<kinds::Task>) -> rusqlite::Result<Option<Ta
         .optional()
 }
 
+/// What a finished task returned (its job's result), when it has one.
+pub fn result(conn: &Connection, id: Id<kinds::Task>) -> rusqlite::Result<Option<Value>> {
+    let r: Option<Option<String>> = conn
+        .query_row("SELECT result FROM tasks WHERE id = ?1", [id.to_string()], |r| r.get(0))
+        .optional()?;
+    Ok(r.flatten().and_then(|s| serde_json::from_str(&s).ok()))
+}
+
 /// Recent tasks, newest first; optionally only one project's.
 pub fn list(
     conn: &Connection,

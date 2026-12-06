@@ -491,6 +491,35 @@ fn invoke(cmd: &str, args: &Value, root: &Path) -> Result<Value, Value> {
             Ok(said)
         }
         "feedback_open_cancel" => Ok(Value::Null),
+        // Insert › Picture › From a file (ADR-0072), as the app's command: the newest picture in
+        // `fixtures/` stands in for the dialog's choice; none there is a closed dialog.
+        "insert_picture_dialog" => {
+            let newest = std::fs::read_dir(root.join("fixtures"))
+                .map_err(|e| json!(e.to_string()))?
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| {
+                    p.extension()
+                        .and_then(|x| x.to_str())
+                        .is_some_and(|x| matches!(x.to_ascii_lowercase().as_str(), "png" | "jpg" | "jpeg" | "webp"))
+                })
+                .max_by_key(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok());
+            let said = match newest {
+                None => json!({ "ok": false, "cancelled": true }),
+                Some(path) => match host.import_picture(path) {
+                    Ok((task, evs)) => {
+                        emit_all(evs);
+                        match host.picture_imported(task) {
+                            Ok(asset) => json!({ "ok": true, "asset": asset }),
+                            Err(e) => json!({ "ok": false, "summary": e.summary }),
+                        }
+                    }
+                    Err(e) => json!({ "ok": false, "summary": e.summary }),
+                },
+            };
+            emit(folio_app::picture_dialog::PICTURE_IMPORTED, said.clone());
+            Ok(said)
+        }
         // Group hand-offs (ADR-0059), as the app's commands: the file goes to `exports/` (pass)
         // or is the newest `.folio` in `fixtures/` (receive).
         "handoff_pass_dialog" => {

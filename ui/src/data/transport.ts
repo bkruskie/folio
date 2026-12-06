@@ -347,6 +347,10 @@ export interface CoreTransport {
   /** Open the system's open dialog and say what the chosen file is (desktop only). The file is
    *  only read: not imported, opened, unpacked or run. The window never learns where it is. */
   identifyFileDialog?(): Promise<void>;
+  /** Insert › Picture › From a file (ADR-0072): the system's open dialog for one picture, imported
+   *  by the core; `onPictureImported` then names the file it became (or why not). */
+  insertPictureDialog?(): Promise<void>;
+  onPictureImported?(cb: (r: PictureImported) => void): Subscription;
   /** Review mode: open the system's open dialog and compare the chosen file's SHA-256 with the
    *  exports the open project recorded (desktop only). Reads only; records nothing. */
   checkSubmittedFileDialog?(): Promise<void>;
@@ -474,6 +478,12 @@ export type BackupDone =
 
 /** Unsubscribe function that also says when the subscription is live. */
 export type Subscription = (() => void) & { ready: Promise<void> };
+
+/** What Insert › Picture › From a file brought in (`paper://picture`). */
+export type PictureImported =
+  | { ok: true; asset: import("../contracts/AssetSummary").AssetSummary }
+  | { ok: false; cancelled: true }
+  | { ok: false; summary: string };
 
 export function subscription(stop: () => void, ready: Promise<void> = Promise.resolve()): Subscription {
   return Object.assign(() => stop(), { ready });

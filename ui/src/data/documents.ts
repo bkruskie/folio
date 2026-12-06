@@ -96,6 +96,9 @@ export interface DocumentsApi {
   files?: (() => Promise<AssetSummary[]>) | undefined;
   detect?: ((assetId: string) => Promise<import("../contracts/FileDetection").FileDetection>) | undefined;
   createSource?: ((projectId: string, kind: import("../contracts/SourceKind").SourceKind, fields: import("../contracts/SourceFields").SourceFields, assetId: string, fromFile: string[]) => Promise<import("../contracts/SourceView").SourceView>) | undefined;
+  /** Insert › Picture › From a file (desktop, ADR-0072): the system's open dialog; the picture is
+   *  imported by the core and comes back as the file it became (null: the dialog was closed). */
+  pictureFromFile?: (() => Promise<AssetSummary | null>) | undefined;
   /** The project's sources, to cite a work as a whole (with a page) before saving evidence. */
   sources?: (() => Promise<import("../contracts/SourceView").SourceView[]>) | undefined;
 }
@@ -152,6 +155,7 @@ export function documentsFrom(t: CoreTransport): DocumentsApi {
     oldFigures: (document_id) => t.query("document.old_figures", { document_id }),
     convertFigures: (p, d, segment_ids) => run("document.convert_figures", p, { segment_ids }, on(d)),
     sources: () => t.query("sources.list"),
+    ...(t.insertPictureDialog && t.onPictureImported ? { pictureFromFile: () => pictureFromFile(t) } : {}),
     files: () => t.query("assets.list"),
     detect: (asset_id) => t.query("source.detect", { asset_id }),
     createSource: (p, kind, fields, asset_id, from_file) =>
@@ -172,4 +176,17 @@ export function documentsFrom(t: CoreTransport): DocumentsApi {
       return t.subscribe((d) => client.receive(d));
     },
   };
+}
+
+/** Open the picture dialog and wait for the core to say what it imported. */
+function pictureFromFile(t: CoreTransport): Promise<AssetSummary | null> {
+  return new Promise((resolve, reject) => {
+    const stop = t.onPictureImported!((r) => {
+      stop();
+      if (r.ok) resolve(r.asset);
+      else if ("cancelled" in r) resolve(null);
+      else reject(new Error(r.summary));
+    });
+    void stop.ready.then(() => t.insertPictureDialog!()).catch((e: unknown) => { stop(); reject(e instanceof Error ? e : new Error(String(e))); });
+  });
 }

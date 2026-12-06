@@ -191,6 +191,8 @@ const BLOCKS: &[&str] = &[
     "mathBlock",
     "codeBlock",
     "computedOutput",
+    // A bordered text box holding paragraphs (ADR-0072).
+    "textBox",
 ];
 const INLINES: &[&str] = &[
     "text",
@@ -1326,6 +1328,17 @@ fn origins_of(
             } if !thesaurus_ok(word, replacement, sense) => {
                 return Err(invalid(ctx, "A thesaurus change is malformed."))
             }
+            // Only the picture placed from that file is "imported" (ADR-0072); words never are.
+            ChangeOrigin::Imported { asset_id }
+                if pictures(body)
+                    .get(&r.segment_id)
+                    .is_none_or(|p| p.asset_id.as_deref() != Some(asset_id.as_str())) =>
+            {
+                return Err(invalid(
+                    ctx,
+                    "Only a picture placed from that file can be recorded as imported.",
+                ))
+            }
             _ => {}
         }
         // A report for a segment no longer in the body changed nothing that remains.
@@ -1481,7 +1494,92 @@ fn save(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvelop
         },
     )?;
     incorporate_suggestions(ctx, d.summary.id, revision)?;
+    record_pictures(ctx, d.summary.id, revision, &d.body, &p.body, &p.origins);
     Ok(view)
+}
+
+/// A picture in a paper body, by its passage id (ADR-0072).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PictureInBody {
+    pub asset_id: Option<String>,
+    pub evidence_id: Option<String>,
+    pub source_id: Option<String>,
+}
+
+/// Every picture (`image` node) in a body, by segment id.
+pub fn pictures(body: &Value) -> HashMap<String, PictureInBody> {
+    fn go(n: &Value, out: &mut HashMap<String, PictureInBody>) {
+        if n.get("type").and_then(Value::as_str) == Some("image") {
+            if let Some(seg) = seg_of(n) {
+                let a = |k: &str| {
+                    n.pointer(&format!("/attrs/{k}"))
+                        .and_then(Value::as_str)
+                        .map(String::from)
+                };
+                out.insert(
+                    seg.to_string(),
+                    PictureInBody {
+                        asset_id: a("assetId"),
+                        evidence_id: a("evidenceId"),
+                        source_id: a("sourceId"),
+                    },
+                );
+            }
+            return;
+        }
+        for k in n.get("content").and_then(Value::as_array).into_iter().flatten() {
+            go(k, out);
+        }
+    }
+    let mut out = HashMap::new();
+    go(body, &mut out);
+    out
+}
+
+/// One `document.picture_inserted` event for each picture this save put in the paper, saying
+/// where it came from as far as the record shows: `imported` (a file from the student's computer,
+/// declared by the window and checked above), `figure` (a saved figure from Glass Screen) or
+/// `not_reported` (a picture source placed from the library, or anything unseen). Never guessed.
+fn record_pictures(
+    ctx: &mut HandlerCtx<'_>,
+    id: Id<kinds::Document>,
+    revision: u64,
+    old: &Value,
+    new: &Value,
+    reports: &[csm::SegmentOriginReport],
+) {
+    let before = pictures(old);
+    let mut added: Vec<(String, PictureInBody)> = pictures(new)
+        .into_iter()
+        .filter(|(seg, _)| !before.contains_key(seg))
+        .collect();
+    added.sort_by(|a, b| a.0.cmp(&b.0));
+    for (seg, p) in added {
+        let imported = reports.iter().any(|r| {
+            r.segment_id == seg && matches!(&r.origin, ChangeOrigin::Imported { asset_id } if Some(asset_id) == p.asset_id.as_ref())
+        });
+        let origin = if imported {
+            "imported"
+        } else if p.evidence_id.is_some() {
+            "figure"
+        } else {
+            "not_reported"
+        };
+        ctx.emit(
+            "document.picture_inserted",
+            Some(seg.clone()),
+            Some(Revision(revision)),
+            json!({
+                "document_id": id,
+                "segment_id": seg,
+                "revision": revision,
+                "asset_id": p.asset_id,
+                "evidence_id": p.evidence_id,
+                "source_id": p.source_id,
+                "origin": origin,
+            }),
+        );
+    }
 }
 
 /// Passages this save recorded as taking in an accepted AI suggestion: the suggestion is now

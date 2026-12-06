@@ -41,6 +41,7 @@ pub use insight::Notify as InsightNotify;
 mod merge;
 mod originality;
 mod reference;
+mod pictures;
 mod sources;
 pub use assist::{ASSIST_STOP, MODELS_TEST};
 pub use capture_ingest::{MAX_WRONG_CODES, NO_PROJECT, PAIRING_TTL};

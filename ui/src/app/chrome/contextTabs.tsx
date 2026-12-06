@@ -7,9 +7,12 @@ import { NodeSelection } from "@tiptap/pm/state";
 import {
   ArrowDownToLine, ArrowLeftToLine, ArrowRightToLine, ArrowUpToLine, Columns3, Hash, Link2, ListOrdered, Merge, Pencil, Play, Rows3, ShieldCheck,
   Sigma, Split, Square, TableProperties, Trash2, Code2, Radical, Omega, type LucideIcon,
+  TextWrap, AlignLeft, AlignCenter, AlignRight, Scaling, RectangleHorizontal, AlignVerticalSpaceAround, Image as ImageIcon,
 } from "lucide-react";
 import type { Command } from "../commands.ts";
 import { CODE_LANGUAGES, mathStorage } from "../paper/mathcode.ts";
+import { ALIGNS, WIDTHS, WRAPS, arrangePicture, type Align, type Wrap } from "../paper/insertObjects.ts";
+import { t } from "../../i18n/index.ts";
 import type { PaperChrome } from "./paperBridge.ts";
 import type { RibbonTab } from "./Ribbon.tsx";
 import { RS } from "./ribbonStrings.ts";
@@ -18,6 +21,7 @@ export type ObjectContext =
   | { kind: "table" }
   | { kind: "equation"; pos: number; display: boolean }
   | { kind: "code" | "lean"; pos: number; language: string }
+  | { kind: "picture"; pos: number; wrap: Wrap; align: Align; width: number | null }
   | null;
 
 /** What kind of object the cursor is in. */
@@ -28,6 +32,10 @@ export function useObjectContext(p: PaperChrome | null): ObjectContext {
       if (!e) return null;
       const sel = e.state.selection;
       if (sel instanceof NodeSelection && (sel.node.type.name === "mathBlock" || sel.node.type.name === "math")) return { kind: "equation", pos: sel.from, display: sel.node.type.name === "mathBlock" };
+      if (sel instanceof NodeSelection && sel.node.type.name === "image") {
+        const a = sel.node.attrs;
+        return { kind: "picture", pos: sel.from, wrap: (a.wrap as Wrap | null) ?? "inline", align: (a.align as Align | null) ?? "center", width: (a.width as number | null) ?? null };
+      }
       const $f = sel.$from;
       for (let d = $f.depth; d > 0; d -= 1) {
         const n = $f.node(d);
@@ -73,6 +81,7 @@ export function contextual(p: PaperChrome | null, ctx: ObjectContext): { command
       { id: "props", label: X.tableGroup, icon: TableProperties, items: [{ cmd: "t-header", short: X.headerRowShort, row: true }, { cmd: "p-table-props", short: X.propsShort, big: true }] },
     ] }] };
   }
+  if (ctx.kind === "picture") return pictureTab(p, ctx, cmd);
   if (ctx.kind === "equation") {
     const node = ed.state.doc.nodeAt(ctx.pos);
     const latex = String(node?.attrs.latex ?? "");
@@ -127,5 +136,36 @@ export function contextual(p: PaperChrome | null, ctx: ObjectContext): { command
     { id: "safety", label: X.safety, icon: ShieldCheck, items: [{ custom: "code-safety", label: X.safetyLine, render: () => (
       <span className="fo-rb-status"><ShieldCheck size={16} aria-hidden="true" focusable="false" /><span>{X.safetyLine}</span></span>
     ) }] },
+  ] }] };
+}
+
+/** Picture Format (ADR-0072), as Word's contextual tab while a picture is selected: Arrange (how
+ *  words wrap around it and which side it sits on), Size (its width, as a share of the column)
+ *  and its caption. Kept as the picture's attributes; DOCX, PDF and HTML keep what they can. */
+function pictureTab(p: PaperChrome, ctx: Extract<ObjectContext, { kind: "picture" }>,
+  cmd: (id: string, label: string, icon: LucideIcon, run: () => void, extra?: Partial<Command>) => Command): { commands: Command[]; tabs: RibbonTab[] } {
+  const ed = p.editor;
+  const wrapIcon: Record<Wrap, LucideIcon> = { inline: RectangleHorizontal, square: TextWrap, topBottom: AlignVerticalSpaceAround };
+  const alignIcon: Record<Align, LucideIcon> = { left: AlignLeft, center: AlignCenter, right: AlignRight };
+  const commands = [
+    ...WRAPS.map((w) => cmd(`pic-wrap-${w}`, t(`insert.arrange.wrap.${w}`), wrapIcon[w], () => arrangePicture(ed, ctx.pos, { wrap: w === "inline" ? null : w }),
+      { pressed: ctx.wrap === w, keywords: t("insert.kw.wrap") })),
+    ...ALIGNS.map((a) => cmd(`pic-align-${a}`, t(`insert.arrange.align.${a}`), alignIcon[a], () => arrangePicture(ed, ctx.pos, { align: a === "center" ? null : a }),
+      { pressed: ctx.align === a, keywords: t("insert.kw.align") })),
+  ];
+  const width = (w: number | null) => (w == null ? t("insert.arrange.widthFit") : t("insert.arrange.widthPct", { n: w }));
+  return { commands, tabs: [{ id: "picture", label: t("insert.arrange.tab"), tip: "J", contextual: true, groups: [
+    { id: "arrange", label: t("insert.arrange.group"), icon: TextWrap, items: [
+      { menu: "pic-wrap", label: t("insert.arrange.wrapLong"), short: t("insert.arrange.wrapShort"), icon: wrapIcon[ctx.wrap], big: true, edits: true,
+        entries: () => WRAPS.map((w) => ({ label: t(`insert.arrange.wrap.${w}`), icon: wrapIcon[w], checked: ctx.wrap === w, run: () => arrangePicture(ed, ctx.pos, { wrap: w === "inline" ? null : w }) })) },
+      { cmd: "pic-align-left", short: t("insert.arrange.align.leftShort"), row: true },
+      { cmd: "pic-align-center", short: t("insert.arrange.align.centerShort"), row: true },
+      { cmd: "pic-align-right", short: t("insert.arrange.align.rightShort"), row: true },
+    ] },
+    { id: "size", label: t("insert.arrange.sizeGroup"), icon: Scaling, items: [
+      { menu: "pic-width", label: t("insert.arrange.widthLong"), short: width(ctx.width), icon: Scaling, big: true, edits: true,
+        entries: () => WIDTHS.map((w) => ({ label: width(w), checked: ctx.width === w, run: () => arrangePicture(ed, ctx.pos, { width: w }) })) },
+    ] },
+    { id: "caption", label: t("insert.arrange.captionGroup"), icon: ImageIcon, items: [{ cmd: "p-caption", short: t("insert.caption.short"), big: true }] },
   ] }] };
 }

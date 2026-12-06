@@ -9,7 +9,7 @@ import {
   BookOpen, Clipboard, Columns3, Eye, FileSearch, GraduationCap, Highlighter, History, Image as ImageIcon, Library, Link, ListTree,
   MessageSquare, Network, PanelTop, PanelsTopLeft, Pilcrow, Quote, Search, SeparatorHorizontal, ShieldCheck, Sigma, SpellCheck, Table2,
   Type, Users, Bookmark, BookA, HelpCircle, Maximize2, SquareCheck, ZoomIn, Columns2, Omega, BadgeCheck, Radical, SquareFunction, Sigma as SigmaIcon, Divide, Triangle, Infinity as InfinityIcon, Superscript, Heading, Heading1, Heading2, Heading3, Languages, Sparkles, Play, CircleCheck,
-  MessageSquareQuote,
+  MessageSquareQuote, Images, FileImage, ImagePlus,
 } from "lucide-react";
 import type { RibbonItem, RibbonTab } from "./Ribbon.tsx";
 import { RS } from "./ribbonStrings.ts";
@@ -41,11 +41,12 @@ export function ribbonTabs({ paper, research }: { paper: PaperChrome | null; res
     { id: "insert", label: T.insert.label, tip: T.insert.tip, groups: [
       { id: "pages", label: G.pages, icon: PanelTop, items: [{ cmd: "p-titlepage", short: P.titlePageShort, big: true }, { cmd: "p-blankpage", short: P.blankPage, row: true }, { cmd: "p-pagebreak", short: P.pageBreak, row: true }] },
       { id: "tables", label: G.tables, icon: Table2, items: [{ custom: "table", label: G.tables, edits: true, big: true, render: () => <TableTool /> }] },
-      { id: "illustrations", label: G.illustrations, icon: ImageIcon, items: [{ cmd: "p-figure", short: P.figureShort, big: true }] },
+      // Insert › Picture ▾ (ADR-0072): from a file on the computer, or from your figures and pictures.
+      { id: "illustrations", label: G.illustrations, icon: ImageIcon, items: [pictureMenu(paper)] },
       { id: "links", label: G.links, icon: Link, items: [{ cmd: "p-link", short: P.linkShort, big: true }, { cmd: "p-bookmark", short: RS.rb.bookmark, row: true }, { cmd: "p-xref", short: P.xrefShort, row: true }] },
       { id: "comments", label: G.comments, icon: MessageSquare, items: [{ cmd: "p-comment", short: P.commentShort, big: true }] },
       { id: "headers", label: G.headers, icon: PanelTop, items: [{ cmd: "p-headers", short: P.header, row: true }, { cmd: "p-footer", short: P.footer, row: true }, { cmd: "p-pagenum", short: P.pageNumber, row: true }] },
-      { id: "text", label: G.text, icon: Bookmark, items: [{ cmd: "p-footnote", short: P.footnoteShort, row: true }, { cmd: "p-date", short: P.dateShort, row: true }, { cmd: "p-hr", short: RS.rb.line, row: true }, { cmd: "p-code", short: P.codeShort, row: true }, { cmd: "p-lean", short: P.leanShort, row: true }] },
+      { id: "text", label: G.text, icon: Bookmark, items: [{ cmd: "p-textbox", short: t("insert.textBox.short"), big: true }, { cmd: "p-footnote", short: P.footnoteShort, row: true }, { cmd: "p-date", short: P.dateShort, row: true }, { cmd: "p-hr", short: RS.rb.line, row: true }, { cmd: "p-code", short: P.codeShort, row: true }, { cmd: "p-lean", short: P.leanShort, row: true }] },
       { id: "symbols", label: G.symbols, icon: Omega, items: [menus.equation!, menus.symbol!] },
       { id: "cite", label: G.citations, icon: Quote, items: [{ cmd: "p-cite", short: P.citeShort, big: true }] },
     ] },
@@ -60,7 +61,7 @@ export function ribbonTabs({ paper, research }: { paper: PaperChrome | null; res
       { id: "citations", label: G.citationsBib, icon: Quote, launcher: { cmd: "style-change", label: RS.launcher.citeStyle }, items: [{ cmd: "p-cite", short: P.insertCitation, big: true }, { cmd: "source-manager", short: P.manageSources, row: true },
         { ...menus.citeStyle!, big: false }, { cmd: "bibliography", short: P.bibliography, row: true }] },
       { id: "check", label: G.check, icon: BookOpen, items: [{ cmd: "cite", short: RS.rb.citationCheck, big: true }] },
-      { id: "captions", label: G.captions, icon: ImageIcon, items: [{ cmd: "p-toc-figures", short: P.tableOfFigures, big: true }, { cmd: "p-toc-tables", short: P.listOfTables, row: true }, { cmd: "p-xref", short: P.xrefShort, row: true }] },
+      { id: "captions", label: G.captions, icon: ImageIcon, items: [{ cmd: "p-caption", short: t("insert.caption.short"), big: true }, { cmd: "p-toc-figures", short: P.tableOfFigures, row: true }, { cmd: "p-toc-tables", short: P.listOfTables, row: true }, { cmd: "p-xref", short: P.xrefShort, row: true }] },
     ] },
     { id: "research", label: T.research.label, tip: T.research.tip, groups: [
       { id: "sources", label: G.sources, icon: Library, launcher: { cmd: "source-manager", label: RS.launcher.sources }, items: [{ cmd: "source-manager", short: RS.rb.sources, big: true }, research.importMenu!,
@@ -112,6 +113,16 @@ function tourMenu(): RibbonItem {
       ...TOUR_CHAPTERS.map((c) => ({ label: s.done.includes(c.id) ? t("tour.chapterDone", { chapter: tourChapterName(c.id) }) : tourChapterName(c.id), icon: s.done.includes(c.id) ? CircleCheck : Sparkles, run: () => startTour(c.id) })),
     ];
   } };
+}
+
+/** Insert › Picture ▾ (ADR-0072): a picture file from the computer (desktop app), or a saved
+ *  figure or picture source of the project. */
+function pictureMenu(p: PaperChrome | null): RibbonItem {
+  const why = p ? (p.readOnly ? P.readOnly : undefined) : P.notOpen;
+  return { menu: "picture", label: t("insert.picture.menuLong"), short: t("insert.picture.short"), icon: Images, big: true, edits: true, unavailable: why, entries: () => [
+    { label: p?.pictureFile ? t("insert.picture.fromFile") : t("insert.picture.fromFileDesktop"), icon: FileImage, disabled: !p?.pictureFile, run: () => p?.act.picture?.() },
+    { label: t("insert.picture.fromProject"), icon: ImagePlus, run: () => p?.act.figure() },
+  ] };
 }
 
 /** Insert › Symbols: Equation ▾ (display, inline, a reference, common formulas) and Symbol ▾. */

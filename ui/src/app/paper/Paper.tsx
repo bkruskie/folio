@@ -43,6 +43,8 @@ import { setActiveComment, useCommentPrefs, useMarginRoom } from "../comments/pr
 import type { CommentKind } from "../../data/review.ts";
 import { ComparePanel } from "./ComparePanel.tsx";
 import { FigurePicker } from "./FigurePicker.tsx";
+import { TextBox } from "./insertObjects.ts";
+import { CaptionDialog } from "./CaptionDialog.tsx";
 import { TitlePageDialog } from "./TitlePageDialog.tsx";
 import { OldFiguresBanner } from "./OldFigures.tsx";
 import type { DocumentSettings } from "../../contracts/DocumentSettings";
@@ -71,6 +73,7 @@ import { ConceptTip, ConceptTools } from "./ConceptTools.tsx";
 import { MathCodeTools } from "./MathCodeViews.tsx";
 import "./mathcode.css";
 import "./review.css";
+import "./insert.css";
 import { groupworkApi } from "../../data/groupwork.ts";
 import { StoryFactsFor } from "../groupwork/PassageStory.tsx";
 import { referenceApi, setCurrentPaper } from "../../data/reference.ts";
@@ -141,7 +144,7 @@ export function paperExtensions() {
     TableKit.configure({ table: { resizable: false } }),
     Placeholder.configure({ placeholder: t("paper.startWriting") }),
     SegmentIds, OriginTracker, Citation, Footnote, PageBreak, FindHighlight,
-    FigureImage, Caption, CommentMarks, WritingMarks, ConceptTerms,
+    FigureImage, Caption, TextBox, CommentMarks, WritingMarks, ConceptTerms,
     ...layoutExtensions(),
     ...mathCodeExtensions(),
     LivePages,
@@ -341,6 +344,18 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
   const [settings, setSettings] = useState<DocumentSettings>(view.settings);
   const [titlePage, setTitlePage] = useState(false);
   const [placing, setPlacing] = useState(false);
+  // Insert › Picture › From a file (ADR-0072): the picture just imported, placed with the figure form.
+  const [imported, setImported] = useState<AssetSummary | undefined>(undefined);
+  const [captioning, setCaptioning] = useState(false);
+  const pictureFromFile = useCallback(async () => {
+    if (!api.pictureFromFile) return;
+    try {
+      const asset = await api.pictureFromFile();
+      if (!asset) return;
+      setImported(asset);
+      setPlacing(true);
+    } catch (e) { onProblem(e); }
+  }, [api, onProblem]);
   const [commenting, setCommenting] = useState<Selected | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [commentsKey, setCommentsKey] = useState(0);
@@ -543,7 +558,7 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
     const image = (editor.storage as unknown as { image: ImageStorage }).image;
     image.caption = (a, number) => api.figureCaption(settings.style, number, {
       assetId: a.assetId, alt: a.alt, evidenceId: a.evidenceId, sourceId: a.sourceId,
-      figure: a.figure, figureTitle: a.figureTitle, figurePage: a.figurePage,
+      figure: a.figure, figureTitle: a.figureTitle, figurePage: a.figurePage, captionPosition: a.captionPosition ?? null,
     });
     for (const v of image.views) v();
   }, [editor, api, settings.style]);
@@ -601,9 +616,10 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
       act: {
         find: () => setFinding((f) => !f), cite: () => setCiting((c) => !c), note: () => setNoting((n) => !n), figure: () => setPlacing((p) => !p),
         comment: () => startCommentRef.current(), titlePage: () => setTitlePage(true), save: flushNow, font: () => setFontOpen(true), writingSettings: () => { setWcSettings((n) => n + 1); setPanelRef.current("writing"); },
+        picture: () => void pictureFromFile(), caption: () => setCaptioning(true),
         dialog: (d) => layoutApi?.dialog(d), equation: () => mathApi.current?.equation(), equationInline: () => mathApi.current?.equationInline(), formula: (l) => mathApi.current?.insert(l), equationRef: () => mathApi.current?.equationRef(), code: () => mathApi.current?.code(),
       },
-      painter: !!layoutApi?.painter, applyPainter: () => layoutApi?.applyPainter(),
+      painter: !!layoutApi?.painter, applyPainter: () => layoutApi?.applyPainter(), pictureFile: !!api.pictureFromFile,
       rewrite: async (run) => {
         await saver.flush();
         if (saver.current.kind === "failed") throw new Error(t("paper.saveThePaperFirstThen"));
@@ -611,7 +627,7 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
         onReplacedRef.current(await api.get(view.summary.id));
       },
     });
-  }, [hosted, editor, view.summary.id, view.summary.name, settings, look, setLook, readOnly, annotate, panel, writing, layoutApi, flushNow, saver, api]);
+  }, [hosted, editor, view.summary.id, view.summary.name, settings, look, setLook, readOnly, annotate, panel, writing, layoutApi, flushNow, saver, api, pictureFromFile]);
   useEffect(() => () => { if (editor) withdrawPaper(editor); }, [editor]);
 
   const restore = async (rev: number) => {
@@ -713,7 +729,9 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
       {commenting && (!inMargin || panel === "comments") ? (
         <CommentComposer bar quote={commenting.quote} onSubmit={(tx, k, m) => void addComment(tx, k, m)} onCancel={() => { setCommenting(null); editor.commands.focus(); }} />
       ) : null}
-      {placing ? <FigurePicker api={api} editor={editor} evidence={evidence} style={settings.style} onDone={() => setPlacing(false)} onProblem={onProblem} /> : null}
+      {placing ? <FigurePicker key={imported?.id ?? "library"} api={api} editor={editor} evidence={evidence} style={settings.style} preset={imported}
+        onDone={() => { setPlacing(false); setImported(undefined); }} onProblem={onProblem} /> : null}
+      {captioning ? <CaptionDialog editor={editor} style={settings.style} onClose={() => setCaptioning(false)} /> : null}
       {fontOpen ? <FontDialog editor={editor} settings={settings} onSettings={saveSettings} onClose={() => setFontOpen(false)} /> : null}
       {titlePage ? <TitlePageDialog settings={settings} onSave={saveSettings} onClose={() => setTitlePage(false)} /> : null}
       {finding ? <FindBar editor={editor} onClose={() => setFinding(false)} /> : null}
@@ -1017,6 +1035,7 @@ export function originWords(o: ChangeOrigin): string {
     case "restored": return o.draft_at != null
       ? t("paper.recoveredTyped", { at: formatDate(new Date(o.draft_at), { hour: "2-digit", minute: "2-digit" }), revision: o.from_revision })
       : t("paper.restoredFromVersion", { revision: o.from_revision });
+    case "imported": return t("insert.origin.importedPicture");
     case "combined": return o.side === "theirs"
       ? t("paper.takenFromAGroupMember")
       : o.side === "edited" ? t("paper.writtenWhileCombiningTwoCopies") : t("paper.keptFromYourCopyWhen");

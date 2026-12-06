@@ -1288,3 +1288,200 @@ fn older_comments_belong_to_the_owner() {
         "no empty edit"
     );
 }
+
+// Insert › Picture › From a file, text boxes, caption positions and Picture Format › Arrange
+// (ADR-0072).
+
+impl Fx {
+    fn save_with(&mut self, d: &DocumentView, body: Value, origins: Value) -> Result<DocumentView, csm::ErrorEnvelope> {
+        self.run(
+            &user(),
+            documents::SAVE,
+            json!({ "body": body, "origins": origins }),
+            Some((d.summary.id.to_string(), d.summary.revision.0)),
+        )
+        .map(|v| serde_json::from_value(v).expect("view"))
+    }
+
+    fn payloads(&self, ty: &str) -> Vec<Value> {
+        let mut st = self
+            .conn()
+            .prepare("SELECT payload FROM audit WHERE event_type = ?1 ORDER BY seq")
+            .expect("prepare");
+        let rows = st
+            .query_map([ty], |r| r.get::<_, String>(0))
+            .expect("query")
+            .map(|r| serde_json::from_str(&r.expect("row")).expect("json"))
+            .collect();
+        rows
+    }
+}
+
+#[test]
+fn a_picture_from_a_file_is_recorded_as_imported_and_its_arrangement_as_formatting() {
+    let mut fx = Fx::new();
+    let photo = fx.import("photo.png");
+    let other = fx.import("other.png");
+    let p = seg();
+    let d = fx.paper(vec![para(&p, "Before the picture.")]);
+    let mut fig = place(&fx, photo, "The harbour at dawn");
+    fig["attrs"]["wrap"] = json!("square");
+    fig["attrs"]["align"] = json!("right");
+    fig["attrs"]["width"] = json!(50);
+    let fig_seg = fig["attrs"]["segmentId"].as_str().expect("seg").to_string();
+    let body = doc(vec![para(&p, "Before the picture."), fig.clone()]);
+
+    // "Imported" belongs to that picture only: not to words, not naming another file.
+    let on_words = fx
+        .save_with(&d, body.clone(), json!([{ "segment_id": p, "origin": { "type": "imported", "asset_id": photo.to_string() } }]))
+        .expect_err("words are never imported pictures");
+    assert_eq!(on_words.code, ErrorCode::ValidationPayload);
+    let wrong_file = fx
+        .save_with(&d, body.clone(), json!([{ "segment_id": fig_seg, "origin": { "type": "imported", "asset_id": other.to_string() } }]))
+        .expect_err("another file");
+    assert_eq!(wrong_file.code, ErrorCode::ValidationPayload);
+    // An arrangement Folio does not know is refused.
+    let mut odd = fig.clone();
+    odd["attrs"]["wrap"] = json!("tight");
+    let refused = fx
+        .save_with(&d, doc(vec![para(&p, "Before the picture."), odd]), json!([]))
+        .expect_err("unknown wrap");
+    assert_eq!(refused.code, ErrorCode::ValidationPayload);
+    let mut wide = fig.clone();
+    wide["attrs"]["width"] = json!(400);
+    assert!(fx
+        .save_with(&d, doc(vec![para(&p, "Before the picture."), wide]), json!([]))
+        .is_err());
+
+    // Placed with the imported origin: one event saying so, with the file and no source.
+    let d = fx
+        .save_with(&d, body, json!([{ "segment_id": fig_seg, "origin": { "type": "imported", "asset_id": photo.to_string() } }]))
+        .expect("saved");
+    let placed = fx.payloads("document.picture_inserted");
+    assert_eq!(placed.len(), 1, "{placed:?}");
+    assert_eq!(placed[0]["origin"], "imported");
+    assert_eq!(placed[0]["asset_id"], photo.to_string());
+    assert_eq!(placed[0]["segment_id"], fig_seg);
+    assert!(placed[0]["source_id"].is_null());
+    // The arrangement is kept as the student set it.
+    let stored = documents::get(fx.conn(), d.summary.id).expect("get").expect("doc");
+    let img = stored.body["content"][1]["attrs"].clone();
+    assert_eq!((img["wrap"].as_str(), img["align"].as_str(), img["width"].as_u64()), (Some("square"), Some("right"), Some(50)));
+
+    // Changing the side is formatting, never authorship, and places nothing new.
+    let mut left = fig.clone();
+    left["attrs"]["align"] = json!("left");
+    let d = fx
+        .save_with(&d, doc(vec![para(&p, "Before the picture."), left]), json!([]))
+        .expect("saved");
+    let formatted = fx.payloads("document.formatted");
+    let last = formatted.last().expect("formatted");
+    assert!(
+        last["passages"]
+            .as_array()
+            .expect("passages")
+            .iter()
+            .any(|x| x["segment_id"] == fig_seg && x["attrs"] == json!(["align"])),
+        "{last}"
+    );
+    assert_eq!(fx.payloads("document.picture_inserted").len(), 1);
+
+    // A picture placed from the library without a declared origin is not called imported.
+    let again = place(&fx, other, "");
+    fx.save_with(&d, doc(vec![para(&p, "Before the picture."), fig, again]), json!([]))
+        .expect("saved");
+    let placed = fx.payloads("document.picture_inserted");
+    assert_eq!(placed.len(), 2);
+    assert_eq!(placed[1]["origin"], "not_reported");
+}
+
+#[test]
+fn a_text_box_holds_passages_recorded_as_typing_and_is_itself_layout() {
+    let mut fx = Fx::new();
+    let (p, inner) = (seg(), seg());
+    let d = fx.paper(vec![para(&p, "Body text.")]);
+    let boxed = json!({ "type": "textBox", "attrs": { "segmentId": seg() }, "content": [para(&inner, "Key term: a threshold.")] });
+    let d = fx
+        .save_with(
+            &d,
+            doc(vec![para(&p, "Body text."), boxed]),
+            json!([{ "segment_id": inner, "origin": { "type": "typed" } }]),
+        )
+        .expect("saved");
+    // The words in the box are a passage of the paper, recorded as typed.
+    let segs = documents::text_segments(&d.body);
+    assert!(segs.iter().any(|(s, t)| s == &inner && t == "Key term: a threshold."), "{segs:?}");
+    let history = documents::segment_history(fx.conn(), d.summary.id, &inner).expect("history");
+    assert!(
+        history.versions.iter().any(|e| e.origins.contains(&csm::ChangeOrigin::Typed)),
+        "{history:?}"
+    );
+    // The box itself is recorded as layout added.
+    let formatted = fx.payloads("document.formatted");
+    assert!(
+        formatted
+            .iter()
+            .any(|f| f["layout_added"].as_array().is_some_and(|a| a.iter().any(|x| x["type"] == "textBox"))),
+        "{formatted:?}"
+    );
+}
+
+#[test]
+fn a_chosen_caption_position_moves_the_label_and_the_style_decides_otherwise() {
+    let mut fx = Fx::new();
+    let (asset, _) = picture_source(&mut fx, "c.png", "Ports of the north", "Carver");
+    let fig = place(&fx, asset, "Harbour traffic");
+    let image_at = |x: &Value| {
+        x["content"]
+            .as_array()
+            .expect("blocks")
+            .iter()
+            .position(|b| b["type"] == "image")
+            .expect("image")
+    };
+    let kinds = |x: &Value| -> Vec<String> {
+        x["content"]
+            .as_array()
+            .expect("blocks")
+            .iter()
+            .map(|b| {
+                if b["type"] == "caption" {
+                    documents::text_segments(&doc(vec![b.clone()]))[0].1.clone()
+                } else {
+                    b["type"].as_str().unwrap_or("").to_string()
+                }
+            })
+            .collect()
+    };
+    // APA: label and title above, the note with the credit below.
+    let apa = paperfigures::expand(fx.conn(), &doc(vec![fig.clone()]), csm::CitationStyle::Apa7).expect("x");
+    assert_eq!(image_at(&apa), 1, "{:?}", kinds(&apa));
+    // Chosen below: the label goes under the picture too (the note stays below).
+    let mut below = fig.clone();
+    below["attrs"]["captionPosition"] = json!("below");
+    let apa_below = paperfigures::expand(fx.conn(), &doc(vec![below]), csm::CitationStyle::Apa7).expect("x");
+    let k = kinds(&apa_below);
+    assert_eq!(image_at(&apa_below), 0, "{k:?}");
+    assert!(k[1].starts_with("Figure 1"), "{k:?}");
+    // MLA puts its one caption below; chosen above, it goes above.
+    let mut above = fig.clone();
+    above["attrs"]["captionPosition"] = json!("above");
+    let mla_above = paperfigures::expand(fx.conn(), &doc(vec![above.clone()]), csm::CitationStyle::Mla9).expect("x");
+    let k = kinds(&mla_above);
+    assert_eq!(image_at(&mla_above), 1, "{k:?}");
+    assert!(k[0].starts_with("Fig. 1. Harbour traffic."), "{k:?}");
+    let cap = paperfigures::caption_for(
+        fx.conn(),
+        &paperfigures::CaptionRequest { style: Some("mla9".into()), number: 1, attrs: above["attrs"].clone() },
+    )
+    .expect("caption");
+    assert!(cap.label_above && !cap.above);
+    // A table's caption position is checked like a picture's.
+    let d = fx.paper(vec![para(&seg(), "Text.")]);
+    let cell = |t: &str| json!({ "type": "tableCell", "attrs": { "segmentId": seg() }, "content": [para(&seg(), t)] });
+    let table = |pos: &str| json!({ "type": "table", "attrs": { "segmentId": seg(), "tableTitle": "Counts", "captionPosition": pos },
+        "content": [{ "type": "tableRow", "attrs": { "segmentId": seg() }, "content": [cell("a")] }] });
+    assert!(fx.save_with(&d, doc(vec![table("below")]), json!([])).is_ok());
+    let d = documents::get(fx.conn(), d.summary.id).expect("get").expect("doc");
+    assert!(fx.save_with(&d, doc(vec![table("sideways")]), json!([])).is_err());
+}

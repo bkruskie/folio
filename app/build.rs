@@ -61,6 +61,7 @@ fn main() {
             "feedback_export_dialog",
             "feedback_pdf_dialog",
             "feedback_open_dialog",
+            "insert_picture_dialog",
             "feedback_open_unlock",
             "feedback_open_cancel",
             "class_review_dialog",

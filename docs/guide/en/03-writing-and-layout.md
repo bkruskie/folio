@@ -50,10 +50,43 @@ table a caption so it is numbered and listed (**References › List of tables**)
 
 ## Figures {#figures}
 
-**Insert › Figure** places a picture from your sources or a captured page. Write **alt text** for
+**Insert › Pictures › Your figures and pictures…** places a picture from your sources or a captured page. Write **alt text** for
 readers who cannot see it: what the picture shows that matters to your argument. A model's reading
 of a picture is offered only as a suggestion; it goes into the alt text only if you copy it. The
 figure's credit comes from its source.
+
+## Pictures from a file {#picture-from-file}
+
+**Insert › Pictures › From a file…** opens your computer's file dialog for one picture (PNG, JPEG
+or WebP). Folio copies it into the project, exactly as it is, and opens the figure form: give it a
+title and **alt text**, and choose its **Credit** (the source the picture comes from). With no
+source the figure has no credit, and Folio says so; it never writes a credit it does not have. The
+picture is recorded as *imported from your computer* in the paper's record. **Your figures and
+pictures…** places a picture or a saved figure that is already in the project.
+
+## Arranging a picture {#picture-arrange}
+
+Select a picture and the **Picture Format** tab appears. **Wrap text** chooses *In line with
+text* (the picture on its own line), *Square* (the words flow beside it) or *Top and bottom*.
+**Left**, **Centre** and **Right** choose its side, and **Size** its width as a share of the
+column. Word documents keep all three. PDF keeps the side and the width, and puts a square-wrapped
+picture on its own lines. HTML keeps all three. Plain text and Markdown keep only the picture.
+
+## Text boxes {#text-box}
+
+**Insert › Text box** adds a bordered box after the paragraph you are in, with the cursor inside.
+What you type in it is your writing like any other, recorded as typing. Exports draw it as a box
+with a border (in Word, a one-cell table); plain text marks it with rules and Markdown as a
+quotation.
+
+## Captions {#insert-caption}
+
+**References › Insert caption** (also on the **Picture Format** tab) labels the picture, table or
+display equation at or next to the cursor: choose **Figure**, **Table** or **Equation**, write what
+it shows, and choose where the caption goes (where your citation style puts it, above or below).
+You never type the number: Folio numbers figures, tables and equations by their place and
+renumbers them when you move, add or remove one. A table's caption needs a title, because titled
+tables are the ones numbered and listed. An equation's number goes beside it.
 
 ## Equations {#equations}
 
