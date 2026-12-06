@@ -1,12 +1,12 @@
 /* Equation galleries on the Equation tab (ADR-0075): buttons that show their structure, and menus
    of tiles drawn by the equation renderer, as Word's Structures galleries. */
 .fo-rb-picture { display: inline-flex; align-items: center; justify-content: center; height: 24px; min-width: 22px; overflow: hidden; color: var(--fo-ink); }
-.fo-rb-picture .fo-texpic { font-size: 11px; line-height: 1; }
+.fo-rb-picture .fo-texpic { font-size: 13px; line-height: 1; }
 .fo-rb-picture .katex { font-size: 1em; }
 .fo-rb-menu.fo-rb-gallery { display: grid; grid-template-columns: repeat(var(--fo-gallery-cols, 3), minmax(84px, auto)); gap: 4px; min-width: 0; max-height: 70vh; }
 .fo-rb-menu.fo-rb-gallery > .fo-rb-menu-head { grid-column: 1 / -1; padding: 4px 6px 0; color: var(--fo-ink-soft); font-size: var(--fo-type-label-size); font-weight: 600; }
 .fo-rb-menu.fo-rb-gallery > .fo-rb-tile { display: flex; align-items: center; justify-content: center; min-height: 52px; padding: 6px 8px; border: 1px solid var(--fo-line); border-radius: var(--fo-radius-sm); background: var(--fo-paper); color: var(--fo-ink); white-space: nowrap; }
 .fo-rb-menu.fo-rb-gallery > .fo-rb-tile:hover:not(:disabled), .fo-rb-menu.fo-rb-gallery > .fo-rb-tile:focus-visible { background: var(--fo-accent-tint); border-color: var(--fo-accent); }
-.fo-rb-tile-pic { display: inline-block; max-width: 260px; overflow: hidden; font-size: 13px; pointer-events: none; }
+.fo-rb-tile-pic { display: inline-block; max-width: 260px; overflow: hidden; font-size: 17px; pointer-events: none; }
 .fo-rb-tile-pic .katex { font-size: 1.05em; }
 .fo-texpic .katex-display { margin: 0; }
