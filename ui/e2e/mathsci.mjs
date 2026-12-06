@@ -40,6 +40,7 @@ try {
   const pid = await s.createProject(b, "Reaction rates");
   const v = await s.newPaper(b, pid, "Temperature and rate");
   const t = seg();
+  const t2 = seg();
   await s.savePaper(b, pid, v, doc(
     para("Hydrogen burns in oxygen."),
     { type: "mathBlock", attrs: { segmentId: seg(), latex: "\\ce{2H2 + O2 -> 2H2O}", label: null, numbered: true } },
@@ -47,7 +48,12 @@ try {
     { type: "table", attrs: { segmentId: t, tableTitle: "Rate by temperature" }, content: [
       row("tableHeader", ["Temperature", "Rate"]), row("tableCell", ["20", "1.2"]), row("tableCell", ["30", "2.5"]), row("tableCell", ["40", "5.1"])] },
     { type: "chart", attrs: { segmentId: seg(), table: t, kind: "line", figureTitle: "Rate rises with temperature" } },
-    para("The rate roughly doubles every ten degrees.")));
+    para("The rate roughly doubles every ten degrees."),
+    { type: "table", attrs: { segmentId: t2, tableTitle: "Energy by source" }, content: [
+      row("tableHeader", ["Source", "2010", "2020"]), row("tableCell", ["Wind", "10", "45"]), row("tableCell", ["Solar", "2", "30"]), row("tableCell", ["Gas", "40", "25"])] },
+    { type: "chart", attrs: { segmentId: seg(), table: t2, kind: "stackedColumn", figureTitle: "Energy by source", alt: "Stacked columns of energy by source in 2010 and 2020." } },
+    { type: "chart", attrs: { segmentId: seg(), table: t2, kind: "stackedBar", figureTitle: "Energy by source, lying down", alt: "Stacked bars of energy by source.", xLabel: "Source", yLabel: "TWh" } },
+    para("Wind grew fastest.")));
   page = await s.page(b, { viewport: { width: 1440, height: 900 } });
   await page.locator(".fo-prose").waitFor({ timeout: 15000 });
   if (!(await page.locator(".fo-chart-svg svg polyline").count())) problems.push("the chart was not drawn from its table");
@@ -69,9 +75,9 @@ try {
   await page.getByRole("tab", { name: "Table", exact: true }).click();
   await page.locator(".fo-ribbon").getByRole("button", { name: "Chart from this table" }).click();
   await shot("04-table-chart-menu");
-  await page.getByRole("menuitem", { name: "Bar chart" }).click();
+  await page.getByRole("menuitem", { name: "Bar chart", exact: true }).click();
   await sleep(300);
-  if ((await page.locator(".fo-chart").count()) !== 2) problems.push("Table › Chart › Bar chart did not add a chart");
+  if ((await page.locator(".fo-chart").count()) !== 4) problems.push("Table › Chart › Bar chart did not add a chart");
   await page.locator(".fo-chart").first().scrollIntoViewIfNeeded();
   await shot("05-charts");
   const kinds = await page.evaluate(() => [...document.querySelectorAll(".fo-chart-kinds button")].slice(0, 3).map((b) => {
@@ -80,6 +86,35 @@ try {
   }));
   if (kinds.length !== 3 || kinds.some((w) => w < 12)) problems.push(`chart kind icons not drawn at full size: ${kinds.join(", ")}`);
   await page.locator(".fo-chart-kinds").first().screenshot({ path: `${out}/06-kinds.png` });
+  // ADR-0077: stacked kinds with textures, the Chart tab, Chart data, a pie, alt text, data table.
+  if (!(await page.locator(".fo-chart-svg pattern").count())) problems.push("no texture on a stacked chart's second series");
+  const stacked = page.locator(".fo-chart").filter({ has: page.locator('input[value="Energy by source"]') });
+  await stacked.scrollIntoViewIfNeeded();
+  await shot("07-stacked-charts");
+  if ((await page.locator(".fo-chart-alt-need").count()) < 1) problems.push("a chart without alt text is not flagged");
+  const lineChart = page.locator(".fo-chart").first();
+  await lineChart.scrollIntoViewIfNeeded();
+  await lineChart.locator(".fo-chart-svg").click();
+  await page.getByRole("tab", { name: "Chart", exact: true }).waitFor({ timeout: 5000 });
+  await page.getByRole("tab", { name: "Chart", exact: true }).click();
+  await shot("08-chart-tab");
+  await page.locator(".fo-ribbon").getByRole("button", { name: "Chart data", exact: true }).click();
+  const dlg = page.getByRole("dialog", { name: "Chart data" });
+  await dlg.waitFor({ timeout: 5000 });
+  if (!(await dlg.locator(".fo-chart-dialog-preview svg").count())) problems.push("Chart data shows no preview");
+  if (await dlg.getByRole("textbox", { name: "Alt text" }).inputValue()) problems.push("the alt text was filled without the student");
+  if (!(await dlg.getByRole("button", { name: "Apply" }).isDisabled())) problems.push("Apply is possible without alt text");
+  await shot("09-chart-data");
+  await dlg.getByRole("radio", { name: "Pie chart" }).check();
+  await dlg.getByRole("button", { name: "Use this" }).click();
+  await dlg.getByRole("checkbox", { name: /data table/ }).check();
+  await shot("10-chart-data-pie");
+  await dlg.getByRole("button", { name: "Apply" }).click();
+  await sleep(300);
+  if (!(await lineChart.locator(".fo-chart-svg polygon").count())) problems.push("the chart did not become a pie");
+  if (await lineChart.locator(".fo-chart-alt-need").count()) problems.push("the alt text was not applied");
+  if ((await lineChart.locator("table.fo-sr tbody tr").count()) !== 3) problems.push("the data table for screen readers is missing");
+  await shot("11-pie");
 } catch (e) {
   problems.push(`failed: ${e.stack ?? e}`);
 } finally {

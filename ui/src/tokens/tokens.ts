@@ -15,3 +15,5 @@ export type Easing = keyof typeof easings;
 /** Colours for text and highlights in the paper (document content, stored as #rrggbb). */
 export const documentText = {"Black":"#000000","Charcoal":"#3D3A36","Ink blue":"#2E5A88","Navy":"#1F3A68","Teal":"#0E5E5A","Green":"#24501F","Olive":"#55581A","Brown":"#6B3E12","Rust":"#9A3412","Red":"#B42318","Wine":"#7A2418","Plum":"#5B2A6E"} as const;
 export const documentHighlight = {"Gold":"#F5DF9E","Sage":"#CFE5C3","Sky":"#CDE0F3","Rose":"#F3D2DC","Sand":"#EDE6DA","Lilac":"#E2D9F3","Peach":"#FBDDC5","Mint":"#CDEEE5"} as const;
+/** Colours of charts drawn from the paper's tables (on white paper, as printed). */
+export const chartColors = {"series":["#257de0","#f47230","#00b894","#f2a600","#ee7fac","#008a17","#6a4ce2","#ec4647"],"ink":"#2b2723","soft":"#5d564e","grid":"#e4dfd6","axis":"#8a8379","surface":"#ffffff"} as const;

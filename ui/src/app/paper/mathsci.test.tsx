@@ -6,7 +6,7 @@ import { afterEach, beforeAll, describe, expect, test } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { Editor, type JSONContent } from "@tiptap/core";
 import { paperExtensions } from "./Paper.tsx";
-import { cellNumber, chartSvg, layout, readChart, tableCells, tickLabel, ticks } from "./chart.ts";
+import { cellNumber, chartSvg, dataDescription, layout, markLines, percent, pieSlices, readChart, tableCells, tickLabel, ticks, valueRange } from "./chart.ts";
 import { insertChart } from "../chrome/contextTabs.tsx";
 import { insertRunText, UnitNotes } from "./MathCodeViews.tsx";
 import { pendingOrigins } from "./extensions.ts";
@@ -40,11 +40,11 @@ describe("charts from tables", () => {
   test("read the table exactly as the export does (shared examples)", () => {
     for (const c of fixture.cases) {
       const d = readChart(c.attrs, c.cells, c.header);
-      const vals = d ? d.series.flatMap((s) => s.values.filter((v): v is number => v !== null)) : [];
-      let lo = Math.min(...vals); let hi = Math.max(...vals);
-      if (d?.kind === "bar") { lo = Math.min(lo, 0); hi = Math.max(hi, 0); }
-      const tk = ticks(lo, hi);
-      const got = d ? { categories: d.categories, xs: d.xs, series: d.series, x_label: d.xLabel, y_label: d.yLabel, y_ticks: tk.ticks.map((v) => tickLabel(v, tk.step)) } : null;
+      if (!d) { expect(c.want, c.name).toBeNull(); continue; }
+      const tk = ticks(...valueRange(d));
+      const pie = d.kind === "pie" ? (() => { const p = pieSlices(d); return { slices: p.slices.map((s) => ({ row: s.row, category: s.category, value: s.value, percent: percent(s.tenths) })), skipped: p.skipped }; })() : null;
+      const got = { categories: d.categories, xs: d.xs, series: d.series, x_label: d.xLabel, y_label: d.yLabel,
+        y_ticks: d.kind === "pie" ? [] : tk.ticks.map((v) => tickLabel(v, tk.step)), pie, description: dataDescription(d), marks: markLines(layout(d)) };
       expect(got, c.name).toEqual(c.want);
     }
     expect(cellNumber("1.234,5")).toBe(1234.5);

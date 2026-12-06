@@ -239,8 +239,19 @@ pub fn check_node(
             Ok(true)
         }
         "chart" => {
-            if !matches!(text("kind"), Some("bar" | "line" | "scatter")) {
-                return Err("A chart is a bar, line or scatter chart.".into());
+            if !matches!(
+                text("kind"),
+                Some("bar" | "line" | "scatter" | "pie" | "stackedColumn" | "stackedBar")
+            ) {
+                return Err(
+                    "A chart is a bar, stacked column, stacked bar, line, scatter or pie chart.".into(),
+                );
+            }
+            // ADR-0077: a data table for screen readers, and patterns for black and white.
+            for k in ["dataTable", "patterns"] {
+                if !matches!(attrs.get(k), None | Some(Value::Null | Value::Bool(_))) {
+                    return Err(format!("A chart's {k} is true or false."));
+                }
             }
             match text("table") {
                 Some(t) if t.parse::<Id<kinds::Segment>>().is_ok() => {}
@@ -330,13 +341,10 @@ pub fn node_text(n: &Value) -> Option<String> {
         "mathBlock" => format!("$${}$$", a("latex")),
         "eqref" => format!("({})", a("label")),
         "computedOutput" => format!("[computed output of {}]", a("runId")),
-        // A chart names the table its numbers come from (its data origin) and its kind.
-        "chart" => format!(
-            "[{} chart of table {}: {}]",
-            a("kind"),
-            a("table"),
-            a("figureTitle")
-        ),
+        // A chart names the table its numbers come from (its data origin) and its title, the
+        // student's words. Its kind, columns, axis titles and alt text are how it is drawn:
+        // changing them is formatting (ADR-0077), recorded as `document.formatted`.
+        "chart" => format!("[chart of table {}: {}]", a("table"), a("figureTitle")),
         _ => return None,
     })
 }
