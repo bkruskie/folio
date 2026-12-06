@@ -145,6 +145,16 @@ fn run_xml(r: &Run, links: &mut Links) -> String {
     if let Some(n) = r.note {
         return format!("<w:r><w:rPr><w:rStyle w:val=\"FootnoteReference\"/></w:rPr><w:footnoteReference w:id=\"{n}\"/></w:r>");
     }
+    if let Some(n) = r.endnote {
+        return format!("<w:r><w:rPr><w:rStyle w:val=\"EndnoteReference\"/></w:rPr><w:endnoteReference w:id=\"{n}\"/></w:r>");
+    }
+    if let Some(xe) = &r.xe {
+        // An index entry: Word's XE field (hidden text), which its INDEX field collects.
+        return format!(
+            "<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText xml:space=\"preserve\"> XE \"{}\" </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r>",
+            esc(xe)
+        );
+    }
     if let Some(latex) = &r.math {
         return crate::mathcode::docx_inline(latex);
     }
@@ -385,6 +395,9 @@ fn ppr_xml(style: Option<&str>, f: &ParaFmt, page_break_before: bool, extra: &st
         }
     }
     pr.push_str(&t);
+    if f.no_hyphen == Some(true) {
+        pr.push_str("<w:suppressAutoHyphens/>");
+    }
     pr.push_str(&spacing_xml(f.line, f.before, f.after));
     pr.push_str(&ind_xml(f.left, f.right, f.first));
     if let Some(a) = f.align {
@@ -798,7 +811,72 @@ struct Parts {
     types: String,
 }
 
+/// Word's name for a number format.
+fn num_fmt(f: NumberFormat) -> &'static str {
+    match f {
+        NumberFormat::Decimal => "decimal",
+        NumberFormat::LowerRoman => "lowerRoman",
+        NumberFormat::UpperRoman => "upperRoman",
+        NumberFormat::LowerLetter => "lowerLetter",
+        NumberFormat::UpperLetter => "upperLetter",
+    }
+}
+
+/// The index as Word's INDEX field, its result the entries as Folio laid them out (Word's
+/// Update Field rebuilds it from the XE fields in the paper).
+fn index_xml(
+    x: &crate::model::Index,
+    links: &mut Links,
+    marks: &mut Bookmarks,
+    page_break_before: bool,
+) -> String {
+    let mut out = String::new();
+    let mut brk = page_break_before;
+    if let Some(title) = &x.title {
+        let mut p = Para::new(PKind::Front, "title", vec![Run::plain(title)]);
+        p.fmt.keep_next = Some(true);
+        out.push_str(&para_xml(&p, brk, links, marks));
+        brk = false;
+    }
+    let begin = "<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText xml:space=\"preserve\"> INDEX \\e \", \" \\c \"1\" </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r>";
+    let end = "<w:r><w:fldChar w:fldCharType=\"end\"/></w:r>";
+    let lines: Vec<(u8, String)> = if x.entries.is_empty() {
+        vec![(1, "No index entries yet.".to_string())]
+    } else {
+        x.entries
+            .iter()
+            .map(|e| {
+                let words = e.sub.as_deref().unwrap_or(&e.term);
+                let pages: Vec<&str> = e.pages.iter().map(|(p, _)| p.as_str()).collect();
+                let text = if pages.is_empty() {
+                    words.to_string()
+                } else {
+                    format!("{words}, {}", pages.join(", "))
+                };
+                (if e.sub.is_some() { 2 } else { 1 }, text)
+            })
+            .collect()
+    };
+    let n = lines.len();
+    for (k, (level, text)) in lines.iter().enumerate() {
+        let pb = if k == 0 && brk { "<w:pageBreakBefore/>" } else { "" };
+        out.push_str(&format!(
+            "<w:p><w:pPr><w:pStyle w:val=\"Index{level}\"/>{pb}</w:pPr>{}{}{}</w:p>",
+            if k == 0 { begin } else { "" },
+            text_xml(text, ""),
+            if k + 1 == n { end } else { "" }
+        ));
+    }
+    out
+}
+
 fn sect_xml(s: &Section, doc: &Doc, parts: &mut Parts) -> String {
+    sect_xml_notes(s, doc, parts, false)
+}
+
+/// A section's properties; `no_endnotes`: its endnotes wait for a later section (they are
+/// collected before the references, ADR-0072).
+fn sect_xml_notes(s: &Section, doc: &Doc, parts: &mut Parts, no_endnotes: bool) -> String {
     let mut refs = String::new();
     let mut add = |kind: &str, tag: &str, hf: &crate::model::HeaderFooterText| {
         let n = parts.files.len() + 1;
@@ -865,10 +943,12 @@ fn sect_xml(s: &Section, doc: &Doc, parts: &mut Parts) -> String {
         .map(|n| format!(" w:start=\"{n}\""))
         .unwrap_or_default();
     format!(
-        "{refs}<w:footnotePr><w:numFmt w:val=\"decimal\"/></w:footnotePr><w:type w:val=\"{start}\"/>\
+        "{refs}<w:footnotePr><w:numFmt w:val=\"{}\"/></w:footnotePr><w:endnotePr><w:numFmt w:val=\"{}\"/></w:endnotePr><w:type w:val=\"{start}\"/>\
          <w:pgSz w:w=\"{}\" w:h=\"{}\"{orient}/>\
          <w:pgMar w:top=\"{}\" w:right=\"{}\" w:bottom=\"{}\" w:left=\"{}\" w:header=\"720\" w:footer=\"720\" w:gutter=\"{}\"/>\
-         {ln}<w:pgNumType w:fmt=\"{fmt}\"{pg_start}/><w:cols w:num=\"{}\" w:space=\"{}\"/>{}",
+         {ln}<w:pgNumType w:fmt=\"{fmt}\"{pg_start}/><w:cols w:num=\"{}\" w:space=\"{}\"/>{}{}",
+        num_fmt(doc.footnote_format),
+        num_fmt(doc.endnote_format),
         s.width,
         s.height,
         s.top,
@@ -878,6 +958,7 @@ fn sect_xml(s: &Section, doc: &Doc, parts: &mut Parts) -> String {
         s.gutter,
         s.columns,
         s.gap,
+        if no_endnotes { "<w:noEndnote/>" } else { "" },
         if s.different_first { "<w:titlePg/>" } else { "" }
     )
 }
@@ -896,6 +977,7 @@ fn style_xml(id: &str, name: &str, s: &Style, outline: Option<u8>, extra_ppr: &s
         page_break_before: Some(s.page_break_before),
         widow: Some(s.widow),
         tabs: None,
+        no_hyphen: None,
     };
     let mut ppr = ppr_xml(None, &f, false, "", extra_ppr);
     if let Some(l) = outline {
@@ -989,7 +1071,14 @@ fn styles_xml(doc: &Doc) -> String {
          <w:pPr><w:spacing w:line=\"240\" w:lineRule=\"auto\"/><w:ind w:firstLine=\"0\"/></w:pPr><w:rPr><w:sz w:val=\"20\"/><w:szCs w:val=\"20\"/></w:rPr></w:style>\
          <w:style w:type=\"paragraph\" w:styleId=\"ListParagraph\"><w:name w:val=\"List Paragraph\"/><w:basedOn w:val=\"Normal\"/><w:qFormat/></w:style>\
          <w:style w:type=\"character\" w:styleId=\"Hyperlink\"><w:name w:val=\"Hyperlink\"/></w:style>\
-         <w:style w:type=\"character\" w:styleId=\"FootnoteReference\"><w:name w:val=\"footnote reference\"/><w:rPr><w:vertAlign w:val=\"superscript\"/></w:rPr></w:style>",
+         <w:style w:type=\"character\" w:styleId=\"FootnoteReference\"><w:name w:val=\"footnote reference\"/><w:rPr><w:vertAlign w:val=\"superscript\"/></w:rPr></w:style>\
+         <w:style w:type=\"paragraph\" w:styleId=\"EndnoteText\"><w:name w:val=\"endnote text\"/><w:basedOn w:val=\"Normal\"/>\
+         <w:pPr><w:spacing w:line=\"240\" w:lineRule=\"auto\"/><w:ind w:firstLine=\"0\"/></w:pPr><w:rPr><w:sz w:val=\"20\"/><w:szCs w:val=\"20\"/></w:rPr></w:style>\
+         <w:style w:type=\"character\" w:styleId=\"EndnoteReference\"><w:name w:val=\"endnote reference\"/><w:rPr><w:vertAlign w:val=\"superscript\"/></w:rPr></w:style>\
+         <w:style w:type=\"paragraph\" w:styleId=\"Index1\"><w:name w:val=\"index 1\"/><w:basedOn w:val=\"Normal\"/>\
+         <w:pPr><w:spacing w:line=\"240\" w:lineRule=\"auto\"/><w:ind w:left=\"240\" w:hanging=\"240\"/></w:pPr></w:style>\
+         <w:style w:type=\"paragraph\" w:styleId=\"Index2\"><w:name w:val=\"index 2\"/><w:basedOn w:val=\"Normal\"/>\
+         <w:pPr><w:spacing w:line=\"240\" w:lineRule=\"auto\"/><w:ind w:left=\"480\" w:hanging=\"240\"/></w:pPr></w:style>",
     );
     x.push_str(crate::mathcode::DOCX_STYLES);
     x.push_str("</w:styles>");
@@ -1020,7 +1109,7 @@ fn wanted(doc: &Doc) -> HashSet<String> {
             _ => {}
         }
     }
-    for n in &doc.notes {
+    for n in doc.notes.iter().chain(doc.endnotes.iter()) {
         runs(n, &mut w);
     }
     w
@@ -1043,6 +1132,18 @@ pub fn write(doc: &Doc, assets: &Assets) -> Vec<u8> {
     let mut lists: Vec<(u32, bool, u8, u64, String)> = Vec::new();
     let mut parts = Parts::default();
     let mut sec = 0usize;
+    // Endnotes collected before the references: every section before them keeps its endnotes
+    // for the section that ends there (ADR-0072).
+    let endnotes_early = !doc.endnotes.is_empty()
+        && doc.endnote_place == crate::model::EndnotePlace::BeforeReferences
+        // (Only when something follows them: otherwise the end of the document is the place.)
+        && doc
+            .blocks
+            .iter()
+            .position(|b| matches!(b, Block::Endnotes))
+            .is_some_and(|i| i + 1 < doc.blocks.len());
+    let mut endnotes_done = false;
+    let mut skip_break = false;
     let section = |i: usize| &doc.sections[i.min(doc.sections.len() - 1)];
     for b in &doc.blocks {
         let s = section(sec);
@@ -1057,6 +1158,7 @@ pub fn write(doc: &Doc, assets: &Assets) -> Vec<u8> {
             }
         }
         match b {
+            Block::PageBreak if std::mem::take(&mut skip_break) => {}
             Block::PageBreak => {
                 if pending_break {
                     body.push_str("<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>");
@@ -1072,9 +1174,31 @@ pub fn write(doc: &Doc, assets: &Assets) -> Vec<u8> {
                 };
                 body.push_str(&format!(
                     "<w:p><w:pPr>{pb}<w:sectPr>{}</w:sectPr></w:pPr></w:p>",
-                    sect_xml(s, doc, &mut parts)
+                    sect_xml_notes(s, doc, &mut parts, endnotes_early && !endnotes_done)
                 ));
                 sec = *n;
+            }
+            Block::Endnotes => {
+                // Word prints endnotes itself: at the end of the document, or (before the
+                // references) at the end of a section that ends here. The references then start
+                // their own section on a new page.
+                if endnotes_early {
+                    pending_break = false;
+                    body.push_str(&format!(
+                        "<w:p><w:pPr><w:sectPr>{}</w:sectPr></w:pPr></w:p>",
+                        sect_xml(s, doc, &mut parts)
+                    ));
+                    endnotes_done = true;
+                    skip_break = true;
+                }
+            }
+            Block::Index(x) => {
+                body.push_str(&index_xml(
+                    x,
+                    &mut links,
+                    &mut marks,
+                    std::mem::take(&mut pending_break),
+                ));
             }
             Block::P(p) => {
                 body.push_str(&para_xml(p, pending_break, &mut links, &mut marks));
@@ -1184,16 +1308,39 @@ pub fn write(doc: &Doc, assets: &Assets) -> Vec<u8> {
     let mirror = doc.sections.iter().any(|s| s.mirror);
     let odd_even = doc.sections.iter().any(|s| s.odd_even);
     let settings = format!(
-        "{XML}<w:settings {NS}>{}<w:defaultTabStop w:val=\"720\"/>{}<w:footnotePr><w:footnote w:id=\"-1\"/><w:footnote w:id=\"0\"/></w:footnotePr>\
+        "{XML}<w:settings {NS}>{}<w:defaultTabStop w:val=\"720\"/>{}{}<w:footnotePr><w:numFmt w:val=\"{}\"/><w:footnote w:id=\"-1\"/><w:footnote w:id=\"0\"/></w:footnotePr>\
+         <w:endnotePr><w:pos w:val=\"{}\"/><w:numFmt w:val=\"{}\"/><w:endnote w:id=\"-1\"/><w:endnote w:id=\"0\"/></w:endnotePr>\
          <w:compat><w:compatSetting w:name=\"compatibilityMode\" w:uri=\"http://schemas.microsoft.com/office/word\" w:val=\"15\"/></w:compat></w:settings>",
         if mirror { "<w:mirrorMargins/>" } else { "" },
-        if odd_even { "<w:evenAndOddHeaders/>" } else { "" }
+        // Word hyphenates automatically where asked (a paragraph can say not to).
+        if doc.hyphenate { "<w:autoHyphenation/>" } else { "" },
+        if odd_even { "<w:evenAndOddHeaders/>" } else { "" },
+        num_fmt(doc.footnote_format),
+        if endnotes_early { "sectEnd" } else { "docEnd" },
+        num_fmt(doc.endnote_format)
     );
+    let mut endnotes = format!(
+        "{XML}<w:endnotes {NS}>\
+         <w:endnote w:type=\"separator\" w:id=\"-1\"><w:p><w:pPr><w:spacing w:after=\"0\" w:line=\"240\" w:lineRule=\"auto\"/></w:pPr><w:r><w:separator/></w:r></w:p></w:endnote>\
+         <w:endnote w:type=\"continuationSeparator\" w:id=\"0\"><w:p><w:pPr><w:spacing w:after=\"0\" w:line=\"240\" w:lineRule=\"auto\"/></w:pPr><w:r><w:continuationSeparator/></w:r></w:p></w:endnote>"
+    );
+    let mut endnote_links = Links::default();
+    for (i, n) in doc.endnotes.iter().enumerate() {
+        endnotes.push_str(&format!(
+            "<w:endnote w:id=\"{}\"><w:p><w:pPr><w:pStyle w:val=\"EndnoteText\"/></w:pPr>\
+             <w:r><w:rPr><w:rStyle w:val=\"EndnoteReference\"/></w:rPr><w:endnoteRef/></w:r>\
+             <w:r><w:t xml:space=\"preserve\"> </w:t></w:r>{}</w:p></w:endnote>",
+            i + 1,
+            runs_xml(n, &mut endnote_links)
+        ));
+    }
+    endnotes.push_str("</w:endnotes>");
     let doc_rels = format!(
         "{XML}<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">\
          <Relationship Id=\"rIdStyles\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles\" Target=\"styles.xml\"/>\
          <Relationship Id=\"rIdSettings\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings\" Target=\"settings.xml\"/>\
          <Relationship Id=\"rIdFootnotes\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes\" Target=\"footnotes.xml\"/>\
+         <Relationship Id=\"rIdEndnotes\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/endnotes\" Target=\"endnotes.xml\"/>\
          {}{}{rels}{}{}</Relationships>",
         parts.rels,
         if lists.is_empty() {
@@ -1227,6 +1374,7 @@ pub fn write(doc: &Doc, assets: &Assets) -> Vec<u8> {
          <Override PartName=\"/word/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml\"/>\
          <Override PartName=\"/word/settings.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml\"/>\
          <Override PartName=\"/word/footnotes.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml\"/>\
+         <Override PartName=\"/word/endnotes.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.endnotes+xml\"/>\
          {}{}{}\
          <Override PartName=\"/docProps/core.xml\" ContentType=\"application/vnd.openxmlformats-package.core-properties+xml\"/>\
          <Override PartName=\"/docProps/app.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.extended-properties+xml\"/>\
@@ -1263,6 +1411,7 @@ pub fn write(doc: &Doc, assets: &Assets) -> Vec<u8> {
     z.add("word/styles.xml", styles.as_bytes());
     z.add("word/settings.xml", settings.as_bytes());
     z.add("word/footnotes.xml", footnotes.as_bytes());
+    z.add("word/endnotes.xml", endnotes.as_bytes());
     for (name, content) in &parts.files {
         z.add(name, content.as_bytes());
     }
@@ -1279,6 +1428,16 @@ pub fn write(doc: &Doc, assets: &Assets) -> Vec<u8> {
             format!(
                 "{XML}<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">{}</Relationships>",
                 note_links.rels
+            )
+            .as_bytes(),
+        );
+    }
+    if !endnote_links.rels.is_empty() {
+        z.add(
+            "word/_rels/endnotes.xml.rels",
+            format!(
+                "{XML}<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">{}</Relationships>",
+                endnote_links.rels
             )
             .as_bytes(),
         );

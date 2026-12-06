@@ -32,8 +32,8 @@ y, por último, los grupos pasan a **Más**. Ctrl+F1 pliega la cinta hasta dejar
 |---|---|
 | Inicio | Deshacer, portapapeles, fuente, párrafo, estilos, buscar, buscar en todo |
 | Insertar | Portada, salto de página, tabla, figura, vínculo, comentario, encabezado y pie, nota al pie, código, Lean, ecuación, símbolo, cita |
-| Disposición | Márgenes, orientación, tamaño, columnas, saltos, números de línea, sangrías y espaciado, las reglas del estilo |
-| Referencias | Índice, notas al pie, citas, estilo de cita, bibliografía, revisión de citas, listas de figuras y tablas |
+| Disposición | Márgenes, orientación, tamaño, columnas, saltos, números de línea, guiones, sangrías y espaciado, las reglas del estilo |
+| Referencias | Tabla de contenido, notas al pie, notas al final, índice alfabético, citas, estilo de cita, bibliografía, revisión de citas, listas de figuras y tablas |
 | Investigación | Administrador de fuentes, importar, detalles de la fuente, evidencia, afirmaciones, mapas, estadísticas, aprendizaje, consulta |
 | Revisar | Revisión de escritura, tesauro, recuento de palabras, idioma, comentarios (nuevo, eliminar, anterior, siguiente, mostrar), historial del pasaje, versiones, comparar, originalidad, punto de control, informes, grupo |
 | Vista | Diseño de impresión y web, esquema, enfoque, regla, comentarios, zoom, dividir, panel de fuentes, panel lateral |

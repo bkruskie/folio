@@ -507,6 +507,71 @@ pub struct PaperLayout {
     pub page: SectionSetup,
     /// Changes to named styles, by style id ([`STYLE_IDS`]).
     pub styles: BTreeMap<String, ParagraphStyle>,
+    /// How footnotes and endnotes are numbered and where endnotes go (References › Footnotes ↘);
+    /// unset: footnotes 1, 2, 3 and endnotes i, ii, iii before the references, as Word.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub notes: Option<NoteSetup>,
+    /// Hyphenation (Layout › Hyphenation); unset: none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub hyphenation: Option<Hyphenation>,
+}
+
+/// Where a paper's endnotes are collected.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum EndnotePlace {
+    /// At the end of the paper, before the reference list (Chicago's "Notes").
+    #[default]
+    BeforeReferences,
+    /// At the very end, after the reference list (Word's "End of document").
+    EndOfDocument,
+}
+
+/// Footnote and endnote numbering (Word's Footnote and Endnote dialog).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields, default)]
+#[ts(export)]
+pub struct NoteSetup {
+    /// Unset: 1, 2, 3.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub footnote_format: Option<NumberFormat>,
+    /// Unset: i, ii, iii.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub endnote_format: Option<NumberFormat>,
+    /// Unset: before the references.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub endnote_place: Option<EndnotePlace>,
+}
+
+impl NoteSetup {
+    pub fn footnotes(&self) -> NumberFormat {
+        self.footnote_format.unwrap_or(NumberFormat::Decimal)
+    }
+    pub fn endnotes(&self) -> NumberFormat {
+        self.endnote_format.unwrap_or(NumberFormat::LowerRoman)
+    }
+    pub fn place(&self) -> EndnotePlace {
+        self.endnote_place.unwrap_or_default()
+    }
+}
+
+/// Hyphenation of the paper's text. A paragraph can be kept whole with its `noHyphen` setting
+/// (Word's "Don't hyphenate").
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Hyphenation {
+    /// Words are never broken at the end of a line.
+    #[default]
+    None,
+    /// Long words are broken at the end of a line where the language allows.
+    Automatic,
 }
 
 impl PaperLayout {
@@ -692,6 +757,7 @@ pub fn ieee_conference() -> PaperLayout {
             ..SectionSetup::default()
         },
         styles,
+        ..PaperLayout::default()
     }
 }
 
@@ -772,6 +838,38 @@ mod tests {
             ..Default::default()
         };
         assert!(s.check().is_err());
+    }
+
+    #[test]
+    fn notes_and_hyphenation_default_as_word_and_round_trip() {
+        let l: PaperLayout =
+            serde_json::from_value(serde_json::json!({ "page": {}, "styles": {} })).expect("old layout");
+        assert_eq!(l.notes, None);
+        assert_eq!(l.hyphenation, None);
+        let n = NoteSetup::default();
+        assert_eq!(
+            (n.footnotes(), n.endnotes(), n.place()),
+            (
+                NumberFormat::Decimal,
+                NumberFormat::LowerRoman,
+                EndnotePlace::BeforeReferences
+            )
+        );
+        let v = serde_json::json!({ "page": {}, "styles": {}, "hyphenation": "automatic",
+            "notes": { "endnote_format": "decimal", "endnote_place": "end_of_document" } });
+        let l: PaperLayout = serde_json::from_value(v.clone()).expect("new layout");
+        assert_eq!(l.hyphenation, Some(Hyphenation::Automatic));
+        assert_eq!(
+            l.notes.as_ref().map(NoteSetup::place),
+            Some(EndnotePlace::EndOfDocument)
+        );
+        assert_eq!(serde_json::to_value(&l).expect("json"), v);
+        // An unset layout writes nothing new.
+        assert_eq!(
+            serde_json::to_value(PaperLayout::default()).expect("json"),
+            serde_json::json!({ "page": {}, "styles": {} })
+        );
+        assert!(serde_json::from_value::<NoteSetup>(serde_json::json!({ "bogus": 1 })).is_err());
     }
 
     #[test]

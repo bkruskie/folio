@@ -263,13 +263,15 @@ export const Footnote = Node.create({
     return {
       id: { default: null, parseHTML: (el) => el.getAttribute("data-footnote"), renderHTML: (a) => ({ "data-footnote": a.id }) },
       text: { default: "", parseHTML: (el) => el.getAttribute("title") ?? "", renderHTML: (a) => ({ title: a.text }) },
+      // An endnote (References › Insert Endnote, ADR-0072): numbered apart, collected at the end.
+      kind: { default: null, parseHTML: (el) => (el.getAttribute("data-kind") === "endnote" ? "endnote" : null), renderHTML: (a) => (a.kind === "endnote" ? { "data-kind": "endnote" } : {}) },
     };
   },
   parseHTML() {
     return [{ tag: "sup[data-footnote]" }];
   },
-  renderHTML({ HTMLAttributes }) {
-    return ["sup", mergeAttributes(HTMLAttributes, { class: "fo-fn" })];
+  renderHTML({ node, HTMLAttributes }) {
+    return ["sup", mergeAttributes(HTMLAttributes, { class: node.attrs.kind === "endnote" ? "fo-en" : "fo-fn" })];
   },
 });
 

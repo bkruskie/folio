@@ -116,6 +116,8 @@ struct Piece {
     math: Option<Arc<math::MathBox>>,
     /// The comments (numbers) this text is under, in an export with comments (ADR-0066).
     comments: Vec<u32>,
+    /// A place an index points at (no text; ADR-0072): the line it is on is a destination.
+    dest: Option<String>,
 }
 
 impl Piece {
@@ -224,10 +226,34 @@ fn words(runs: &[Run], base: &Base) -> Vec<Word> {
             continue;
         }
         let size = r.size.map(|s| s as f64 / 2.0).unwrap_or(base.size);
-        if let Some(n) = r.note {
-            // Two note numbers side by side are told apart with a comma ("3,4", not "34").
+        if let Some(d) = &r.dest {
+            // An index entry: no text, only the place (the pages of the index come from it).
             cur.pieces.push(Piece {
-                text: if last_note { format!(",{n}") } else { n.to_string() },
+                text: String::new(),
+                font: Font::roman(base.family),
+                size,
+                rise: 0.0,
+                underline: false,
+                strike: false,
+                color: base.color,
+                highlight: None,
+                link: None,
+                anchor: None,
+                note: None,
+                tab: 0.0,
+                gap: false,
+                math: None,
+                comments: Vec::new(),
+                dest: Some(d.clone()),
+            });
+            continue;
+        }
+        if let Some(n) = r.note.or(r.endnote) {
+            // Two note numbers side by side are told apart with a comma ("3,4", not "34").
+            // An endnote's mark is printed the same way; its note is printed with the others.
+            let label = r.label.clone().unwrap_or_else(|| n.to_string());
+            cur.pieces.push(Piece {
+                text: if last_note { format!(",{label}") } else { label },
                 font: Font::roman(base.family),
                 size: size * 2.0 / 3.0,
                 rise: size * 0.4,
@@ -237,11 +263,12 @@ fn words(runs: &[Run], base: &Base) -> Vec<Word> {
                 highlight: None,
                 link: None,
                 anchor: None,
-                note: Some(n),
+                note: r.note,
                 tab: 0.0,
                 gap: false,
                 math: None,
                 comments: r.comments.clone(),
+                dest: None,
             });
             last_note = true;
             continue;
@@ -252,6 +279,7 @@ fn words(runs: &[Run], base: &Base) -> Vec<Word> {
             // printed as its source.
             let mut p = Piece {
                 comments: r.comments.clone(),
+                dest: None,
                 text: format!("${latex}$"),
                 font: Font::roman(base.family),
                 size,
@@ -299,6 +327,7 @@ fn words(runs: &[Run], base: &Base) -> Vec<Word> {
             gap: false,
             math: None,
             comments: r.comments.clone(),
+            dest: None,
         };
         let caps = base.small_caps || r.small_caps;
         let push = |text: String, cur: &mut Word| {
@@ -850,6 +879,7 @@ impl<'a> Writer<'a> {
             let mut runs = vec![
                 Run {
                     note: Some(id),
+                    label: Some(self.doc.footnote_label(id)),
                     ..Default::default()
                 },
                 Run::plain(" "),
@@ -1257,6 +1287,7 @@ impl<'a> Writer<'a> {
                         gap: false,
                         math: None,
                         comments: Vec::new(),
+                        dest: None,
                     };
                     draws.push(Draw::Line {
                         pieces: vec![mp],
@@ -1267,6 +1298,9 @@ impl<'a> Writer<'a> {
                 }
             }
             let notes: Vec<u32> = l.pieces.iter().filter_map(|p| p.note).collect();
+            for d in l.pieces.iter().filter_map(|p| p.dest.as_ref()) {
+                draws.push(Draw::Anchor(d.clone()));
+            }
             draws.push(Draw::Line {
                 pieces: l.pieces,
                 x,
@@ -1345,6 +1379,7 @@ impl<'a> Writer<'a> {
                     gap: false,
                     math: None,
                     comments: Vec::new(),
+                    dest: None,
                 }],
                 x: col_w - width(n, f, base.size),
                 base: above,
@@ -1418,6 +1453,7 @@ impl<'a> Writer<'a> {
             gap: false,
             math: None,
             comments: Vec::new(),
+            dest: None,
         };
         let total: usize = lines
             .iter()
@@ -1534,6 +1570,7 @@ impl<'a> Writer<'a> {
                 gap: false,
                 math: None,
                 comments: Vec::new(),
+                dest: None,
             };
             let nw = num.width();
             let ls = lines(
@@ -1933,6 +1970,14 @@ impl<'a> Writer<'a> {
                     let items = self.code_items(c, col_w);
                     self.push(items);
                 }
+                Block::Index(x) => {
+                    for p in x.paras() {
+                        let items = self.para_items(&p, col_w);
+                        self.push(items);
+                    }
+                }
+                // Expanded into "Notes" before the PDF is written (`Doc::expand_endnotes`).
+                Block::Endnotes => {}
             }
         }
         // Notes whose reference was never placed (none in practice) and notes still waiting go

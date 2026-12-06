@@ -9,6 +9,7 @@ import axe from "axe-core";
 import { paperExtensions } from "../paper/Paper.tsx";
 import { MarginComments, shownComments } from "./MarginComments.tsx";
 import { commentsController, resetCommentPrefs, setActiveComment, setCommentPrefs } from "./prefs.ts";
+import { canUndoDelete } from "./undo.ts";
 import type { DocumentsApi } from "../../data/documents.ts";
 import type { CommentView } from "../../data/review.ts";
 
@@ -181,6 +182,36 @@ describe("comments in the margin", () => {
     await waitFor(() => expect(commentsController()?.active).toBe("cmt_2"));
     act(() => commentsController()!.withdrawActive());
     await waitFor(() => expect(api.withdrawComment).toHaveBeenCalledWith("prj_1", expect.objectContaining({ id: "cmt_2" })));
+  });
+
+  test("Delete is undone by Undo right after (recorded as a restore), redone by Redo, and Undo is the paper's once it changes", async () => {
+    const mine = comment({ id: "cmt_2", person_id: ANA, author_name: "Ana Lima", mine: true, source: "student" });
+    const restoreComment = vi.fn(async (_p: string, c: CommentView) => ({ ...c, withdrawn_at: null, revision: c.revision + 1 }) as CommentView);
+    const { api, editor } = setup([mine], { restoreComment } as Partial<DocumentsApi>);
+    const margin = await screen.findByRole("region", { name: "Comments" });
+    await waitFor(() => expect(commentsController()?.count).toBe(1));
+    act(() => commentsController()!.next());
+    await waitFor(() => expect(commentsController()?.activeIsMine).toBe(true));
+    act(() => commentsController()!.withdrawActive());
+    // The margin goes (no comments left in it).
+    expect(margin).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Comments" })).toBeNull());
+    expect(canUndoDelete()).toBe(true);
+    // Ctrl+Z with the focus outside the paper (nothing focused after Delete) brings it back.
+    fireEvent.keyDown(document.body, { key: "z", ctrlKey: true });
+    await waitFor(() => expect(restoreComment).toHaveBeenCalledWith("prj_1", expect.objectContaining({ id: "cmt_2", withdrawn_at: 9 })));
+    await waitFor(() => expect(screen.getByRole("region", { name: "Comments" }).querySelectorAll("li").length).toBe(1));
+    expect(commentsController()?.active).toBe("cmt_2");
+    // Redo deletes it again (with the revision the restore returned).
+    fireEvent.keyDown(document.body, { key: "y", ctrlKey: true });
+    await waitFor(() => expect(api.withdrawComment).toHaveBeenCalledTimes(2));
+    expect((api.withdrawComment as ReturnType<typeof vi.fn>).mock.calls[1]![1]).toMatchObject({ revision: 3 });
+    await waitFor(() => expect(canUndoDelete()).toBe(true));
+    // Once the paper changes, Ctrl+Z is the paper's own undo again.
+    editor.commands.insertContentAt(1, "Hi ");
+    expect(canUndoDelete()).toBe(false);
+    fireEvent.keyDown(document.body, { key: "z", ctrlKey: true });
+    expect(restoreComment).toHaveBeenCalledTimes(1);
   });
 
   test("hidden comments leave highlights only (or none), and no margin", async () => {
