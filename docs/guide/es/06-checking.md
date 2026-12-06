@@ -52,8 +52,11 @@ aparece como un globo numerado en el margen, junto a su línea, unido a sus pala
 elige un tipo: elogio, sugerencia, pregunta o corrección necesaria (cada uno se muestra con su
 icono y su palabra, nunca solo con un color).
 
-- **Revisar › Anterior** y **Siguiente** pasan de un comentario a otro; **Esc** en un globo vuelve a
-  sus palabras.
+- **Revisar › Anterior** (**Alt+Re Pág**) y **Siguiente** (**Alt+Av Pág**) pasan de un comentario
+  a otro; **Esc** en un globo vuelve a sus palabras.
+- **Revisar › Eliminar** (**Alt+Supr**) retira el comentario seleccionado, si es tuyo. Como en
+  Word, **Deshacer** (**Ctrl+Z**) justo después lo recupera; tanto la retirada como la recuperación
+  quedan en el registro.
 - Cada tarjeta tiene **Responder** (con @ para los miembros del grupo), **Resolver** y, en tus
   propios comentarios, **Editar** y **Retirar**. Una edición conserva las palabras anteriores; un
   comentario retirado sale del margen pero sigue en el registro.
