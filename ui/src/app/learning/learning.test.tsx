@@ -243,7 +243,7 @@ describe("Marking a selection", () => {
 
   test("the command palette entries are there and say why when they cannot run", async () => {
     const cmds = learningCommands({ learning: null, needProject: "Open a project first.", showInsights: () => {}, showMaps: () => {} });
-    expect(cmds.map((c) => c.label)).toEqual(["Mark selection as a concept", "Mark selection as a concept now, define it later (Ctrl+Shift+K)",
+    expect(cmds.map((c) => c.label)).toEqual(["Mark selection as a concept", "Mark selection as a concept now, define it later (Ctrl+Alt+K)",
       "Show or hide my concepts in the paper", "Learning: concepts, questions and connections", "Add a question or uncertainty", "Learning review", "Knowledge map"]);
     expect(cmds.every((c) => c.unavailable === "Open a project first." && c.icon)).toBe(true);
     const { learning } = fakeCore();
