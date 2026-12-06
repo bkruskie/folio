@@ -2,7 +2,7 @@
 // reads them, underlines are drawn by kind only on unchanged text, a fix is applied only by a
 // click and is declared as a writing-check change (not AI), and the panels pass axe.
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { Editor, type JSONContent } from "@tiptap/core";
 import axe from "axe-core";
 import { paperExtensions } from "../paper/Paper.tsx";
@@ -11,7 +11,7 @@ import type { WritingApi } from "../../data/writing.ts";
 import type { WritingIssue } from "../../contracts/WritingIssue";
 import type { WritingReport } from "../../contracts/WritingReport";
 import type { WritingSummary } from "../../contracts/WritingSummary";
-import { applySuggestion, paperSegments, writingKey } from "./writingText.ts";
+import { applyAll, applySuggestion, fixGroups, paperSegments, writingKey } from "./writingText.ts";
 import { WritingPanel, useWritingCheck } from "./WritingPanel.tsx";
 import { WritingSummaryView } from "./WritingSummary.tsx";
 
@@ -261,5 +261,62 @@ describe("bringing an issue into view", () => {
       expect(last.textContent).toContain("The resluts rose");
       expect(scrolled.every((el) => el !== e.view.dom && !el.contains(e.view.dom))).toBe(true);
     } finally { spy.mockRestore(); }
+  });
+});
+
+describe("apply all (ADR-0073)", () => {
+  const twice = (): JSONContent[] => [
+    { type: "paragraph", attrs: { segmentId: S1 }, content: [{ type: "text", text: "Its late and its cold." }] },
+    { type: "paragraph", attrs: { segmentId: S2 }, content: [{ type: "text", text: "Its over." }] },
+  ];
+  const its = (key: string, seg: string, start: number): WritingIssue => issue({
+    key, segment_id: seg, start, end: start + 3, rule: "its_it_s", category: "grammar", flagged: "Its", suggestions: ["It's"],
+    message: "“Its” here means “it is”.", previews: ["It's … (whole sentence)"],
+  });
+
+  test("the same fix in many places is one undo step, each recorded on its own as a checker fix", () => {
+    const e = makeEditor(twice());
+    const texts = new Map(paperSegments(e.state.doc).map((s) => [s.segment_id, s.text]));
+    const all = [its("a", S1, 0), its("b", S1, 13), its("c", S2, 0)];
+    // "its cold" is lower case: another finding, not the same words.
+    all[1] = { ...all[1]!, flagged: "its", suggestions: ["it's"] };
+    expect([...fixGroups(all).values()].map((g) => g.length)).toEqual([2]);
+    const chosen = [all[0]!, all[2]!];
+    const out = applyAll(e.state, { texts }, chosen);
+    expect(out.applied).toBe(2);
+    e.view.dispatch(out.tr!);
+    expect(paperSegments(e.state.doc).map((s) => s.text)).toEqual(["It's late and its cold.", "It's over."]);
+    const origins = pendingOrigins(e);
+    expect(origins).toContainEqual({ segment_id: S1, origin: { type: "writing_check", rule: "its_it_s", flagged: "Its", fix: "It's", at: 0 } });
+    expect(origins).toContainEqual({ segment_id: S2, origin: { type: "writing_check", rule: "its_it_s", flagged: "Its", fix: "It's", at: 0 } });
+    expect(origins.some((o) => o.origin.type === "typed")).toBe(false);
+    // One undo puts both back.
+    e.commands.undo();
+    expect(paperSegments(e.state.doc).map((s) => s.text)).toEqual(["Its late and its cold.", "Its over."]);
+  });
+
+  test("a changed passage is skipped, never guessed", () => {
+    const e = makeEditor(twice());
+    const texts = new Map(paperSegments(e.state.doc).map((s) => [s.segment_id, s.text]));
+    texts.set(S2, "Something else.");
+    const out = applyAll(e.state, { texts }, [its("a", S1, 0), its("c", S2, 0)]);
+    expect([out.applied, out.skipped]).toEqual([1, 1]);
+  });
+
+  test("the panel previews every change and lets the student untick any", async () => {
+    const e = makeEditor(twice());
+    const api = fakeApi([its("a", S1, 0), its("c", S2, 0)]);
+    render(<Harness editor={e} api={api} />);
+    await screen.findByText(/Grammar checked in depth/);
+    fireEvent.click(screen.getAllByRole("button", { name: "Fix all 2" })[0]!);
+    const dialog = await screen.findByRole("dialog", { name: /Apply the same fix 2 times/ });
+    const boxes = within(dialog).getAllByRole("checkbox");
+    expect(boxes).toHaveLength(2);
+    expect(paperSegments(e.state.doc)[0]!.text).toBe("Its late and its cold.");
+    fireEvent.click(boxes[1]!);
+    const r = await axe.run(dialog, { rules: { "color-contrast": { enabled: false } } });
+    expect(r.violations.map((v) => v.id)).toEqual([]);
+    act(() => { fireEvent.click(within(dialog).getByRole("button", { name: "Apply 1 change" })); });
+    expect(paperSegments(e.state.doc).map((s) => s.text)).toEqual(["It's late and its cold.", "Its over."]);
   });
 });

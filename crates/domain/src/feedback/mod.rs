@@ -76,6 +76,25 @@ pub const MAX_MEANINGS: usize = 12;
 /// The kinds a comment (and a meaning's tone) can be, as margin comments (ADR-0066).
 pub const KINDS: [&str; 4] = ["praise", "suggestion", "question", "must_fix"];
 
+/// App-database migration (ADR-0073): the earlier words of an edited feedback item, kept.
+pub const FEEDBACK_APP_V2: Migration = Migration {
+    version: 19,
+    name: "instructor_feedback_item_edits",
+    sql: "
+        CREATE TABLE feedback_item_edits (
+            item_id     TEXT NOT NULL REFERENCES feedback_items (id),
+            seq         INTEGER NOT NULL,
+            text_before TEXT NOT NULL,
+            at          INTEGER NOT NULL,
+            PRIMARY KEY (item_id, seq)
+        );
+        CREATE TRIGGER feedback_item_edits_fixed BEFORE UPDATE ON feedback_item_edits
+            BEGIN SELECT RAISE(ABORT, 'earlier words are kept as they were'); END;
+        CREATE TRIGGER feedback_item_edits_kept BEFORE DELETE ON feedback_item_edits
+            BEGIN SELECT RAISE(ABORT, 'earlier words are kept'); END;
+    ",
+};
+
 /// App-database migration: the instructor's feedback, per submission, and their templates.
 pub const FEEDBACK_APP_V1: Migration = Migration {
     version: 17,
@@ -220,6 +239,24 @@ pub struct ItemView {
     pub revision: u64,
     pub created_at: i64,
     pub updated_at: i64,
+    /// When its words were last changed after it was written (ADR-0073); none: never edited.
+    #[serde(default)]
+    pub edited_at: Option<i64>,
+    /// Its earlier words, oldest first (kept in the instructor's store; never lost).
+    #[serde(default)]
+    pub earlier: Vec<String>,
+}
+
+/// An item with its kept earlier words.
+fn with_edits(conn: &Connection, mut v: ItemView) -> rusqlite::Result<ItemView> {
+    let mut st =
+        conn.prepare("SELECT text_before, at FROM feedback_item_edits WHERE item_id = ?1 ORDER BY seq")?;
+    let rows: Vec<(String, i64)> = st
+        .query_map([&v.id], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    v.edited_at = rows.last().map(|(_, at)| *at);
+    v.earlier = rows.into_iter().map(|(t, _)| t).collect();
+    Ok(v)
 }
 
 /// The feedback on one submission, as the instructor has it now.
@@ -324,16 +361,21 @@ fn item_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<ItemView> {
         revision: r.get::<_, i64>(11)? as u64,
         created_at: r.get(12)?,
         updated_at: r.get(13)?,
+        edited_at: None,
+        earlier: Vec::new(),
     })
 }
 
 fn item(conn: &Connection, id: &str) -> rusqlite::Result<Option<(String, ItemView, Option<i64>)>> {
-    conn.query_row(
-        &format!("SELECT {ITEM_COLS}, submission_id, removed_at FROM feedback_items WHERE id = ?1"),
-        [id],
-        |r| Ok((r.get(14)?, item_row(r)?, r.get(15)?)),
-    )
-    .optional()
+    let got = conn
+        .query_row(
+            &format!("SELECT {ITEM_COLS}, submission_id, removed_at FROM feedback_items WHERE id = ?1"),
+            [id],
+            |r| Ok((r.get(14)?, item_row(r)?, r.get(15)?)),
+        )
+        .optional()?;
+    got.map(|(s, v, removed)| Ok((s, with_edits(conn, v)?, removed)))
+        .transpose()
 }
 
 /// The submission for a project at a fingerprint, if the instructor has feedback on it.
@@ -376,6 +418,7 @@ pub fn submission(conn: &Connection, id: &str) -> rusqlite::Result<Option<Submis
     let items: Vec<ItemView> = st.query_map([id], item_row)?.collect::<rusqlite::Result<_>>()?;
     let (mut comments, mut highlights, mut questions) = (Vec::new(), Vec::new(), Vec::new());
     for i in items {
+        let i = with_edits(conn, i)?;
         match i.kind.as_str() {
             "comment" => comments.push(i),
             "highlight" => highlights.push(i),
@@ -501,6 +544,7 @@ pub fn content(
                 quote: c.quote.clone(),
                 text: c.text.clone(),
                 kind: c.comment_kind.clone(),
+                edited_at: c.edited_at,
             })
             .collect(),
         highlights: s
@@ -515,6 +559,7 @@ pub fn content(
                 quote: h.quote.clone(),
                 meaning: meaning(&h.meaning),
                 note: h.text.clone(),
+                edited_at: h.edited_at,
             })
             .collect(),
         rubric: s.rubric,
@@ -834,6 +879,16 @@ fn item_edit(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEn
     };
     let now = csm::now_ms();
     let rev = v.revision + 1;
+    if new_text != v.text {
+        // The earlier words stay (ADR-0073): the next file says the item was edited.
+        ctx.tx()
+            .execute(
+                "INSERT INTO feedback_item_edits (item_id, seq, text_before, at)
+                 VALUES (?1, (SELECT COALESCE(MAX(seq), 0) + 1 FROM feedback_item_edits WHERE item_id = ?1), ?2, ?3)",
+                params![v.id, v.text, now],
+            )
+            .map_err(|e| storage(ctx, e))?;
+    }
     ctx.tx()
         .execute(
             "UPDATE feedback_items SET text = ?2, comment_kind = ?3, meaning = ?4, revision = ?5, updated_at = ?6 WHERE id = ?1",

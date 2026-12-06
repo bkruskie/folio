@@ -136,6 +136,13 @@ export default async function run(s) {
   await first.locator("form").getByRole("button", { name: "Reply" }).click();
   await first.getByText("Added the IEA figure", { exact: false }).waitFor({ timeout: 10000 });
   s.step("ok: Ana's reply is in the thread");
+  // She corrects her reply (ADR-0073): marked edited, the first words kept under Earlier words.
+  await first.getByRole("button", { name: "Edit your reply" }).click();
+  await first.getByRole("textbox", { name: "Your reply" }).fill("Added the IEA figure from the 2024 report.");
+  await first.getByRole("button", { name: "Save" }).click();
+  await first.getByText("2024 report", { exact: false }).waitFor({ timeout: 10000 }).then(
+    () => s.step("ok: Ana edits her own reply"), () => s.problem("the reply edit did not show"));
+  s.expect(await first.getByText(/Earlier words/).count() > 0, "the reply shows Earlier words");
   await shot(page, "thread.png");
   const q = margin.getByRole("listitem").filter({ hasText: "possible solutions" });
   await q.getByRole("button", { name: "Resolve" }).click();
@@ -161,6 +168,7 @@ export default async function run(s) {
   s.expect(["comment.added", "comment.replied", "comment.resolved"].every((k) => byType(k).length), "adding, replying and resolving are in the record");
   s.expect(byType("comment.added").every((e) => e.actor.person && e.actor.person !== anaMe.id), "Ben's comments are recorded as Ben's");
   s.expect(byType("comment.replied").every((e) => e.actor.person === anaMe.id), "Ana's reply is recorded as hers");
+  s.expect(byType("comment.reply_edited").length === 1 && byType("comment.reply_edited").every((e) => e.actor.person === anaMe.id), "Ana's reply edit is recorded as hers");
   const after = await paper(ana);
   s.expect(JSON.stringify(after.body) === JSON.stringify(before.body), "the paper's text is exactly as before");
   const historyAfter = (await ana.query("segment.history", { document_id: after.summary.id, segment_id: p1.attrs.segmentId })).versions.length;

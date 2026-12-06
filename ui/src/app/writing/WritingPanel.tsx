@@ -4,7 +4,7 @@
 // history as a writing-check change), ignores it once, or turns its rule off for this paper.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { InfoTip } from "../chrome/InfoTip.tsx";
-import { Eye, EyeOff, Settings2 } from "lucide-react";
+import { CheckCheck, Eye, EyeOff, Settings2 } from "lucide-react";
 import type { Editor } from "@tiptap/react";
 import type { WritingCategory } from "../../contracts/WritingCategory";
 import type { WritingDialect } from "../../contracts/WritingDialect";
@@ -14,7 +14,8 @@ import type { WritingRuleInfo } from "../../contracts/WritingRuleInfo";
 import type { WritingSettingsView } from "../../contracts/WritingSettingsView";
 import { CATEGORY_LINE, CATEGORY_WORDS, type WritingApi } from "../../data/writing.ts";
 import { failureText } from "../../data/transport.ts";
-import { applySuggestion, issueElement, issueRange, paperSegments, writingKey, type CheckedState } from "./writingText.ts";
+import { applyAll, applySuggestion, fixGroups, groupKey, issueElement, issueRange, paperSegments, writingKey, type CheckedState } from "./writingText.ts";
+import { ApplyAllDialog } from "./ApplyAllDialog.tsx";
 import { t, useT } from "../../i18n/index.ts";
 import "./writing.css";
 
@@ -125,7 +126,9 @@ export function WritingPanel({ editor, api, check, projectId, documentId, segmen
   const [settingsOpen, setSettingsOpen] = useState(!!settingsAsked);
   useEffect(() => { if (settingsAsked) setSettingsOpen(true); }, [settingsAsked]);
   const [notice, setNotice] = useState<string | null>(null);
+  const [applyGroup, setApplyGroup] = useState<WritingIssue[] | null>(null);
   const issues = report?.issues ?? [];
+  const groups = useMemo(() => fixGroups(issues), [issues]);
   const rules = useMemo(() => new Map((report?.rules ?? []).map((r) => [r.id, r])), [report]);
   const counts = useMemo(() => {
     const m = new Map<WritingCategory, number>();
@@ -149,6 +152,16 @@ export function WritingPanel({ editor, api, check, projectId, documentId, segmen
     editor.commands.focus();
     check.setActive(null);
     setNotice(text ? t("writing.changedToUndoPutsIt", { text }) : t("writing.removedUndoPutsItBack"));
+  };
+  const applyChosen = (chosen: WritingIssue[]) => {
+    setApplyGroup(null);
+    const st = writingKey.getState(editor.state);
+    const out = st ? applyAll(editor.state, st, chosen) : null;
+    if (!out?.tr) { setNotice(t("writing.thePassageChangedSinceIt")); check.recheck(); return; }
+    editor.view.dispatch(out.tr);
+    editor.commands.focus();
+    check.setActive(null);
+    setNotice(out.skipped ? t("writing.appliedSomeSkipped", { applied: out.applied, skipped: out.skipped }) : t("writing.appliedAll", { applied: out.applied }));
   };
   const select = (i: WritingIssue) => {
     check.setActive(check.active === i.key ? null : i.key);
@@ -202,6 +215,8 @@ export function WritingPanel({ editor, api, check, projectId, documentId, segmen
               {!open ? (
                 <div className="fo-wc-quick">
                   {i.suggestions.length ? <button className="fo-primary" aria-label={i.suggestions[0] ? t("ribbon.writing.applyUse", { word: i.suggestions[0] }) : t("ribbon.writing.applyRemove")} onClick={() => apply(i, i.suggestions[0]!)}>{t("ribbon.writing.apply")}</button> : null}
+                  {groups.has(groupKey(i)) ? <button className="fo-secondary" data-tip={t("writing.applyAllTip")} onClick={() => setApplyGroup(groups.get(groupKey(i))!)}>
+                    <CheckCheck size={14} aria-hidden="true" />{t("writing.applyAllButton", { count: groups.get(groupKey(i))!.length })}</button> : null}
                   <button aria-label={t("ribbon.writing.ignoreOnce", { word: i.flagged })} onClick={() => void act(() => api.ignore(projectId, documentId, i), t("writing.ignoredHereItComesBack"))}>{t("ribbon.writing.ignore")}</button>
                   {r ? <InfoTip title={r.title} text={r.explanation} anchor="writing-check" /> : null}
                 </div>
@@ -240,6 +255,7 @@ export function WritingPanel({ editor, api, check, projectId, documentId, segmen
           );
         })}
       </ol>
+      {applyGroup ? <ApplyAllDialog issues={applyGroup} onApply={applyChosen} onCancel={() => setApplyGroup(null)} /> : null}
       <details className="fo-wc-legend">
         <summary>{t("writing.whatTheUnderlinesMean")}</summary>
         <ul>

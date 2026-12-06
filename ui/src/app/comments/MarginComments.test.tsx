@@ -150,6 +150,31 @@ describe("comments in the margin", () => {
     await waitFor(() => expect(api.withdrawComment).toHaveBeenCalled());
   });
 
+  test("your own reply is edited with the earlier words kept; an instructor's comment is never editable here (ADR-0073)", async () => {
+    const fb = comment({
+      id: "cmt_3", person_id: "per_rosa", author_name: "Dr Rosa Reyes", mine: false, source: "instructor_feedback", text: "Cite the IEA.",
+      original_text: "Cite this.", edits: [{ seq: 1, text: "Cite the IEA.", at: 5 }],
+      replies: [{ seq: 1, text: "Done.", at: 6, person_id: ANA, author_name: "Ana Lima", mentions: [], mine: true, original_text: "Done.", edits: [] }],
+    });
+    const editReply = vi.fn(async (_p: string, c: CommentView, seq: number, text: string) => ({
+      ...c, revision: c.revision + 1,
+      replies: c.replies.map((r) => r.seq === seq ? { ...r, text, edits: [{ seq: 1, text, at: 7 }] } : r),
+    }) as CommentView);
+    const { api } = setup([fb], { editReply } as Partial<DocumentsApi>);
+    const margin = await screen.findByRole("region", { name: "Comments" });
+    const [card] = within(margin).getAllByRole("listitem");
+    // The instructor's words: edited by them, earlier words kept, no pencil for the student.
+    expect(within(card!).queryByRole("button", { name: "Edit your comment" })).toBeNull();
+    expect(within(card!).getByText(/Earlier words/)).toBeTruthy();
+    expect(within(card!).getByText("Cite this.")).toBeTruthy();
+    fireEvent.click(within(card!).getByRole("button", { name: "Edit your reply" }));
+    fireEvent.change(within(card!).getByRole("textbox", { name: "Your reply" }), { target: { value: "Done: Smith (2021)." } });
+    fireEvent.click(within(card!).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(editReply).toHaveBeenCalledWith("prj_1", expect.objectContaining({ id: "cmt_3" }), 1, "Done: Smith (2021)."));
+    await within(margin).findByText(/Done: Smith \(2021\)\./);
+    void api;
+  });
+
   test("@mentions offer the other group members", async () => {
     const { api } = setup([comment({})]);
     const margin = await screen.findByRole("region", { name: "Comments" });

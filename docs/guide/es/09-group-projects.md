@@ -32,6 +32,21 @@ tratar una como continuación de la otra y explica por qué. Puedes abrirla como
 **combinar** las dos: busca **Combinar una copia** en la paleta de comandos (**Ctrl+K**). Al
 combinar se muestra cada pasaje que difiere, y tú eliges.
 
+### Rupturas de clave y comentarios del docente al combinar {#combine-carried}
+
+Una copia puede traer cosas que nunca se mezclan con el trabajo: una **ruptura de clave** (un
+miembro que continuó con una clave nueva sin que nadie pudiera confirmarla) y **comentarios del
+docente** abiertos en esa copia. Al combinar aparecen en **Se conservan tal cual**. Folio comprueba
+primero cada uno —la ruptura, con su firma por la clave nueva y su lugar en el registro; los
+comentarios, con la firma del docente y las palabras que colocó— y luego lo traslada entero. La
+ruptura sigue visible en el registro combinado, en los nombres y en los informes; los comentarios
+siguen siendo del docente, con su firma. Si las dos copias abrieron el mismo archivo de comentarios,
+se conserva una sola vez y las respuestas de ambas quedan en los mismos comentarios. Folio solo se
+niega a combinar lo que no puede resolver: dos rupturas distintas para el mismo miembro (o una
+ruptura en una copia y una clave nueva confirmada en la otra), un docente que firma con dos claves,
+o una ruptura o unos comentarios que no coinciden con su firma o su registro. Se muestra el motivo y
+siempre puedes abrir el archivo como copia aparte.
+
 ## Claves y miembros que se van {#group-keys}
 
 - **Clave nueva**: si alguien más pudo ver tu clave, crea una nueva; el registro anota el cambio y
@@ -74,3 +89,8 @@ Cada traspaso, importación o acción de clave que Folio rechazó en este equipo
 confirmación…** o **Elegir el archivo de nuevo…**. Se guardan solo en este equipo, nunca en el
 registro del proyecto: un archivo rechazado no cambió nada. Marca uno como **Resuelto** cuando lo
 esté.
+
+Cuando el paso sugerido funciona —combinas las copias, abres el archivo como copia aparte, recibes
+el proyecto, se confirma la clave, escribes tu nombre, pasas el proyecto o importas el archivo—, los
+problemas que responde se resuelven solos, marcados como **Resuelto** junto con lo que los resolvió.
+Folio lo comprueba en ese momento, nunca vigilando en segundo plano.

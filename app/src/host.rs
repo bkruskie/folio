@@ -106,6 +106,7 @@ const HOST_ONLY: &[&str] = &[
     domain::roles::ADD_INSTRUCTOR,
     domain::roles::KEY_BREAK,
     domain::problems::RECORD,
+    domain::problems::FIXED,
     project::IMPORT_UNPACKED,
     project::PACKAGE_WRITTEN,
     domain::compute::LAKE_SET,
@@ -750,7 +751,17 @@ impl CoreHost {
         if let Some(r) = self.reference_command(&cmd) {
             return r;
         }
-        self.run(&cmd)
+        let (out, mut events) = self.run(&cmd)?;
+        // A problem whose suggested step this was resolves by itself (ADR-0073).
+        let fix = match cmd.command_type.as_str() {
+            domain::people::RENAME => Some(csm::ProblemFix::NameWritten),
+            domain::group::CONFIRM_KEY | domain::roles::CONFIRM_SIGNED => Some(csm::ProblemFix::KeyConfirmed),
+            _ => None,
+        };
+        if let Some(fix) = fix {
+            events.extend(self.problems_fixed(fix, cmd.project_id.map(|p| p.to_string()), None));
+        }
+        Ok((out, events))
     }
 
     /// Import files chosen in the native dialog or dropped on the window (trusted callers only).

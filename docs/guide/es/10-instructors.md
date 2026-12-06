@@ -181,3 +181,8 @@ comentarios aparecen en el margen con el color de tu docente: respóndelos y res
 costumbre. La rúbrica y las preguntas están en el panel, con los pasajes que cambiaste desde
 entonces. Abrir el archivo queda anotado en el registro de tu proyecto, con la huella de la clave
 del docente.
+
+Si tu docente edita un comentario y te envía un archivo nuevo, al abrirlo no se añade un segundo
+comentario: el mismo comentario del margen muestra sus palabras nuevas como **editado**, con las
+anteriores conservadas. Los comentarios que no cambió quedan igual. Tú no puedes cambiar las
+palabras de tu docente.

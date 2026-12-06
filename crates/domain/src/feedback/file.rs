@@ -57,6 +57,10 @@ pub struct FileComment {
     pub text: String,
     #[serde(default)]
     pub kind: Option<String>,
+    /// When the instructor last changed its words (ADR-0073). Covered by the signature like
+    /// everything else; absent when never edited (older files read the same).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edited_at: Option<i64>,
 }
 
 /// What an instructor's highlight means (editable by the instructor).
@@ -80,6 +84,9 @@ pub struct FileHighlight {
     pub meaning: Meaning,
     #[serde(default)]
     pub note: String,
+    /// When the instructor last changed the note (ADR-0073).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edited_at: Option<i64>,
 }
 
 /// A question for the student the instructor chose to send (from a suggestion or their own).

@@ -161,9 +161,34 @@ pub struct GroupProblem {
     pub next_step: NextStep,
     /// Fingerprints to compare, when the reason is about a key: (whose, fingerprint).
     pub fingerprints: Vec<(String, String)>,
-    /// When the student marked it as dealt with.
+    /// When the student marked it as dealt with, or when the suggested fix succeeded.
     #[ts(type = "number | null")]
     pub resolved_at: Option<TimestampMs>,
+    /// The fix that succeeded and resolved it by itself (ADR-0073); none when the student marked
+    /// it dealt with (or it is still open).
+    #[serde(default)]
+    pub fixed_by: Option<ProblemFix>,
+}
+
+/// A suggested fix that succeeded, resolving the problems it answers (ADR-0073).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum ProblemFix {
+    /// The two copies were combined.
+    Combined,
+    /// The file was opened as a separate copy.
+    OpenedSeparate,
+    /// A hand-off of this project was received.
+    Received,
+    /// The key was confirmed (in person or with a signed confirmation).
+    KeyConfirmed,
+    /// The student wrote their name.
+    NameWritten,
+    /// The project was passed on.
+    Passed,
+    /// The file was imported.
+    Imported,
 }
 
 /// What a replay marker stands for.
