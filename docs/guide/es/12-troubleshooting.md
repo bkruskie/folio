@@ -63,7 +63,7 @@ conexión. Todo lo demás de Folio funciona sin modelo.
 
 ## Folio Capture no se conecta {#trouble-capture}
 
-En **Archivo › Opciones › Folio Capture**, comprueba que Capture esté activado. Si el panel dice
+En **Archivo › Opciones › General › Folio Capture**, comprueba que Capture esté activado. Si el panel dice
 que el puerto está ocupado, otro programa está usando la dirección de Folio; ciérralo y vuelve a
 intentarlo (no se muestra ningún código de vinculación hasta que Folio tiene el puerto). Vuelve a
 vincular la extensión si la reinstalaste.
@@ -85,7 +85,7 @@ estrechas; **Ctrl+F1** la pliega.
 
 ## El idioma de la interfaz {#trouble-language}
 
-**Archivo › Opciones › Accesibilidad › Idioma de la interfaz** elige inglés o español, o igual que
+**Archivo › Opciones › Idioma** elige inglés o español, o igual que
 el sistema. El idioma del propio trabajo (para la ortografía) es aparte: **Revisar › Idioma**.
 
 ## Obtener ayuda {#trouble-help}

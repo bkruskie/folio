@@ -733,6 +733,9 @@ export function PageSetupDialog({ editor, settings, onSettings, onClose }: {
             <option value="section">{t("layout.thisSectionFromTheSection")}</option>
             <option value="paper">{t("layout.theFirstSectionAndWhat")}</option>
           </select></label>
+      ) : null}
+      {section ? (
+        <p className="fo-field-note">{scope === "section" ? t("layout.scopeSectionNote") : t("layout.scopePaperNote")}</p>
       ) : <p className="fo-muted">{t("layout.theseSettingsApplyToThe")}</p>}
       {scope === "section" && section ? (
         <label className="fo-field fo-field-inline"><span>{t("layout.sectionStarts")}</span>
@@ -921,6 +924,7 @@ export function TableDialog({ editor, onClose }: { editor: Editor; onClose: () =
           <option value="academic">{t("layout.academicRulesAboveBelowAnd")}</option><option value="all">{t("layout.allCells")}</option>
           <option value="outer">{t("layout.outsideOnly")}</option><option value="horizontal">{t("layout.betweenRows")}</option><option value="none">{t("layout.none")}</option>
         </select></label>
+      {borders === "academic" ? <p className="fo-field-note">{t("layout.academicNote")}</p> : null}
       <label className="fo-check"><input type="checkbox" checked={repeat} onChange={(e) => setRepeat(e.target.checked)} />{" "}{t("layout.repeatTheHeaderRowOn")}</label>
       <Pt label={t("layout.thisColumnSWidth")} value={width} onChange={setWidth} min={20} max={2000} unit="px" hint={t("layout.hintEven")} />
       <fieldset><legend>{t("layout.rowsColumnsAndCells")}</legend>
@@ -1022,6 +1026,7 @@ export function CrossRefDialog({ editor, style, onClose }: { editor: Editor; sty
             <option value="label">{t("layout.itsLabelFigure2Table")}</option><option value="text">{t("layout.itsTitle")}</option>
             <option value="page">{t("layout.itsPageNumber")}</option><option value="labelPage">{t("layout.labelAndPageTable1")}</option>
           </select></label>
+        {show === "label" || show === "labelPage" ? <p className="fo-field-note">{show === "label" ? t("layout.showLabelNote") : t("layout.showLabelPageNote")}</p> : null}
         <p className="fo-muted">{t("layout.numbersFollowThePaperS")}</p>
       </>}
     </Dialog>

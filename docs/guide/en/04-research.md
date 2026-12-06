@@ -21,7 +21,7 @@ listed with the reason: too large, locked with a password, damaged, or named .pd
 ### Folio Capture {#capture}
 
 Folio Capture is a browser extension that sends a page, a selection or a snip to Folio on this
-computer only. Turn it on in **File › Options › Folio Capture**, then pair the extension with the
+computer only. Turn it on in **File › Options › General › Folio Capture**, then pair the extension with the
 six-digit code Folio shows. The page arrives as a sealed PDF with its address, title and the date
 you captured it; a selection arrives as proposed evidence for you to accept.
 

@@ -164,3 +164,44 @@ export function useLivePages(editor: Editor | null, fetch: PagesFetch | undefine
   }, [editor, fetch, documentId, on, columns]);
   return pages;
 }
+
+/** The page shown on screen, as Word's status bar counts it: the page under the middle of the
+ *  paper's scrolling area (1 + the page boundaries above that line), not the cursor's page. */
+export function viewportPage(dom: HTMLElement): number {
+  let box: HTMLElement | null = dom.parentElement;
+  while (box && !/(auto|scroll)/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
+  const r = box ? box.getBoundingClientRect() : { top: 0, bottom: window.innerHeight };
+  const mid = (r.top + r.bottom) / 2;
+  let n = 1;
+  for (const el of dom.querySelectorAll<HTMLElement>(".fo-pageline")) if (el.getBoundingClientRect().top <= mid) n += 1;
+  return n;
+}
+
+/** `viewportPage`, kept up to date as the paper scrolls, the window resizes or pages are redrawn;
+ *  null while pages are not shown. */
+export function useViewportPage(editor: Editor | null, on: boolean): number | null {
+  const [page, setPage] = useState<number | null>(null);
+  useEffect(() => {
+    if (!editor || editor.isDestroyed || !on) { setPage(null); return; }
+    let frame = 0;
+    const measure = () => {
+      frame = 0;
+      if (editor.isDestroyed) return;
+      let dom: HTMLElement | null = null;
+      try { dom = editor.view.dom as HTMLElement; } catch { dom = null; }
+      if (dom?.isConnected) setPage(viewportPage(dom));
+    };
+    const later = () => { if (!frame) frame = requestAnimationFrame(measure); };
+    document.addEventListener("scroll", later, { capture: true, passive: true });
+    window.addEventListener("resize", later);
+    editor.on("transaction", later);
+    measure();
+    return () => {
+      document.removeEventListener("scroll", later, { capture: true });
+      window.removeEventListener("resize", later);
+      editor.off("transaction", later);
+      if (frame) cancelAnimationFrame(frame);
+    };
+  }, [editor, on]);
+  return page;
+}

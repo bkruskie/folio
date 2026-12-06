@@ -147,31 +147,37 @@ export function ChartDataDialog({ editor, pos, focus, onClose }: { editor: Edito
           </fieldset>
           <label className="fo-field"><span>{t("mathsci.chart.title")}</span>
             <input value={d.figureTitle} maxLength={500} placeholder={t("mathsci.chart.titlePlaceholder")} onChange={(e) => set({ figureTitle: e.target.value })} /></label>
-          {pie ? null : <>
-            <label className="fo-field"><span>{across ? t("mathsci.chart.yLabel") : t("mathsci.chart.xLabel")}</span>
-              <input value={d.xLabel} maxLength={200} onChange={(e) => set({ xLabel: e.target.value })} /></label>
-            <label className="fo-field"><span>{across ? t("mathsci.chart.xLabel") : t("mathsci.chart.yLabel")}</span>
-              <input value={d.yLabel} maxLength={200} onChange={(e) => set({ yLabel: e.target.value })} /></label>
-          </>}
           <label className="fo-field"><span>{t("mathsci.chart.alt")}</span>
-            <textarea id="fo-chart-alt" value={d.alt} rows={3} maxLength={1000} onChange={(e) => set({ alt: e.target.value })}
+            <textarea id="fo-chart-alt" value={d.alt} rows={2} maxLength={1000} onChange={(e) => set({ alt: e.target.value })}
               aria-invalid={altEmpty} aria-describedby="fo-chart-alt-help" /></label>
-          <p id="fo-chart-alt-help" className={altEmpty ? "fo-field-need" : "fo-muted"}>{t("mathsci.chart.altHelp")}</p>
+          {/* The suggestion sits right under the field, compact, so it is seen without scrolling. */}
           {suggestion && suggestion !== d.alt.trim() ? (
             <div className="fo-chart-suggestion" role="group" aria-label={t("mathsci.chart.suggestion")}>
-              <span className="fo-label"><Lightbulb size={14} aria-hidden="true" focusable="false" /> {t("mathsci.chart.suggestion")}</span>
+              <Lightbulb size={14} aria-hidden="true" focusable="false" />
               <span className="fo-chart-suggestion-text">{suggestion}</span>
               <button type="button" className="fo-secondary" onClick={() => set({ alt: suggestion })}>{t("mathsci.chart.useSuggestion")}</button>
+              <span className="fo-chart-suggestion-note">{t("mathsci.chart.suggestion")}</span>
             </div>
           ) : null}
+          <p id="fo-chart-alt-help" className={altEmpty ? "fo-field-need" : "fo-muted"}>{t("mathsci.chart.altHelp")}</p>
+        </div>
+        <div className="fo-chart-dialog-side">
+          <div className="fo-chart-dialog-preview" aria-live="polite">
+            <span className="fo-label">{t("mathsci.chart.preview")}</span>
+            {svg ? <div className="fo-chart-svg" dangerouslySetInnerHTML={{ __html: svg }} /> : <p className="fo-muted">{t("mathsci.chart.noNumbers")}</p>}
+            {pie && data && d.series.length > 1 ? <p className="fo-muted">{t("mathsci.chart.pieOne", { name: data.series[0]!.name })}</p> : null}
+            {pieSkip ? <p className="fo-muted">{t("mathsci.chart.pieSkipped", { n: pieSkip })}</p> : null}
+          </div>
+          {pie ? null : (
+            <div className="fo-chart-dialog-axes">
+              <label className="fo-field"><span>{across ? t("mathsci.chart.yLabel") : t("mathsci.chart.xLabel")}</span>
+                <input value={d.xLabel} maxLength={200} onChange={(e) => set({ xLabel: e.target.value })} /></label>
+              <label className="fo-field"><span>{across ? t("mathsci.chart.xLabel") : t("mathsci.chart.yLabel")}</span>
+                <input value={d.yLabel} maxLength={200} onChange={(e) => set({ yLabel: e.target.value })} /></label>
+            </div>
+          )}
           <label className="fo-check"><input type="checkbox" checked={d.dataTable} onChange={(e) => set({ dataTable: e.target.checked })} /> <span>{t("mathsci.chart.dataTable")}</span></label>
           <label className="fo-check"><input type="checkbox" checked={d.patterns} onChange={(e) => set({ patterns: e.target.checked })} /> <span>{t("mathsci.chart.patterns")}</span></label>
-        </div>
-        <div className="fo-chart-dialog-preview" aria-live="polite">
-          <span className="fo-label">{t("mathsci.chart.preview")}</span>
-          {svg ? <div className="fo-chart-svg" dangerouslySetInnerHTML={{ __html: svg }} /> : <p className="fo-muted">{t("mathsci.chart.noNumbers")}</p>}
-          {pie && data && d.series.length > 1 ? <p className="fo-muted">{t("mathsci.chart.pieOne", { name: data.series[0]!.name })}</p> : null}
-          {pieSkip ? <p className="fo-muted">{t("mathsci.chart.pieSkipped", { n: pieSkip })}</p> : null}
         </div>
       </div>
     </FigureModal>

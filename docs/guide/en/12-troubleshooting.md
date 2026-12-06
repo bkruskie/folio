@@ -63,7 +63,7 @@ works without a model.
 
 ## Folio Capture does not connect {#trouble-capture}
 
-In **File › Options › Folio Capture**, check that Capture is on. If the panel says the port is
+In **File › Options › General › Folio Capture**, check that Capture is on. If the panel says the port is
 taken, another program is using Folio's address; close it and try again (no pairing code is shown
 until Folio holds the port). Pair again if you reinstalled the extension.
 
@@ -82,7 +82,7 @@ shrinks to fit narrow windows; **Ctrl+F1** folds it.
 
 ## The interface language {#trouble-language}
 
-**File › Options › Accessibility › Interface language** chooses English or Spanish, or follows the
+**File › Options › Language** chooses English or Spanish, or follows the
 system. The paper's own language (for spelling) is separate: **Review › Language**.
 
 ## Getting help {#trouble-help}

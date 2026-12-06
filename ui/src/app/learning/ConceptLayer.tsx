@@ -1,6 +1,6 @@
 // Keeps the shared concept list current (for the source viewer's marks, the paper's concept
-// layer and the assistant), marks the selected term as a concept in one step (Ctrl+Shift+K, or
-// ⌘+Shift+K), and shows briefly what was marked with a way to write its definition. Mounted once
+// layer and the assistant), marks the selected term as a concept in one step (Ctrl+Alt+K, or
+// ⌘+Option+K), and shows briefly what was marked with a way to write its definition. Mounted once
 // in App beside the concept dialog; it draws only that short notice.
 import { useEffect } from "react";
 import { Lightbulb } from "lucide-react";
@@ -8,7 +8,7 @@ import type { LearningApi } from "../../data/learning.ts";
 import { clearConceptNotice, markPickedNow, openConcept, setConceptStore, setConcepts, setOpenInsights, useConceptStore } from "./conceptStore.ts";
 import { t, useT } from "../../i18n/index.ts";
 
-export const MARK_KEYS = "Ctrl+Shift+K";
+export const MARK_KEYS = "Ctrl+Alt+K";
 
 export function ConceptLayer({ api, projectId, onOpenInsights }: { api: LearningApi; projectId: string; onOpenInsights: () => void }) {
   const t = useT();
@@ -23,7 +23,7 @@ export function ConceptLayer({ api, projectId, onOpenInsights }: { api: Learning
   useEffect(() => { setOpenInsights(onOpenInsights); return () => setOpenInsights(null); }, [onOpenInsights]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === "k") {
+      if ((e.ctrlKey || e.metaKey) && e.altKey && !e.shiftKey && (e.key.toLowerCase() === "k" || e.code === "KeyK")) {
         e.preventDefault();
         void markPickedNow();
       }

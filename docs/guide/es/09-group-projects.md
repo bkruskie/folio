@@ -47,6 +47,32 @@ ruptura en una copia y una clave nueva confirmada en la otra), un docente que fi
 o una ruptura o unos comentarios que no coinciden con su firma o su registro. Se muestra el motivo y
 siempre puedes abrir el archivo como copia aparte.
 
+### Archivos, sesiones de IA, conceptos y notas al combinar {#combine-kinds}
+
+Combinar une más que el trabajo escrito. El diálogo cuenta cada tipo: lo que se **añade** de la
+otra copia, lo que se **incorpora** porque solo esa persona lo cambió y lo que **se conserva tal
+cual** en la tuya, con quién hizo lo añadido.
+
+- Los **archivos** se guardan por su contenido. Un archivo que tienen las dos copias se guarda una
+  sola vez; todo lo que el otro miembro hizo con él (fuentes, resaltados, evidencias, imágenes del
+  trabajo) apunta al archivo de tu copia. Cada resaltado o evidencia nueva debe quedar sobre las
+  mismas palabras en la lectura del archivo de tu copia: Folio la vuelve a colocar donde esas
+  palabras aparecen una sola vez, y se detiene explicando el motivo si no es así.
+- Las **sesiones de IA, ejecuciones de código, lecturas y exportaciones** solo se amplían: llegan
+  con sus propias horas y autores, tal como se registraron (aunque el reloj de un equipo
+  estuviera mal). Una sesión de IA borrada en una copia y continuada en la otra detiene la
+  combinación: bórrala también en la otra copia, o abre el archivo como copia aparte.
+- Los **conceptos, conexiones, afirmaciones, evidencias, fuentes, resaltados y notas** se unen por
+  identidad. Si el mismo elemento cambió de forma distinta en las dos copias, se muestran las dos
+  versiones y tú eliges. Si una copia quitó un elemento que la otra cambió, eliges entre
+  conservarlo y quitarlo; lo que quitaste en tu copia es definitivo, así que sigue quitado y
+  aparece en **Se queda como está en tu copia**.
+
+Cada elección, cada archivo guardado una sola vez y cada resaltado vuelto a colocar quedan en el
+registro firmado de la combinación y en el informe del grupo. Lo que Folio todavía no puede
+combinar (por ejemplo, fuentes unidas en el Administrador de fuentes, ajustes o Folio Capture) se nombra,
+con lo que puedes hacer.
+
 ## Claves y miembros que se van {#group-keys}
 
 - **Clave nueva**: si alguien más pudo ver tu clave, crea una nueva; el registro anota el cambio y

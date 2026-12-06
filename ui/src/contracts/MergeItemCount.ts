@@ -5,10 +5,25 @@
  */
 export type MergeItemCount = { kind: string, 
 /**
+ * A stable name for the kind (`sources`, `ai_sessions`, `concepts`…), for the window's
+ * translation; `kind` is the English words the record keeps.
+ */
+kind_key: string, 
+/**
  * Only in the other copy: added.
  */
 added: number, 
 /**
  * Changed only in the other copy: taken from it.
  */
-taken: number, };
+taken: number, 
+/**
+ * Different in the other copy but kept as they are here (records that never change once
+ * written, a file already here, a removal that is final): listed in `kept`.
+ */
+kept: number, 
+/**
+ * Who made the items added from the other copy (names as recorded, from the actors of the
+ * other copy's own events: nothing is attributed again).
+ */
+authors: Array<string>, };

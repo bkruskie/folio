@@ -24,7 +24,7 @@ extensión .pdf sin ser un PDF.
 ### Folio Capture {#capture}
 
 Folio Capture es una extensión del navegador que envía una página, una selección o un recorte a
-Folio, solo en este equipo. Actívala en **Archivo › Opciones › Folio Capture** y vincula la
+Folio, solo en este equipo. Actívala en **Archivo › Opciones › General › Folio Capture** y vincula la
 extensión con el código de seis cifras que muestra Folio. La página llega como un PDF sellado con
 su dirección, su título y la fecha en que la capturaste; una selección llega como evidencia
 propuesta, que tú decides si aceptas.

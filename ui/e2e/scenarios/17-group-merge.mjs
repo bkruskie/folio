@@ -162,6 +162,6 @@ export default async function run(s) {
   s.expect(members.find((m) => m.display_name === "Cam Reyes")?.departed?.how === "left", "Cam is recorded as having left");
   const after = await ana.query("people.contributions");
   s.expect(after.find((p) => p.name === "Cam Reyes")?.passages.includes(c.attrs.segmentId), "Cam's earlier passages stay under her name");
-  s.limitation("Combining takes in the paper, sources, evidence, claims, comments, the learning record and members; a copy that also changed files, AI sessions, code runs, figures or concepts is refused with a list and can be opened as a separate copy (covered by app/tests/group.rs)");
+  s.limitation("Combining also takes in files, AI sessions, code runs, figures, concepts, highlights and notes (scenario 26, ADR-0079); a copy that changed settings, joined sources or Folio Capture is refused with a list and can be opened as a separate copy (covered by app/tests/group.rs)");
   s.limitation("A passage is a top-level block: a list or table changed in both copies is chosen whole; a passage with citations or notes is chosen, not rewritten");
 }

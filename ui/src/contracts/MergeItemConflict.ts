@@ -7,4 +7,9 @@ export type MergeItemConflict = {
 /**
  * The decision key (`i:<table>:<id>` or `name:<document>` / `settings:<document>`).
  */
-key: string, kind: string, label: string, ours: string, theirs: string, };
+key: string, kind: string, kind_key: string, label: string, ours: string, theirs: string, 
+/**
+ * `ours` / `theirs` when one of the two versions removed the item (the other changed it):
+ * the choice is then between keeping it and removing it.
+ */
+removed_in: string | null, };

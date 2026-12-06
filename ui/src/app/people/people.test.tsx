@@ -8,6 +8,7 @@ import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
 import { GroupDialog } from "./GroupDialog.tsx";
 import { ReceiveHandoff } from "./ReceiveHandoff.tsx";
+import { MergeView } from "./MergeView.tsx";
 import { groupCommands } from "./wiring.tsx";
 import { peopleFrom } from "../../data/people.ts";
 import type { CommandEnvelope } from "../../contracts/CommandEnvelope";
@@ -73,13 +74,29 @@ const plan: MergePlan = {
     { key: "p:doc_1:seg_x", segment_id: "seg_x", outcome: "theirs", base: "X.", ours: "X.", theirs: "X at dawn.", ours_by: [], theirs_by: ["Ben Okafor"], editable: false },
     { key: "p:doc_1:seg_z", segment_id: "seg_z", outcome: "conflict", base: "Z pending.", ours: "Z: phosphate rose (Cam).", theirs: "Z: nitrate fell (Ben).", ours_by: ["Cam Reyes"], theirs_by: ["Ben Okafor"], editable: true },
   ] }],
-  items: [{ kind: "Learning record", added: 2, taken: 0 }],
-  item_conflicts: [{ key: "i:paper_comments:cmt_1", kind: "Comments", label: "“Check this number”", ours: "status: resolved", theirs: "status: open" }],
+  items: [{ kind: "Learning record", kind_key: "learning_entries", added: 2, taken: 0, kept: 0, authors: ["Ben Okafor"] }],
+  item_conflicts: [{ key: "i:paper_comments:cmt_1", kind: "Comments", kind_key: "paper_comments", label: "“Check this number”", ours: "status: resolved", theirs: "status: open", removed_in: null }],
   decisions_needed: 2, explanation: "Both records are kept whole.",
   carried: [
     { kind: "key_break", id: "kbr_1", name: "Ana Lima", fingerprint: "1234-5678-9abc-def0", at: 1_700_000_300_000, reason: "Laptop stolen", comments: 0, already_here: false },
     { kind: "feedback", id: "fbk_1", name: "Dr Rosa Reyes", fingerprint: "aaaa-bbbb-cccc-dddd", at: 1_700_000_350_000, reason: "", comments: 3, already_here: true },
   ],
+  kept: [],
+};
+
+// Files, AI sessions, concepts and highlights changed in both copies (ADR-0079).
+const kindsPlan: MergePlan = {
+  ...plan, documents: [], decisions_needed: 2, carried: [],
+  items: [
+    { kind: "Files", kind_key: "files", added: 1, taken: 0, kept: 0, authors: ["Ben Okafor"] },
+    { kind: "AI sessions", kind_key: "ai_sessions", added: 2, taken: 0, kept: 0, authors: ["Ben Okafor"] },
+    { kind: "Highlights", kind_key: "highlights", added: 0, taken: 0, kept: 1, authors: [] },
+  ],
+  item_conflicts: [
+    { key: "i:concepts:cpt_1", kind: "Concepts", kind_key: "concepts", label: "“eutrophication”", ours: "definition: Too many nutrients.", theirs: "definition: Algae bloom from runoff.", removed_in: null },
+    { key: "i:learning_links:lnk_2", kind: "Connections", kind_key: "learning_links", label: "cpt_1 → cpt_2", ours: "Removed in your copy (removed reason: No longer think so.)", theirs: "relation: causes", removed_in: "ours" },
+  ],
+  kept: [{ kind: "Highlights", kind_key: "highlights", label: "“Alpha”", why: "Removed in your copy and changed in Ben Okafor's. A removal is final, so it stays removed." }],
 };
 
 function inspection(over: Partial<HandoffInspection> = {}): HandoffInspection {
@@ -274,6 +291,31 @@ describe("group work", () => {
       { key: "i:paper_comments:cmt_1", choice: "theirs", text: null },
     ]]);
     await waitFor(() => expect(notices[0]).toMatch(/Combined Ben Okafor's copy with yours/));
+  });
+
+  test("other kinds: counts per kind with who made them, both versions to choose, and what stays as it is", async () => {
+    const f = fake();
+    render(<MergeView plan={kindsPlan} isOpen busy={false} onCombine={(d) => f.calls.push({ name: "merge", args: [d] })} onCancel={() => {}} />);
+    const merge = await screen.findByRole("dialog", { name: "Combine Ben Okafor's copy with yours" });
+    const table = within(merge).getByRole("table");
+    expect(within(table).getByRole("columnheader", { name: "Kept as they are" })).toBeTruthy();
+    const files = within(table).getByRole("row", { name: /Files/ });
+    expect(files.textContent).toContain("Ben Okafor");
+    expect(within(table).getByRole("row", { name: /AI sessions/ }).textContent).toContain("2");
+    const concept = within(merge).getByRole("group", { name: /Concepts: “eutrophication”/ });
+    expect(within(concept).getByLabelText(/Keep yours: definition: Too many nutrients\./)).toBeTruthy();
+    // Removed here, changed there: keeping it removed or taking their version.
+    const link = within(merge).getByRole("group", { name: /Connections: cpt_1 → cpt_2/ });
+    await userEvent.click(within(link).getByLabelText("Keep it removed, as in your copy"));
+    await userEvent.click(within(concept).getByLabelText(/Take Ben Okafor's: definition: Algae/));
+    const kept = within(merge).getByRole("region", { name: /Stays as it is in your copy/ });
+    expect(within(kept).getByText(/A removal is final/)).toBeTruthy();
+    await noAxeProblems();
+    await userEvent.click(within(merge).getByRole("button", { name: "Combine the copies" }));
+    expect(f.calls.find((c) => c.name === "merge")?.args).toEqual([[
+      { key: "i:concepts:cpt_1", choice: "theirs", text: null },
+      { key: "i:learning_links:lnk_2", choice: "ours", text: null },
+    ]]);
   });
 
   test("key changes in a received file are shown, an unconfirmed replacement as a warning", async () => {

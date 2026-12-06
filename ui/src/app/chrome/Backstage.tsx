@@ -1,23 +1,30 @@
 // The File page (ADR-0065), like Word's: a full page over the window with the project's
 // information and next steps, new papers and projects, the projects on this computer, export and
-// print, files and backups, settings and help. Esc or "Back to the paper" returns to the page. It
+// print, files and backups, settings and help. Esc or "Back" (← Back, as in Word) returns to the page. It
 // is a modal dialog: focus stays inside it while it is open and goes back where it was after.
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import {
   ArrowLeft, CircleHelp, FilePlus2, FileOutput, FolderOpen, FolderPlus, Info, Printer, Settings, Package, ClipboardList, Accessibility,
-  Keyboard, Command as CommandIcon, BookOpen, Sparkles, FileUp, Archive, ArchiveRestore, Library, type LucideIcon,
+  Keyboard, Command as CommandIcon, BookOpen, Sparkles, FileUp, Archive, ArchiveRestore, Library, Languages, SpellCheck, SlidersHorizontal, type LucideIcon,
 } from "lucide-react";
 import type { ProjectSummary } from "../../contracts/ProjectSummary";
 import { RS } from "./ribbonStrings.ts";
 import { usePaperList } from "./paperBridge.ts";
+import { InfoTip } from "./InfoTip.tsx";
 import { t } from "../../i18n/index.ts";
 
 export type BackstageSection = "info" | "new" | "open" | "export" | "print" | "share" | "settings" | "help";
+/** File › Options, organised like Word's Options: a list of sections on the left. */
+export type OptionsSection = "general" | "language" | "accessibility" | "proofing" | "shortcuts";
+const OPTION_SECTIONS: OptionsSection[] = ["general", "language", "accessibility", "proofing", "shortcuts"];
+const OPTION_ICONS: Record<OptionsSection, LucideIcon> = { general: SlidersHorizontal, language: Languages, accessibility: Accessibility, proofing: SpellCheck, shortcuts: Keyboard };
 
 export interface BackstageProps {
   open: boolean;
   onClose: () => void;
   initial?: BackstageSection | undefined;
+  /** The Options section shown first when the page opens at Options. */
+  initialOption?: OptionsSection | undefined;
   project: ProjectSummary | null;
   projects: ProjectSummary[];
   onOpenProject: (id: string) => void;
@@ -46,8 +53,12 @@ export interface BackstageProps {
   files?: ReactNode;
   theme?: ReactNode;
   capture?: ReactNode;
-  /** Options › Keyboard shortcuts. */
+  /** Options › Shortcuts. */
   keys?: ReactNode;
+  /** Options › Language: the interface language. */
+  language?: ReactNode;
+  /** Options › Proofing: the writing check's settings for the open paper, or why they cannot open. */
+  proofing?: { run: () => void; unavailable?: string | undefined } | undefined;
 }
 
 const F = RS.file;
@@ -157,12 +168,7 @@ export function Backstage(p: BackstageProps) {
         {section === "export" ? <><p>{F.exportText}</p><div className="fo-bs-actions">{act(F.exportGo, undefined, p.onExport, FileOutput)}{act(t("srcmgr.fileExport"), t("srcmgr.fileExportWhy"), p.onSources, Library)}</div></> : null}
         {section === "print" ? <><p>{F.printText}</p><div className="fo-bs-actions">{act(F.printGo, undefined, p.onExport, Printer)}</div></> : null}
         {section === "share" ? (p.files ?? null) : null}
-        {section === "settings" ? <>
-          <div className="fo-bs-actions">{act(F.a11y, undefined, p.onA11y, Accessibility)}</div>
-          {p.theme ? <div className="fo-bs-row">{p.theme}</div> : null}
-          {p.capture ? <div className="fo-bs-row">{p.capture}</div> : null}
-          {p.keys ?? null}
-        </> : null}
+        {section === "settings" ? <Options {...p} act={act} /> : null}
         {section === "help" ? (
           <div className="fo-bs-actions">
             {act(RS.cmd.guide, undefined, p.onGuide, BookOpen)}
@@ -171,6 +177,59 @@ export function Backstage(p: BackstageProps) {
             {act(F.tour, undefined, p.onTour, Sparkles)}
           </div>
         ) : null}
+      </div>
+    </div>
+  );
+}
+
+const OPT_SECTION_LABEL: Record<OptionsSection, () => string> = {
+  general: () => t("options.general"), language: () => t("options.language"), accessibility: () => t("options.accessibility"),
+  proofing: () => t("options.proofing"), shortcuts: () => t("options.shortcuts"),
+};
+
+/** File › Options as Word's: the sections on the left (↑ ↓ move between them), one section shown. */
+function Options(p: BackstageProps & { act: (label: string, why: string | undefined, run: (() => void) | undefined, Icon: LucideIcon) => ReactNode }) {
+  const [at, setAt] = useState<OptionsSection>(p.initialOption ?? "general");
+  useEffect(() => { if (p.initialOption) setAt(p.initialOption); }, [p.initialOption]);
+  const keys = (e: ReactKeyboardEvent<HTMLElement>) => {
+    if (!["ArrowUp", "ArrowDown", "Home", "End"].includes(e.key)) return;
+    e.preventDefault(); e.stopPropagation();
+    const i = OPTION_SECTIONS.indexOf(at);
+    const n = e.key === "Home" ? 0 : e.key === "End" ? OPTION_SECTIONS.length - 1 : (i + (e.key === "ArrowDown" ? 1 : -1) + OPTION_SECTIONS.length) % OPTION_SECTIONS.length;
+    const next = OPTION_SECTIONS[n]!;
+    setAt(next);
+    setTimeout(() => document.getElementById(`fo-opt-tab-${next}`)?.focus(), 0);
+  };
+  const SIcon = OPTION_ICONS[at];
+  return (
+    <div className="fo-opt">
+      <div className="fo-opt-nav" role="tablist" aria-orientation="vertical" aria-label={t("options.sections")} onKeyDown={keys}>
+        {OPTION_SECTIONS.map((s) => {
+          const I = OPTION_ICONS[s];
+          return (
+            <button key={s} type="button" role="tab" id={`fo-opt-tab-${s}`} aria-selected={s === at} aria-controls="fo-opt-panel"
+              tabIndex={s === at ? 0 : -1} onClick={() => setAt(s)}>
+              <I size={15} aria-hidden="true" focusable="false" />{OPT_SECTION_LABEL[s]()}
+            </button>
+          );
+        })}
+      </div>
+      <div className="fo-opt-panel" role="tabpanel" id="fo-opt-panel" aria-labelledby={`fo-opt-tab-${at}`} data-section={at}>
+        <h4 className="fo-bs-sub fo-opt-head"><SIcon size={16} aria-hidden="true" focusable="false" />{OPT_SECTION_LABEL[at]()}
+          <InfoTip title={F.sections.settings} text={t("options.info")} anchor="options" /></h4>
+        {at === "general" ? <>
+          {p.theme ? <div className="fo-bs-row">{p.theme}</div> : null}
+          {p.capture ? <div className="fo-bs-row">{p.capture}</div> : null}
+          {!p.capture ? <p className="fo-muted">{t("options.captureInProject")}</p> : null}
+        </> : null}
+        {at === "language" ? (p.language ?? null) : null}
+        {at === "accessibility" ? <div className="fo-bs-actions">{p.act(F.a11y, t("options.a11yWhy"), p.onA11y, Accessibility)}</div> : null}
+        {at === "proofing" ? (
+          p.proofing && !p.proofing.unavailable
+            ? <div className="fo-bs-actions">{p.act(RS.cmd.writingSettings, t("options.proofingWhy"), p.proofing.run, SpellCheck)}</div>
+            : <p className="fo-muted">{p.proofing?.unavailable ?? t("options.proofingNoPaper")}</p>
+        ) : null}
+        {at === "shortcuts" ? (p.keys ?? null) : null}
       </div>
     </div>
   );

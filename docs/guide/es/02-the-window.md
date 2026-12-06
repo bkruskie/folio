@@ -90,7 +90,8 @@ para ir allí. El esquema se arma con los niveles de título, los mismos que lee
 
 ![La barra de estado: páginas, palabras, corrección y guardado; el registro, la grabación y el zoom.](img/window-status.webp)
 
-A la izquierda: **Página X de N**, el **recuento de palabras** (haz clic para ver detalles), el
+A la izquierda: **Página X de N** (X es la página que está en el centro de la ventana, como en
+Word: cambia al desplazarte, no al mover el cursor), el **recuento de palabras** (haz clic para ver detalles), el
 icono de **corrección** (un punto significa que la revisión de escritura tiene algo que mostrarte)
 y **Guardado**.
 
@@ -110,8 +111,19 @@ ves, nunca el trabajo.
 
 **Archivo** abre una página completa sobre la ventana. **Información** muestra las propiedades del
 proyecto, las revisiones antes de entregar, las versiones y los próximos pasos. **Opciones** reúne
-la accesibilidad, el tema, el contraste, Folio Capture y los atajos de teclado. **Esc** o **Volver
-al trabajo** regresa a la página.
+los ajustes de Folio (consulta [Opciones](#options)). **Esc** o **← Volver** regresa a la página.
+
+## Opciones {#options}
+
+**Archivo › Opciones** se organiza como en Word: una lista de secciones a la izquierda (↑ y ↓
+pasan de una a otra) y, al lado, la sección elegida.
+
+- **General**: el tema, el contraste alto y Folio Capture (cuando hay un proyecto abierto).
+- **Idioma**: el idioma de los menús y mensajes de Folio.
+- **Accesibilidad**: tamaño del texto, contraste, tipo de letra, movimiento y zonas de clic más
+  grandes.
+- **Revisión**: los ajustes de la revisión de escritura del trabajo abierto.
+- **Atajos de teclado**: todos los comandos y sus teclas; puedes cambiar cualquiera.
 
 ## Moverse con el teclado {#keyboard-moving}
 

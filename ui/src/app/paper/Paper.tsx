@@ -1,7 +1,7 @@
 // The paper: a page-like rich-text editor over the core's document contract, with tabs for the
 // project's papers, autosave that says truthfully whether the core has the latest words, and
 // each passage's history (when, what it said, where the words came from).
-import { LivePages, pagePosition, pagesState, sectionColumns, useLivePages } from "./pagination.ts";
+import { LivePages, sectionColumns, useLivePages, useViewportPage } from "./pagination.ts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EditorContent, useEditor, useEditorState, type Editor, type JSONContent } from "@tiptap/react";
 import { NodeSelection } from "@tiptap/pm/state";
@@ -319,9 +319,7 @@ export function Paper({ api, projectId, evidence, claims, onProblem, references,
       ) : null}
       {!docs.length ? (
         <div className="fo-empty">
-          <EmptyState icon={PenLine} title={t("paper.noPaperYet")} action={{ label: t("paper.startAPaper"), onClick: () => void create(), icon: Plus }}>
-            <p>{t("paper.writeThePaperHereCiting")}</p>
-          </EmptyState>
+          <EmptyState icon={PenLine} title={t("paper.emptyLine")} action={{ label: t("paper.startAPaper"), onClick: () => void create(), icon: Plus }} />
         </div>
       ) : !view ? <div className="fo-empty"><p>{t("paper.opening")}</p></div> : (
         <PaperEditor key={`${view.summary.id}:${view.summary.revision}`}
@@ -693,15 +691,9 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
     {panel === "synonyms" && referenceApi() ? <SynonymsPanel editor={editor} api={referenceApi()!} /> : null}
     {panel === "compare" ? <ComparePanel api={api} documentId={view.summary.id} revision={revision} onRestorePassage={restorePassage} /> : null}
   </>;
-  // The page the cursor is on, from the live pages (ADR-0055).
-  const currentPage = useEditorState({ editor, selector: ({ editor: e }) => {
-    const st = e ? pagesState(e.state) : undefined;
-    if (!e || !st?.on || !st.starts.length) return null;
-    const at = e.state.selection.from;
-    let n = 1;
-    st.starts.forEach((p, k) => { if (k === 0) return; const pos = pagePosition(e.state.doc, p); if (pos != null && pos <= at) n = k + 1; });
-    return n;
-  } });
+  // The page shown on screen (the one under the middle of the paper's area, as Word's status bar
+  // says it), updated as the paper scrolls; the live pages (ADR-0055) draw the boundaries.
+  const currentPage = useViewportPage(editor, !!livePages);
   const issues = check.report?.issues.length ?? 0;
   const status = hosted ? (
     // The status bar as Word's (ADR-0062): page, words (the word count), proofing, saved.

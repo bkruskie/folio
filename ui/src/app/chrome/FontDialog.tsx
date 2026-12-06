@@ -8,6 +8,7 @@ import type { DocumentSettings } from "../../contracts/DocumentSettings";
 import { FONTS, resolveStyles, withStyle } from "../paper/layout.ts";
 import { Dialog } from "../paper/LayoutBar.tsx";
 import { RS } from "./ribbonStrings.ts";
+import { t } from "../../i18n/index.ts";
 
 const F = RS.font;
 
@@ -70,7 +71,7 @@ export function FontDialog({ editor, settings, onClose, onSettings }: {
           <select value={font} onChange={(e) => setFont(e.target.value)} autoFocus>
             <option value="">{FONTS.find((f) => f.id === styles.normal.font)?.name ?? ""} {F.asStyle}</option>
             {FONTS.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
-          </select></label>
+          </select>{font === "" ? <span className="fo-field-note">{t("font.asStyleNote")}</span> : null}</label>
         <label className="fo-field"><span>{F.fontStyle}</span>
           <select value={fontStyle} onChange={(e) => setFontStyle(e.target.value)}>
             {(["regular", "italic", "bold", "bolditalic"] as const).map((v) => <option key={v} value={v}>{F.styles[v]}</option>)}

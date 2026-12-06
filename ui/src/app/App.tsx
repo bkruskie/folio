@@ -63,7 +63,7 @@ import {
 import { Announcer, Badge, EmptyState, IconButton, PanelHeader, announce, useRovingFocus } from "../components/guide.tsx";
 import { CommandPalette, ShortcutSheet, useGlobalShortcuts } from "./CommandPalette.tsx";
 import { AccessibilitySettings } from "./AccessibilitySettings.tsx";
-import { LANGUAGE_SELECT_ID } from "./LanguageSettings.tsx";
+import { LANGUAGE_SELECT_ID, LanguageSettings } from "./LanguageSettings.tsx";
 import { keyLabel, type Command } from "./commands.ts";
 import { NextSteps, SkipLinks, Tour, Welcome, Why, cycleRegion, showWelcomeAgain, useGuide } from "./Guide.tsx";
 import { TOUR_CHAPTERS, resumeTour, startTour, tourChapterName, useTour } from "./guide/Tour.tsx";
@@ -571,7 +571,8 @@ export function App({ projects, sources, research, provenance, capture, packages
         record={record ? <span className="fo-bs-recordline">{record.broken_at == null ? <ShieldCheck size={14} aria-hidden="true" /> : <ShieldAlert size={14} aria-hidden="true" />}
           {record.broken_at == null ? RS.title.recordOk(record.events) : RS.title.recordBroken(record.broken_at)}<InfoTip title={RS.file.record} text={RS.info.record} anchor="record" /></span> : null}
         files={open && packages ? <ProjectActions projects={list} api={packages} onChanged={() => void loadProjects()} onProblem={setProblem} onNotice={setNotice} /> : null}
-        keys={<ShortcutsEditor commands={commands} />}
+        keys={<ShortcutsEditor commands={commands} />} language={<LanguageSettings selectId="fo-options-language" heading={false} />}
+        proofing={(() => { const c = commands.find((x) => x.id === "p-writing-settings"); return c ? { run: c.run, unavailable: c.unavailable } : undefined; })()}
         theme={<><AppearanceMenu /> <button type="button" className="fo-secondary" aria-pressed={highContrastActive(a11y)}
           onClick={() => { const on = !highContrastActive(a11y); setA11y({ contrast: on ? "high" : "standard" }); announce(on ? t("app.highContrastOn") : t("app.highContrastOff")); }}>
           <Contrast size={14} aria-hidden="true" />{RS.file.contrast}</button></>} capture={open && capture ? <CaptureControl api={capture} /> : null} />
