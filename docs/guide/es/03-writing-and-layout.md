@@ -38,12 +38,23 @@ inglés lo permite, lo que iguala el texto justificado). **No dividir con guione
 mantiene entero el párrafo donde está el cursor, sea cual sea la opción, como la opción de párrafo
 de Word.
 
-- El trabajo se divide mientras escribes, en su idioma (inglés de EE. UU. o del Reino Unido en
-  **Revisar › Idioma**).
-- DOCX activa la división automática de Word (y conserva tus excepciones de párrafo); una página
-  web se divide en el navegador de quien la lee.
-- La exportación a PDF todavía no divide palabras: allí las palabras pasan enteras a la línea
-  siguiente, así que un PDF justificado puede tener espacios más anchos que el trabajo en pantalla.
+- **Opciones de división de palabras** (al pie del menú) activa o desactiva la división automática
+  y fija el **idioma del trabajo**: inglés tal como lo lee la revisión de escritura (EE. UU. o
+  Reino Unido en **Revisar › Idioma**), inglés (Estados Unidos), inglés (Reino Unido), español u
+  otro idioma.
+- El trabajo se divide mientras escribes, en ese idioma.
+- DOCX activa la división automática de Word (y conserva tus excepciones de párrafo) e indica a
+  Word el idioma del trabajo; una página web se divide en el navegador de quien la lee, en el
+  mismo idioma.
+- **El PDF también divide palabras**, con los mismos patrones que usa TeX (el método de Liang),
+  incluidos en Folio: inglés estadounidense y británico, y español. Las palabras del texto, las
+  citas en bloque, las listas y los pies de figura se dividen al final de la línea donde el idioma
+  lo permite, con al menos dos letras antes del guion y tres después en inglés (dos y dos en
+  español). Nunca se dividen los títulos, las líneas de la portada, la lista de referencias, las
+  citas, las direcciones web ni las palabras en mayúsculas, ni un párrafo marcado con **No dividir
+  con guiones**.
+- En cualquier otro idioma el PDF pasa las palabras enteras a la línea siguiente; el menú y las
+  opciones lo dicen ("El PDF no tiene patrones de división para Francés").
 
 ## Encabezados, pies y números de página {#headers-footers}
 
@@ -160,12 +171,38 @@ revisar**. Es solo una sugerencia: Folio nunca cambia tu ecuación.
 
 ## Gráficos a partir de tablas {#charts}
 
-Pon el cursor en una tabla y elige **Tabla › Gráfico** y después barras, líneas o dispersión. El
-gráfico se coloca bajo la tabla como figura numerada. Se dibuja con los números de la tabla y se
-actualiza al editarlos; las celdas vacías son huecos, nunca ceros. Ponle un título y títulos de los
-ejes en el propio gráfico. Las exportaciones lo imprimen como imagen con su etiqueta, su título y
-una nota que nombra la tabla de origen («Datos de Tabla 2»). Si borras la tabla, el gráfico lo dice
-en lugar de mostrar números antiguos.
+Pon el cursor en una tabla y elige **Tabla › Gráfico** y después barras, columnas apiladas, barras
+apiladas, líneas, dispersión o circular. El gráfico se coloca bajo la tabla como figura numerada. Se
+dibuja con los números de la tabla y se actualiza al editarlos; las celdas vacías son huecos, nunca
+ceros. Ponle un título en el propio gráfico. Las exportaciones lo imprimen como imagen con su
+etiqueta, su título y una nota que nombra la tabla de origen («Datos de Tabla 2»). Si borras la
+tabla, el gráfico lo dice en lugar de mostrar números antiguos.
+
+Un gráfico circular muestra una columna como partes de un todo. Las filas sin número, o con cero o
+menos, no pueden ser porciones: el gráfico dice cuántas deja fuera. Los gráficos apilados suman las
+columnas de cada fila; los valores por debajo de cero se apilan hacia abajo (o hacia la izquierda).
+
+## Datos del gráfico y texto alternativo {#chart-data}
+
+Selecciona un gráfico (o usa su botón **Datos del gráfico**) para ver la pestaña **Gráfico**.
+**Datos del gráfico** abre un cuadro como el de Word: eliges la columna con las categorías o los
+valores x, qué columnas son series, el tipo de gráfico, el título, los títulos de los ejes y el texto
+alternativo, con una vista previa dibujada igual que en el trabajo y en las exportaciones. La tabla
+sigue siendo el origen de los datos: para cambiar un número, cámbialo en la tabla. Estas elecciones
+quedan registradas como formato, no como escritura.
+
+Todo gráfico necesita **texto alternativo**: una frase sobre lo que muestra, para quien no puede
+verlo. Mientras no lo escribas, el gráfico muestra **Falta el texto alternativo**. Folio sugiere una
+frase escrita a partir de los datos (los valores más alto y más bajo, o la parte de cada porción).
+Es solo una sugerencia: pasa al texto alternativo cuando eliges **Usar esta**, y puedes cambiarla
+antes de aplicar. Activa **Describir los datos para lectores de pantalla** para añadir los datos del
+gráfico como una tabla que leen los lectores de pantalla; las exportaciones añaden los mismos datos
+en palabras a la descripción de la imagen.
+
+Los colores de las series salen de la paleta de Folio. Para que un gráfico impreso en blanco y negro
+se siga leyendo, las barras y porciones después de la primera llevan tramas de líneas finas, cada
+serie de líneas tiene su propio trazo discontinuo y los puntos su propia forma. Puedes quitar las
+tramas en Datos del gráfico.
 
 ## Código {#code}
 

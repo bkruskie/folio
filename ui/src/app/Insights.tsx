@@ -1,7 +1,7 @@
 // Project Insights: how the work was done, from the record. Activity timeline, research and
 // evidence, learning, work sessions, and the statement of AI use. Every figure comes from the
 // core; what the record does not know is shown as not recorded, never estimated.
-import { CircleDot } from "lucide-react";
+import { CircleDot, Play } from "lucide-react";
 import { onInsightsTab, takeInsightsTab } from "./chrome/insightsBus.ts";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { WritingApi } from "../data/writing.ts";
@@ -91,8 +91,79 @@ export function eventWords(type: string, payload: unknown): string {
     "learning.connection_suggested": () => t("insights.ev.connSuggested"),
     "learning.connection_decided": () => (p.accepted ? t("insights.ev.connYes") : t("insights.ev.connNo")),
     "learning.review_sharing_set": () => (p.include ? t("insights.ev.shareYes") : t("insights.ev.shareNo")),
+    "document.created": () => t("insights.ev.docCreated"),
+    "document.saved": () => t("insights.ev.docSaved"),
+    "document.renamed": () => t("insights.ev.docRenamed"),
+    "document.exported": () => t("insights.ev.docExported"),
+    "document.formatted": () => t("insights.ev.docFormatted"),
+    "document.layout_changed": () => t("insights.ev.docLayout"),
+    "document.settings_changed": () => t("insights.ev.docSettings"),
+    "document.restored": () => t("insights.ev.docRestored"),
+    "document.passage_restored": () => t("insights.ev.docPassage"),
+    "document.picture_inserted": () => t("insights.ev.docPicture"),
+    "document.draft_recovered": () => t("insights.ev.docRecovered"),
+    "document.combined": () => t("insights.ev.docCombined"),
+    "document.archived": () => t("insights.ev.docArchived"),
+    "document.unarchived": () => t("insights.ev.docUnarchived"),
+    "segment.created": () => t("insights.ev.segCreated"),
+    "segment.edited": () => t("insights.ev.segEdited"),
+    "asset.imported": () => t("insights.ev.assetImported"),
+    "source.created": () => t("insights.ev.srcCreated"),
+    "source.updated": () => t("insights.ev.srcUpdated"),
+    "source.verified": () => t("insights.ev.srcVerified"),
+    "source.detected": () => t("insights.ev.srcDetected"),
+    "source.details_detected": () => t("insights.ev.srcDetected"),
+    "source.merged": () => t("insights.ev.srcMerged"),
+    "source.marked": () => t("insights.ev.srcMarked"),
+    "claim.withdrawn": () => t("insights.ev.claimWithdrawn"),
+    "claim.linked": () => t("insights.ev.claimLinked"),
+    "claim.link_proposed": () => t("insights.ev.claimLinkProposed"),
+    "claim.link_accepted": () => t("insights.ev.claimLinkAccepted"),
+    "claim.link_rejected": () => t("insights.ev.claimLinkRejected"),
+    "claim.link_withdrawn": () => t("insights.ev.claimLinkWithdrawn"),
+    "claim.kind_set": () => t("insights.ev.claimKind"),
+    "evidence.accepted": () => t("insights.ev.evAccepted"),
+    "evidence.rejected": () => t("insights.ev.evRejected"),
+    "evidence.ocr_confirmed": () => t("insights.ev.evOcr"),
+    "research.note_edited": () => t("insights.ev.noteEdited"),
+    "research.highlight_meanings_set": () => t("insights.ev.hlMeanings"),
+    "ai.session.started": () => t("insights.ev.aiStarted"),
+    "ai.session.ended": () => t("insights.ev.aiEnded"),
+    "ai.exchange.recorded": () => t("insights.ev.aiExchange"),
+    "ai.suggestion.generated": () => t("insights.ev.aiGenerated"),
+    "ai.suggestion.viewed": () => t("insights.ev.aiViewed"),
+    "ai.suggestion.accepted": () => t("insights.ev.aiAccepted"),
+    "ai.suggestion.partially_accepted": () => t("insights.ev.aiPartly"),
+    "ai.suggestion.modified": () => t("insights.ev.aiModified"),
+    "ai.suggestion.rejected": () => t("insights.ev.aiRejected"),
+    "ai.suggestion.incorporated": () => t("insights.ev.aiIncorporated"),
+    "citation.relevance_suggested": () => t("insights.ev.citeSuggested"),
+    "citation.relevance_decided": () => t("insights.ev.citeDecided"),
+    "citation.typed_linked": () => t("insights.ev.citeTyped"),
+    "writing.check.recorded": () => t("insights.ev.writingCheck"),
+    "writing.issue.ignored": () => t("insights.ev.writingIgnored"),
+    "writing.word.added": () => t("insights.ev.wordAdded"),
+    "writing.word.removed": () => t("insights.ev.wordRemoved"),
+    "comment.added": () => t("insights.ev.commentAdded"),
+    "comment.replied": () => t("insights.ev.commentReplied"),
+    "comment.resolved": () => t("insights.ev.commentResolved"),
+    "comment.reopened": () => t("insights.ev.commentReopened"),
+    "comment.withdrawn": () => t("insights.ev.commentWithdrawn"),
+    "code.run.recorded": () => t("insights.ev.codeRun"),
+    "figure.captured": () => t("insights.ev.figCaptured"),
+    "figure.described": () => t("insights.ev.figDescribed"),
+    "project.created": () => t("insights.ev.projCreated"),
+    "project.opened": () => t("insights.ev.projOpened"),
+    "project.exported": () => t("insights.ev.projExported"),
+    "project.backed_up": () => t("insights.ev.projBackup"),
+    "handoff.passed": () => t("insights.ev.handoffPassed"),
+    "handoff.received": () => t("insights.ev.handoffReceived"),
+    "member.joined": () => t("insights.ev.memberJoined"),
+    "feedback.imported": () => t("insights.ev.feedbackImported"),
+    "settings.appearance.changed": () => t("insights.ev.appearance"),
   };
-  return map[type]?.() ?? type;
+  // Never the bare event name alone: an event without words of its own is still said to be recorded.
+  return map[type]?.() ?? t("insights.ev.other", { type });
 }
 
 export interface InsightsLearningProps {
@@ -482,7 +553,7 @@ export function RecordingControl({ api, projectId }: { api: ProvenanceApi; proje
   return paused ? (
     <span className="fo-paused" role="status">
       {t("shell.recordingPaused")}
-      <button className="fo-link fo-link--light" onClick={() => void api.resume(projectId).then(refresh)}>{t("shell.resume")}</button>
+      <button type="button" className="fo-paused-resume" onClick={() => void api.resume(projectId).then(refresh)}><Play size={12} aria-hidden="true" />{t("shell.resume")}</button>
     </span>
   ) : (
     <>

@@ -2,7 +2,7 @@
 // (blank, or set up for a citation style), the projects on this computer, opening and reviewing
 // .folio files and receiving a project as buttons, Folio Capture's switch, and a compact welcome.
 // No permanent sidebar and no ribbon: there is no paper yet.
-import { useRef, useState, type ReactNode } from "react";
+import { cloneElement, isValidElement, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { BookOpen, FileText, FolderInput, FolderOpen, FolderSearch, GraduationCap, Microscope, Plus, ScrollText } from "lucide-react";
 import type { ProjectSummary } from "../../contracts/ProjectSummary";
 import { EmptyState, useRovingFocus } from "../../components/guide.tsx";
@@ -96,7 +96,10 @@ export function StartPage(p: StartPageProps) {
           {p.onReviewSeveral ? <button type="button" className="fo-secondary" onClick={p.onReviewSeveral}><FolderSearch size={15} aria-hidden="true" />{t("insight.rb.reviewSeveral")}</button> : null}
           {p.onReceive ? <button type="button" className="fo-secondary" onClick={p.onReceive}><FolderInput size={15} aria-hidden="true" />{S.receive}</button> : null}
         </div>
-        {p.capture ? <div className="fo-start-capture">{p.capture}<InfoTip title={S.capture} text={S.captureWhy} anchor="sources" /></div> : null}
+        {p.capture ? <div className="fo-start-capture">{isValidElement(p.capture)
+          // The ⓘ goes beside the "Folio Capture" heading, not after the whole block.
+          ? cloneElement(p.capture as ReactElement<{ info?: ReactNode }>, { info: <InfoTip title={S.capture} text={S.captureWhy} anchor="sources" /> })
+          : <>{p.capture}<InfoTip title={S.capture} text={S.captureWhy} anchor="sources" /></>}</div> : null}
       </section>
       {p.search ? <section className="fo-start-search">{p.search}</section> : null}
       {p.files ? <div className="fo-start-files">{p.files}</div> : null}

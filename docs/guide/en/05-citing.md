@@ -85,14 +85,18 @@ as in Word), so a paper can have both kinds.
 
 - The ↘ launcher of the Footnotes group opens **Footnote and Endnote**: the numbering of each kind
   (1, 2, 3 · i, ii, iii · a, b, c…) and where endnotes go: **before the references** (Chicago's
-  "Notes" page) or **at the end of the document**, after them (Word's default).
+  "Notes" page), **at the end of each section** (Word's "End of section": each section's endnotes
+  follow its last line; the last section's come before the references), or **at the end of the
+  document**, after them (Word's default).
 - **Convert** turns every footnote into an endnote, every endnote into a footnote, or swaps them.
   A single note can be converted from the same dialog when the cursor is on it.
-- The paper shows the endnotes after its last line, each with its number; click one to go to the
-  place that refers to it.
+- The paper shows the endnotes after its last line (or, at the end of each section, before each
+  section break), each with its number; click one to go to the place that refers to it. Numbering
+  runs on through the paper.
 - Exports keep them: real Word endnotes in DOCX (Word renumbers them as you edit), and a "Notes"
   page in PDF, web page, Markdown and plain text. When the paper also has footnotes, that page is
-  called "Endnotes".
+  called "Endnotes". At the end of each section, PDF, web page, Markdown and text print a short
+  "Notes" list under each section's last line instead, and DOCX asks Word to do the same.
 
 ## Index {#index}
 
@@ -103,16 +107,26 @@ An index lists the paper's important words alphabetically with the pages where t
    light reactions"). **Mark all** marks every place the same words appear, in capitals or not; each entry keeps the
    words as you typed them. Spaces and punctuation around the selection are left out of the
    entry, and an entry of only punctuation is refused.
-2. Put the cursor where the index should go (usually the end) and choose **Insert index**.
+   Under **Options**, **Cross-reference: See …** points the entry at another one instead of a
+   page ("Asphalt. See Pavement"; beside pages it reads "See also").
+2. Put the cursor where the index should go (usually the end) and choose **Insert index**. The
+   **Index** dialog sets it out: **Columns** 1 or 2, and **Letter headings** (A, B, C…) before
+   each letter's entries. Choosing **Insert index** again when the paper has an index changes that
+   index.
 3. **Update index** brings it up to date after you edit. It also updates by itself as you type.
+
+Pages that follow one another print as a range ("Light, 3–5"); the same term on one page is
+listed once.
 
 In print layout the index shows the page numbers from Folio's live pagination; in web layout,
 where there are no pages, it shows "–" until you switch to print layout. A marked entry is
 invisible in the paper except for a thin dotted mark you can hover to read.
 
-Exports: in DOCX each mark is a Word **XE** field and the index is an **INDEX** field, so Word's
-*Update field* rebuilds it; PDF, web page, Markdown and plain text print the index with the pages
-of the PDF layout.
+Exports: in DOCX each mark is a Word **XE** field (a cross-reference carries `\t "See …"`) and the
+index is an **INDEX** field with Word's switches (`\c "2"` for two columns, `\h "A"` for letter
+headings), so Word's *Update field* rebuilds it; a two-column index sits between continuous
+section breaks, as Word sets it. PDF, web page, Markdown and plain text print the index with the
+pages of the PDF layout, in two columns where asked (PDF and web page).
 
 ## Lists of figures and tables {#captions}
 

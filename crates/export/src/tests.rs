@@ -1703,6 +1703,38 @@ fn charts_from_tables_export_as_figures_with_their_data_origin() {
     assert_eq!(pages.iter().map(|p| p.images.len()).sum::<usize>(), 1);
     let all = all_text(&pages).replace(['\r', '\n'], " ");
     assert!(all.contains("Fig. 1. Wins by year. Data from TABLE I."), "{all}");
+    // ADR-0077: a stacked or pie chart exports too; the student's alt text, and with a data
+    // table the data in words, are the picture's description in Word and the web page.
+    let mut alt_body = body.clone();
+    alt_body["content"][1]["attrs"]["kind"] = json!("pie");
+    alt_body["content"][1]["attrs"]["alt"] = json!("Wins fell from 2021 to 2022.");
+    alt_body["content"][1]["attrs"]["dataTable"] = json!(true);
+    let html =
+        String::from_utf8(render(&alt_body, &settings("apa7"), &[], &none, Format::Html).expect("html"))
+            .expect("utf8");
+    assert!(
+        html.contains("alt=\"Wins fell from 2021 to 2022. Year: Wins. 2021: 12. 2022: 9.\""),
+        "{html}"
+    );
+    let parts = read_stored(&render(&alt_body, &settings("apa7"), &[], &none, Format::Docx).expect("docx"))
+        .expect("zip");
+    let doc = String::from_utf8(
+        parts
+            .iter()
+            .find(|(k, _)| k == "word/document.xml")
+            .expect("doc")
+            .1
+            .clone(),
+    )
+    .expect("utf8");
+    assert!(
+        doc.contains("descr=\"Wins fell from 2021 to 2022. Year: Wins. 2021: 12. 2022: 9.\""),
+        "{doc}"
+    );
+    alt_body["content"][1]["attrs"]["kind"] = json!("stackedBar");
+    alt_body["content"][1]["attrs"]["dataTable"] = json!(null);
+    let pages = read_pdf(&render(&alt_body, &settings("apa7"), &[], &none, Format::Pdf).expect("pdf"));
+    assert_eq!(pages.iter().map(|p| p.images.len()).sum::<usize>(), 1);
     // The table removed: the chart's place says why, nothing is guessed.
     let orphan = json!({ "type": "doc", "content": [body["content"][1].clone()] });
     let txt = String::from_utf8(render(&orphan, &settings("apa7"), &[], &none, Format::Html).expect("html"))

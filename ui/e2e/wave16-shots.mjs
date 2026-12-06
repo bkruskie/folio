@@ -1,5 +1,7 @@
 // Screenshots of the wave-16 tools for the owner's review (pictures from a file, Picture Format,
-// captions, text boxes, endnotes, index, hyphenation, Fix all). Best effort: a step that cannot be
+// captions, text boxes, endnotes, index, hyphenation, Fix all) and of wave 17 (ADR-0076: the Index
+// dialog, Mark Entry's "See" cross-reference, letter headings and two columns, Hyphenation
+// options, endnotes at the end of each section, no tooltip over an open gallery). Best effort: a step that cannot be
 // reached is reported and the rest go on.
 // Usage (in ui/, after `npm run build` and building the bridge): node e2e/wave16-shots.mjs [out folder]
 import { copyFileSync } from "node:fs";
@@ -126,9 +128,31 @@ try {
     const markAll = page.getByRole("dialog").getByRole("button", { name: /^Mark all$/ });
     if (await markAll.count()) await markAll.click();
     await page.keyboard.press("Escape");
+    // A cross-reference: "Asphalt. See Pavement" (Word's "Cross-reference: See …").
+    await selectText("asphalt");
+    await sleep(200);
+    await rb().getByRole("button", { name: /Mark Entry|Mark index entry/ }).first().click();
+    const mark = page.getByRole("dialog", { name: "Mark Index Entry" });
+    await mark.getByRole("textbox", { name: "Main entry" }).fill("Asphalt");
+    await mark.getByRole("radio", { name: /Cross-reference/ }).check();
+    await mark.getByRole("textbox", { name: "Entry the cross-reference points to" }).fill("Pavement");
+    await shot("09b-mark-entry-see");
+    await mark.getByRole("button", { name: /^Mark$/ }).click();
+    await selectText("pavement");
+    await rb().getByRole("button", { name: /Mark Entry|Mark index entry/ }).first().click();
+    await page.getByRole("dialog", { name: "Mark Index Entry" }).getByRole("textbox", { name: "Main entry" }).fill("Pavement");
+    await page.getByRole("dialog", { name: "Mark Index Entry" }).getByRole("button", { name: /^Mark$/ }).click();
+    await selectText("Cities");
+    await rb().getByRole("button", { name: /Mark Entry|Mark index entry/ }).first().click();
+    await page.getByRole("dialog", { name: "Mark Index Entry" }).getByRole("button", { name: /^Mark$/ }).click();
     await page.locator(".fo-prose p").last().click();
     await page.keyboard.press("End");
     await rb().getByRole("button", { name: /Insert Index|Insert index/ }).first().click();
+    const idx = page.getByRole("dialog", { name: "Index" });
+    await idx.getByRole("combobox", { name: "Columns" }).selectOption("2");
+    await idx.getByRole("checkbox", { name: /Letter headings/ }).check();
+    await shot("10a-index-dialog");
+    await idx.getByRole("button", { name: "Insert" }).click();
     await sleep(600);
     await page.locator(".fo-prose").evaluate((el) => el.lastElementChild?.scrollIntoView());
     await shot("10-index");
@@ -137,6 +161,22 @@ try {
     await tab("Layout");
     await rb().getByRole("button", { name: /Hyphenation/ }).first().click();
     await shot("11-hyphenation-menu");
+    await page.getByRole("menuitem", { name: /Hyphenation options/ }).click();
+    const h = page.getByRole("dialog", { name: "Hyphenation options" });
+    await h.getByRole("checkbox", { name: /automatically/ }).check();
+    await h.getByRole("combobox", { name: "Language of the paper" }).selectOption("fr");
+    await shot("11b-hyphenation-options-french");
+    await h.getByRole("combobox", { name: "Language of the paper" }).selectOption("en-GB");
+    await shot("11a-hyphenation-options");
+    await h.getByRole("button", { name: "Apply" }).click();
+    await sleep(400);
+    // The tooltip of a gallery's button is hidden while its gallery is open (hover, then open).
+    await tab("Insert");
+    const eq = rb().getByRole("button", { name: "Insert an equation" });
+    await eq.hover();
+    await sleep(400);
+    await eq.click();
+    await shot("11c-gallery-without-tooltip");
     await page.keyboard.press("Escape");
   });
   await step("fix all", async () => {
@@ -149,6 +189,11 @@ try {
     await shot("12-fix-all-preview");
   });
   await step("endnotes", async () => {
+    // Close what the Fix all step left open (its preview and the side panel).
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    const close = page.getByRole("button", { name: "Close this panel" });
+    if (await close.count()) await close.first().click();
     await page.locator(".fo-prose p").nth(2).click({ force: true });
     await page.keyboard.press("End");
     await tab("References");
@@ -156,12 +201,28 @@ try {
     await page.keyboard.type("Measured at 3 pm in July.");
     await sleep(300);
     await shot("08a-references-tab-endnote");
-    await page.keyboard.press("Control+k");
-    await page.keyboard.type("Footnote and Endnote");
-    await sleep(400);
-    await page.keyboard.press("Enter");
+    await page.keyboard.press("Control+Enter");
+    // A second section (Layout › Breaks ▾ › Section break, next page) with its own endnote.
+    await page.locator(".fo-prose p").nth(3).click({ force: true });
+    await page.keyboard.press("Home");
+    await tab("Layout");
+    await rb().getByRole("button", { name: /^Breaks/ }).first().click();
+    await page.getByRole("menuitem", { name: /Section break \(next page\)/ }).click();
+    await page.locator(".fo-prose p").last().click({ force: true });
+    await page.keyboard.press("End");
+    await tab("References");
+    await rb().getByRole("button", { name: /Insert Endnote|Insert endnote/ }).first().click();
+    await page.keyboard.type("Young trees need two summers of watering.");
+    await page.keyboard.press("Control+Enter");
+    await sleep(300);
+    await rb().getByRole("button", { name: "Footnote and endnote options" }).click();
+    const fe = page.getByRole("dialog", { name: "Footnote and Endnote" });
+    await fe.getByRole("combobox", { name: "Where endnotes go" }).selectOption("end_of_section");
     await shot("08-footnote-endnote-dialog");
-    await page.keyboard.press("Escape");
+    await fe.getByRole("button", { name: "Apply" }).click();
+    await sleep(600);
+    await page.locator(".fo-endnotes").first().scrollIntoViewIfNeeded();
+    await shot("08b-endnotes-end-of-section");
   });
 } finally {
   await s.close?.();

@@ -142,7 +142,8 @@ function CommentItem({ c, number, colour, by, active, members, me, readOnly, onG
     <li className="fo-cmt-panel-item" data-active={active || undefined} data-status={c.status}>
       <button className="fo-comment-quote" onClick={onGo} disabled={gone}
         aria-label={gone ? t("paper.commentOnWordsThatAre", { quote: c.quote }) : t("paper.goTo", { quote: c.quote })}>
-        “{c.quote.length > 80 ? `${c.quote.slice(0, 80)}…` : c.quote}”
+        {/* The words as quoted, without the spaces a selection picked up at its ends. */}
+        “{c.quote.trim().length > 80 ? `${c.quote.trim().slice(0, 80).trimEnd()}…` : c.quote.trim()}”
       </button>
       {c.anchor.state !== "exact" ? (
         <div className="fo-ev-meta"><span className="fo-tag" data-tone={gone ? "warn" : "info"}>{ANCHOR_WORDS[c.anchor.state]}</span>

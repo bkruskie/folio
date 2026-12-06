@@ -63,6 +63,8 @@
 /* Doubled class: review.css's .fo-field (column) may load after this file. */
 .fo-field.fo-field-inline { flex-direction: row; align-items: center; gap: 6px; }
 .fo-field-inline input[type="number"] { width: 6em; }
+/* A field whose hint is a word ("continue" / "continuar") gets room for it. */
+.fo-field-inline input[type="number"].fo-num-wide { width: 9em; }
 .fo-dialog-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
 .fo-check { display: inline-flex; gap: 6px; align-items: center; color: var(--fo-ink); }
 .fo-hf-row { display: grid; grid-template-columns: 9em 1fr 1fr 1fr; gap: 6px; align-items: center; width: 100%; }

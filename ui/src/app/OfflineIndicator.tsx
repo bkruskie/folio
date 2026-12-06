@@ -20,10 +20,15 @@ export function OfflineIndicator({ api, watch }: { api?: PackagesApi | null | un
 
   if (!api) return <span className="fo-offline" title={t("shell.folioWorksWithoutTheInternet")}>{t("shell.offlineLocalOnly")}</span>;
   const label = status ? (status.strict_isolation ? t("shell.offlineStrictIsolation") : t("shell.offlineLocalOnly")) : t("shell.offlineLocalOnly");
+  // "Offline · Strict isolation": when the title bar is narrow the second part wraps out of
+  // sight (the pill keeps "Offline") rather than being cut off mid-word.
+  const sep = label.indexOf(" · ");
+  const parts = sep > 0 ? [label.slice(0, sep), label.slice(sep + 1)] : [label];
   return (
     <span className="fo-offline-wrap">
       <button className="fo-offline" aria-expanded={open} aria-controls="fo-net" onClick={() => { setOpen(!open); void load(); }}
-        title={status?.summary ?? t("shell.folioWorksWithoutTheInternet2")}>{label}</button>
+        aria-label={label} title={status?.summary ?? t("shell.folioWorksWithoutTheInternet2")}>
+        {parts.map((p, i) => <span key={i} className={i ? "fo-offline-more" : undefined}>{p}</span>)}</button>
       {open ? (
         <div id="fo-net" className="fo-net" role="dialog" aria-label={t("shell.network")}>
           {problem ? <p className="fo-warn" role="alert">{problem}</p> : null}

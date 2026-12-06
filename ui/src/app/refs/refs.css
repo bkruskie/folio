@@ -29,3 +29,13 @@
 .fo-refs-convert { display: flex; flex-wrap: wrap; gap: var(--fo-space-2, 8px); margin-top: 8px; }
 .fo-refs-grid { display: grid; grid-template-columns: max-content 1fr; gap: 8px 12px; align-items: center; }
 .fo-refs-note { width: 100%; min-height: 5em; font: inherit; }
+
+/* ADR-0076: endnotes at the end of a section, the index's letter headings and two columns. */
+.fo-prose .fo-endnotes.fo-endnotes-section { margin: 12pt 0 18pt; }
+.fo-prose .fo-index[data-columns="2"] .fo-index-body { column-count: 2; column-gap: .5in; }
+.fo-prose .fo-index .fo-index-entry { break-inside: avoid; }
+.fo-prose .fo-index .fo-index-letter, .fo-refs-preview .fo-index-letter { font-weight: 700; margin: 8pt 0 2pt; text-indent: 0; break-after: avoid; }
+.fo-refs-preview { margin-top: 8px; padding: 8px 12px; border: 1px solid var(--fo-rule); border-radius: var(--fo-radius-sm); font: var(--fo-type-body-sm-size) / 1.4 var(--fo-font-serif); }
+.fo-refs-preview p { margin: 0; }
+.fo-refs-preview-2 { column-count: 2; column-gap: 24px; }
+.fo-refs-see input:disabled { opacity: .6; }

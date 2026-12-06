@@ -183,6 +183,8 @@ export type Easing = keyof typeof easings;
 /** Colours for text and highlights in the paper (document content, stored as #rrggbb). */
 export const documentText = ${JSON.stringify(t.documentPalette.text)} as const;
 export const documentHighlight = ${JSON.stringify(t.documentPalette.highlight)} as const;
+/** Colours of charts drawn from the paper's tables (on white paper, as printed). */
+export const chartColors = ${JSON.stringify(Object.fromEntries(Object.entries(t.documentPalette.chart).filter(([k]) => !k.startsWith("$"))))} as const;
 `;
 }
 

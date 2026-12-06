@@ -132,6 +132,11 @@ describe("heartbeats", () => {
     expect(duration(30_000)).toBe("under 1 min");
     expect(duration(72 * MIN)).toBe("1 h 12 min");
     expect(eventWords("recording.resumed", { paused_ms: 10 * MIN })).toBe("Recording resumed after 10 min");
-    expect(eventWords("something.new", {})).toBe("something.new");
+    // An event without words of its own is said to be recorded, never shown as a bare name.
+    expect(eventWords("something.new", {})).toBe("Recorded: something.new");
+    // The events a paper's timeline is full of have words (they were shown as "segment.edited").
+    expect(eventWords("segment.edited", {})).toBe("Edited the paper");
+    expect(eventWords("ai.suggestion.viewed", {})).toBe("Looked at an assistant suggestion");
+    expect(eventWords("citation.relevance_decided", {})).toBe("Decided whether a citation supports its claim");
   });
 });

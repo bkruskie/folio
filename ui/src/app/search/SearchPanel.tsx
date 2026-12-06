@@ -152,7 +152,7 @@ export function SearchPanel({ api, open, onClose, onOpen, assets }: {
                   <h3 id={`fo-find-g-${g.kind}`} className="fo-find-ghead">
                     {g.kind === "ai" ? <Bot size={14} aria-hidden="true" /> : null}
                     {kindLabel(g.kind)} <span className="fo-muted">({g.total})</span>
-                    {g.total > g.hits.length && !kind ? <button type="button" className="fo-link fo-find-more" onClick={() => setKind(g.kind)}>{t("search.showAll", { count: g.total })}</button> : null}
+                    {g.total > g.hits.length && !kind ? <button type="button" className="fo-quiet fo-find-more" onClick={() => setKind(g.kind)}>{t("search.showAll", { count: g.total })}</button> : null}
                   </h3>
                   <ul className="fo-find-list">
                     {g.hits.map((h, i) => (

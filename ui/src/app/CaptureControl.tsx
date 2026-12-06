@@ -1,13 +1,14 @@
 // Folio Capture in the window: off unless the student turns it on; a one-time pairing code to
 // type into the browser extension; how many browsers are paired; revoke them all. Folio says
 // plainly that the receiver only listens on this computer.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import type { CaptureApi, CaptureStatus, PairingCode } from "../data/capture.ts";
 import { failureText } from "../data/transport.ts";
 import { t, useT } from "../i18n/index.ts";
 import "./capture.css";
 
-export function CaptureControl({ api }: { api: CaptureApi }) {
+/** `info`: an ⓘ shown beside the heading (the start page passes one). */
+export function CaptureControl({ api, info }: { api: CaptureApi; info?: ReactNode }) {
   const t = useT();
   const [status, setStatus] = useState<CaptureStatus | null>(null);
   const [code, setCode] = useState<(PairingCode & { until: number }) | null>(null);
@@ -43,7 +44,7 @@ export function CaptureControl({ api }: { api: CaptureApi }) {
   const left = code ? Math.max(0, Math.ceil((code.until - now) / 60000)) : 0;
   return (
     <section className="fo-capture" aria-label={t("shell.folioCapture")}>
-      <div className="fo-label">{t("shell.folioCapture")}</div>
+      <div className="fo-label fo-capture-head">{t("shell.folioCapture")}{info}</div>
       <label className="fo-capture-switch">
         <input type="checkbox" role="switch" checked={status.enabled} disabled={busy}
           onChange={(e) => { const on = e.target.checked; if (!on) setCode(null); void act(() => api.setEnabled(on)); }} />

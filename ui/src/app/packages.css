@@ -1,6 +1,7 @@
 /* Files and backups (ProjectActions, BackupsPanel) and the offline indicator. Colours come from
    the workspace's own variables, so contrast matches the rest of the window. */
 .fo-pkg { margin-top: 18px; border-top: 1px solid var(--fo-line); padding-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+.fo-pkg > .fo-quiet { align-self: flex-start; }
 .fo-pkg-row { padding: 6px 0; border-bottom: 1px solid var(--fo-line); display: flex; flex-direction: column; gap: 4px; }
 .fo-pkg-name { font-weight: 600; }
 .fo-pkg-form { display: flex; flex-direction: column; gap: 4px; padding: 8px; border: 1px solid var(--fo-line); border-radius: var(--fo-radius-md); background: var(--fo-paper); }

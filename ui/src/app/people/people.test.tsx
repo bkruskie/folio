@@ -171,6 +171,9 @@ describe("group work", () => {
     expect(within(dialog).getByText("9f8e-7d6c-5b4a-3928")).toBeTruthy();
     expect(within(dialog).getByText(/the first time this computer sees it/)).toBeTruthy();
     expect(within(dialog).getByText("“I tightened your intro.”")).toBeTruthy();
+    // The file it came in, named (it read "Passed on as , signed with your key…": the sender's words).
+    expect(within(dialog).getByText(/^Passed on .* as round2\.folio\.$/)).toBeTruthy();
+    expect(within(dialog).queryByText(/signed with your key/)).toBeNull();
     expect(within(dialog).getByText(/Ben Okafor changed it/)).toBeTruthy();
     expect(within(dialog).getByText("Ana opens the introduction.")).toBeTruthy();
     await noAxeProblems();

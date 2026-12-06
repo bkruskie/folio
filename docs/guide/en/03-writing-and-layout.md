@@ -34,12 +34,21 @@ page; drag its markers to set indents.
 **Don't hyphenate this paragraph** keeps the paragraph the cursor is in whole, whatever the
 setting, as Word's paragraph option does.
 
-- The paper hyphenates as you type, using the paper's language (English, US or UK under
-  **Review › Language**).
-- DOCX turns on Word's automatic hyphenation (and keeps your paragraph exceptions); a web page
-  hyphenates in the reader's browser.
-- The PDF export does not hyphenate yet: words wrap whole there, so a justified PDF can have wider
-  gaps than the paper on screen.
+- **Hyphenation options** (at the foot of the menu) turns automatic hyphenation on or off and
+  sets the **language of the paper**: English as the writing check reads it (US or UK under
+  **Review › Language**), English (United States), English (United Kingdom), Spanish, or another
+  language.
+- The paper hyphenates as you type, in that language.
+- DOCX turns on Word's automatic hyphenation (and keeps your paragraph exceptions) and tells Word
+  the paper's language; a web page hyphenates in the reader's browser, in the same language.
+- **The PDF hyphenates too**, with the same patterns TeX uses (Liang's method), bundled with
+  Folio: American and British English and Spanish. Words in body text, quotations, lists and
+  captions break at the end of a line where the language allows, with at least two letters
+  before the hyphen and three after it in English (two and two in Spanish). Headings, title-page
+  lines, the reference list, citations, web addresses and words in capitals are never broken,
+  nor is a paragraph set to **Don't hyphenate**.
+- In any other language the PDF wraps words whole; the menu and the options say so ("The PDF has
+  no hyphenation patterns for French").
 
 ## Headers, footers and page numbers {#headers-footers}
 
@@ -149,11 +158,35 @@ only a suggestion: Folio never changes your equation.
 
 ## Charts from tables {#charts}
 
-Put the cursor in a table and choose **Table › Chart**, then bar, line or scatter. The chart goes
-under the table as a numbered figure. It is drawn from the table's numbers and redraws as you edit
-them; empty cells are gaps, never zeros. Give it a title and axis titles in the chart itself.
-Exports print it as a picture with its label, title and a note naming the table it comes from
-("Data from Table 2"). If the table is deleted, the chart says so instead of showing old numbers.
+Put the cursor in a table and choose **Table › Chart**, then bar, stacked column, stacked bar,
+line, scatter or pie. The chart goes under the table as a numbered figure. It is drawn from the
+table's numbers and redraws as you edit them; empty cells are gaps, never zeros. Give it a title in
+the chart itself. Exports print it as a picture with its label, title and a note naming the table
+it comes from ("Data from Table 2"). If the table is deleted, the chart says so instead of showing
+old numbers.
+
+A pie shows one column as shares of the whole. Rows with no number, or with zero or less, cannot
+be slices: the chart says how many it leaves out. Stacked charts add the columns in each row; values
+below zero stack downwards (or to the left).
+
+## Chart data and alt text {#chart-data}
+
+Select a chart (or use its **Chart data** button) to see the **Chart** tab. **Chart data** opens a
+dialog like Word's: choose the column with the categories or x values, which columns are series,
+the kind of chart, the title, the axis titles and the alt text, with a preview drawn exactly as the
+paper and the exports draw it. The table stays the data: to change a number, change it in the
+table. These choices are recorded as formatting, not as writing.
+
+Every chart needs **alt text**: a sentence on what it shows, for readers who cannot see it. Until
+you write it, the chart shows **Alt text needed**. Folio suggests a sentence written from the data
+(the highest and lowest values, or each slice's share). It is only a suggestion: it goes into the
+alt text when you choose **Use this**, and you can change it before you apply. Turn on **Describe
+the data for screen readers** to add the chart's data as a table that screen readers read; exports
+add the same data in words to the picture's description.
+
+Series colours come from Folio's palette. So that a chart printed in black and white still reads,
+bars and slices after the first carry fine line patterns, line series have their own dashes, and
+points their own shapes. You can turn patterns off in Chart data.
 
 ## Code {#code}
 
