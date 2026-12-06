@@ -38,7 +38,7 @@ row), and, for kinds whose removal is final, the removal columns.
    their outputs, figure readings, reading activity, concept history, exports (events only) — are
    unioned by key with their own times, verbatim: a skewed clock stays as recorded. The other
    copy's events stay in `merged_events` in their chain positions; authors are read from those
-   events' actors and listed per kind (`authors`), never rewritten. A row both copies hold
+   events' actors and listed per kind (`authors`), never rewritten; work Folio did in the background is credited through the request it answered when the record names it, and otherwise to no one (files imported in the background: the project record does not say who asked, so the dialog names no one rather than guess). A row both copies hold
    differently in a kind that is written once (code runs, file readings, work time) keeps this
    copy's version and is counted and listed as kept. An **AI session deleted in one copy and
    continued in the other is refused** (Folio will neither bring back what was deleted nor delete

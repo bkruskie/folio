@@ -1261,11 +1261,9 @@ fn files_ai_sessions_and_concepts_changed_in_both_copies_are_combined_honestly()
         kind("ai_sessions").map(|c| c.authors),
         Some(vec!["Ben Okafor".to_string()])
     );
-    // Read in the background for Ben's import: still Ben's.
-    assert_eq!(
-        kind("files").map(|c| c.authors),
-        Some(vec!["Ben Okafor".to_string()])
-    );
+    // Files are recorded by Folio's background import; the project's record does not say who
+    // asked for it, so no one is named (never the combiner).
+    assert_eq!(kind("files").map(|c| c.authors), Some(Vec::<String>::new()));
     assert_eq!(kind("highlights").map(|c| c.added), Some(1));
     assert_eq!(kind("concepts").map(|c| c.added), Some(1), "hypoxia");
     // The same file under two names: stored once, the difference shown.
