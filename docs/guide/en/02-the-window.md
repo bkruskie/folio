@@ -30,8 +30,8 @@ big tools become small, then a group becomes one button that opens it, and final
 |---|---|
 | Home | Undo, clipboard, font, paragraph, styles, find, search everything |
 | Insert | Title page, page break, table, figure, link, comment, header and footer, footnote, code, Lean, equation, symbol, citation |
-| Layout | Margins, orientation, size, columns, breaks, line numbers, indents and spacing, the style's rules |
-| References | Contents, footnotes, citations, citation style, bibliography, citation check, lists of figures and tables |
+| Layout | Margins, orientation, size, columns, breaks, line numbers, hyphenation, indents and spacing, the style's rules |
+| References | Contents, footnotes, endnotes, index, citations, citation style, bibliography, citation check, lists of figures and tables |
 | Research | Source Manager, import, source details, evidence, claims, maps, insights, learning, reference |
 | Review | Writing check, thesaurus, word count, language, comments (new, delete, previous, next, show), passage history, versions, compare, originality, checkpoint, reports, group |
 | View | Print and web layout, outline, focus, ruler, comments, zoom, split, sources panel, side panel |

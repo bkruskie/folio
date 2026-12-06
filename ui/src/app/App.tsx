@@ -120,6 +120,8 @@ import { Statistics } from "./insight/Statistics.tsx";
 import { ClassReview } from "./insight/ClassReview.tsx";
 import { insightCommands, type InsightView } from "./insight/wiring.tsx";
 import "./app.css";
+import { RefsDialogs } from "./refs/RefsDialogs.tsx";
+import { paperDialectChanged } from "./refs/paperRefs.ts";
 
 export interface AppProps {
   projects?: ProjectsApi;
@@ -574,6 +576,7 @@ export function App({ projects, sources, research, provenance, capture, packages
           onClick={() => { const on = !highContrastActive(a11y); setA11y({ contrast: on ? "high" : "standard" }); announce(on ? t("app.highContrastOn") : t("app.highContrastOff")); }}>
           <Contrast size={14} aria-hidden="true" />{RS.file.contrast}</button></>} capture={open && capture ? <CaptureControl api={capture} /> : null} />
       <CommandPalette commands={commands} open={paletteOpen} onClose={() => setPaletteOpen(false)} />
+      <RefsDialogs />
       {search && open ? <SearchPanel api={search} open={findOpen} onClose={() => setFindOpen(false)} onOpen={openHit} assets={assets} /> : null}
       <ShortcutSheet commands={commands} open={keysOpen} onClose={() => setKeysOpen(false)} onTour={() => startTour("start")} />
       {guideAt !== undefined ? <Suspense fallback={null}><GuideView open anchor={guideAt} commands={commands} onClose={() => setGuideAt(undefined)} /></Suspense> : null}
@@ -589,7 +592,7 @@ export function App({ projects, sources, research, provenance, capture, packages
     ] } : undefined,
     languageMenu: writing && paper ? { menu: "language", label: RS.rb.paperLanguage, short: dialect === "uk" ? RS.rb.englishUK : dialect === "us" ? RS.rb.englishUS : RS.rb.english, icon: Languages, big: true, edits: true,
       unavailable: review ? RS.paper.readOnly : undefined, entries: () => ([["auto", RS.rb.englishAuto], ["us", RS.rb.englishUnitedStates], ["uk", RS.rb.englishUnitedKingdom]] as const)
-        .map(([d, l]) => ({ label: l, checked: dialect === d, run: () => { if (open && paper) void writing.setDialect(open.id, paper.documentId, d).then(() => setDialect(d), fail); } })) } : undefined,
+        .map(([d, l]) => ({ label: l, checked: dialect === d, run: () => { if (open && paper) void writing.setDialect(open.id, paper.documentId, d).then(() => { setDialect(d); paperDialectChanged(paper.documentId, d); }, fail); } })) } : undefined,
     mapsMenu: maps ? { menu: "maps", label: RS.rb.maps, short: RS.rb.maps, icon: Network, big: true, unavailable: needProject, entries: () => ([
       ["argument", RS.rb.argumentMap, Workflow], ["evidence", RS.rb.evidenceMap, Highlighter], ["sources", RS.rb.sourceMap, Library], ["knowledge", RS.rb.knowledgeMap, Share2], ["timeline", RS.rb.timeline, GanttChart],
     ] as const).map(([t, l, icon]) => ({ label: l, icon, run: () => { setMapsTab(t); showView("maps"); } })) } : undefined,

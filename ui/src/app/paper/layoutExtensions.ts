@@ -8,6 +8,7 @@ import { Extension, Mark, Node, mergeAttributes, type Editor } from "@tiptap/cor
 import type { Node as PMNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import { paintIndex } from "../refs/indexing.ts";
 
 const TEXT_BLOCKS = ["paragraph", "heading", "caption"];
 
@@ -301,6 +302,8 @@ export const TableOfContents = Node.create({
       dom.setAttribute("aria-label", "Contents list");
       const paint = () => {
         const kind = node.attrs.kind as string;
+        // An index (References › Insert Index, ADR-0072) is drawn from the marked entries.
+        if (kind === "index") { paintIndex(dom, editor, node); return; }
         const s = layoutStorage(editor);
         const all = targets(editor.state.doc, s.style);
         const entries = kind === "figures" ? all.filter((t) => t.kind === "figure").map((t) => ({ ...t, label: t.text ? `${t.label}. ${t.text}` : t.label }))

@@ -199,6 +199,8 @@ const INLINES: &[&str] = &[
     "hardBreak",
     "citation",
     "footnote",
+    // An index entry (References › Mark Entry): invisible, no text of its own.
+    "indexEntry",
     "crossRef",
     "math",
     "eqref",
@@ -408,6 +410,31 @@ fn walk(node: &Value, depth: usize, top: bool, w: &mut Walk) -> Result<(), Strin
             }
             if !attrs.get("text").is_some_and(Value::is_string) {
                 return Err("A footnote has no text.".into());
+            }
+            // A note is a footnote unless it says it is an endnote (References › Insert Endnote).
+            match attrs.get("kind") {
+                None | Some(Value::Null) => {}
+                Some(Value::String(k)) if k == "footnote" || k == "endnote" => {}
+                _ => return Err("A note is a footnote or an endnote.".into()),
+            }
+        }
+        "indexEntry" => {
+            let term = attrs.get("term").and_then(Value::as_str).unwrap_or("");
+            if term.trim().is_empty() || term.chars().count() > 200 {
+                return Err("An index entry needs words (up to 200 characters).".into());
+            }
+            match attrs.get("sub") {
+                None | Some(Value::Null) => {}
+                Some(Value::String(s)) if s.chars().count() <= 200 => {}
+                _ => return Err("An index subentry is words, up to 200 characters.".into()),
+            }
+            if term.contains([':', '"'])
+                || attrs
+                    .get("sub")
+                    .and_then(Value::as_str)
+                    .is_some_and(|s| s.contains([':', '"']))
+            {
+                return Err("An index entry cannot contain a colon or a double quotation mark (Word uses them to separate subentries).".into());
             }
         }
         "image" => {
@@ -2313,6 +2340,44 @@ mod tests {
                 .map(|c| (c.change, c.related.clone())),
             Some((SegmentChange::Merged, Some("p".into())))
         );
+    }
+
+    #[test]
+    fn endnotes_index_entries_and_hyphenation_settings_are_checked() {
+        let seg = || Id::<kinds::Segment>::new().to_string();
+        let para = |inline: Value, attrs: Value| {
+            let mut a = json!({ "segmentId": seg() });
+            a.as_object_mut()
+                .expect("o")
+                .extend(attrs.as_object().cloned().unwrap_or_default());
+            json!({"type":"doc","content":[{"type":"paragraph","attrs":a,"content":[{"type":"text","text":"Hi"}, inline]}]})
+        };
+        let note = |kind: Value| json!({ "type": "footnote", "attrs": { "id": "fn_1", "text": "A note.", "kind": kind } });
+        let entry =
+            |term: &str, sub: Value| json!({ "type": "indexEntry", "attrs": { "term": term, "sub": sub } });
+        for ok in [
+            para(note(json!("endnote")), json!({})),
+            para(note(json!("footnote")), json!({})),
+            para(note(Value::Null), json!({})),
+            para(entry("Photosynthesis", Value::Null), json!({ "noHyphen": true })),
+            para(entry("Photosynthesis", json!("light reactions")), json!({})),
+        ] {
+            assert!(validate(&ok).is_ok(), "{ok}");
+        }
+        for bad in [
+            para(note(json!("sidenote")), json!({})),
+            para(entry("  ", Value::Null), json!({})),
+            para(entry("A: B", Value::Null), json!({})),
+            para(entry("A", json!("x\"y")), json!({})),
+            para(entry(&"x".repeat(201), Value::Null), json!({})),
+            para(entry("A", Value::Null), json!({ "noHyphen": "yes" })),
+        ] {
+            assert!(validate(&bad).is_err(), "{bad}");
+        }
+        let index = json!({"type":"doc","content":[{"type":"tableOfContents","attrs":{"segmentId":seg(),"kind":"index","levels":3,"title":null}}]});
+        assert!(validate(&index).is_ok());
+        // An index entry has no text of its own: comments and provenance read around it.
+        assert_eq!(plain_text(&para(entry("Term", Value::Null), json!({}))), "Hi");
     }
 
     #[test]

@@ -47,8 +47,8 @@ mod zip;
 pub use feedback::{feedback_pdf, FeedbackFacts};
 pub use instructor::{instructor_pdf, instructor_pdf_in, ReportBlock, ReportFacts};
 pub use model::{
-    date_label, find_links, iso_utc, Block, Borders, Cell, Code, CommentNote, CommentReplyNote, Doc,
-    ListMark, PKind, Para, ParaFmt, Run, Section, Start, Style, Table, Toc, TocEntry, Vert,
+    date_label, find_links, iso_utc, Block, Borders, Cell, Code, CommentNote, CommentReplyNote, Doc, Index,
+    IndexEntry, ListMark, PKind, Para, ParaFmt, Run, Section, Start, Style, Table, Toc, TocEntry, Vert,
 };
 pub use report::{
     citation_report, citation_report_blocks, citation_report_blocks_in, citation_report_in, ReportFormat,
@@ -241,6 +241,10 @@ pub fn render_with_comments(
     comments: &[CommentNote],
 ) -> Result<Vec<u8>, ExportError> {
     let mut doc = model::build(body, settings, sources)?;
+    // Word writes endnotes itself; every other format prints them where they are collected.
+    if format != Format::Docx {
+        doc.expand_endnotes();
+    }
     // Only the comments handed in mark words; PDF and HTML show open ones only (a DOCX keeps
     // resolved ones, marked done, as Word does).
     let shown: Vec<CommentNote> = comments
@@ -270,7 +274,7 @@ pub fn render_with_comments(
             _ => {}
         }
     }
-    for n in &mut doc.notes {
+    for n in doc.notes.iter_mut().chain(doc.endnotes.iter_mut()) {
         tidy(n);
     }
     // Contents lists and page cross-references need the pages: lay the paper out, write the
@@ -306,6 +310,7 @@ pub fn page_starts(
     assets: &Assets,
 ) -> Result<Vec<pdf::PageStart>, ExportError> {
     let mut doc = model::build(body, settings, sources)?;
+    doc.expand_endnotes();
     if doc.needs_pages() {
         for _ in 0..3 {
             let pages = pdf::page_map(&doc, assets);
@@ -327,3 +332,5 @@ pub fn pages_of(doc: &Doc, assets: &Assets) -> HashMap<String, String> {
 mod tests;
 #[cfg(test)]
 mod tests_layout;
+#[cfg(test)]
+mod tests_refs;

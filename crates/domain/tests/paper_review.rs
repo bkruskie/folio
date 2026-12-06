@@ -1209,6 +1209,36 @@ fn comments_name_their_writer_and_are_edited_or_withdrawn_only_by_them_on_record
             .is_err(),
         "and stays withdrawn"
     );
+    // Undo after Delete (ADR-0072): only Ben puts it back, recorded; then he deletes it again.
+    let e = as_ana_on(&mut fx, comments::RESTORE, &w, json!({})).expect_err("not hers");
+    assert_eq!(e.code, ErrorCode::AuthDenied);
+    let ben_on = |fx: &mut Fx, ty: &str, c: &CommentView| {
+        let mut cmd = CommandEnvelope::new(ty, Some(fx.project), json!({}));
+        cmd.target = Some(Target {
+            record_id: c.id.clone(),
+            expected_revision: Some(Revision(c.revision)),
+        });
+        fx.core
+            .execute(&as_ben, &cmd)
+            .map(|o| serde_json::from_value::<CommentView>(o.result).expect("view"))
+    };
+    let back = ben_on(&mut fx, comments::RESTORE, &w).expect("restore");
+    assert!(back.withdrawn_at.is_none());
+    assert!(back.revision > w.revision);
+    assert_eq!(back.text, w.text, "it comes back as it was");
+    assert_eq!(fx.events("comment.restored"), 1);
+    ben_on(&mut fx, comments::RESTORE, &back).expect_err("not withdrawn now");
+    let w = ben_on(&mut fx, comments::WITHDRAW, &back).expect("withdrawn again");
+    assert!(w.withdrawn_at.is_some());
+    assert!(
+        fx.conn()
+            .execute(
+                "UPDATE paper_comments SET withdrawn_at = withdrawn_at + 1 WHERE withdrawn_at IS NOT NULL",
+                []
+            )
+            .is_err(),
+        "a withdrawal is never re-dated"
+    );
     assert!(
         fx.conn()
             .execute("UPDATE paper_comments SET person_id = 'x'", [])

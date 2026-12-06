@@ -22,6 +22,8 @@ import { conceptStore } from "../learning/conceptStore.ts";
 import { MARK_KEYS } from "../learning/ConceptLayer.tsx";
 import { commentPrefs, commentsController, setCommentPrefs } from "../comments/prefs.ts";
 import { ChevronLeft, ChevronRight, MessageSquareX, MessageSquareText, FileImage, TextCursorInput, Captions } from "lucide-react";
+import { redoDelete, undoDelete } from "../comments/undo.ts";
+import { refsCommands } from "../refs/refsCommands.tsx";
 
 const P = RS.paper;
 
@@ -37,7 +39,7 @@ export function paperCommands(paper: PaperChrome | null): Command[] {
   const list: Command[] = [
     // Insert and references.
     { id: "p-cite", group: g, label: P.cite, icon: Quote, keywords: RS.kw["p-cite"], edits: true, unavailable: edit, run: () => paper?.act.cite() },
-    { id: "p-footnote", group: g, label: P.footnote, icon: Asterisk, keywords: RS.kw["p-footnote"], edits: true, unavailable: edit, run: () => paper?.act.note() },
+    { id: "p-footnote", group: g, label: P.footnote, shortcut: "Mod+Alt+F", global: true, icon: Asterisk, keywords: RS.kw["p-footnote"], edits: true, unavailable: edit, run: () => paper?.act.note() },
     { id: "p-figure", group: g, label: P.figure, icon: ImagePlus, keywords: RS.kw["p-figure"], edits: true, unavailable: edit, run: () => paper?.act.figure() },
     // Insert › Picture › From a file, Insert › Text box, References › Insert caption (ADR-0072).
     { id: "p-picture-file", group: g, label: t("insert.cmd.pictureFile"), icon: FileImage, keywords: t("insert.kw.pictureFile"), edits: true,
@@ -98,8 +100,9 @@ export function paperCommands(paper: PaperChrome | null): Command[] {
     { id: "p-styles", group: g, label: P.styles, icon: Type, keywords: RS.kw["p-styles"], edits: true, unavailable: edit, run: () => paper?.act.dialog("styles") },
     { id: "p-painter", group: g, label: paper?.painter ? P.painterPaste : P.painterCopy, icon: Paintbrush, pressed: !!paper?.painter, edits: true, unavailable: edit, run: () => paper?.applyPainter() },
     { id: "p-clear", group: g, label: P.clear, shortcut: "Mod+\\", icon: RemoveFormatting, edits: true, unavailable: edit, run: () => { if (ed) clearFormatting(ed); } },
-    { id: "p-undo", group: g, label: P.undo, shortcut: "Mod+Z", icon: Undo2, edits: true, unavailable: edit, run: () => c().undo().run() },
-    { id: "p-redo", group: g, label: P.redo, shortcut: "Mod+Shift+Z", icon: Redo2, edits: true, unavailable: edit, run: () => c().redo().run() },
+    // A comment just deleted comes back first, when that was the last thing done (ADR-0072).
+    { id: "p-undo", group: g, label: P.undo, shortcut: "Mod+Z", icon: Undo2, edits: true, unavailable: edit, run: () => { if (!undoDelete()) c().undo().run(); } },
+    { id: "p-redo", group: g, label: P.redo, shortcut: "Mod+Shift+Z", icon: Redo2, edits: true, unavailable: edit, run: () => { if (!redoDelete()) c().redo().run(); } },
     { id: "p-save", group: g, label: P.save, shortcut: "Mod+S", icon: Save, edits: true, unavailable: edit, run: () => paper?.act.save() },
     { id: "p-find", group: g, label: P.findLong, shortcut: "Mod+F", icon: Search, keywords: RS.kw["p-find"], unavailable: why, run: () => paper?.act.find() },
     { id: "p-selectall", group: g, label: P.selectAll, shortcut: "Mod+A", icon: TextSelect, unavailable: why, run: () => c().selectAll().run() },
@@ -116,6 +119,8 @@ export function paperCommands(paper: PaperChrome | null): Command[] {
       run: () => { if (!paper) return; if (paper.panel === "comments") paper.setPanel(null); else { setCommentPrefs({ mode: "panel" }); paper.setPanel("comments"); } } },
     // Review › Comments (ADR-0066): Delete (withdraws your own comment; it stays on record), Previous, Next, and View › Show › Comments.
     ...commentCommands(paper, why, edit),
+    // References › Endnotes and Index, Layout › Hyphenation (ADR-0072).
+    ...refsCommands(paper),
     { id: "p-history", group: g, label: P.history, icon: History, keywords: RS.kw["p-history"], pressed: paper?.panel === "history", unavailable: why, run: panel("history") },
     { id: "p-versions", group: g, label: P.versions, icon: Layers, keywords: RS.kw["p-versions"], pressed: paper?.panel === "versions", unavailable: why, run: panel("versions") },
     { id: "p-compare", group: g, label: P.compare, icon: GitCompare, keywords: RS.kw["p-compare"], pressed: paper?.panel === "compare", unavailable: why, run: panel("compare") },
@@ -140,11 +145,11 @@ function commentCommands(paper: PaperChrome | null, why: string | undefined, edi
   const none = why ?? (!c || !c.count ? t("comments.why.none") : undefined);
   const prefs = commentPrefs();
   return [
-    { id: "p-comment-delete", group: g, label: t("comments.cmd.delete"), icon: MessageSquareX, keywords: t("comments.kw.delete"), edits: true,
+    { id: "p-comment-delete", group: g, label: t("comments.cmd.delete"), shortcut: "Alt+Delete", global: true, icon: MessageSquareX, keywords: t("comments.kw.delete"), edits: true,
       unavailable: edit ?? none ?? (!c?.active ? t("comments.why.select") : !c.activeIsMine ? t("comments.why.notMine") : undefined),
       run: () => commentsController()?.withdrawActive() },
-    { id: "p-comment-prev", group: g, label: t("comments.cmd.prev"), icon: ChevronLeft, keywords: t("comments.kw.nav"), unavailable: none, run: () => commentsController()?.prev() },
-    { id: "p-comment-next", group: g, label: t("comments.cmd.next"), icon: ChevronRight, keywords: t("comments.kw.nav"), unavailable: none, run: () => commentsController()?.next() },
+    { id: "p-comment-prev", group: g, label: t("comments.cmd.prev"), shortcut: "Alt+PageUp", global: true, icon: ChevronLeft, keywords: t("comments.kw.nav"), unavailable: none, run: () => commentsController()?.prev() },
+    { id: "p-comment-next", group: g, label: t("comments.cmd.next"), shortcut: "Alt+PageDown", global: true, icon: ChevronRight, keywords: t("comments.kw.nav"), unavailable: none, run: () => commentsController()?.next() },
     { id: "p-comments-show", group: g, label: t("comments.cmd.show"), icon: MessageSquareText, keywords: t("comments.kw.show"), unavailable: why,
       pressed: prefs.mode !== "hidden",
       run: () => {

@@ -63,6 +63,7 @@ import { layoutExtensions, refreshLayout, type LayoutStorage } from "./layoutExt
 import { pageSize, resolvePage, stylesCss } from "./layout.ts";
 import type { ReferenceEntry } from "../../contracts/ReferenceEntry";
 import type { WritingApi } from "../../data/writing.ts";
+import { refsExtensions, useRefsLayout } from "../refs/paperRefs.ts";
 import { WritingMarks } from "../writing/writingText.ts";
 import { WritingPanel, useWritingCheck } from "../writing/WritingPanel.tsx";
 import "./paper.css";
@@ -148,6 +149,8 @@ export function paperExtensions() {
     ...layoutExtensions(),
     ...mathCodeExtensions(),
     LivePages,
+    // Endnotes, index entries and hyphenation (ADR-0072).
+    ...refsExtensions(),
   ];
 }
 
@@ -501,6 +504,7 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
   const pageCols = resolvePage(settings).columns ?? 1;
   const maxCols = editor ? Math.max(pageCols, ...sectionColumns(editor.state.doc, pageCols)) : pageCols;
   const livePages = useLivePages(editor, api.pages, view.summary.id, look.print, pageCols);
+  useRefsLayout(editor, settings, view.summary.id, writing);
   const check = useWritingCheck(editor, writing, projectId, view.summary.id, useCallback(() => setPanel("writing"), []));
   useEffect(() => { setCurrentPaper(view.summary.id); return () => setCurrentPaper(null); }, [view.summary.id]);
   // Shift+F7 opens the thesaurus for the selected word (as in other word processors).

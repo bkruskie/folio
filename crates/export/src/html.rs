@@ -93,9 +93,22 @@ fn run_html(r: &Run, s: &mut String) {
             return;
         }
         if let Some(n) = r.note {
+            let l = esc(r.label.as_deref().unwrap_or(&n.to_string()));
             s.push_str(&format!(
-                "<sup><a href=\"#note-{n}\" id=\"ref-{n}\">{n}</a></sup>"
+                "<sup><a href=\"#note-{n}\" id=\"ref-{n}\">{l}</a></sup>"
             ));
+            return;
+        }
+        if let Some(n) = r.endnote {
+            let l = esc(r.label.as_deref().unwrap_or(&n.to_string()));
+            s.push_str(&format!(
+                "<sup><a href=\"#endnote-{n}\" id=\"endref-{n}\" class=\"fo-endref\">{l}</a></sup>"
+            ));
+            return;
+        }
+        if let Some(d) = &r.dest {
+            // An index entry: the place the index's page numbers link to.
+            s.push_str(&format!("<a id=\"{}\"></a>", esc(d)));
             return;
         }
         if let Some(latex) = &r.math {
@@ -257,6 +270,9 @@ fn own_css(p: &Para) -> String {
     }
     if f.keep_next == Some(true) {
         c.push("break-after:avoid".into());
+    }
+    if f.no_hyphen == Some(true) {
+        c.push("hyphens:manual;-webkit-hyphens:manual".into());
     }
     if c.is_empty() {
         String::new()
@@ -491,6 +507,20 @@ pub fn write(doc: &Doc, assets: &Assets) -> String {
             }
             Block::Table(t) => cur.push_str(&table_html(t)),
             Block::Rule => cur.push_str("<hr>\n"),
+            Block::Index(x) => {
+                cur.push_str("<nav class=\"fo-index\" aria-label=\"Index\">\n");
+                for p in x.paras() {
+                    let tag = if p.style == "title" { "s-title" } else { "s-toc" };
+                    cur.push_str(&format!(
+                        "<p class=\"{tag}\"{}>{}</p>\n",
+                        own_css(&p),
+                        runs(&p.runs)
+                    ));
+                }
+                cur.push_str("</nav>\n");
+            }
+            // Expanded into "Notes" before the page is written (`Doc::expand_endnotes`).
+            Block::Endnotes => {}
             Block::Toc(t) => {
                 cur.push_str("<nav class=\"toc\">\n");
                 if let Some(title) = &t.title {
@@ -541,7 +571,16 @@ pub fn write(doc: &Doc, assets: &Assets) -> String {
     }
     if !doc.notes.is_empty() {
         let cur = &mut pages.last_mut().expect("page").bands.last_mut().expect("band").1;
-        cur.push_str("<section class=\"notes\"><h2>Notes</h2>\n<ol>\n");
+        cur.push_str(&format!(
+            "<section class=\"notes\"><h2>Notes</h2>\n<ol style=\"list-style-type:{}\">\n",
+            match doc.footnote_format {
+                crate::model::NumberFormat::Decimal => "decimal",
+                crate::model::NumberFormat::LowerRoman => "lower-roman",
+                crate::model::NumberFormat::UpperRoman => "upper-roman",
+                crate::model::NumberFormat::LowerLetter => "lower-alpha",
+                crate::model::NumberFormat::UpperLetter => "upper-alpha",
+            }
+        ));
         for (i, n) in doc.notes.iter().enumerate() {
             let k = i + 1;
             cur.push_str(&format!(
@@ -566,6 +605,10 @@ pub fn write(doc: &Doc, assets: &Assets) -> String {
         if doc.comments.is_empty() { "" } else { NOTES_CSS },
         if doc.comments.is_empty() { "" } else { " class=\"fo-commented\"" }
     );
+    if doc.hyphenate {
+        // Automatic hyphenation (the browser breaks words in the page's language, "en").
+        out = out.replacen("</style>", "body{hyphens:auto;-webkit-hyphens:auto}\n</style>", 1);
+    }
     let total = pages.len().to_string();
     let normal_size = doc
         .styles

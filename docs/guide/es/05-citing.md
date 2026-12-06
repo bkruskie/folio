@@ -78,8 +78,47 @@ La revisión sugiere; tú decides. Cada hallazgo dice qué hacer y dónde.
 ## Notas al pie y estilos de notas {#notes}
 
 En el estilo de notas de Chicago, las citas se convierten en notas al pie numeradas.
-**Referencias › Insertar nota al pie** añade una nota tuya; **Siguiente nota al pie** pasa a la
-siguiente.
+**Referencias › Insertar nota al pie** (**Ctrl+Alt+F**) añade una nota tuya; **Siguiente nota al
+pie ▾** pasa a la nota al pie o al final siguiente o anterior.
+
+## Notas al final {#endnotes}
+
+**Referencias › Insertar nota al final** (**Ctrl+Alt+D**) añade una nota que se reúne al final del
+trabajo en lugar de al pie de la página. Las notas al final se numeran aparte (i, ii, iii por
+defecto, como en Word), así que un trabajo puede tener los dos tipos.
+
+- El iniciador ↘ del grupo Notas al pie abre **Notas al pie y al final**: la numeración de cada
+  tipo (1, 2, 3 · i, ii, iii · a, b, c…) y dónde van las notas al final: **antes de las
+  referencias** (la página de "Notas" de Chicago) o **al final del documento**, después de ellas
+  (lo predeterminado en Word).
+- **Convertir** pasa todas las notas al pie a notas al final, todas las notas al final a notas al
+  pie, o las intercambia. Si el cursor está sobre una nota, puedes convertir solo esa.
+- El trabajo muestra las notas al final después de su última línea, cada una con su número; haz
+  clic en una para ir al lugar que la llama.
+- Las exportaciones las conservan: notas al final reales de Word en DOCX (Word las renumera
+  mientras editas) y una página de "Notas" en PDF, página web, Markdown y texto sin formato. Si el
+  trabajo tiene también notas al pie, esa página se llama "Endnotes".
+
+## Índice alfabético {#index}
+
+Un índice alfabético enumera las palabras importantes del trabajo con las páginas donde aparecen.
+
+1. Selecciona una palabra o frase y elige **Referencias › Marcar entrada** (**Alt+Shift+X**).
+   Cambia la entrada si quieres y añade una **subentrada** para archivarla bajo la palabra
+   principal ("Fotosíntesis › reacciones luminosas"). **Marcar todas** marca cada lugar donde
+   aparecen exactamente las mismas palabras.
+2. Coloca el cursor donde debe ir el índice (normalmente al final) y elige **Insertar índice**.
+3. **Actualizar índice** lo pone al día después de editar. También se actualiza solo mientras
+   escribes.
+
+En el diseño de impresión, el índice muestra los números de página de la paginación en vivo de
+Folio; en el diseño web, donde no hay páginas, muestra "–" hasta que pasas al diseño de impresión.
+Una entrada marcada no se ve en el trabajo, salvo una fina marca punteada que puedes señalar para
+leerla.
+
+Exportaciones: en DOCX cada marca es un campo **XE** de Word y el índice es un campo **INDEX**, así
+que *Actualizar campo* de Word lo reconstruye; PDF, página web, Markdown y texto sin formato
+imprimen el índice con las páginas del diseño del PDF.
 
 ## Índices de figuras y de tablas {#captions}
 

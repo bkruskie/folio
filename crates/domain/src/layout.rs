@@ -51,7 +51,7 @@ pub const NUMBERINGS: &[&str] = &[
 ];
 const BORDERS: &[&str] = &["academic", "all", "outer", "horizontal", "none"];
 const SECTION_STARTS: &[&str] = &["nextPage", "continuous", "oddPage", "evenPage"];
-const CONTENTS: &[&str] = &["contents", "figures", "tables"];
+const CONTENTS: &[&str] = &["contents", "figures", "tables", "index"];
 const CROSS_REF_SHOW: &[&str] = &["label", "text", "page", "labelPage"];
 
 fn null(v: Option<&Value>) -> bool {
@@ -132,7 +132,13 @@ pub fn check_attrs(ty: &str, a: &Map<String, Value>, setup: Option<&Value>) -> R
             num(a, "indentLeft", -144.0, 720.0, "A left indent")?;
             num(a, "indentRight", -144.0, 720.0, "A right indent")?;
             num(a, "indentFirst", -720.0, 720.0, "A first-line indent")?;
-            for k in ["keepNext", "keepLines", "pageBreakBefore", "widowControl"] {
+            for k in [
+                "keepNext",
+                "keepLines",
+                "pageBreakBefore",
+                "widowControl",
+                "noHyphen",
+            ] {
                 flag(a, k)?;
             }
             if ty == "paragraph" {
@@ -212,7 +218,9 @@ pub fn check_attrs(ty: &str, a: &Map<String, Value>, setup: Option<&Value>) -> R
         "tableOfContents" => {
             match a.get("kind") {
                 Some(Value::String(s)) if CONTENTS.contains(&s.as_str()) => {}
-                _ => return Err("A contents list must be of contents, figures or tables.".into()),
+                _ => {
+                    return Err("A contents list must be of contents, figures or tables, or an index.".into())
+                }
             }
             num(a, "levels", 1.0, 6.0, "A contents list's levels")?;
             text(a, "title", 200, "A contents list's title")?;
