@@ -50,6 +50,53 @@ impl Computer {
             host,
         }
     }
+    /// Background work (file imports) on, with a plain-text reader.
+    fn with_files(self) -> Self {
+        self.host
+            .start_background(
+                std::sync::Arc::new(|| {}),
+                std::sync::Arc::new(|path: &Path, media: &str| {
+                    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+                    let (text, segs) = extractor::extract(media, &bytes)?;
+                    Ok(domain::assets::Extracted {
+                        text,
+                        segments: segs.into_iter().map(|s| (s.text, s.locator)).collect(),
+                        ..Default::default()
+                    })
+                }),
+            )
+            .expect("background");
+        self
+    }
+    /// Import a file (written here with `words`) and wait for it; returns its id.
+    fn import(&self, name: &str, words: &str) -> String {
+        let f = self.root.join("files").join(name);
+        std::fs::create_dir_all(f.parent().expect("p")).expect("mkdir");
+        std::fs::write(&f, words).expect("w");
+        self.host.import_paths(vec![f]).expect("import");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        loop {
+            let tasks = self.host.query("tasks.list", &Value::Null).expect("tasks");
+            let busy = tasks.as_array().is_some_and(|t| {
+                t.iter()
+                    .any(|t| t["state"] == "queued" || t["state"] == "running")
+            });
+            if !busy || std::time::Instant::now() > deadline {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        self.host.drain();
+        let assets = self.host.query("assets.list", &Value::Null).expect("assets");
+        assets
+            .as_array()
+            .expect("a")
+            .iter()
+            .find(|a| a["name"] == json!(name))
+            .and_then(|a| a["id"].as_str())
+            .expect("imported")
+            .to_string()
+    }
     fn me(&self) -> Value {
         self.host.query("people.me", &Value::Null).expect("me")
     }
@@ -683,14 +730,16 @@ fn a_copy_with_changes_folio_cannot_combine_is_refused_with_a_plain_list() {
     ben.take(&f);
     cam.take(&f);
     ben.write(&pid, "Ben's paragraph.");
+    // A writing-check setting: not something Folio combines (ADR-0079 keeps it refused).
+    let (doc, _, _) = ben.doc();
     ben.host
         .execute(cmd(
-            "learning.concept.add",
-            json!({ "term": "eutrophication", "definition": "Too many nutrients in water." }),
+            "writing.dialect.set",
+            json!({ "dialect": "uk" }),
             Some(&pid),
-            None,
+            Some((&doc, None)),
         ))
-        .expect("concept");
+        .expect("dialect");
     cam.write(&pid, "Cam's paragraph.");
     let f = cam.pass(&pid, Some(&ana), "Cam.", "u2.folio");
     ana.take(&f);
@@ -699,8 +748,15 @@ fn a_copy_with_changes_folio_cannot_combine_is_refused_with_a_plain_list() {
     assert_eq!(i.continuity, csm::Continuity::Concurrent);
     assert!(!i.can_merge);
     let why = i.merge_refusal.clone().expect("why");
-    assert!(why.contains("concepts") && why.contains("separate copy"), "{why}");
-    assert!(i.explanation.contains("concepts"), "{}", i.explanation);
+    assert!(
+        why.contains("writing-check settings") && why.contains("separate copy"),
+        "{why}"
+    );
+    assert!(
+        i.explanation.contains("writing-check settings"),
+        "{}",
+        i.explanation
+    );
     let before = ana.text();
     assert!(ana.host.merge_plan(&i.token).is_err());
     assert!(ana.host.merge_decide(&i.token, vec![]).is_err());
@@ -1085,4 +1141,316 @@ fn instructor_feedback_in_the_other_copy_is_carried_with_its_signature() {
     let imports = ana.host.query("feedback.imports", &Value::Null).expect("imports");
     assert_eq!(imports.as_array().map(Vec::len), Some(1));
     ana.intact();
+}
+
+/// ADR-0079: two members' copies that each changed files, AI sessions and concepts combine: the
+/// same file imported in both is stored once (and Ben's highlight follows it onto the same
+/// words), a file only Ben had comes with its contents, both AI sessions are kept as recorded
+/// under their own people, a concept defined differently in both is the student's choice, and
+/// the record lists each kind.
+fn files_sessions_and_concepts() -> (Computer, Computer, Computer, String, String, PathBuf) {
+    let ana = Computer::new("Ana Lima").with_files();
+    let ben = Computer::new("Ben Okafor").with_files();
+    let cam = Computer::new("Cam Reyes").with_files();
+    let pid = new_project(&ana, "Kinds");
+    ana.write(&pid, "Shared start.");
+    let (concept, _) = ana
+        .host
+        .execute(cmd(
+            "learning.concept.add",
+            json!({ "term": "eutrophication", "definition": "Too many nutrients in water.", "source_ids": [] }),
+            Some(&pid),
+            None,
+        ))
+        .expect("concept");
+    let concept = concept["id"].as_str().expect("cpt").to_string();
+    let f = ana.pass(&pid, None, "Both.", "k1.folio");
+    ben.take(&f);
+    cam.take(&f);
+    for c in [&ben, &cam] {
+        c.host
+            .execute(cmd(
+                "settings.model_roles.set",
+                json!({ "writing": { "backend": "ollama", "model": "qwen-local", "port": 9 } }),
+                None,
+                Some((
+                    "model_roles",
+                    c.host.query("models.roles", &Value::Null).expect("r")["revision"].as_u64(),
+                )),
+            ))
+            .expect("roles");
+    }
+    // The same river notes imported in both copies, under different names.
+    const RIVER: &str =
+        "# River notes\n\nNitrate fell by a third after the storm.\n\nPhosphate rose at two sites.";
+    let bens_river = ben.import("river-ben.md", RIVER);
+    let _cams_river = cam.import("river-cam.md", RIVER);
+    let lake = ben.import("lake.md", "# Lake\n\nThe lake froze in January.");
+    let start = RIVER.find("Nitrate").expect("n") as u32;
+    ben.host
+        .execute(cmd(
+            "highlight.add",
+            json!({ "asset_id": bens_river, "char_start": start, "char_end": start + 7, "colour": "gold" }),
+            Some(&pid),
+            None,
+        ))
+        .expect("highlight");
+    // Each starts an AI session in their copy.
+    for c in [&ben, &cam] {
+        c.host
+            .execute(cmd(
+                "assistant.start",
+                json!({ "mode": "research" }),
+                Some(&pid),
+                None,
+            ))
+            .expect("session");
+    }
+    // Both define the concept differently; Ben adds another.
+    let concept_rev = |c: &Computer| -> u64 {
+        c.conn(&pid)
+            .query_row("SELECT revision FROM concepts WHERE id = ?1", [&concept], |r| {
+                r.get::<_, i64>(0)
+            })
+            .expect("rev") as u64
+    };
+    for (c, words) in [
+        (&ben, "Algae bloom from fertiliser runoff (Ben)."),
+        (&cam, "Nutrient overload in lakes (Cam)."),
+    ] {
+        let rev = concept_rev(c);
+        c.host
+            .execute(cmd(
+                "learning.concept.update",
+                json!({ "term": "eutrophication", "definition": words, "source_ids": [] }),
+                Some(&pid),
+                Some((&concept, Some(rev))),
+            ))
+            .expect("update");
+    }
+    ben.host
+        .execute(cmd(
+            "learning.concept.add",
+            json!({ "term": "hypoxia", "definition": "Too little oxygen.", "source_ids": [] }),
+            Some(&pid),
+            None,
+        ))
+        .expect("concept 2");
+    let f = cam.pass(&pid, Some(&ana), "Cam.", "k2.folio");
+    ana.take(&f);
+    let from_ben = ben.pass(&pid, Some(&ana), "Ben.", "k3.folio");
+    let _ = lake;
+    (ana, ben, cam, pid, concept, from_ben)
+}
+
+#[test]
+fn files_ai_sessions_and_concepts_changed_in_both_copies_are_combined_honestly() {
+    let (ana, ben, _cam, pid, concept, from_ben) = files_sessions_and_concepts();
+    let i = ana.receive(&from_ben);
+    assert!(i.can_merge, "{:?}", i.merge_refusal);
+    let plan = ana.host.merge_plan(&i.token).expect("plan");
+    let kind = |k: &str| plan.items.iter().find(|c| c.kind_key == k).cloned();
+    assert_eq!(
+        kind("files").map(|c| c.added),
+        Some(1),
+        "only the lake file is new: {:?}",
+        plan.items
+    );
+    assert_eq!(kind("ai_sessions").map(|c| c.added), Some(1), "{:?}", plan.items);
+    assert_eq!(
+        kind("ai_sessions").map(|c| c.authors),
+        Some(vec!["Ben Okafor".to_string()])
+    );
+    assert_eq!(kind("highlights").map(|c| c.added), Some(1));
+    assert_eq!(kind("concepts").map(|c| c.added), Some(1), "hypoxia");
+    // The same file under two names: stored once, the difference shown.
+    assert!(
+        plan.kept
+            .iter()
+            .any(|k| k.kind_key == "files" && k.why.contains("river-ben.md")),
+        "{:?}",
+        plan.kept
+    );
+    let c = plan
+        .item_conflicts
+        .iter()
+        .find(|c| c.kind_key == "concepts")
+        .expect("concept conflict");
+    assert!(c.ours.contains("(Cam)") && c.theirs.contains("(Ben)"), "{c:?}");
+    assert_eq!(plan.decisions_needed, 1);
+    let e = ana
+        .host
+        .merge_decide(&i.token, vec![])
+        .expect_err("needs a choice");
+    assert!(e.summary.contains("Choose for every"), "{}", e.summary);
+    ana.host
+        .merge_decide(
+            &i.token,
+            vec![MergeDecision {
+                key: c.key.clone(),
+                choice: MergeChoice::Theirs,
+                text: None,
+            }],
+        )
+        .expect("combined");
+    ana.intact();
+    let conn = ana.conn(&pid);
+    // One river file; Ben's highlight sits on Cam's (now Ana's) copy of it, on the same words.
+    let rivers: i64 = conn
+        .query_row("SELECT COUNT(*) FROM assets WHERE name LIKE 'river%'", [], |r| {
+            r.get(0)
+        })
+        .expect("n");
+    assert_eq!(rivers, 1);
+    let (asset, words): (String, String) = conn
+        .query_row(
+            "SELECT h.asset_id, substr(a.text, h.char_start + 1, h.char_end - h.char_start) FROM highlights h JOIN assets a ON a.id = h.asset_id",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .expect("highlight");
+    assert_eq!(words, "Nitrate");
+    let river: String = conn
+        .query_row("SELECT id FROM assets WHERE name = 'river-cam.md'", [], |r| {
+            r.get(0)
+        })
+        .expect("cam's");
+    assert_eq!(asset, river);
+    // The lake file came with its contents, into this project's store.
+    let sha: String = conn
+        .query_row("SELECT sha256 FROM assets WHERE name = 'lake.md'", [], |r| {
+            r.get(0)
+        })
+        .expect("lake");
+    let store = storage::BlobStore::open(&ana.root.join("projects").join(&pid).join("blobs")).expect("store");
+    let bytes = store.read(&sha).expect("the file is here, whole");
+    assert!(String::from_utf8_lossy(&bytes).contains("froze in January"));
+    // Both AI sessions, each with its own times; Ben's session is his in the record.
+    let sessions: i64 = conn
+        .query_row("SELECT COUNT(*) FROM ai_sessions", [], |r| r.get(0))
+        .expect("n");
+    assert_eq!(sessions, 2);
+    let def: String = conn
+        .query_row("SELECT definition FROM concepts WHERE id = ?1", [&concept], |r| {
+            r.get(0)
+        })
+        .expect("def");
+    assert!(def.contains("(Ben)"), "the student's choice: {def}");
+    // The record lists each kind, the file stored once, and the choice.
+    let payload: String = conn
+        .query_row(
+            "SELECT payload FROM audit WHERE event_type = 'merge.recorded'",
+            [],
+            |r| r.get(0),
+        )
+        .expect("merge");
+    let p: Value = serde_json::from_str(&payload).expect("j");
+    let kinds: Vec<&str> = p["items"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .filter_map(|k| k["kind_key"].as_str())
+        .collect();
+    for k in ["files", "ai_sessions", "highlights", "concepts"] {
+        assert!(kinds.contains(&k), "{k} in {kinds:?}");
+    }
+    assert_eq!(p["files"].as_array().map(Vec::len), Some(1));
+    assert_eq!(p["decisions"][0]["choice"], "theirs");
+    // Nothing re-attributed: Ben's session start is his event, kept whole in his record.
+    let actor: String = conn
+        .query_row(
+            "SELECT actor FROM merged_events WHERE event_type = 'ai.session.started'",
+            [],
+            |r| r.get(0),
+        )
+        .expect("ben's session");
+    assert!(actor.contains(&ben.id()), "{actor}");
+    let md = ana.host.query("provenance.report", &Value::Null).expect("r")["markdown"]
+        .as_str()
+        .expect("md")
+        .to_string();
+    assert!(
+        md.contains("Taken in:") && md.contains("AI sessions 1 added (made by Ben Okafor)"),
+        "{md}"
+    );
+    // Ben gets the combined copy: it continues his.
+    let f = ana.pass(&pid, Some(&ben), "Combined.", "k4.folio");
+    let i = ben.receive(&f);
+    assert_eq!(i.continuity, csm::Continuity::Continues, "{}", i.explanation);
+}
+
+#[test]
+fn a_received_file_whose_new_file_does_not_match_is_refused_with_the_reason() {
+    let (ana, _ben, _cam, pid, _concept, from_ben) = files_sessions_and_concepts();
+    // 1. The lake file's contents changed inside the package: the package itself says so.
+    let scratch = tempfile::tempdir().expect("s");
+    let probe = scratch.path().join("probe");
+    let info = domain::archive::unpack(&from_ben, None, &probe).expect("unpack");
+    let dir = domain::project::project_dir(scratch.path(), info.project_id);
+    std::fs::create_dir_all(dir.parent().expect("p")).expect("mkdir");
+    std::fs::rename(&probe, &dir).expect("place");
+    let sha: String = Connection::open(dir.join("project.sqlite"))
+        .expect("db")
+        .query_row("SELECT sha256 FROM assets WHERE name = 'lake.md'", [], |r| {
+            r.get(0)
+        })
+        .expect("lake");
+    let unlock = |blob: &Path| {
+        let mut perms = std::fs::metadata(blob).expect("m").permissions();
+        #[allow(clippy::permissions_set_readonly_false)]
+        perms.set_readonly(false);
+        std::fs::set_permissions(blob, perms).expect("perm");
+    };
+    let blob = dir.join("blobs").join(&sha[..2]).join(&sha);
+    unlock(&blob);
+    std::fs::write(&blob, b"not the lake").expect("tamper");
+    let forged = scratch.path().join("forged.folio");
+    if domain::archive::export(scratch.path(), info.project_id, &info.name, &forged, None).is_ok() {
+        assert!(
+            ana.host.inspect_handoff(&forged, None).is_err(),
+            "an altered package is refused"
+        );
+    }
+    // 2. The file changed after the package was checked (in the unpacked copy): combining
+    //    checks each new file against its fingerprint again and refuses, changing nothing.
+    let i = ana.receive(&from_ben);
+    assert!(i.can_merge, "{:?}", i.merge_refusal);
+    let mut staged = None;
+    for e in walk(&ana.root.join("projects")) {
+        if e.ends_with(Path::new(&sha[..2]).join(&sha)) && e.to_string_lossy().contains("unpacked-") {
+            staged = Some(e);
+        }
+    }
+    let staged = staged.expect("the unpacked lake file");
+    unlock(&staged);
+    std::fs::write(&staged, b"not the lake").expect("tamper");
+    let e = ana.host.merge_plan(&i.token).expect_err("refused");
+    assert!(
+        e.summary.contains("lake.md") && e.summary.contains("pass the project again"),
+        "{}",
+        e.summary
+    );
+    let before = ana.text();
+    assert!(ana.host.merge_decide(&i.token, vec![]).is_err());
+    assert_eq!(ana.text(), before, "nothing changed");
+    let lakes: i64 = ana
+        .conn(&pid)
+        .query_row("SELECT COUNT(*) FROM assets WHERE name = 'lake.md'", [], |r| {
+            r.get(0)
+        })
+        .expect("n");
+    assert_eq!(lakes, 0);
+}
+
+fn walk(dir: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            out.extend(walk(&p));
+        } else {
+            out.push(p);
+        }
+    }
+    out
 }

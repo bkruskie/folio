@@ -96,8 +96,8 @@ pub use people::{
     AreaCount, Continuity, ContributionArea, Contributor, DepartureView, HandoffInspection, HandoffPassed,
     HandoffReceipt, HandoffView, HoldingState, KeyChangeKind, KeyChangeView, LocalPerson, MemberRole,
     MemberView, MergeCarried, MergeCarriedKind, MergeChoice, MergeDecision, MergeDocument, MergeItemConflict,
-    MergeItemCount, MergeOutcome, MergePassage, MergePlan, PassageChange, PassageStep, PersonContribution,
-    RenamePerson,
+    MergeItemCount, MergeKept, MergeOutcome, MergePassage, MergePlan, PassageChange, PassageStep,
+    PersonContribution, RenamePerson,
 };
 pub use project::{
     ActivityEntry, CreateProject, DeleteProject, DeletedProjectBackup, ProjectActivity, ProjectStatus,

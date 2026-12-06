@@ -10,6 +10,7 @@ import { enFeedback } from "./en.feedback.ts";
 import { enRefs } from "./en.refs.ts";
 import { enInsight } from "./en.insight.ts";
 import { enMathsci } from "./en.mathsci.ts";
+import { enCombine } from "./en.combine.ts";
 import { enInsert } from "./en.insert.ts";
 
 export const en = {
@@ -19,6 +20,7 @@ export const en = {
   ...enRefs,
   ...enInsight,
   ...enMathsci,
+  ...enCombine,
   ...enInsert,
   // Words used in many places
   "common.evidenceKind": "{kind, select, quote {Quote} paraphrase {Paraphrase} statistic {Statistic} figure {Figure} other {Your observation}}",

@@ -218,8 +218,17 @@ impl CoreHost {
             &from_words,
         )
         .map_err(|e| refuse(&e))?;
-        let c = merge::compute(&local, since, &ours_after, &prepared.side, &theirs_after)
-            .map_err(|e| refuse(&e))?;
+        let c = merge::compute(
+            &local,
+            since,
+            &ours_after,
+            &prepared.side,
+            &theirs_after,
+            &from_words,
+        )
+        .map_err(|e| refuse(&e))?;
+        // Every file new to this copy must be in the received file, whole (ADR-0079).
+        check_files(&staging, &prepared.side, &from_words, false, None)?;
         let ours_by = passage_people(&local, since).map_err(read)?;
         let theirs_by = passage_people(&staged, since).map_err(read)?;
         let documents = merge::passages(&c, &ours_by, &theirs_by);
@@ -250,6 +259,7 @@ impl CoreHost {
                 if needed == 0 { " “Combine the copies”" } else { "" }
             ),
             carried: prepared.carried,
+            kept: c.kept.iter().chain(prepared.kept.iter()).cloned().collect(),
         })
     }
 
@@ -307,6 +317,29 @@ impl CoreHost {
         let theirs = merge::read_side(&staged).map_err(read)?;
         let (theirs_events, theirs_head) = people::chain_state(&staged).map_err(read)?;
         let decisions_value = serde_json::to_value(&decisions).map_err(|_| internal("encode"))?;
+        // Files new to this copy go into its store first, each checked against its fingerprint
+        // while it is copied (content-addressed: a file already there is never overwritten, and
+        // one that is not used after all is only an unused copy).
+        {
+            let local = self.project_conn(pid)?;
+            let theirs_after = &branch;
+            let prepared = merge::prepare(
+                &local,
+                &pid.to_string(),
+                &theirs,
+                theirs_after,
+                &fresh.handoff.from_name,
+            )
+            .map_err(|e| refuse(&e))?;
+            let store = project::project_dir(&self.dirs.data, pid).join("blobs");
+            check_files(
+                &staging,
+                &prepared.side,
+                &fresh.handoff.from_name,
+                true,
+                Some(&store),
+            )?;
+        }
         let mut done = None;
         {
             let mut core = self.core.lock().map_err(|_| stopped())?;
@@ -399,6 +432,60 @@ impl CoreHost {
         events.extend(self.problems_fixed(csm::ProblemFix::Combined, Some(pid.to_string()), None));
         Ok((json!({ "project_id": pid, "merge": result }), events))
     }
+}
+
+/// Check (and with `copy`, store here) every file of the other copy that is new to this one:
+/// the received file must hold it, and its contents must match its fingerprint.
+fn check_files(
+    staging: &std::path::Path,
+    side: &merge::Side,
+    from: &str,
+    copy: bool,
+    store: Option<&std::path::Path>,
+) -> Result<(), ErrorEnvelope> {
+    let from = if from.is_empty() { "the other member" } else { from };
+    let theirs = storage::BlobStore::open(&staging.join("blobs"))
+        .map_err(|_| internal("Could not read the received files."))?;
+    let ours = match (copy, store) {
+        (true, Some(s)) => {
+            Some(storage::BlobStore::open(s).map_err(|_| internal("Could not open this project's files."))?)
+        }
+        _ => None,
+    };
+    for a in side.rows.get("assets").into_iter().flatten() {
+        let s = |k: &str| a.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+        if s("retention") != "kept" {
+            continue;
+        }
+        let (sha, name) = (s("sha256"), s("name"));
+        let missing = || {
+            refuse(&format!(
+                "The file “{name}” from {from}'s copy is missing from the received file, or its contents do not match its fingerprint. Nothing was combined. Ask {from} to pass the project again."
+            ))
+        };
+        let path = theirs.path_for(&sha).map_err(|_| missing())?;
+        if !path.is_file() {
+            return Err(missing());
+        }
+        if let Some(ours) = &ours {
+            if ours.exists(&sha).unwrap_or(false) {
+                continue;
+            }
+            // Hashed while copied: what is stored is what the fingerprint names, or nothing.
+            let stored = ours.put_file(&path).map_err(|_| missing())?;
+            if stored.sha256 != sha {
+                return Err(missing());
+            }
+        } else {
+            let mut f = std::fs::File::open(&path).map_err(|_| missing())?;
+            let mut h = <sha2::Sha256 as sha2::Digest>::new();
+            std::io::copy(&mut f, &mut h).map_err(|_| missing())?;
+            if hex::encode(sha2::Digest::finalize(h)) != sha {
+                return Err(missing());
+            }
+        }
+    }
+    Ok(())
 }
 
 fn open_staged(staging: &std::path::Path) -> Result<rusqlite::Connection, ErrorEnvelope> {

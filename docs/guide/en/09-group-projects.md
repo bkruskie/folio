@@ -45,6 +45,31 @@ different key breaks for the same member (or a break in one copy and a confirmed
 other), one instructor signing with two keys, or a break or feedback that does not match its
 signature or record. The reason is shown, and you can still open the file as a separate copy.
 
+### Files, AI sessions, concepts and notes in a combination {#combine-kinds}
+
+Combining joins more than the paper. Each kind is counted in the dialog: what is **added** from
+the other copy, what is **taken** because only they changed it, and what is **kept as it is** in
+yours, with who made what was added.
+
+- **Files** are stored by their contents. A file both copies hold is kept once; everything the
+  other member did with it (sources, highlights, evidence, pictures in the paper) points to your
+  copy's file. Each new highlight or piece of evidence must sit on the same words in your copy's
+  reading of the file: Folio places it again where those words are found once, and stops with the
+  reason if they are not.
+- **AI sessions, code runs, reading and exports** are only ever added to: they come in with
+  their own times and authors, exactly as recorded (even if a computer's clock was wrong). An AI
+  session deleted in one copy and continued in the other stops the combination: delete it in the
+  other copy too, or open the file as a separate copy.
+- **Concepts, connections, claims, evidence, sources, highlights and notes** are joined by
+  identity. The same item changed differently in both copies is shown with both versions, and you
+  choose. When one copy removed an item the other changed, you choose between keeping it and
+  removing it; a removal made in your copy is final, so it stays removed and is listed under
+  **Stays as it is in your copy**.
+
+Every choice, every file stored once and every highlight placed again is in the signed record of
+the combination and in the group report. What Folio still cannot combine (for example sources
+joined in the Source Manager, settings, or Folio Capture) is named, with what to do.
+
 ## Keys and members who leave {#group-keys}
 
 - **New key**: if your key may have been seen by someone else, make a new one; the record notes

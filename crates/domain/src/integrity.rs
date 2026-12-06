@@ -298,6 +298,14 @@ impl Events {
                 };
                 let rev: Option<i64> = r.get(2)?;
                 let payload: Value = serde_json::from_str(&r.get::<_, String>(3)?).unwrap_or(Value::Null);
+                // AI answers of the other copy came in with its sessions (ADR-0079).
+                if ty == "ai.exchange.recorded" {
+                    if let Some(m) = payload["message_id"].as_str() {
+                        exchanges
+                            .entry(m.to_string())
+                            .or_insert_with(|| (id.clone(), payload.clone()));
+                    }
+                }
                 any_for.insert(id.clone());
                 by_type.entry((ty, id)).or_default().push((rev, payload));
             }

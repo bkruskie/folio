@@ -380,10 +380,35 @@ pub struct MergeDocument {
 #[ts(export)]
 pub struct MergeItemCount {
     pub kind: String,
+    /// A stable name for the kind (`sources`, `ai_sessions`, `concepts`…), for the window's
+    /// translation; `kind` is the English words the record keeps.
+    #[serde(default)]
+    pub kind_key: String,
     /// Only in the other copy: added.
     pub added: u32,
     /// Changed only in the other copy: taken from it.
     pub taken: u32,
+    /// Different in the other copy but kept as they are here (records that never change once
+    /// written, a file already here, a removal that is final): listed in `kept`.
+    #[serde(default)]
+    pub kept: u32,
+    /// Who made the items added from the other copy (names as recorded, from the actors of the
+    /// other copy's own events: nothing is attributed again).
+    #[serde(default)]
+    pub authors: Vec<String>,
+}
+
+/// Something of the other copy kept as it is here, and why (ADR-0079).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct MergeKept {
+    pub kind: String,
+    #[serde(default)]
+    pub kind_key: String,
+    /// What it is (a title, a term, the first words).
+    pub label: String,
+    /// Why it stays as it is here, and what the student can do about it, in plain words.
+    pub why: String,
 }
 
 /// An item changed differently in both copies: the student chooses.
@@ -393,9 +418,15 @@ pub struct MergeItemConflict {
     /// The decision key (`i:<table>:<id>` or `name:<document>` / `settings:<document>`).
     pub key: String,
     pub kind: String,
+    #[serde(default)]
+    pub kind_key: String,
     pub label: String,
     pub ours: String,
     pub theirs: String,
+    /// `ours` / `theirs` when one of the two versions removed the item (the other changed it):
+    /// the choice is then between keeping it and removing it.
+    #[serde(default)]
+    pub removed_in: Option<String>,
 }
 
 /// What combining a received copy with this one would do, before anything is changed.
@@ -423,6 +454,9 @@ pub struct MergePlan {
     /// breaks and instructor feedback. Never mixed into the student's work, never hidden.
     #[serde(default)]
     pub carried: Vec<MergeCarried>,
+    /// What the other copy holds differently that stays as it is here, each with why (ADR-0079).
+    #[serde(default)]
+    pub kept: Vec<MergeKept>,
 }
 
 /// What kind of layer a combination carries across unchanged.
