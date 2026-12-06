@@ -9,5 +9,8 @@ description = "LaTeX math (the subset Folio's editor writes) read once into a tr
 
 [dependencies]
 
+[dev-dependencies]
+serde_json = { workspace = true }
+
 [lints]
 workspace = true

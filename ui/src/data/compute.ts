@@ -8,6 +8,8 @@ import type { CoreTransport } from "./transport.ts";
 export interface Interpreter { language: string; program: string; version: string }
 export interface InterpreterList { interpreters: Interpreter[]; isolation_supported: boolean; platform: string }
 export interface ComputeSettings { time_limit_s: number; memory_mb: number; lake_project: string | null; revision: number; strict_isolation: boolean }
+/** Two quantities added or set equal whose units have different dimensions (a suggestion). */
+export interface UnitIssue { a: string; a_dim: string; b: string; b_dim: string }
 
 export interface LeanMessage { severity: "error" | "warning" | "info"; line: number | null; column: number | null; text: string; goals: string | null }
 
@@ -57,7 +59,7 @@ export interface ComputeApi {
   runs(documentId: string, segmentId?: string): Promise<RunView[]>;
   runById(runId: string): Promise<RunView | null>;
   output(runId: string, idx: number): Promise<{ media_type: string; data_url: string; text: string | null }>;
-  checkMath(latex: string): Promise<{ ok: boolean; problem: string | null }>;
+  checkMath(latex: string): Promise<{ ok: boolean; problem: string | null; units?: UnitIssue[] }>;
 }
 
 export function computeFrom(t: CoreTransport): ComputeApi {

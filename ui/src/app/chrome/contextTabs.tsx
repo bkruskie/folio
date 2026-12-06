@@ -13,6 +13,30 @@ import { CODE_LANGUAGES, mathStorage } from "../paper/mathcode.ts";
 import type { PaperChrome } from "./paperBridge.ts";
 import type { RibbonTab } from "./Ribbon.tsx";
 import { RS } from "./ribbonStrings.ts";
+import { CHEM_ICON, CHEMISTRY, COMMON, STRUCTURES, UNITS, UNITS_ICON, galleryMenu } from "./equationGallery.tsx";
+import { t } from "../../i18n/index.ts";
+import { BarChart3 } from "lucide-react";
+import { CHART_KINDS, type ChartKind } from "../paper/chart.ts";
+import { KIND_ICONS } from "../paper/ChartView.tsx";
+import type { Editor } from "@tiptap/core";
+
+/** Put a chart of the table holding the cursor right after that table, as a figure titled like
+ *  the table, and select it. */
+export function insertChart(ed: Editor, kind: ChartKind): boolean {
+  const $f = ed.state.selection.$from;
+  for (let d = $f.depth; d > 0; d -= 1) {
+    const n = $f.node(d);
+    if (n.type.name !== "table") continue;
+    const seg = n.attrs.segmentId as string | null;
+    const type = ed.schema.nodes.chart;
+    if (!seg || !type) return false;
+    const at = $f.after(d);
+    const title = ((n.attrs.tableTitle as string | null) ?? "").trim() || null;
+    ed.view.dispatch(ed.state.tr.insert(at, type.create({ table: seg, kind, figureTitle: title })).scrollIntoView());
+    return true;
+  }
+  return false;
+}
 
 export type ObjectContext =
   | { kind: "table" }
@@ -71,6 +95,9 @@ export function contextual(p: PaperChrome | null, ctx: ObjectContext): { command
       { id: "delete", label: X.delete, icon: Trash2, items: [{ cmd: "t-del-row", short: X.delRowShort, row: true }, { cmd: "t-del-col", short: X.delColShort, row: true }, { cmd: "p-del-table", short: X.delTableShort, row: true }] },
       { id: "merge", label: X.mergeGroup, icon: Merge, items: [{ cmd: "t-merge", short: X.mergeShort, row: true }, { cmd: "t-split", short: X.splitShort, row: true }] },
       { id: "props", label: X.tableGroup, icon: TableProperties, items: [{ cmd: "t-header", short: X.headerRowShort, row: true }, { cmd: "p-table-props", short: X.propsShort, big: true }] },
+      // A chart drawn from this table's numbers, kept up to date as the table changes (ADR-0072).
+      { id: "chart", label: t("mathsci.chart.group"), icon: BarChart3, items: [{ menu: "t-chart", label: t("mathsci.chart.insertLong"), short: t("mathsci.chart.insert"), icon: BarChart3, big: true, edits: true,
+        entries: () => CHART_KINDS.map((k) => ({ label: t(`mathsci.chart.${k}`), icon: KIND_ICONS[k], run: () => insertChart(ed, k) })) }] },
     ] }] };
   }
   if (ctx.kind === "equation") {
@@ -88,19 +115,15 @@ export function contextual(p: PaperChrome | null, ctx: ObjectContext): { command
     ];
     const gallery = (id: string, label: string, short: string, icon: LucideIcon, entries: [string, string][]) =>
       ({ menu: id, label, short, icon, big: true, edits: true, entries: () => entries.map(([l, tex]) => ({ label: `${l}   ${tex}`, run: () => append(tex) })) });
+    // Word's Structures: one button per kind, each showing its picture and opening tiles.
+    const structures = STRUCTURES.map((sg) => galleryMenu(sg, append));
     return { commands, tabs: [{ id: "equation", label: X.equationTab, tip: "J", contextual: true, groups: [
       { id: "edit", label: X.eqGroup, icon: Radical, items: [{ cmd: "eq-edit", short: X.editEqShort, big: true }, { cmd: "eq-number", short: X.numberShort, row: true }, { cmd: "eq-ref", short: X.refShort, row: true }] },
-      { id: "structures", label: X.structures, icon: Sigma, items: [
-        gallery("eq-frac", X.fraction, X.fractionShort, Radical, [[RS.eqn.fraction, "\\frac{a}{b}"], [RS.eqn.inlineFraction, "a/b"], [RS.eqn.binomial, "\\binom{n}{k}"]]),
-        gallery("eq-script", X.script, X.scriptShort, Hash, [[RS.eqn.superscript, "x^{2}"], [RS.eqn.subscript, "x_{i}"], [RS.eqn.both, "x_{i}^{2}"]]),
-        gallery("eq-radical", X.radical, X.radicalShort, Radical, [[RS.eqn.sqrt, "\\sqrt{x}"], [RS.eqn.nthRoot, "\\sqrt[n]{x}"]]),
-        gallery("eq-integral", X.integral, X.integralShort, Sigma, [[RS.eqn.integral, "\\int_{a}^{b} f(x)\\,dx"], [RS.eqn.doubleIntegral, "\\iint_{D} f\\,dA"], [RS.eqn.contour, "\\oint_{C} f\\,ds"]]),
-        gallery("eq-large", X.large, X.largeShort, Sigma, [[RS.eqn.sum, "\\sum_{i=1}^{n}"], [RS.eqn.product, "\\prod_{i=1}^{n}"], [RS.eqn.union, "\\bigcup_{i}"]]),
-        gallery("eq-brackets", X.brackets, X.bracketsShort, Code2, [[RS.eqn.parens, "\\left( x \\right)"], [RS.eqn.square, "\\left[ x \\right]"], [RS.eqn.abs, "\\left| x \\right|"], [RS.eqn.cases, "\\begin{cases} a & x > 0 \\\\ b & x \\le 0 \\end{cases}"]]),
-        gallery("eq-func", X.functions, X.functionsShort, Sigma, [[RS.eqn.sine, "\\sin\\theta"], [RS.eqn.ln, "\\ln x"], [RS.eqn.limit, "\\lim_{x \\to \\infty}"], [RS.eqn.exp, "e^{x}"]]),
-        gallery("eq-accent", X.accents, X.accentsShort, Pencil, [[RS.eqn.bar, "\\bar{x}"], [RS.eqn.hat, "\\hat{x}"], [RS.eqn.vector, "\\vec{v}"], [RS.eqn.dot, "\\dot{x}"]]),
-        gallery("eq-matrix", X.matrix, X.matrixShort, TableProperties, [[RS.eqn.matrix22, "\\begin{pmatrix} a & b \\\\ c & d \\end{pmatrix}"], [RS.eqn.vector31, "\\begin{pmatrix} x \\\\ y \\\\ z \\end{pmatrix}"]]),
-      ] },
+      // Common equations go in as a new equation (checked in the editor first), as Word's Equation ▾.
+      { id: "common", label: t("mathsci.g.common"), icon: Sigma, items: [galleryMenu(COMMON, (tex) => p.act.formula(tex), { columns: 2 })] },
+      { id: "structures", label: X.structures, icon: Sigma, items: structures },
+      { id: "chemistry", label: t("mathsci.g.chemistry"), icon: CHEM_ICON, items: [galleryMenu(CHEMISTRY, append, { icon: CHEM_ICON, picture: false, columns: 3 })] },
+      { id: "units", label: t("mathsci.g.units"), icon: UNITS_ICON, items: [galleryMenu(UNITS, append, { icon: UNITS_ICON, picture: false, columns: 3 })] },
       { id: "symbols", label: X.symbols, icon: Omega, items: [gallery("eq-symbols", X.symbolsLong, X.symbolsShort, Omega, [
         [RS.sym.alpha, "\\alpha"], [RS.sym.beta, "\\beta"], [RS.sym.theta, "\\theta"], [RS.sym.lambda, "\\lambda"], [RS.sym.sigma, "\\sigma"], [RS.sym.pi, "\\pi"],
         [RS.sym.pm, "\\pm"], [RS.sym.times, "\\times"], [RS.sym.le, "\\le"], [RS.sym.ge, "\\ge"], [RS.sym.ne, "\\ne"], [RS.sym.approx, "\\approx"],

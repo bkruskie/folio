@@ -203,7 +203,7 @@ export function targets(doc: PMNode, style: string): Target[] {
   const words = (n: PMNode) => n.textContent.trim();
   doc.descendants((n) => {
     const seg = n.attrs.segmentId as string | null;
-    if (n.type.name === "image") {
+    if (n.type.name === "image" || n.type.name === "chart") {
       fig += 1;
       const label = style === "mla9" || style === "ieee" ? `Fig. ${fig}` : `Figure ${fig}`;
       if (seg) out.push({ segmentId: seg, kind: "figure", label, text: (n.attrs.figureTitle as string | null) ?? "", level: 1 });

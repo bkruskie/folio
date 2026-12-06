@@ -343,9 +343,14 @@ impl CoreHost {
             }
             "math.check" => {
                 let latex = args["latex"].as_str().unwrap_or("");
+                // Quantities of different dimensions added or set equal: suggestions only.
+                let units: Vec<Value> = math::units::check(latex)
+                    .into_iter()
+                    .map(|u| json!({ "a": u.a, "a_dim": u.a_dim, "b": u.b, "b_dim": u.b_dim }))
+                    .collect();
                 Ok(match math::check(latex) {
-                    Ok(()) => json!({ "ok": true, "problem": null }),
-                    Err(e) => json!({ "ok": false, "problem": e.summary }),
+                    Ok(()) => json!({ "ok": true, "problem": null, "units": units }),
+                    Err(e) => json!({ "ok": false, "problem": e.summary, "units": units }),
                 })
             }
             "compute.settings" | "code.runs" | "code.run" | "code.output" => self.compute_read(name, args),
@@ -959,5 +964,16 @@ mod tests {
             .query("math.check", &json!({ "latex": r"\nosuch" }))
             .expect("check");
         assert!(m["problem"].as_str().expect("p").contains("\\nosuch"));
+        // Chemistry and units export; a sum of a mass and a length is pointed out.
+        let m = h
+            .query("math.check", &json!({ "latex": r"\ce{2H2 + O2 -> 2H2O}" }))
+            .expect("check");
+        assert_eq!(m["ok"], true);
+        let m = h
+            .query("math.check", &json!({ "latex": r"\SI{5}{kg} + \SI{3}{m}" }))
+            .expect("check");
+        assert_eq!(m["ok"], true);
+        assert_eq!(m["units"][0]["a_dim"], "kg");
+        assert_eq!(m["units"][0]["b_dim"], "m");
     }
 }

@@ -783,6 +783,7 @@ fn origin_of(o: &ChangeOrigin) -> WritingOrigin {
         ChangeOrigin::AiInserted { .. } => WritingOrigin::AiSuggestion,
         ChangeOrigin::WritingCheck { .. } => WritingOrigin::WritingCheck,
         ChangeOrigin::Thesaurus { .. } => WritingOrigin::Thesaurus,
+        ChangeOrigin::RunOutput { .. } => WritingOrigin::RunOutput,
         ChangeOrigin::Restored { .. } => WritingOrigin::Restored,
         ChangeOrigin::Combined { .. } => WritingOrigin::Combined,
     }

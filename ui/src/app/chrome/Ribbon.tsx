@@ -8,7 +8,7 @@
 // are a toolbar with one Tab stop (arrow keys, Home, End). KeyTips: Alt (or F10) shows a letter
 // on each tab, then on each tool. Every tool has a name, a tooltip with its shortcut, and is also
 // in the command palette.
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { Bot, Ellipsis, ChevronDown, ChevronUp, Maximize, PanelTop, PanelTopClose, Pin, Rows2, Square, SquareArrowOutDownRight, SquareCheck, type LucideIcon } from "lucide-react";
 import { inQat, setQatShown, toggleQat, useQat } from "./QuickAccess.tsx";
 import { announce } from "../../components/guide.tsx";
@@ -24,8 +24,16 @@ export type RibbonItem =
   | { custom: string; label: string; edits?: boolean | undefined; big?: boolean | undefined; render: () => ReactNode }
   /** A button with ▾ that opens a short menu, each entry with its own icon and words (Margins, Breaks…). */
   | { menu: string; label: string; short?: string | undefined; icon: LucideIcon; big?: boolean | undefined; edits?: boolean | undefined;
-      unavailable?: string | undefined; entries: () => MenuEntry[] };
+      unavailable?: string | undefined; entries: () => MenuEntry[];
+      /** A picture drawn in place of the icon (an equation gallery's button shows its structure). */
+      picture?: ReactNode | undefined;
+      /** A gallery: entries laid out as tiles in this many columns, each showing its `preview`. */
+      grid?: number | undefined };
 export interface MenuEntry { label: string; icon?: LucideIcon | undefined; run: () => void; checked?: boolean | undefined; disabled?: boolean | undefined; sep?: boolean | undefined;
+  /** In a gallery: what the tile shows (its label is the tile's name and tooltip). */
+  preview?: ReactNode | undefined;
+  /** A heading line over the entries that follow (not a choice). */
+  heading?: boolean | undefined;
   /** Shown at the end of the line, as Ctrl+Z or ⌘Z ("Mod+Z"). */
   shortcut?: string | undefined }
 /** `launcher`: the command of the group's dialog launcher (↘), for groups whose dialog does more than their row. */
@@ -548,21 +556,34 @@ export function RibbonMenu({ item, onUsed }: { item: Extract<RibbonItem, { menu:
         {...(item.unavailable ? { "aria-disabled": true } : {})}
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => { if (item.unavailable) { announce(item.unavailable); return; } setOpen(!open); }}>
-        <Icon size={item.big ? 22 : 16} aria-hidden="true" focusable="false" />
+        {item.picture ? <span className="fo-rb-picture" aria-hidden="true">{item.picture}</span> : <Icon size={item.big ? 22 : 16} aria-hidden="true" focusable="false" />}
         {item.short === "" ? null : <span className="fo-rb-word">{item.short ?? item.label}<ChevronDown size={11} aria-hidden="true" focusable="false" /></span>}
       </button>
       {open ? (
-        <span className="fo-rb-menu" role="menu" aria-label={item.label}
+        <span className={item.grid ? "fo-rb-menu fo-rb-gallery" : "fo-rb-menu"} role="menu" aria-label={item.label}
+          style={item.grid ? ({ "--fo-gallery-cols": item.grid } as CSSProperties) : undefined}
           onKeyDown={(e) => {
             const els = [...e.currentTarget.querySelectorAll<HTMLElement>("[role^=menuitem]:not([disabled])")];
             const at = els.indexOf(document.activeElement as HTMLElement);
-            if (e.key === "ArrowDown") { e.preventDefault(); els[(at + 1) % els.length]?.focus(); }
+            // A gallery moves by tile with ←/→ and by row with ↑/↓.
+            if (item.grid && (e.key === "ArrowRight" || e.key === "ArrowLeft")) { e.preventDefault(); els[(at + (e.key === "ArrowRight" ? 1 : -1) + els.length) % els.length]?.focus(); }
+            else if (item.grid && e.key === "ArrowDown") { e.preventDefault(); els[Math.min(at + item.grid, els.length - 1)]?.focus(); }
+            else if (item.grid && e.key === "ArrowUp") { e.preventDefault(); els[Math.max(at - item.grid, 0)]?.focus(); }
+            else if (e.key === "ArrowDown") { e.preventDefault(); els[(at + 1) % els.length]?.focus(); }
             else if (e.key === "ArrowUp") { e.preventDefault(); els[(at - 1 + els.length) % els.length]?.focus(); }
             else if (e.key === "Home") { e.preventDefault(); els[0]?.focus(); }
             else if (e.key === "End") { e.preventDefault(); els[els.length - 1]?.focus(); }
             else if (e.key === "Escape" || e.key === "Tab") { if (e.key === "Escape") e.preventDefault(); e.stopPropagation(); setOpen(false); if (e.key === "Escape") back(); }
           }}>
-          {entries.map((en, i) => en.sep ? <span key={i} role="separator" className="fo-rb-menu-sep" /> : (
+          {entries.map((en, i) => en.sep ? <span key={i} role="separator" className="fo-rb-menu-sep" /> : en.heading ? (
+            <span key={i} role="presentation" className="fo-rb-menu-head">{en.label}</span>
+          ) : en.preview ? (
+            <button key={i} type="button" role="menuitem" className="fo-rb-tile" aria-label={en.label} data-tip={en.label}
+              disabled={en.disabled} tabIndex={-1} onMouseDown={(e) => e.preventDefault()}
+              onClick={() => { setOpen(false); onUsed(); en.run(); }}>
+              <span className="fo-rb-tile-pic" aria-hidden="true">{en.preview}</span>
+            </button>
+          ) : (
             <button key={i} type="button" role={en.checked === undefined ? "menuitem" : "menuitemradio"} aria-checked={en.checked}
               disabled={en.disabled} tabIndex={-1} onMouseDown={(e) => e.preventDefault()}
               {...(en.shortcut ? { "aria-keyshortcuts": keyLabel(en.shortcut, false).split(" / ")[0]!.replace(/Ctrl/g, "Control") } : {})}

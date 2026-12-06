@@ -276,6 +276,30 @@ fn runs_are_recorded_by_folio_for_the_saved_code_and_compared() {
     assert_eq!(files[0].0, format!("{run_id}#0"));
     assert_eq!(files[0].2, png);
 
+    // A run's output put into the text is recorded as that run's output (ADR-0072); an output
+    // or a run that is not in the project is refused.
+    let p = seg();
+    let with_text = doc(vec![
+        code(&c, "python", src),
+        para(&p, json!([{ "type": "text", "text": "Result: 3.14" }])),
+    ]);
+    let d = fx
+        .save(&d, with_text.clone(), json!([{ "segment_id": p, "origin": { "type": "run_output", "run_id": run_id, "output": 0 } }]))
+        .expect("run output in the text");
+    let h = documents::segment_history(fx.conn(), d.summary.id, &p).expect("history");
+    assert!(
+        h.versions.iter().any(|v| v.origins.iter().any(|o| matches!(o, csm::ChangeOrigin::RunOutput { output: 0, .. }))),
+        "{h:?}"
+    );
+    let e = fx
+        .save(&d, with_text.clone(), json!([{ "segment_id": p, "origin": { "type": "run_output", "run_id": run_id, "output": 7 } }]))
+        .expect_err("no such output");
+    assert!(e.summary.contains("not in this project"), "{}", e.summary);
+    let e = fx
+        .save(&d, with_text, json!([{ "segment_id": p, "origin": { "type": "run_output", "run_id": "crn_nope", "output": 0 } }]))
+        .expect_err("malformed");
+    assert!(e.summary.contains("malformed"), "{}", e.summary);
+
     // The reports list the runs, and the AI statement the run of AI-suggested code.
     let blocks = compute::report_blocks(fx.conn(), false).expect("report");
     let md = provreport::markdown(&blocks);
@@ -363,4 +387,37 @@ fn limits_and_the_lake_project_are_settings_with_revisions() {
     let s = compute::settings(fx.conn()).expect("read");
     assert_eq!(s.lake_project.as_deref(), Some("/home/s/mathlib-proj"));
     assert_eq!(s.time_limit_s, 5);
+}
+
+#[test]
+fn charts_name_their_table_and_follow_the_contract() {
+    let mut fx = Fx::new();
+    let d = fx.create();
+    let (t, ch) = (seg(), seg());
+    let table = json!({ "type": "table", "attrs": { "segmentId": t }, "content": [
+        { "type": "tableRow", "content": [
+            { "type": "tableHeader", "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "Year" }] }] },
+            { "type": "tableHeader", "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "Wins" }] }] }] },
+        { "type": "tableRow", "content": [
+            { "type": "tableCell", "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "2021" }] }] },
+            { "type": "tableCell", "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "12" }] }] }] }] });
+    let chart = |attrs: Value| json!({ "type": "chart", "attrs": attrs });
+    let d = fx
+        .save(
+            &d,
+            doc(vec![table.clone(), chart(json!({ "segmentId": ch, "table": t, "kind": "bar", "figureTitle": "Wins by year", "series": [1], "xColumn": 0 }))]),
+            json!([]),
+        )
+        .expect("saved");
+    // The chart's history names its kind and its table (its data origin); it is not words.
+    let h = documents::segment_history(fx.conn(), d.summary.id, &ch).expect("history");
+    assert_eq!(h.versions[0].text, format!("[bar chart of table {t}: Wins by year]"));
+    for (bad, why) in [
+        (json!({ "segmentId": seg(), "table": t, "kind": "pie" }), "bar, line or scatter"),
+        (json!({ "segmentId": seg(), "kind": "bar" }), "names the table"),
+        (json!({ "segmentId": seg(), "table": t, "kind": "bar", "series": [1, 2, 3, 4, 5, 6, 7, 8, 9] }), "up to eight"),
+    ] {
+        let e = fx.save(&d, doc(vec![table.clone(), chart(bad)]), json!([])).expect_err(why);
+        assert!(e.summary.contains(why), "{}", e.summary);
+    }
 }

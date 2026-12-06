@@ -238,6 +238,36 @@ pub fn check_node(
             }
             Ok(true)
         }
+        "chart" => {
+            if !matches!(text("kind"), Some("bar" | "line" | "scatter")) {
+                return Err("A chart is a bar, line or scatter chart.".into());
+            }
+            match text("table") {
+                Some(t) if t.parse::<Id<kinds::Segment>>().is_ok() => {}
+                _ => return Err("A chart names the table its numbers come from.".into()),
+            }
+            for (k, max) in [("figureTitle", 500), ("xLabel", 200), ("yLabel", 200), ("alt", 1000)] {
+                match attrs.get(k) {
+                    None | Some(Value::Null) => {}
+                    Some(Value::String(s)) if s.chars().count() <= max => {}
+                    _ => return Err(format!("A chart's {k} is text of up to {max} characters.")),
+                }
+            }
+            match attrs.get("xColumn") {
+                None | Some(Value::Null) => {}
+                Some(v) if v.as_u64().is_some_and(|n| n < 64) => {}
+                _ => return Err("A chart's category column is a column number.".into()),
+            }
+            match attrs.get("series") {
+                None | Some(Value::Null) => {}
+                Some(Value::Array(a)) if a.len() <= 8 && a.iter().all(|v| v.as_u64().is_some_and(|n| n < 64)) => {}
+                _ => return Err("A chart's series are up to eight column numbers.".into()),
+            }
+            if node.contains_key("content") {
+                return Err("A chart has no content of its own.".into());
+            }
+            Ok(true)
+        }
         "computedOutput" => {
             let run = text("runId").ok_or("A computed output names its run.")?;
             if run.parse::<Id<kinds::CodeRun>>().is_err() {
@@ -273,6 +303,15 @@ pub fn check_runs(conn: &Connection, runs: &HashSet<String>) -> Result<(), Strin
     Ok(())
 }
 
+/// Whether a recorded run has output `idx` (an origin naming a run's output is checked with it).
+pub fn output_exists(conn: &Connection, run_id: &str, idx: u32) -> Result<bool, rusqlite::Error> {
+    conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM code_outputs WHERE run_id = ?1 AND idx = ?2)",
+        params![run_id, idx as i64],
+        |x| x.get(0),
+    )
+}
+
 /// Plain text of the nodes this module owns, for segment history and search.
 pub fn node_text(n: &Value) -> Option<String> {
     let a = |k: &str| {
@@ -285,13 +324,15 @@ pub fn node_text(n: &Value) -> Option<String> {
         "mathBlock" => format!("$${}$$", a("latex")),
         "eqref" => format!("({})", a("label")),
         "computedOutput" => format!("[computed output of {}]", a("runId")),
+        // A chart names the table its numbers come from (its data origin) and its kind.
+        "chart" => format!("[{} chart of table {}: {}]", a("kind"), a("table"), a("figureTitle")),
         _ => return None,
     })
 }
 
 /// Whether a block is prose (counted in the word count) or code, an equation or an output.
 pub fn counts_words(ty: &str) -> bool {
-    !matches!(ty, "codeBlock" | "mathBlock" | "computedOutput")
+    !matches!(ty, "codeBlock" | "mathBlock" | "computedOutput" | "chart")
 }
 
 /// Find a block by its segment id.

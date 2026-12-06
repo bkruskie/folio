@@ -14,7 +14,10 @@ import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { ReactNodeViewRenderer } from "@tiptap/react";
 import katex from "katex";
 import Prism from "prismjs";
+import { prismLanguages } from "./prismLanguages.ts";
 import { CodeBlockView, ComputedOutputView, MathBlockView } from "./MathCodeViews.tsx";
+import { SciTexError, expandSci, usesSci } from "./sciTex.ts";
+import { Chart } from "./ChartView.tsx";
 
 export const CODE_LANGUAGES: { id: string; label: string; runnable: boolean }[] = [
   { id: "python", label: "Python", runnable: true },
@@ -39,8 +42,15 @@ export const CODE_LANGUAGES: { id: string; label: string; runnable: boolean }[] 
   { id: "css", label: "CSS", runnable: false },
 ];
 
-/** KaTeX to an HTML string; an error is shown, never thrown. */
+/** KaTeX to an HTML string; an error is shown, never thrown. Chemistry (`\\ce`) and units
+ *  (`\\SI`, `\\num`…) are written out first, exactly as the exporter does (`sciTex.ts`). */
 export function renderTex(latex: string, display: boolean): { html: string; error: string | null } {
+  try {
+    if (usesSci(latex)) latex = expandSci(latex);
+  } catch (e) {
+    const msg = e instanceof SciTexError ? e.message : String(e);
+    return { html: katex.renderToString(latex || "\\;", { displayMode: display, throwOnError: false, strict: "ignore" }), error: msg };
+  }
   try {
     return { html: katex.renderToString(latex || "\\;", { displayMode: display, throwOnError: true, strict: "ignore", output: "htmlAndMathml" }), error: null };
   } catch (e) {
@@ -327,7 +337,7 @@ export function insertBlockAtCaret(editor: Editor, type: string, attrs: Record<s
 
 /** The editor extensions for equations, code and computed outputs. */
 export function mathCodeExtensions() {
-  return [MathInline, MathBlock, EqRef, CodeBlock, ComputedOutput];
+  return [MathInline, MathBlock, EqRef, CodeBlock, ComputedOutput, Chart];
 }
 
 // ---- Syntax highlighting -----------------------------------------------------------------------
@@ -374,21 +384,22 @@ export const GRAMMARS: Record<string, Grammar> = {
     number: /\b\d+\b/,
     punctuation: /[{}[\]();,.:⟨⟩]/,
   },
-  javascript: Prism.languages.javascript ?? {},
-  typescript: Prism.languages.javascript ?? {},
-  json: { string: { pattern: /"(?:\\.|[^"\\])*"/, greedy: true }, number: common.number, keyword: kw("true false null"), punctuation: common.punctuation },
-  bash: { comment: /#.*/, string: { pattern: /"(?:\\.|[^"\\])*"|'[^']*'/, greedy: true }, keyword: kw("if then else fi for do done while case esac function in echo export"), variable: /\$\w+|\$\{[^}]+\}/, ...common },
-  sql: { comment: /--.*/, string: { pattern: /'(?:''|[^'])*'/, greedy: true }, keyword: /\b(?:select|from|where|and|or|not|insert|into|values|update|set|delete|create|table|join|left|right|inner|on|group|by|order|having|limit|as|distinct|count|null)\b/i, ...common },
-  c: Prism.languages.clike ?? {},
-  cpp: Prism.languages.clike ?? {},
-  java: Prism.languages.clike ?? {},
-  rust: Prism.languages.clike ?? {},
-  go: Prism.languages.clike ?? {},
-  matlab: { comment: /%.*/, string: { pattern: /'(?:''|[^'\n])*'|"(?:\\.|[^"\\])*"/, greedy: true }, keyword: kw("function end if elseif else for while return break switch case otherwise"), ...common },
-  haskell: { comment: /--.*|\{-[\s\S]*?-\}/, string: { pattern: /"(?:\\.|[^"\\])*"/, greedy: true }, keyword: kw("module where import data type class instance let in case of if then else do deriving"), ...common },
-  latex: { comment: /%.*/, keyword: /\\[a-zA-Z]+/, punctuation: /[{}[\]$&_^]/ },
-  html: Prism.languages.markup ?? {},
-  css: Prism.languages.css ?? {},
+  // Prism's own grammars for the rest (prismLanguages.ts); a missing one falls back to none.
+  javascript: prismLanguages.javascript ?? {},
+  typescript: prismLanguages.typescript ?? {},
+  json: prismLanguages.json ?? {},
+  bash: prismLanguages.bash ?? {},
+  sql: prismLanguages.sql ?? {},
+  c: prismLanguages.c ?? {},
+  cpp: prismLanguages.cpp ?? {},
+  java: prismLanguages.java ?? {},
+  rust: prismLanguages.rust ?? {},
+  go: prismLanguages.go ?? {},
+  matlab: prismLanguages.matlab ?? {},
+  haskell: prismLanguages.haskell ?? {},
+  latex: prismLanguages.latex ?? {},
+  html: prismLanguages.markup ?? {},
+  css: prismLanguages.css ?? {},
 };
 
 /** Prism tokens as flat ranges [from, to, className] over the text. */

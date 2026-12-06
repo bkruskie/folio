@@ -30,6 +30,7 @@ use serde_json::Value;
 
 pub use cite::{CitationStyle, Source};
 
+pub mod chart;
 mod docx;
 mod feedback;
 mod font;
@@ -240,6 +241,7 @@ pub fn render_with_comments(
     format: Format,
     comments: &[CommentNote],
 ) -> Result<Vec<u8>, ExportError> {
+    let assets = &with_charts(body, assets);
     let mut doc = model::build(body, settings, sources)?;
     // Only the comments handed in mark words; PDF and HTML show open ones only (a DOCX keeps
     // resolved ones, marked done, as Word does).
@@ -292,6 +294,24 @@ pub fn render_with_comments(
     })
 }
 
+/// The pictures handed in, plus each chart of the body drawn from its table's current numbers
+/// (ADR-0072), or the reason it cannot be drawn. Borrowed unchanged when the paper has no chart.
+fn with_charts<'a>(body: &Value, assets: &'a Assets) -> std::borrow::Cow<'a, Assets> {
+    let charts = chart::charts(body);
+    if charts.is_empty() {
+        return std::borrow::Cow::Borrowed(assets);
+    }
+    let mut all = assets.clone();
+    for n in charts {
+        let a = match chart::picture(body, n) {
+            Ok(p) => Asset::Picture(p),
+            Err(why) => Asset::Unreadable(why),
+        };
+        all.insert(chart::asset_id(n), a);
+    }
+    std::borrow::Cow::Owned(all)
+}
+
 /// The layout model, for callers that want to inspect it (and for tests).
 pub fn layout(body: &Value, settings: &Settings, sources: &[Source]) -> Result<Doc, ExportError> {
     model::build(body, settings, sources)
@@ -305,6 +325,7 @@ pub fn page_starts(
     sources: &[Source],
     assets: &Assets,
 ) -> Result<Vec<pdf::PageStart>, ExportError> {
+    let assets = &with_charts(body, assets);
     let mut doc = model::build(body, settings, sources)?;
     if doc.needs_pages() {
         for _ in 0..3 {

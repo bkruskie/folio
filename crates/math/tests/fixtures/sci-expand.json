@@ -1,0 +1,256 @@
+{
+  "cases": [
+    {
+      "in": "\\ce{H2O}",
+      "out": "{\\mathrm{H}_{2}\\mathrm{O}}"
+    },
+    {
+      "in": "\\ce{2H2 + O2 -> 2H2O}",
+      "out": "{2\\,\\mathrm{H}_{2} + \\mathrm{O}_{2} \\longrightarrow 2\\,\\mathrm{H}_{2}\\mathrm{O}}"
+    },
+    {
+      "in": "\\ce{CO2 + C -> 2CO}",
+      "out": "{\\mathrm{C}\\mathrm{O}_{2} + \\mathrm{C} \\longrightarrow 2\\,\\mathrm{C}\\mathrm{O}}"
+    },
+    {
+      "in": "\\ce{Na+ + Cl- -> NaCl}",
+      "out": "{\\mathrm{Na}^{+} + \\mathrm{Cl}^{-} \\longrightarrow \\mathrm{Na}\\mathrm{Cl}}"
+    },
+    {
+      "in": "\\ce{SO4^2-}",
+      "out": "{\\mathrm{S}\\mathrm{O}_{4}^{2-}}"
+    },
+    {
+      "in": "\\ce{Fe^{3+}}",
+      "out": "{\\mathrm{Fe}^{3+}}"
+    },
+    {
+      "in": "\\ce{NaCl(aq)}",
+      "out": "{\\mathrm{Na}\\mathrm{Cl}\\mathrm{(aq)}}"
+    },
+    {
+      "in": "\\ce{CaCO3(s) ->[\\Delta] CaO(s) + CO2 ^}",
+      "out": "{\\mathrm{Ca}\\mathrm{C}\\mathrm{O}_{3}\\mathrm{(s)} \\overset{\\Delta }{\\longrightarrow} \\mathrm{Ca}\\mathrm{O}\\mathrm{(s)} + \\mathrm{C}\\mathrm{O}_{2} \\uparrow}"
+    },
+    {
+      "in": "\\ce{N2 + 3H2 <=> 2NH3}",
+      "out": "{\\mathrm{N}_{2} + 3\\,\\mathrm{H}_{2} \\rightleftharpoons 2\\,\\mathrm{N}\\mathrm{H}_{3}}"
+    },
+    {
+      "in": "\\ce{A <-> B}",
+      "out": "{\\mathrm{A} \\longleftrightarrow \\mathrm{B}}"
+    },
+    {
+      "in": "\\ce{CuSO4*5H2O}",
+      "out": "{\\mathrm{Cu}\\mathrm{S}\\mathrm{O}_{4}\\cdot 5\\mathrm{H}_{2}\\mathrm{O}}"
+    },
+    {
+      "in": "\\ce{CuSO4.5H2O}",
+      "out": "{\\mathrm{Cu}\\mathrm{S}\\mathrm{O}_{4}\\cdot 5\\mathrm{H}_{2}\\mathrm{O}}"
+    },
+    {
+      "in": "\\ce{^{14}_{6}C}",
+      "out": "{{}^{14}_{6}\\mathrm{C}}"
+    },
+    {
+      "in": "\\ce{[Cu(NH3)4]^2+}",
+      "out": "{[\\mathrm{Cu}(\\mathrm{N}\\mathrm{H}_{3})_{4}]^{2+}}"
+    },
+    {
+      "in": "\\ce{Ca(OH)2}",
+      "out": "{\\mathrm{Ca}(\\mathrm{O}\\mathrm{H})_{2}}"
+    },
+    {
+      "in": "\\ce{1/2O2}",
+      "out": "{\\tfrac{1}{2}\\,\\mathrm{O}_{2}}"
+    },
+    {
+      "in": "\\ce{2 H2O}",
+      "out": "{2\\, \\mathrm{H}_{2}\\mathrm{O}}"
+    },
+    {
+      "in": "\\ce{CH3-CH2-OH}",
+      "out": "{\\mathrm{C}\\mathrm{H}_{3}{-}\\mathrm{C}\\mathrm{H}_{2}{-}\\mathrm{O}\\mathrm{H}}"
+    },
+    {
+      "in": "\\ce{CH2=CH2}",
+      "out": "{\\mathrm{C}\\mathrm{H}_{2}{=}\\mathrm{C}\\mathrm{H}_{2}}"
+    },
+    {
+      "in": "\\ce{HC#CH}",
+      "out": "{\\mathrm{H}\\mathrm{C}{\\equiv}\\mathrm{C}\\mathrm{H}}"
+    },
+    {
+      "in": "\\ce{e-}",
+      "out": "{\\mathrm{e}^{-}}"
+    },
+    {
+      "in": "\\ce{Ag+ + Cl- -> AgCl v}",
+      "out": "{\\mathrm{Ag}^{+} + \\mathrm{Cl}^{-} \\longrightarrow \\mathrm{Ag}\\mathrm{Cl} \\downarrow}"
+    },
+    {
+      "in": "\\ce{A ->[heat] B}",
+      "out": "{\\mathrm{A} \\overset{\\text{heat}}{\\longrightarrow} \\mathrm{B}}"
+    },
+    {
+      "in": "\\ce{A ->[H2O][\\text{cat.}] B}",
+      "out": "{\\mathrm{A} \\underset{\\text{cat.} }{\\overset{\\mathrm{H}_{2}\\mathrm{O}}{\\longrightarrow}} \\mathrm{B}}"
+    },
+    {
+      "in": "\\ce{n H2O}",
+      "out": "{n\\, \\mathrm{H}_{2}\\mathrm{O}}"
+    },
+    {
+      "in": "\\ce{{Glucose} + O2}",
+      "out": "{\\text{Glucose} + \\mathrm{O}_{2}}"
+    },
+    {
+      "in": "\\Delta H = \\pu{-286 kJ/mol}",
+      "out": "\\Delta H = {-286\\,\\mathrm{kJ}/\\mathrm{mol}}"
+    },
+    {
+      "in": "\\num{12345.6789}",
+      "out": "{12\\,345.6789}"
+    },
+    {
+      "in": "\\num{1234}",
+      "out": "{1234}"
+    },
+    {
+      "in": "\\num{1.2e-3}",
+      "out": "{1.2 \\times 10^{-3}}"
+    },
+    {
+      "in": "\\num{6.022e23}",
+      "out": "{6.022 \\times 10^{23}}"
+    },
+    {
+      "in": "\\num{-5}",
+      "out": "{-5}"
+    },
+    {
+      "in": "\\num{3,14}",
+      "out": "{3.14}"
+    },
+    {
+      "in": "\\num{1.234(5)}",
+      "out": "{1.234(5)}"
+    },
+    {
+      "in": "\\num{2.5+-0.1}",
+      "out": "{2.5 \\pm 0.1}"
+    },
+    {
+      "in": "\\num{e5}",
+      "out": "{10^{5}}"
+    },
+    {
+      "in": "\\num{0.000012345}",
+      "out": "{0.000\\,012\\,345}"
+    },
+    {
+      "in": "\\si{m/s^2}",
+      "out": "{\\mathrm{m}/\\mathrm{s}^{2}}"
+    },
+    {
+      "in": "\\si{kg.m/s^2}",
+      "out": "{\\mathrm{kg}\\,\\mathrm{m}/\\mathrm{s}^{2}}"
+    },
+    {
+      "in": "\\si{\\kilo\\metre\\per\\hour}",
+      "out": "{\\mathrm{km}\\,\\mathrm{h}^{-1}}"
+    },
+    {
+      "in": "\\unit{\\metre\\per\\second\\squared}",
+      "out": "{\\mathrm{m}\\,\\mathrm{s}^{-2}}"
+    },
+    {
+      "in": "\\si{J/(kg K)}",
+      "out": "{\\mathrm{J}/(\\mathrm{kg}\\,\\mathrm{K})}"
+    },
+    {
+      "in": "\\si{\\micro\\metre}",
+      "out": "{\\mu\\mathrm{m}}"
+    },
+    {
+      "in": "\\si{\\ohm}",
+      "out": "{\\Omega}"
+    },
+    {
+      "in": "\\si{\\celsius}",
+      "out": "{{}^{\\circ}\\mathrm{C}}"
+    },
+    {
+      "in": "\\si{km}",
+      "out": "{\\mathrm{km}}"
+    },
+    {
+      "in": "\\si{\\square\\metre}",
+      "out": "{\\mathrm{m}^{2}}"
+    },
+    {
+      "in": "\\SI{9.81}{m/s^2}",
+      "out": "{9.81\\,\\mathrm{m}/\\mathrm{s}^{2}}"
+    },
+    {
+      "in": "\\qty{25}{\\celsius}",
+      "out": "{25\\,{}^{\\circ}\\mathrm{C}}"
+    },
+    {
+      "in": "\\SI{90}{\\degree}",
+      "out": "{90^{\\circ}}"
+    },
+    {
+      "in": "\\qty{3.0e8}{m.s^-1}",
+      "out": "{3.0 \\times 10^{8}\\,\\mathrm{m}\\,\\mathrm{s}^{-1}}"
+    },
+    {
+      "in": "\\SI{50}{\\percent}",
+      "out": "{50\\,\\%}"
+    },
+    {
+      "in": "\\ang{30}",
+      "out": "{30^{\\circ}}"
+    },
+    {
+      "in": "\\ang{12;30;15}",
+      "out": "{12^{\\circ}30^{\\prime}15^{\\prime\\prime}}"
+    },
+    {
+      "in": "F = \\SI{12}{N}",
+      "out": "F = {12\\,\\mathrm{N}}"
+    },
+    {
+      "in": "\\SI[round-mode=places]{2}{mol}",
+      "out": "{2\\,\\mathrm{mol}}"
+    },
+    {
+      "in": "\\frac{a}{b} + \\ce{H2}",
+      "out": "\\frac{a}{b} + {\\mathrm{H}_{2}}"
+    },
+    {
+      "in": "x \\\\ \\num{10000}",
+      "out": "x \\\\ {10\\,000}"
+    },
+    {
+      "in": "\\sin x",
+      "out": "\\sin x"
+    },
+    {
+      "error": true,
+      "in": "\\num{abc}"
+    },
+    {
+      "error": true,
+      "in": "\\si{\\nosuch}"
+    },
+    {
+      "error": true,
+      "in": "\\ce"
+    },
+    {
+      "error": true,
+      "in": "\\SI{5}"
+    }
+  ]
+}

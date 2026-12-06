@@ -1,0 +1,442 @@
+{
+  "cases": [
+    {
+      "attrs": {
+        "kind": "bar"
+      },
+      "cells": [
+        [
+          "Year",
+          "Wins",
+          "Losses"
+        ],
+        [
+          "2021",
+          "12",
+          "4"
+        ],
+        [
+          "2022",
+          "9",
+          "7"
+        ],
+        [
+          "2023",
+          "14",
+          "2"
+        ]
+      ],
+      "header": true,
+      "name": "bar with header cells",
+      "want": {
+        "categories": [
+          "2021",
+          "2022",
+          "2023"
+        ],
+        "series": [
+          {
+            "name": "Wins",
+            "values": [
+              12.0,
+              9.0,
+              14.0
+            ]
+          },
+          {
+            "name": "Losses",
+            "values": [
+              4.0,
+              7.0,
+              2.0
+            ]
+          }
+        ],
+        "x_label": "Year",
+        "xs": [
+          2021.0,
+          2022.0,
+          2023.0
+        ],
+        "y_label": "",
+        "y_ticks": [
+          "0",
+          "5",
+          "10",
+          "15"
+        ]
+      }
+    },
+    {
+      "attrs": {
+        "kind": "bar",
+        "yLabel": "Score"
+      },
+      "cells": [
+        [
+          "Group",
+          "Mean"
+        ],
+        [
+          "Control",
+          "3.2"
+        ],
+        [
+          "Treatment",
+          "4.75"
+        ]
+      ],
+      "header": false,
+      "name": "first row words, no header cells",
+      "want": {
+        "categories": [
+          "Control",
+          "Treatment"
+        ],
+        "series": [
+          {
+            "name": "Mean",
+            "values": [
+              3.2,
+              4.75
+            ]
+          }
+        ],
+        "x_label": "Group",
+        "xs": [
+          null,
+          null
+        ],
+        "y_label": "Score",
+        "y_ticks": [
+          "0",
+          "1",
+          "2",
+          "3",
+          "4",
+          "5"
+        ]
+      }
+    },
+    {
+      "attrs": {
+        "kind": "line"
+      },
+      "cells": [
+        [
+          "Month",
+          "Change"
+        ],
+        [
+          "Jan",
+          "-1.5"
+        ],
+        [
+          "Feb",
+          ""
+        ],
+        [
+          "Mar",
+          "2.25"
+        ],
+        [
+          "Apr",
+          "−0.5"
+        ]
+      ],
+      "header": true,
+      "name": "line with a gap and negative values",
+      "want": {
+        "categories": [
+          "Jan",
+          "Feb",
+          "Mar",
+          "Apr"
+        ],
+        "series": [
+          {
+            "name": "Change",
+            "values": [
+              -1.5,
+              null,
+              2.25,
+              -0.5
+            ]
+          }
+        ],
+        "x_label": "Month",
+        "xs": [
+          null,
+          null,
+          null,
+          null
+        ],
+        "y_label": "",
+        "y_ticks": [
+          "-2",
+          "-1",
+          "0",
+          "1",
+          "2",
+          "3"
+        ]
+      }
+    },
+    {
+      "attrs": {
+        "kind": "scatter"
+      },
+      "cells": [
+        [
+          "Dose (mg)",
+          "Response"
+        ],
+        [
+          "10",
+          "0.12"
+        ],
+        [
+          "20",
+          "0.31"
+        ],
+        [
+          "40",
+          "0.58"
+        ],
+        [
+          "x",
+          "1"
+        ]
+      ],
+      "header": true,
+      "name": "scatter",
+      "want": {
+        "categories": [
+          "10",
+          "20",
+          "40",
+          "x"
+        ],
+        "series": [
+          {
+            "name": "Response",
+            "values": [
+              0.12,
+              0.31,
+              0.58,
+              1.0
+            ]
+          }
+        ],
+        "x_label": "Dose (mg)",
+        "xs": [
+          10.0,
+          20.0,
+          40.0,
+          null
+        ],
+        "y_label": "",
+        "y_ticks": [
+          "0.0",
+          "0.2",
+          "0.4",
+          "0.6",
+          "0.8",
+          "1.0"
+        ]
+      }
+    },
+    {
+      "attrs": {
+        "kind": "bar"
+      },
+      "cells": [
+        [
+          "Item",
+          "Value"
+        ],
+        [
+          "a",
+          "1,234"
+        ],
+        [
+          "b",
+          "1.234,5"
+        ],
+        [
+          "c",
+          "12%"
+        ],
+        [
+          "d",
+          "$40"
+        ],
+        [
+          "e",
+          "3,5"
+        ],
+        [
+          "f",
+          "n/a"
+        ]
+      ],
+      "header": true,
+      "name": "numbers as written",
+      "want": {
+        "categories": [
+          "a",
+          "b",
+          "c",
+          "d",
+          "e",
+          "f"
+        ],
+        "series": [
+          {
+            "name": "Value",
+            "values": [
+              1234.0,
+              1234.5,
+              12.0,
+              40.0,
+              3.5,
+              null
+            ]
+          }
+        ],
+        "x_label": "Item",
+        "xs": [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "y_label": "",
+        "y_ticks": [
+          "0",
+          "500",
+          "1000",
+          "1500"
+        ]
+      }
+    },
+    {
+      "attrs": {
+        "kind": "line",
+        "series": [
+          3,
+          1
+        ],
+        "xColumn": 0
+      },
+      "cells": [
+        [
+          "Year",
+          "A",
+          "B",
+          "C"
+        ],
+        [
+          "1",
+          "1",
+          "2",
+          "3"
+        ],
+        [
+          "2",
+          "4",
+          "5",
+          "6"
+        ]
+      ],
+      "header": true,
+      "name": "chosen columns",
+      "want": {
+        "categories": [
+          "1",
+          "2"
+        ],
+        "series": [
+          {
+            "name": "C",
+            "values": [
+              3.0,
+              6.0
+            ]
+          },
+          {
+            "name": "A",
+            "values": [
+              1.0,
+              4.0
+            ]
+          }
+        ],
+        "x_label": "Year",
+        "xs": [
+          1.0,
+          2.0
+        ],
+        "y_label": "",
+        "y_ticks": [
+          "1",
+          "2",
+          "3",
+          "4",
+          "5",
+          "6"
+        ]
+      }
+    },
+    {
+      "attrs": {
+        "kind": "bar"
+      },
+      "cells": [
+        [
+          "City",
+          "Population"
+        ],
+        [
+          "A",
+          "1200000"
+        ],
+        [
+          "B",
+          "850000"
+        ]
+      ],
+      "header": true,
+      "name": "large numbers",
+      "want": {
+        "categories": [
+          "A",
+          "B"
+        ],
+        "series": [
+          {
+            "name": "Population",
+            "values": [
+              1200000.0,
+              850000.0
+            ]
+          }
+        ],
+        "x_label": "City",
+        "xs": [
+          null,
+          null
+        ],
+        "y_label": "",
+        "y_ticks": [
+          "0",
+          "500000",
+          "1000000",
+          "1500000"
+        ]
+      }
+    }
+  ]
+}

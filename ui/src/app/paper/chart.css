@@ -1,0 +1,15 @@
+/* Charts from tables in the paper (ADR-0072). */
+.fo-prose .fo-chart { margin: 10pt 0; text-align: center; }
+.fo-prose .fo-chart.is-selected { outline: 2px solid var(--fo-accent); }
+.fo-chart-head { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: start; }
+.fo-chart-title { width: 100%; border: 0; border-bottom: 1px dashed var(--fo-line); background: transparent; color: var(--fo-ink); font: inherit; font-style: italic; }
+.fo-chart-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0; font-family: var(--fo-font-ui, inherit); font-size: var(--fo-type-body-sm-size); }
+.fo-chart-tools input { flex: 1 1 120px; min-width: 0; padding: 2px 6px; border: 1px solid var(--fo-line); border-radius: var(--fo-radius-sm); background: var(--fo-paper); color: var(--fo-ink); font: inherit; }
+.fo-chart-kinds { display: inline-flex; gap: 2px; }
+.fo-chart-kinds button { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 26px; border: 1px solid var(--fo-line); border-radius: var(--fo-radius-sm); background: var(--fo-paper); color: var(--fo-ink-soft); }
+.fo-chart-kinds button.is-on { border-color: var(--fo-accent); background: var(--fo-accent-tint); color: var(--fo-ink); }
+.fo-chart-svg svg { display: block; width: 100%; height: auto; }
+.fo-chart-empty { display: inline-flex; align-items: center; gap: 6px; color: var(--fo-ink-soft); }
+.fo-chart-note { margin: 2px 0 0; text-align: start; font-size: 0.92em; }
+/* The editor hides the chart's tools when printing the page view. */
+@media print { .fo-chart-tools { display: none; } }

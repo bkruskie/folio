@@ -192,6 +192,113 @@ impl Face {
         glyf.get(a..b)
     }
 
+    /// A glyph's outline in font units (y up): closed contours of points, quadratic curves
+    /// flattened. Composite glyphs are assembled from their parts (offsets and a uniform scale);
+    /// `depth` guards against a malformed font that refers to itself.
+    pub fn outline(&self, gid: u16) -> Vec<Vec<(f64, f64)>> {
+        self.outline_at(gid, 0)
+    }
+
+    fn outline_at(&self, gid: u16, depth: u8) -> Vec<Vec<(f64, f64)>> {
+        let mut out = Vec::new();
+        let Some(g) = self.glyph_data(gid) else {
+            return out;
+        };
+        if g.len() < 10 || depth > 4 {
+            return out;
+        }
+        let n = i16_at(g, 0).unwrap_or(0);
+        if n < 0 {
+            let mut i = 10;
+            while let (Some(flags), Some(c)) = (u16_at(g, i), u16_at(g, i + 2)) {
+                i += 4;
+                let (dx, dy) = if flags & 0x0001 != 0 {
+                    let v = (i16_at(g, i).unwrap_or(0), i16_at(g, i + 2).unwrap_or(0));
+                    i += 4;
+                    v
+                } else {
+                    let v = (
+                        g.get(i).map_or(0, |b| *b as i8) as i16,
+                        g.get(i + 1).map_or(0, |b| *b as i8) as i16,
+                    );
+                    i += 2;
+                    v
+                };
+                let mut k = 1.0;
+                if flags & 0x0008 != 0 {
+                    k = i16_at(g, i).unwrap_or(16384) as f64 / 16384.0;
+                    i += 2;
+                } else if flags & 0x0040 != 0 {
+                    i += 4;
+                } else if flags & 0x0080 != 0 {
+                    i += 8;
+                }
+                // Only offsets given as x/y values (ARGS_ARE_XY_VALUES) are placed.
+                let (ox, oy) = if flags & 0x0002 != 0 { (dx as f64, dy as f64) } else { (0.0, 0.0) };
+                for c in self.outline_at(c, depth + 1) {
+                    out.push(c.into_iter().map(|(x, y)| (x * k + ox, y * k + oy)).collect());
+                }
+                if flags & 0x0020 == 0 {
+                    break;
+                }
+            }
+            return out;
+        }
+        let n = n as usize;
+        let mut ends = Vec::with_capacity(n);
+        for k in 0..n {
+            ends.push(u16_at(g, 10 + 2 * k).unwrap_or(0) as usize);
+        }
+        let count = ends.last().map_or(0, |e| e + 1);
+        let ins = u16_at(g, 10 + 2 * n).unwrap_or(0) as usize;
+        let mut i = 12 + 2 * n + ins;
+        let mut flags = Vec::with_capacity(count);
+        while flags.len() < count {
+            let Some(&f) = g.get(i) else { return Vec::new() };
+            i += 1;
+            flags.push(f);
+            if f & 0x08 != 0 {
+                let r = g.get(i).copied().unwrap_or(0);
+                i += 1;
+                for _ in 0..r {
+                    flags.push(f);
+                }
+            }
+        }
+        flags.truncate(count);
+        let mut read = |short: u8, same: u8| -> Vec<f64> {
+            let mut v = 0i32;
+            let mut out = Vec::with_capacity(count);
+            for f in &flags {
+                if f & short != 0 {
+                    let d = g.get(i).copied().unwrap_or(0) as i32;
+                    i += 1;
+                    v += if f & same != 0 { d } else { -d };
+                } else if f & same == 0 {
+                    v += i16_at(g, i).unwrap_or(0) as i32;
+                    i += 2;
+                }
+                out.push(v as f64);
+            }
+            out
+        };
+        let xs = read(0x02, 0x10);
+        let ys = read(0x04, 0x20);
+        let mut start = 0;
+        for &end in &ends {
+            if end < start || end >= count {
+                break;
+            }
+            let pts: Vec<(f64, f64, bool)> = (start..=end).map(|k| (xs[k], ys[k], flags[k] & 1 != 0)).collect();
+            start = end + 1;
+            if pts.len() < 2 {
+                continue;
+            }
+            out.push(flatten_quadratic(&pts));
+        }
+        out
+    }
+
     /// The glyphs a composite glyph is built from.
     fn components(&self, gid: u16) -> Vec<u16> {
         let mut out = Vec::new();
@@ -261,6 +368,50 @@ impl Face {
         tables.sort_by_key(|a| a.0);
         build_sfnt(tables)
     }
+}
+
+/// A TrueType contour (on- and off-curve points) as a polygon: implied on-curve points between
+/// two off-curve ones, each quadratic piece cut into eight lines.
+fn flatten_quadratic(pts: &[(f64, f64, bool)]) -> Vec<(f64, f64)> {
+    let n = pts.len();
+    // Start at an on-curve point (or the midpoint of the first two off-curve points).
+    let first = pts.iter().position(|p| p.2);
+    let (sx, sy, rot) = match first {
+        Some(k) => (pts[k].0, pts[k].1, k),
+        None => ((pts[0].0 + pts[1].0) / 2.0, (pts[0].1 + pts[1].1) / 2.0, 0),
+    };
+    let mut out = vec![(sx, sy)];
+    let mut cur = (sx, sy);
+    let mut ctrl: Option<(f64, f64)> = None;
+    let quad = |out: &mut Vec<(f64, f64)>, a: (f64, f64), c: (f64, f64), b: (f64, f64)| {
+        for k in 1..=8 {
+            let t = k as f64 / 8.0;
+            let u = 1.0 - t;
+            out.push((u * u * a.0 + 2.0 * u * t * c.0 + t * t * b.0, u * u * a.1 + 2.0 * u * t * c.1 + t * t * b.1));
+        }
+    };
+    for k in 1..=n {
+        let p = pts[(rot + k) % n];
+        let at = (p.0, p.1);
+        if p.2 {
+            match ctrl.take() {
+                Some(c) => quad(&mut out, cur, c, at),
+                None => out.push(at),
+            }
+            cur = at;
+        } else if let Some(c) = ctrl {
+            let mid = ((c.0 + at.0) / 2.0, (c.1 + at.1) / 2.0);
+            quad(&mut out, cur, c, mid);
+            cur = mid;
+            ctrl = Some(at);
+        } else {
+            ctrl = Some(at);
+        }
+    }
+    if let Some(c) = ctrl {
+        quad(&mut out, cur, c, (sx, sy));
+    }
+    out
 }
 
 fn checksum(d: &[u8]) -> u32 {

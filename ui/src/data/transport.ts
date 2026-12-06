@@ -229,7 +229,7 @@ export interface ComputeQueries {
   "code.runs": import("./compute.ts").RunView[];
   "code.run": import("./compute.ts").RunView | null;
   "code.output": { media_type: string; data_url: string; text: string | null };
-  "math.check": { ok: boolean; problem: string | null };
+  "math.check": { ok: boolean; problem: string | null; units?: { a: string; a_dim: string; b: string; b_dim: string }[] };
 }
 
 /** The Source Manager, the style-change preview and reading records (ADR-0067). */

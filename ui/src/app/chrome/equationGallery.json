@@ -1,0 +1,620 @@
+{
+ "structures": [
+  {
+   "id": "fraction",
+   "icon": "\\frac{a}{b}",
+   "entries": [
+    {
+     "id": "stacked",
+     "tex": "\\frac{a}{b}"
+    },
+    {
+     "id": "linear",
+     "tex": "a/b"
+    },
+    {
+     "id": "small",
+     "tex": "\\tfrac{a}{b}"
+    },
+    {
+     "id": "dydx",
+     "tex": "\\frac{dy}{dx}"
+    },
+    {
+     "id": "partial",
+     "tex": "\\frac{\\partial y}{\\partial x}"
+    },
+    {
+     "id": "delta",
+     "tex": "\\frac{\\Delta y}{\\Delta x}"
+    },
+    {
+     "id": "pi2",
+     "tex": "\\frac{\\pi}{2}"
+    },
+    {
+     "id": "binom",
+     "tex": "\\binom{n}{k}"
+    }
+   ]
+  },
+  {
+   "id": "script",
+   "icon": "x^{2}",
+   "entries": [
+    {
+     "id": "sup",
+     "tex": "x^{2}"
+    },
+    {
+     "id": "sub",
+     "tex": "x_{i}"
+    },
+    {
+     "id": "subsup",
+     "tex": "x_{i}^{2}"
+    },
+    {
+     "id": "left",
+     "tex": "{}_{1}^{n}X"
+    },
+    {
+     "id": "double",
+     "tex": "a_{ij}"
+    },
+    {
+     "id": "exp",
+     "tex": "e^{-i\\omega t}"
+    },
+    {
+     "id": "prime",
+     "tex": "f^{\\prime}(x)"
+    },
+    {
+     "id": "square",
+     "tex": "x^{2} + y^{2}"
+    }
+   ]
+  },
+  {
+   "id": "radical",
+   "icon": "\\sqrt{x}",
+   "entries": [
+    {
+     "id": "sqrt",
+     "tex": "\\sqrt{x}"
+    },
+    {
+     "id": "nth",
+     "tex": "\\sqrt[n]{x}"
+    },
+    {
+     "id": "cube",
+     "tex": "\\sqrt[3]{x}"
+    },
+    {
+     "id": "hyp",
+     "tex": "\\sqrt{a^{2} + b^{2}}"
+    },
+    {
+     "id": "disc",
+     "tex": "\\sqrt{b^{2} - 4ac}"
+    }
+   ]
+  },
+  {
+   "id": "integral",
+   "icon": "\\int_{a}^{b}",
+   "entries": [
+    {
+     "id": "int",
+     "tex": "\\int"
+    },
+    {
+     "id": "defint",
+     "tex": "\\int_{a}^{b} f(x)\\,dx"
+    },
+    {
+     "id": "double",
+     "tex": "\\iint_{D} f\\,dA"
+    },
+    {
+     "id": "triple",
+     "tex": "\\iiint_{V} f\\,dV"
+    },
+    {
+     "id": "contour",
+     "tex": "\\oint_{C} \\mathbf{F} \\cdot d\\mathbf{r}"
+    },
+    {
+     "id": "improper",
+     "tex": "\\int_{0}^{\\infty} e^{-x}\\,dx"
+    },
+    {
+     "id": "dx",
+     "tex": "\\,dx"
+    },
+    {
+     "id": "dtheta",
+     "tex": "\\,d\\theta"
+    }
+   ]
+  },
+  {
+   "id": "large",
+   "icon": "\\sum_{i=1}^{n}",
+   "entries": [
+    {
+     "id": "sum",
+     "tex": "\\sum_{i=1}^{n} x_{i}"
+    },
+    {
+     "id": "suminf",
+     "tex": "\\sum_{n=0}^{\\infty} a_{n}"
+    },
+    {
+     "id": "prod",
+     "tex": "\\prod_{i=1}^{n} x_{i}"
+    },
+    {
+     "id": "coprod",
+     "tex": "\\coprod_{i}"
+    },
+    {
+     "id": "union",
+     "tex": "\\bigcup_{i=1}^{n} A_{i}"
+    },
+    {
+     "id": "inter",
+     "tex": "\\bigcap_{i=1}^{n} A_{i}"
+    },
+    {
+     "id": "or",
+     "tex": "\\bigvee_{i} p_{i}"
+    },
+    {
+     "id": "and",
+     "tex": "\\bigwedge_{i} p_{i}"
+    },
+    {
+     "id": "oplus",
+     "tex": "\\bigoplus_{i} V_{i}"
+    }
+   ]
+  },
+  {
+   "id": "bracket",
+   "icon": "\\left( x \\right)",
+   "entries": [
+    {
+     "id": "paren",
+     "tex": "\\left( x \\right)"
+    },
+    {
+     "id": "square",
+     "tex": "\\left[ x \\right]"
+    },
+    {
+     "id": "curly",
+     "tex": "\\left\\{ x \\right\\}"
+    },
+    {
+     "id": "angle",
+     "tex": "\\left\\langle x \\right\\rangle"
+    },
+    {
+     "id": "abs",
+     "tex": "\\left| x \\right|"
+    },
+    {
+     "id": "norm",
+     "tex": "\\left\\| x \\right\\|"
+    },
+    {
+     "id": "floor",
+     "tex": "\\left\\lfloor x \\right\\rfloor"
+    },
+    {
+     "id": "ceil",
+     "tex": "\\left\\lceil x \\right\\rceil"
+    },
+    {
+     "id": "cases",
+     "tex": "f(x) = \\begin{cases} a & x > 0 \\\\ b & x \\le 0 \\end{cases}"
+    },
+    {
+     "id": "set",
+     "tex": "\\left\\{ x \\mid x > 0 \\right\\}"
+    }
+   ]
+  },
+  {
+   "id": "function",
+   "icon": "\\sin\\theta",
+   "entries": [
+    {
+     "id": "sin",
+     "tex": "\\sin\\theta"
+    },
+    {
+     "id": "cos",
+     "tex": "\\cos\\theta"
+    },
+    {
+     "id": "tan",
+     "tex": "\\tan\\theta"
+    },
+    {
+     "id": "arcsin",
+     "tex": "\\arcsin x"
+    },
+    {
+     "id": "sinh",
+     "tex": "\\sinh x"
+    },
+    {
+     "id": "identity",
+     "tex": "\\sin^{2}\\theta + \\cos^{2}\\theta = 1"
+    },
+    {
+     "id": "exp",
+     "tex": "\\exp(x)"
+    }
+   ]
+  },
+  {
+   "id": "accent",
+   "icon": "\\hat{x}",
+   "entries": [
+    {
+     "id": "bar",
+     "tex": "\\bar{x}"
+    },
+    {
+     "id": "hat",
+     "tex": "\\hat{x}"
+    },
+    {
+     "id": "vec",
+     "tex": "\\vec{v}"
+    },
+    {
+     "id": "dot",
+     "tex": "\\dot{x}"
+    },
+    {
+     "id": "ddot",
+     "tex": "\\ddot{x}"
+    },
+    {
+     "id": "tilde",
+     "tex": "\\tilde{x}"
+    },
+    {
+     "id": "overline",
+     "tex": "\\overline{AB}"
+    },
+    {
+     "id": "underline",
+     "tex": "\\underline{x}"
+    },
+    {
+     "id": "widehat",
+     "tex": "\\widehat{xy}"
+    },
+    {
+     "id": "bold",
+     "tex": "\\mathbf{v}"
+    }
+   ]
+  },
+  {
+   "id": "limit",
+   "icon": "\\lim_{x \\to 0}",
+   "entries": [
+    {
+     "id": "lim",
+     "tex": "\\lim_{x \\to a} f(x)"
+    },
+    {
+     "id": "liminf",
+     "tex": "\\lim_{n \\to \\infty} a_{n}"
+    },
+    {
+     "id": "e",
+     "tex": "\\lim_{n \\to \\infty} \\left( 1 + \\frac{1}{n} \\right)^{n}"
+    },
+    {
+     "id": "max",
+     "tex": "\\max_{x \\in S} f(x)"
+    },
+    {
+     "id": "min",
+     "tex": "\\min_{x \\in S} f(x)"
+    },
+    {
+     "id": "log",
+     "tex": "\\log_{b} x"
+    },
+    {
+     "id": "ln",
+     "tex": "\\ln x"
+    },
+    {
+     "id": "log10",
+     "tex": "\\log_{10} x"
+    }
+   ]
+  },
+  {
+   "id": "operator",
+   "icon": "\\overset{\\text{def}}{=}",
+   "entries": [
+    {
+     "id": "def",
+     "tex": "\\overset{\\text{def}}{=}"
+    },
+    {
+     "id": "approx",
+     "tex": "\\approx"
+    },
+    {
+     "id": "propto",
+     "tex": "\\propto"
+    },
+    {
+     "id": "pm",
+     "tex": "\\pm"
+    },
+    {
+     "id": "cdot",
+     "tex": "\\cdot"
+    },
+    {
+     "id": "times",
+     "tex": "\\times"
+    },
+    {
+     "id": "nabla",
+     "tex": "\\nabla f"
+    },
+    {
+     "id": "underbrace",
+     "tex": "\\underbrace{a + b}"
+    },
+    {
+     "id": "rightarrow",
+     "tex": "\\overset{f}{\\longrightarrow}"
+    }
+   ]
+  },
+  {
+   "id": "matrix",
+   "icon": "\\begin{pmatrix} a & b \\\\ c & d \\end{pmatrix}",
+   "entries": [
+    {
+     "id": "p22",
+     "tex": "\\begin{pmatrix} a & b \\\\ c & d \\end{pmatrix}"
+    },
+    {
+     "id": "b22",
+     "tex": "\\begin{bmatrix} a & b \\\\ c & d \\end{bmatrix}"
+    },
+    {
+     "id": "det",
+     "tex": "\\begin{vmatrix} a & b \\\\ c & d \\end{vmatrix}"
+    },
+    {
+     "id": "p33",
+     "tex": "\\begin{pmatrix} a & b & c \\\\ d & e & f \\\\ g & h & i \\end{pmatrix}"
+    },
+    {
+     "id": "identity",
+     "tex": "\\begin{pmatrix} 1 & 0 \\\\ 0 & 1 \\end{pmatrix}"
+    },
+    {
+     "id": "col",
+     "tex": "\\begin{pmatrix} x \\\\ y \\\\ z \\end{pmatrix}"
+    },
+    {
+     "id": "row",
+     "tex": "\\begin{pmatrix} x & y & z \\end{pmatrix}"
+    },
+    {
+     "id": "system",
+     "tex": "\\begin{cases} x + y = 2 \\\\ x - y = 0 \\end{cases}"
+    },
+    {
+     "id": "aligned",
+     "tex": "\\begin{aligned} a &= b + c \\\\ &= d \\end{aligned}"
+    }
+   ]
+  }
+ ],
+ "common": {
+  "id": "common",
+  "icon": "\\pi r^{2}",
+  "entries": [
+   {
+    "id": "quadratic",
+    "tex": "x = \\frac{-b \\pm \\sqrt{b^{2} - 4ac}}{2a}"
+   },
+   {
+    "id": "pythagoras",
+    "tex": "a^{2} + b^{2} = c^{2}"
+   },
+   {
+    "id": "binomial",
+    "tex": "(x + a)^{n} = \\sum_{k=0}^{n} \\binom{n}{k} x^{k} a^{n-k}"
+   },
+   {
+    "id": "circle",
+    "tex": "A = \\pi r^{2}"
+   },
+   {
+    "id": "fourier",
+    "tex": "f(x) = a_{0} + \\sum_{n=1}^{\\infty} \\left( a_{n} \\cos\\frac{n\\pi x}{L} + b_{n} \\sin\\frac{n\\pi x}{L} \\right)"
+   },
+   {
+    "id": "taylor",
+    "tex": "f(x) = \\sum_{n=0}^{\\infty} \\frac{f^{(n)}(a)}{n!} (x - a)^{n}"
+   },
+   {
+    "id": "euler",
+    "tex": "e^{i\\pi} + 1 = 0"
+   },
+   {
+    "id": "mean",
+    "tex": "\\bar{x} = \\frac{1}{n} \\sum_{i=1}^{n} x_{i}"
+   },
+   {
+    "id": "sd",
+    "tex": "s = \\sqrt{\\frac{1}{n-1} \\sum_{i=1}^{n} (x_{i} - \\bar{x})^{2}}"
+   },
+   {
+    "id": "normal",
+    "tex": "f(x) = \\frac{1}{\\sigma\\sqrt{2\\pi}} e^{-\\frac{(x-\\mu)^{2}}{2\\sigma^{2}}}"
+   },
+   {
+    "id": "bayes",
+    "tex": "P(A \\mid B) = \\frac{P(B \\mid A)\\,P(A)}{P(B)}"
+   },
+   {
+    "id": "growth",
+    "tex": "N(t) = N_{0} e^{rt}"
+   },
+   {
+    "id": "newton",
+    "tex": "F = ma"
+   },
+   {
+    "id": "energy",
+    "tex": "E = mc^{2}"
+   },
+   {
+    "id": "gas",
+    "tex": "PV = nRT"
+   },
+   {
+    "id": "derivative",
+    "tex": "f^{\\prime}(x) = \\lim_{h \\to 0} \\frac{f(x+h) - f(x)}{h}"
+   }
+  ]
+ },
+ "chemistry": {
+  "id": "chemistry",
+  "icon": "\\ce{H2O}",
+  "entries": [
+   {
+    "id": "formula",
+    "tex": "\\ce{H2O}"
+   },
+   {
+    "id": "ion",
+    "tex": "\\ce{SO4^2-}"
+   },
+   {
+    "id": "state",
+    "tex": "\\ce{NaCl(aq)}"
+   },
+   {
+    "id": "reaction",
+    "tex": "\\ce{2H2 + O2 -> 2H2O}"
+   },
+   {
+    "id": "equilibrium",
+    "tex": "\\ce{N2 + 3H2 <=> 2NH3}"
+   },
+   {
+    "id": "conditions",
+    "tex": "\\ce{CaCO3 ->[\\Delta] CaO + CO2 ^}"
+   },
+   {
+    "id": "precipitate",
+    "tex": "\\ce{Ag+ + Cl- -> AgCl v}"
+   },
+   {
+    "id": "hydrate",
+    "tex": "\\ce{CuSO4*5H2O}"
+   },
+   {
+    "id": "isotope",
+    "tex": "\\ce{^{14}_{6}C}"
+   },
+   {
+    "id": "complex",
+    "tex": "\\ce{[Cu(NH3)4]^2+}"
+   },
+   {
+    "id": "redox",
+    "tex": "\\ce{Fe^{3+} + e- -> Fe^{2+}}"
+   },
+   {
+    "id": "enthalpy",
+    "tex": "\\Delta H = \\pu{-286 kJ/mol}"
+   },
+   {
+    "id": "organic",
+    "tex": "\\ce{CH3-CH2-OH}"
+   }
+  ]
+ },
+ "units": {
+  "id": "units",
+  "icon": "\\SI{9.81}{m/s^2}",
+  "entries": [
+   {
+    "id": "quantity",
+    "tex": "\\SI{9.81}{m/s^2}"
+   },
+   {
+    "id": "number",
+    "tex": "\\num{12345.678}"
+   },
+   {
+    "id": "sci",
+    "tex": "\\num{6.022e23}"
+   },
+   {
+    "id": "uncertainty",
+    "tex": "\\SI{2.5+-0.1}{mm}"
+   },
+   {
+    "id": "speed",
+    "tex": "\\SI{3.0e8}{m/s}"
+   },
+   {
+    "id": "force",
+    "tex": "\\SI{12}{N}"
+   },
+   {
+    "id": "energy",
+    "tex": "\\SI{-286}{kJ/mol}"
+   },
+   {
+    "id": "temperature",
+    "tex": "\\SI{25}{\\celsius}"
+   },
+   {
+    "id": "angle",
+    "tex": "\\ang{30}"
+   },
+   {
+    "id": "concentration",
+    "tex": "\\SI{0.1}{mol/L}"
+   },
+   {
+    "id": "density",
+    "tex": "\\SI{1000}{kg/m^3}"
+   },
+   {
+    "id": "unit",
+    "tex": "\\si{kg.m/s^2}"
+   },
+   {
+    "id": "percent",
+    "tex": "\\SI{50}{\\percent}"
+   }
+  ]
+ }
+}

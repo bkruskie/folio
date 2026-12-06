@@ -10,11 +10,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Editor } from "@tiptap/core";
 import { NodeViewContent, NodeViewWrapper, type NodeViewProps } from "@tiptap/react";
-import { computeApi, originWords, resultWords, type OutputView, type RunView } from "../../data/compute.ts";
+import { computeApi, originWords, resultWords, type OutputView, type RunView, type UnitIssue } from "../../data/compute.ts";
 import { failureText } from "../../data/transport.ts";
-import { UNREPORTED_META } from "./extensions.ts";
+import { ORIGIN_META, UNREPORTED_META } from "./extensions.ts";
+import type { ChangeOrigin } from "../../contracts/ChangeOrigin.ts";
 import { CODE_LANGUAGES, SYMBOLS, insertBlockAtCaret, mathStorage, renderTex } from "./mathcode.ts";
-import { Braces, Radical, SquareFunction } from "lucide-react";
+import { Braces, Radical, Ruler, SquareFunction, TextCursorInput } from "lucide-react";
+import { InfoTip } from "../chrome/InfoTip.tsx";
 import { formatDate, t, useT } from "../../i18n/index.ts";
 
 function useNumbering(editor: Editor) {
@@ -69,7 +71,7 @@ export function EquationEditor({ initial, existing, onSave, onClose }: {
 }) {
   const t = useT();
   const [d, setD] = useState<EquationDraft>(initial);
-  const [check, setCheck] = useState<{ ok: boolean; problem: string | null } | null>(null);
+  const [check, setCheck] = useState<{ ok: boolean; problem: string | null; units?: UnitIssue[] } | null>(null);
   const area = useRef<HTMLTextAreaElement | null>(null);
   const preview = useMemo(() => renderTex(d.latex, d.display), [d.latex, d.display]);
   useEffect(() => {
@@ -120,6 +122,7 @@ export function EquationEditor({ initial, existing, onSave, onClose }: {
         <p className="fo-muted" role="status">
           {check == null ? t("paper.exportsAreCheckedInThe") : check.ok ? t("paper.wordPdfAndWebExports") : t("paper.exportsWillPrintThisAs", { problem: check.problem })}
         </p>
+        <UnitNotes issues={check?.units ?? []} />
         {d.display ? <>
           <label className="fo-field">
             <span>{t("paper.labelForReferencesOptional")}</span>
@@ -134,6 +137,27 @@ export function EquationEditor({ initial, existing, onSave, onClose }: {
         </div>
       </form>
       </div>
+    </div>
+  );
+}
+
+/** Quantities whose units measure different things, added or set equal: suggestions to look
+ *  at, each with both quantities drawn as the paper draws them. Nothing is changed. */
+export function UnitNotes({ issues }: { issues: UnitIssue[] }) {
+  const t = useT();
+  if (!issues.length) return null;
+  const pic = (tex: string) => <span className="fo-unit-q" dangerouslySetInnerHTML={{ __html: renderTex(tex, false).html }} />;
+  const dim = (d: string) => d || t("mathsci.units.noUnit");
+  return (
+    <div className="fo-unit-notes" role="note" aria-label={t("mathsci.units.title")}>
+      <strong><Ruler size={14} aria-hidden="true" focusable="false" /> {t("mathsci.units.title")}</strong>
+      <InfoTip title={t("mathsci.units.title")} text={t("mathsci.units.info")} anchor="equations-units" />
+      <ul>
+        {issues.map((u, i) => {
+          const [before, mid, after] = t("mathsci.units.mismatch", { a: "@@A@@", aDim: dim(u.a_dim), b: "@@B@@", bDim: dim(u.b_dim) }).split(/@@A@@|@@B@@/);
+          return <li key={i}>{before}{pic(u.a)}{mid}{pic(u.b)}{after}</li>;
+        })}
+      </ul>
     </div>
   );
 }
@@ -215,6 +239,22 @@ function when(ms: number) {
   return formatDate(new Date(ms), { dateStyle: "medium", timeStyle: "short" });
 }
 
+/** Printed output as ordinary text of the paper, after the code block at `pos` and its outputs,
+ *  recorded as the output of this run (ADR-0072): the student can then edit it like any words. */
+export function insertRunText(editor: Editor, pos: number, r: RunView, o: OutputView): boolean {
+  const block = editor.state.doc.nodeAt(pos);
+  const text = (o.text ?? "").replace(/\s+$/, "");
+  const para = editor.schema.nodes.paragraph;
+  if (!block || !text || !para) return false;
+  let at = pos + block.nodeSize;
+  let next = editor.state.doc.nodeAt(at);
+  while (next && next.type.name === "computedOutput") { at += next.nodeSize; next = editor.state.doc.nodeAt(at); }
+  const paras = text.split("\n").slice(0, 200).map((line) => para.create(null, line ? editor.schema.text(line) : null));
+  const origin: ChangeOrigin = { type: "run_output", run_id: r.id, output: o.idx };
+  editor.view.dispatch(editor.state.tr.insert(at, paras).setMeta(ORIGIN_META, origin));
+  return true;
+}
+
 export function CodeBlockView({ node, editor, getPos, updateAttributes }: NodeViewProps) {
   const t = useT();
   const numbering = useNumbering(editor);
@@ -257,6 +297,10 @@ export function CodeBlockView({ node, editor, getPos, updateAttributes }: NodeVi
     // The node names its run; no typing happened, so no typed origin is claimed.
     editor.view.dispatch(tr.setMeta(UNREPORTED_META, true));
   };
+  const insertText = (r: RunView, o: OutputView) => {
+    const pos = typeof getPos === "function" ? getPos() : null;
+    if (typeof pos === "number") insertRunText(editor, pos, r, o);
+  };
   const latest = runs[0];
   const runnable = meta?.runnable ?? false;
   return (
@@ -285,7 +329,7 @@ export function CodeBlockView({ node, editor, getPos, updateAttributes }: NodeVi
       <div contentEditable={false}>
         {busy ? <p className="fo-code-status" role="status">{lang === "lean" ? t("paper.checkingWithLean") : t("paper.runningInFolioSSandbox")}</p> : null}
         {problem ? <p className="fo-code-problem" role="alert">{problem}</p> : null}
-        {latest ? <RunPanel run={latest} stale={codeHash != null && codeHash !== latest.code_sha256} onInsert={(o) => insertOutput(latest, o)} /> : null}
+        {latest ? <RunPanel run={latest} stale={codeHash != null && codeHash !== latest.code_sha256} onInsert={(o) => insertOutput(latest, o)} onInsertText={(o) => insertText(latest, o)} /> : null}
       </div>
     </NodeViewWrapper>
   );
@@ -313,7 +357,7 @@ function OutputBody({ run, o }: { run: RunView; o: OutputView }) {
   return <pre className="fo-computed-text" tabIndex={0}>{o.text}</pre>;
 }
 
-export function RunPanel({ run, stale, onInsert }: { run: RunView; stale: boolean; onInsert: (o: OutputView) => void }) {
+export function RunPanel({ run, stale, onInsert, onInsertText }: { run: RunView; stale: boolean; onInsert: (o: OutputView) => void; onInsertText?: ((o: OutputView) => void) | undefined }) {
   const t = useT();
   const secs = ((run.finished_at - run.started_at) / 1000).toFixed(1);
   const proof = run.kind === "proof";
@@ -348,6 +392,11 @@ export function RunPanel({ run, stale, onInsert }: { run: RunView; stale: boolea
               <div className="fo-run-output-head">
                 <span>{o.kind === "text" ? t("paper.printedOutput") : o.kind === "image" ? t("paper.picture", { name: o.name }) : t("paper.table", { name: o.name })}</span>
                 <button type="button" onClick={() => onInsert(o)}>{t("paper.insertInPaper")}</button>
+                {o.kind === "text" && onInsertText && (o.text ?? "").trim() ? (
+                  <button type="button" data-tip={t("mathsci.code.copyToTextTip")} aria-label={t("mathsci.code.copyToTextTip")} onClick={() => onInsertText(o)}>
+                    <TextCursorInput size={14} aria-hidden="true" focusable="false" /> {t("mathsci.code.copyToText")}
+                  </button>
+                ) : null}
               </div>
               <OutputBody run={run} o={o} />
             </div>

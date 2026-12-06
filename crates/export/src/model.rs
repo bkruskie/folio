@@ -1094,7 +1094,8 @@ impl Builder<'_> {
             let ty = n.get("type").and_then(Value::as_str).unwrap_or("");
             let seg = seg_of(n);
             match ty {
-                "image" => {
+                // A chart made from a table counts as a figure, as a picture does (ADR-0072).
+                "image" | "chart" => {
                     figures += 1;
                     let label = figure_label(self.style, figures);
                     let title = n
@@ -1548,6 +1549,7 @@ impl Builder<'_> {
                         .unwrap_or("")
                         .to_string(),
                 }),
+                "chart" => self.chart(n, out),
                 "caption" => {
                     let mut para = self.para(n, PKind::Caption, "caption");
                     // A caption above a picture or table (a figure's label and title) stays on
@@ -1624,6 +1626,80 @@ impl Builder<'_> {
                     out.push(Block::Toc(Toc { title, kind, entries }));
                 }
                 _ => self.blocks(n.get("content"), out, depth, quote),
+            }
+        }
+    }
+
+    /// A chart from a table (ADR-0072): its label and title as the style places a figure's
+    /// (APA and Chicago above, MLA and IEEE below), the picture (drawn by `chart`, supplied under
+    /// "chart:<passage>"), and a note naming the table its numbers come from.
+    fn chart(&mut self, n: &Value, out: &mut Vec<Block>) {
+        let seg = seg_of(n).unwrap_or_default();
+        let label = self
+            .targets
+            .get(&seg)
+            .map(|t| t.label.clone())
+            .unwrap_or_else(|| figure_label(self.style, 1));
+        let title = n
+            .pointer("/attrs/figureTitle")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        let table = n
+            .pointer("/attrs/table")
+            .and_then(Value::as_str)
+            .and_then(|t| self.targets.get(t))
+            .map(|t| t.label.clone());
+        let alt = n
+            .pointer("/attrs/alt")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|a| !a.is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| if title.is_empty() { label.clone() } else { title.clone() });
+        let cap = |runs: Vec<Run>, keep: bool| {
+            let mut p = Para::new(PKind::Caption, "caption", runs);
+            p.fmt.keep_next = Some(keep);
+            Block::P(p)
+        };
+        let image = Block::Image {
+            asset_id: format!("chart:{seg}"),
+            alt,
+        };
+        let italic = |t: &str| Run {
+            text: t.to_string(),
+            italic: true,
+            ..Default::default()
+        };
+        match self.style {
+            CitationStyle::Mla9 | CitationStyle::Ieee => {
+                out.push(image);
+                let mut runs = vec![Run::plain(&format!("{label}. "))];
+                if !title.is_empty() {
+                    runs.push(Run::plain(&format!("{}. ", title.trim_end_matches('.'))));
+                }
+                if let Some(t) = table {
+                    runs.push(Run::plain(&format!("Data from {t}.")));
+                }
+                out.push(cap(runs, false));
+            }
+            _ => {
+                out.push(cap(
+                    vec![Run {
+                        text: label,
+                        bold: true,
+                        ..Default::default()
+                    }],
+                    true,
+                ));
+                if !title.is_empty() {
+                    out.push(cap(vec![italic(&title)], true));
+                }
+                out.push(image);
+                if let Some(t) = table {
+                    out.push(cap(vec![italic("Note"), Run::plain(&format!(". Data from {t}."))], false));
+                }
             }
         }
     }

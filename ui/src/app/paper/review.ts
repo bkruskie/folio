@@ -372,7 +372,7 @@ export function figureNumberAt(doc: PMNode, pos: number): number {
   let n = 0;
   doc.descendants((node, p) => {
     if (p >= pos) return false;
-    if (node.type.name === "image") n += 1;
+    if (node.type.name === "image" || node.type.name === "chart") n += 1;
     return true;
   });
   return n + 1;

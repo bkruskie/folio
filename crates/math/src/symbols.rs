@@ -120,6 +120,7 @@ pub fn symbol(c: &str) -> Option<(&'static str, Class)> {
         "impliedby" | "Longleftarrow" => ("⟸", Rel),
         "longrightarrow" => ("⟶", Rel),
         "longleftarrow" => ("⟵", Rel),
+        "longleftrightarrow" => ("⟷", Rel),
         "mapsto" => ("↦", Rel),
         "longmapsto" => ("⟼", Rel),
         "hookrightarrow" => ("↪", Rel),

@@ -14,13 +14,18 @@
 //! relations, fractions, roots, sub- and superscripts, sums, integrals and limits, `\left…\right`
 //! delimiters, accents, font commands (`\mathbf`, `\mathbb`, `\mathcal`, `\text`…), spacing and
 //! the matrix family (`matrix`, `pmatrix`, `bmatrix`, `vmatrix`, `cases`, `aligned`, `array`).
+//! Chemistry written the mhchem way (`\ce{…}`, [`chem`]) and numbers and SI units written the
+//! siunitx way (`\SI`, `\qty`, `\num`, `\si`, `\unit`, `\ang`, [`units`]) are first turned
+//! into that subset by [`expand`], so every writer prints them.
 //! `\label{…}` and `\tag{…}` are read and returned, not drawn. Anything else is refused with the
 //! command named ([`MathError`]), so an export can show the source instead of guessing.
 
+pub mod chem;
 mod layout;
 mod mathml;
 mod omml;
 mod symbols;
+pub mod units;
 
 pub use layout::{layout, Face, GlyphInfo, Item, MathBox, Metrics};
 pub use mathml::mathml;
@@ -297,8 +302,9 @@ pub fn parse(latex: &str) -> Result<Equation, MathError> {
     if latex.len() > MAX_SOURCE {
         return err("The equation is longer than 8,000 characters.");
     }
+    let expanded = expand(latex)?;
     let mut p = Parser {
-        toks: tokenize(latex),
+        toks: tokenize(&expanded),
         at: 0,
         depth: 0,
         label: None,
@@ -310,6 +316,126 @@ pub fn parse(latex: &str) -> Result<Equation, MathError> {
         label: p.label,
         tag: p.tag,
     })
+}
+
+/// Longest LaTeX after chemistry and units are expanded.
+const MAX_EXPANDED: usize = 32_000;
+
+/// Commands written the mhchem and siunitx way, replaced by the plain LaTeX they stand for:
+/// `\ce{…}` and `\pu{…}` (mhchem), `\SI`/`\qty`, `\num`, `\si`/`\unit`, `\ang`
+/// (siunitx; an `[options]` argument is skipped). Everything else is left as written. The
+/// editor's preview does exactly this too (`ui/src/app/paper/sciTex.ts`).
+pub fn expand(latex: &str) -> Result<String, MathError> {
+    if !latex.contains('\\') {
+        return Ok(latex.to_string());
+    }
+    let s: Vec<char> = latex.chars().collect();
+    let mut out = String::with_capacity(latex.len());
+    let mut i = 0;
+    while i < s.len() {
+        if s[i] != '\\' {
+            out.push(s[i]);
+            i += 1;
+            continue;
+        }
+        let mut j = i + 1;
+        while j < s.len() && s[j].is_ascii_alphabetic() {
+            j += 1;
+        }
+        if j == i + 1 {
+            // `\\`, `\{`…: copied as they are (two characters).
+            out.extend(&s[i..(i + 2).min(s.len())]);
+            i += 2;
+            continue;
+        }
+        let name: String = s[i + 1..j].iter().collect();
+        let args = match name.as_str() {
+            "ce" | "pu" | "num" | "si" | "unit" | "ang" => 1,
+            "SI" | "qty" => 2,
+            _ => 0,
+        };
+        if args == 0 {
+            out.extend(&s[i..j]);
+            i = j;
+            continue;
+        }
+        let mut k = skip_spaces_at(&s, j);
+        if s.get(k) == Some(&'[') {
+            while k < s.len() && s[k] != ']' {
+                k += 1;
+            }
+            k = skip_spaces_at(&s, k + 1);
+        }
+        let mut got: Vec<String> = Vec::new();
+        for _ in 0..args {
+            k = skip_spaces_at(&s, k);
+            let Some((a, next)) = group_at(&s, k) else {
+                return err(format!("\\{name} needs its argument in braces."));
+            };
+            got.push(a);
+            k = next;
+        }
+        let tex = match name.as_str() {
+            "ce" => chem::ce(&got[0]),
+            "pu" => {
+                // A physical unit in mhchem: "123 kJ/mol".
+                let t = got[0].trim();
+                match t.split_once(' ') {
+                    Some((n, u)) if n.chars().next().is_some_and(|c| c.is_ascii_digit() || c == '-') => {
+                        units::quantity(n, u)?
+                    }
+                    _ => units::unit(t)?.tex,
+                }
+            }
+            "num" => units::num(&got[0])?,
+            "si" | "unit" => units::unit(&got[0])?.tex,
+            "ang" => units::ang(&got[0])?,
+            _ => units::quantity(&got[0], &got[1])?,
+        };
+        // Braced, so a following ^ or _ applies to the whole.
+        out.push('{');
+        out.push_str(&tex);
+        out.push('}');
+        if out.len() > MAX_EXPANDED {
+            return err("The equation is too long once its chemistry and units are written out.");
+        }
+        i = k;
+    }
+    Ok(out)
+}
+
+fn skip_spaces_at(s: &[char], mut i: usize) -> usize {
+    while i < s.len() && s[i].is_whitespace() {
+        i += 1;
+    }
+    i
+}
+
+/// The content of the braced group at `i` (nested braces kept) and the index after it.
+fn group_at(s: &[char], i: usize) -> Option<(String, usize)> {
+    if s.get(i) != Some(&'{') {
+        return None;
+    }
+    let mut depth = 0;
+    let mut j = i;
+    while j < s.len() {
+        match s[j] {
+            '\\' => {
+                j += 2;
+                continue;
+            }
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some((s[i + 1..j].iter().collect(), j + 1));
+                }
+            }
+            _ => {}
+        }
+        j += 1;
+    }
+    None
 }
 
 /// Whether the exporter can read this LaTeX; `Err` names what it cannot.

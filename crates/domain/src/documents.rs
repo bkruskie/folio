@@ -191,6 +191,8 @@ const BLOCKS: &[&str] = &[
     "mathBlock",
     "codeBlock",
     "computedOutput",
+    // Charts from tables (ADR-0072).
+    "chart",
 ];
 const INLINES: &[&str] = &[
     "text",
@@ -210,6 +212,7 @@ const TEXTBLOCKS: &[&str] = &[
     "mathBlock",
     "codeBlock",
     "computedOutput",
+    "chart",
 ];
 const MARKS: &[&str] = &["bold", "italic", "underline"];
 
@@ -531,7 +534,7 @@ pub fn plain_text(node: &Value) -> String {
             Some("hardBreak") => out.push('\n'),
             Some("citation") => out.push_str("[citation]"),
             Some("footnote") => out.push_str("[note]"),
-            Some("math" | "mathBlock" | "eqref" | "computedOutput") => {
+            Some("math" | "mathBlock" | "eqref" | "computedOutput" | "chart") => {
                 out.push_str(&crate::compute::node_text(n).unwrap_or_default())
             }
             _ => {
@@ -1325,6 +1328,15 @@ fn origins_of(
                 sense,
             } if !thesaurus_ok(word, replacement, sense) => {
                 return Err(invalid(ctx, "A thesaurus change is malformed."))
+            }
+            ChangeOrigin::RunOutput { run_id, output } => {
+                // Only a run Folio recorded in this project, and one of its outputs.
+                if run_id.parse::<Id<kinds::CodeRun>>().is_err() {
+                    return Err(invalid(ctx, "A run reference is malformed."));
+                }
+                if !crate::compute::output_exists(ctx.tx(), run_id, *output).map_err(|e| storage(ctx, e))? {
+                    return Err(invalid(ctx, "The paper names the output of a run that is not in this project."));
+                }
             }
             _ => {}
         }

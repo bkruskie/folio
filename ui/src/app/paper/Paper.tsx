@@ -1014,6 +1014,7 @@ export function originWords(o: ChangeOrigin): string {
     case "ai_inserted": return t("paper.insertedFromAnAssistantSuggestion");
     case "writing_check": return t("paper.aWritingCheckSuggestionYou");
     case "thesaurus": return t("paper.synonymChosen", { word: o.word, replacement: o.replacement });
+    case "run_output": return t("mathsci.origin.runOutputOf", { run: o.run_id });
     case "restored": return o.draft_at != null
       ? t("paper.recoveredTyped", { at: formatDate(new Date(o.draft_at), { hour: "2-digit", minute: "2-digit" }), revision: o.from_revision })
       : t("paper.restoredFromVersion", { revision: o.from_revision });

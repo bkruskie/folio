@@ -289,8 +289,14 @@ pre code{padding-left:3em;display:block}";
 
 // ---- Markdown and plain text ----------------------------------------------------------------
 
+/// Markdown keeps the LaTeX, with chemistry and units written out (`\\ce`, `\\SI`… are
+/// not read by most Markdown renderers' math).
+fn md_tex(latex: &str) -> String {
+    math::expand(latex.trim()).unwrap_or_else(|_| latex.trim().to_string())
+}
+
 pub fn md_inline(latex: &str) -> String {
-    format!("${}$", latex.trim())
+    format!("${}$", md_tex(latex))
 }
 
 pub fn md_equation(latex: &str, number: Option<&str>) -> String {
@@ -299,7 +305,7 @@ pub fn md_equation(latex: &str, number: Option<&str>) -> String {
         Some(n) if !latex.contains("\\tag") => format!(" \\tag{{{}}}", n.trim_matches(['(', ')'])),
         _ => String::new(),
     };
-    format!("$$\n{}{tag}\n$$", latex.trim())
+    format!("$$\n{}{tag}\n$$", md_tex(latex))
 }
 
 pub fn md_code(c: &Code) -> String {
