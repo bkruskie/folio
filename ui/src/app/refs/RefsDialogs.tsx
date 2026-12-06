@@ -12,7 +12,7 @@ import { usePaperChrome, type PaperChrome } from "../chrome/paperBridge.ts";
 import type { EndnotePlace } from "../../contracts/EndnotePlace";
 import type { NumberFormat } from "../../contracts/NumberFormat";
 import { ENDNOTE_PLACES, NUMBER_FORMATS, convertNotes, formatNumber, insertNote, kindOf, noteAtCursor, noteSetup, notesIn, withNotes, type Conversion } from "./notes.ts";
-import { entryProblem, markEntry } from "./indexing.ts";
+import { cleanTerm, entryProblem, markEntry, trimmedSelection } from "./indexing.ts";
 
 export type RefsDialog = "endnote" | "notes" | "mark";
 let open: RefsDialog | null = null;
@@ -116,13 +116,18 @@ function NotesDialog({ paper, onClose }: { paper: PaperChrome; onClose: () => vo
 function MarkEntryDialog({ editor, onClose }: { editor: Editor; onClose: () => void }) {
   const t = useT();
   const { from, to } = editor.state.selection;
-  const picked = editor.state.doc.textBetween(from, to, " ").replace(/\s+/g, " ").trim();
-  const [term, setTerm] = useState(picked.replace(/[:"]/g, "").slice(0, 200));
+  // The selected words without the spaces and punctuation around them ("heat." gives "heat").
+  const [term, setTerm] = useState(() => cleanTerm(trimmedSelection(editor.state.doc, from, to).words));
   const [subentry, setSub] = useState("");
-  const [error, setError] = useState<string | null>(from === to ? t("refs.selectFirst") : null);
+  // Only punctuation or spaces selected: say so at once (an entry needs words).
+  const [error, setError] = useState<string | null>(() => {
+    if (from === to || !editor.state.doc.textBetween(from, to, " ").trim()) return t("refs.selectFirst");
+    return term ? null : t("refs.termPunctOnly");
+  });
   const mark = (all: boolean) => {
     if (from === to) { setError(t("refs.selectFirst")); return; }
-    const bad = entryProblem(term, subentry);
+    // An empty entry from a selection of only punctuation says why (not just "write one").
+    const bad = !term.trim() && editor.state.doc.textBetween(from, to, " ").trim() ? t("refs.termPunctOnly") : entryProblem(term, subentry);
     if (bad) { setError(bad); return; }
     const n = markEntry(editor, term, subentry || null, all);
     announce(t("refs.marked", { count: n }));

@@ -1536,6 +1536,31 @@ fn a_chosen_caption_position_moves_the_label_and_the_style_decides_otherwise() {
     )
     .expect("caption");
     assert!(cap.label_above && !cap.above);
+    // The screen draws the very blocks export writes (wave 16): MLA chosen above, one caption
+    // above; APA by its own rule, the bold label and italic title above, nothing printed below
+    // without a credit.
+    let req = |style: &str, attrs: serde_json::Value| paperfigures::CaptionRequest {
+        style: Some(style.into()),
+        number: 1,
+        attrs,
+    };
+    let v = paperfigures::caption_view(fx.conn(), &req("mla9", above["attrs"].clone())).expect("view");
+    assert_eq!((v.above_blocks.len(), v.below_blocks.len()), (1, 0));
+    assert!(
+        v.above_blocks[0].to_string().contains("Fig. 1. Harbour traffic."),
+        "{:?}",
+        v.above_blocks
+    );
+    let v = paperfigures::caption_view(fx.conn(), &req("apa7", fig["attrs"].clone())).expect("view");
+    assert_eq!(v.below_blocks.len(), 1, "APA's note with the credit goes below");
+    let line = &v.above_blocks[0]["content"];
+    assert_eq!(line[0]["text"], "Figure 1");
+    assert_eq!(line[0]["marks"][0]["type"], "bold");
+    assert_eq!(line[1]["type"], "hardBreak");
+    assert_eq!(line[2]["marks"][0]["type"], "italic");
+    let json = serde_json::to_value(&v).expect("json");
+    assert_eq!(json["label"], "Figure 1");
+    assert!(json["above_blocks"].is_array() && json["below_blocks"].is_array());
     // A table's caption position is checked like a picture's.
     let d = fx.paper(vec![para(&seg(), "Text.")]);
     let cell = |t: &str| json!({ "type": "tableCell", "attrs": { "segmentId": seg() }, "content": [para(&seg(), t)] });

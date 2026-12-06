@@ -11,7 +11,8 @@ import type { WritingApi } from "../../data/writing.ts";
 import type { WritingIssue } from "../../contracts/WritingIssue";
 import type { WritingReport } from "../../contracts/WritingReport";
 import type { WritingSummary } from "../../contracts/WritingSummary";
-import { applyAll, applySuggestion, fixGroups, paperSegments, writingKey } from "./writingText.ts";
+import { applyAll, applySuggestion, fixGroups, paperSegments, shownText, writingKey } from "./writingText.ts";
+import { ApplyAllDialog } from "./ApplyAllDialog.tsx";
 import { WritingPanel, useWritingCheck } from "./WritingPanel.tsx";
 import { WritingSummaryView } from "./WritingSummary.tsx";
 
@@ -111,6 +112,41 @@ describe("underlines and fixes", () => {
     // The passage changed: the old underline is not drawn and the fix cannot be applied again.
     expect(e.view.dom.querySelector(".fo-wc-spelling")).toBeNull();
     expect(applySuggestion(e.state, { texts }, i, "results")).toBeNull();
+  });
+
+  test("text next to an invisible index entry or note shows no box, and the fix still lands on the right words", () => {
+    const xe = { type: "indexEntry", attrs: { term: "asphalt", sub: null } };
+    const fn = { type: "footnote", attrs: { id: "fn_01a232ba910774afa1d223b5757c9f20", text: "Measured at 3 pm." } };
+    const e = makeEditor([{ type: "paragraph", attrs: { segmentId: S2 }, content: [
+      { type: "text", text: "The effect is a lot larger on dark asphalt" }, xe, { type: "text", text: " than on concrete." }, fn] }]);
+    const text = paperSegments(e.state.doc)[0]!.text;
+    expect(text).toBe("The effect is a lot larger on dark asphalt\uFFFC than on concrete.\uE001");
+    // The core's preview of the fix carries the atoms' stand-ins: shown without them.
+    const preview = "The effect is considerably larger on dark asphalt\uFFFC than on concrete.\uE001";
+    expect(shownText(preview)).toBe("The effect is considerably larger on dark asphalt than on concrete.");
+    expect(shownText("A word \uFFFC here")).toBe("A word here");
+    expect(shownText("Cited \uE000.")).toBe("Cited.");
+    // A fix right after the entry ("than" → "compared with") and one before it both apply to their own words.
+    const texts = new Map([[S2, text]]);
+    const after = issue({ key: "a", start: text.indexOf("than"), end: text.indexOf("than") + 4, flagged: "than", suggestions: ["compared with"], rule: "r1" });
+    const before = issue({ key: "b", start: text.indexOf("a lot"), end: text.indexOf("a lot") + 5, flagged: "a lot", suggestions: ["considerably"], rule: "r2" });
+    const { tr, applied } = applyAll(e.state, { texts }, [after, before]);
+    expect(applied).toBe(2);
+    e.view.dispatch(tr!);
+    expect(paperSegments(e.state.doc)[0]!.text).toBe("The effect is considerably larger on dark asphalt\uFFFC compared with on concrete.\uE001");
+    // The entry is still right after "asphalt".
+    let entryAfter = "";
+    e.state.doc.descendants((n, pos) => { if (n.type.name === "indexEntry") entryAfter = e.state.doc.textBetween(pos - 7, pos); });
+    expect(entryAfter).toBe("asphalt");
+  });
+
+  test("the Fix all dialog and the finding card show the sentence without stand-in boxes", () => {
+    const i1 = issue({ key: "x1", flagged: "a lot", suggestions: ["considerably"], previews: ["It is considerably larger\uFFFC."] });
+    const i2 = issue({ key: "x2", flagged: "a lot", suggestions: ["considerably"], previews: ["Again considerably \uFFFC more."] });
+    render(<ApplyAllDialog issues={[i1, i2]} onApply={() => {}} onCancel={() => {}} />);
+    expect(screen.getByText("It is considerably larger.")).toBeTruthy();
+    expect(screen.getByText("Again considerably more.")).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/[\uFFFC\uE000\uE001]/);
   });
 
   test("a low-confidence finding is drawn thinner and marked as worth a look", () => {

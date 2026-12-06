@@ -134,5 +134,7 @@ const SELECTORS: Record<StyleId, string> = {
 export function stylesCss(s: DocumentSettings, scope: string): string {
   const r = resolveStyles(s);
   return STYLE_IDS.map((id) => SELECTORS[id].split(", ").map((sel) => `${scope} ${sel}`).join(", ") + `{${styleCss(r[id])}}`).join("\n")
-    + `\n${scope} li p:not([data-style]){text-indent:0;margin-left:0}`;
+    + `\n${scope} li p:not([data-style]){text-indent:0;margin-left:0}`
+    // A text box's paragraphs have no first-line indent, as in Word (the exports agree).
+    + `\n${scope} .fo-textbox p:not([data-style]){text-indent:0}`;
 }

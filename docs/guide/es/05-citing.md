@@ -106,7 +106,9 @@ Un índice alfabético enumera las palabras importantes del trabajo con las pág
 1. Selecciona una palabra o frase y elige **Referencias › Marcar entrada** (**Alt+Shift+X**).
    Cambia la entrada si quieres y añade una **subentrada** para archivarla bajo la palabra
    principal ("Fotosíntesis › reacciones luminosas"). **Marcar todas** marca cada lugar donde
-   aparecen exactamente las mismas palabras.
+   aparecen las mismas palabras, con mayúsculas o sin ellas; cada entrada conserva las palabras tal
+   como las escribiste. Los espacios y signos de puntuación alrededor de la selección quedan fuera
+   de la entrada, y una entrada que solo tiene puntuación se rechaza.
 2. Coloca el cursor donde debe ir el índice (normalmente al final) y elige **Insertar índice**.
 3. **Actualizar índice** lo pone al día después de editar. También se actualiza solo mientras
    escribes.

@@ -1,7 +1,7 @@
 // Insert › Picture › From a file, Insert › Text box, References › Insert caption and Picture
 // Format › Arrange (ADR-0074), against a real editor and fake cores.
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { Editor, type JSONContent } from "@tiptap/core";
 import { NodeSelection, TextSelection } from "@tiptap/pm/state";
 import axe from "axe-core";
@@ -10,6 +10,9 @@ import { drawCaption } from "./review.ts";
 import { pendingOrigins } from "./extensions.ts";
 import { insertPlacement } from "./FigurePicker.tsx";
 import { CaptionDialog } from "./CaptionDialog.tsx";
+import { AltTextDialog, CreditDialog } from "./FigureDialogs.tsx";
+import { FigurePicker } from "./FigurePicker.tsx";
+import type { ImageStorage } from "./review.ts";
 import { arrangePicture, captionLabelAt, captionTargets, insertTextBox, selectedPicture, setCaption } from "./insertObjects.ts";
 import { contextual } from "../chrome/contextTabs.tsx";
 import { paperCommands } from "../chrome/paperCommands.ts";
@@ -207,6 +210,166 @@ describe("captions", () => {
     drawCaption({ ...c, label: "Fig. 1.", above: false }, above, below, "above");
     expect(above.textContent).toBe("Fig. 1. Dawn. Note. From X.");
     expect(below.textContent).toBe("");
+  });
+});
+
+describe("figures on the page (wave 16)", () => {
+  const bold = (t: string) => ({ type: "text", text: t, marks: [{ type: "bold" }] });
+  const ital = (t: string) => ({ type: "text", text: t, marks: [{ type: "italic" }] });
+  const apa: FigureCaption = { label: "Figure 1", title: "Shade and pavement", credit_runs: [{ text: "Note", italic: true }, { text: ". From Carver (2020).", italic: false }],
+    credit: "Note. From Carver (2020).", missing: [], note: null, above: true, label_above: true, by_reference: false,
+    above_blocks: [{ type: "caption", content: [bold("Figure 1"), { type: "hardBreak" }, ital("Shade and pavement")] }],
+    below_blocks: [{ type: "caption", content: [ital("Note"), { type: "text", text: ". From Carver (2020)." }] }] };
+  const storage = (e: Editor) => (e.storage as unknown as { image: ImageStorage }).image;
+
+  test("print as the style prints them: APA's bold label and italic title above, the picture, the note below; no editing links", async () => {
+    const e = editor([para(1, "Text."), pic(2, { figure: true, figureTitle: "Shade and pavement", sourceId: "src_1" })]);
+    storage(e).caption = async () => apa;
+    for (const v of storage(e).views) v();
+    const fig = e.view.dom.querySelector<HTMLElement>(".fo-figure")!;
+    await waitFor(() => expect(fig.querySelector("strong")?.textContent).toBe("Figure 1"));
+    const order = [...fig.children].filter((c) => c.textContent || c.querySelector("img")).map((c) => c.className);
+    expect(order).toEqual(["fo-figure-caption", "fo-figure-body", "fo-figure-status", "fo-figure-caption"]);
+    const [top, , , bottom] = [...fig.children] as HTMLElement[];
+    expect(top!.querySelector("p[data-caption] strong + br + em")?.textContent).toBe("Shade and pavement");
+    expect(bottom!.textContent).toBe("Note. From Carver (2020).");
+    expect(bottom!.querySelector("em")?.textContent).toBe("Note");
+    expect(fig.textContent).not.toContain("Edit title");
+    expect(fig.querySelector(".fo-link, a")).toBeNull();
+    // A credit is there and the picture has alt text: no notices.
+    expect(fig.querySelector(".fo-figure-notice")).toBeNull();
+    // MLA, label chosen below: the caption the core sends goes under the picture.
+    storage(e).caption = async () => ({ ...apa, above: false, label_above: false, above_blocks: [],
+      below_blocks: [{ type: "caption", content: [{ type: "text", text: "Fig. 1. Shade and pavement. Carver, Ann." }] }] });
+    for (const v of storage(e).views) v();
+    await waitFor(() => expect((fig.children[3] as HTMLElement).textContent).toBe("Fig. 1. Shade and pavement. Carver, Ann."));
+    expect((fig.children[0] as HTMLElement).textContent).toBe("");
+  });
+
+  test("a missing credit or alt text is a quiet screen-only notice with a button that opens Picture Format's dialog", async () => {
+    const e = editor([para(1, "Text."), pic(2, { figure: true, figureTitle: "Dawn", alt: "" })]);
+    const onCredit = vi.fn();
+    const onAlt = vi.fn();
+    storage(e).onCredit = onCredit;
+    storage(e).onAlt = onAlt;
+    storage(e).caption = async () => ({ ...apa, credit_runs: null, credit: null, note: "This picture has no source record.", below_blocks: [] });
+    for (const v of storage(e).views) v();
+    const fig = e.view.dom.querySelector<HTMLElement>(".fo-figure")!;
+    await waitFor(() => expect(fig.querySelectorAll(".fo-figure-notice")).toHaveLength(2));
+    const [credit, alt] = [...fig.querySelectorAll<HTMLElement>(".fo-figure-notice")];
+    expect(credit!.textContent).toContain("No credit yet: this picture has no source.");
+    expect(credit!.querySelector("svg")).not.toBeNull();
+    expect(credit!.querySelector("span")!.title).toBe("This picture has no source record.");
+    fireEvent.click(within(credit!).getByRole("button", { name: "Add credit" }));
+    expect(onCredit).toHaveBeenCalledWith(posOf(e, "image"));
+    fireEvent.click(within(alt!).getByRole("button", { name: "Add alt text" }));
+    expect(onAlt).toHaveBeenCalledWith(posOf(e, "image"));
+    // Notices are never part of the caption lines (which are what prints).
+    expect([...fig.querySelectorAll(".fo-figure-caption")].map((c) => c.textContent).join("")).not.toContain("No credit");
+  });
+
+  test("square wrap floats a centred picture to the left at half the column so the next paragraph flows beside it", () => {
+    const e = editor([para(1, "Text."), pic(2), para(3, "Words that flow beside the picture.")]);
+    const at = posOf(e, "image");
+    arrangePicture(e, at, { wrap: "square" });
+    expect(e.getJSON().content![1]!.attrs).toMatchObject({ wrap: "square", align: "left", width: 50 });
+    const fig = e.view.dom.querySelector<HTMLElement>(".fo-figure")!;
+    expect(fig.hasAttribute("data-float")).toBe(true);
+    expect(fig.style.width).toBe("50%");
+    // A side the student chose is kept; in line again, the figure stops floating.
+    arrangePicture(e, at, { wrap: "square", align: "right", width: 33 });
+    expect(e.getJSON().content![1]!.attrs).toMatchObject({ align: "right", width: 33 });
+    arrangePicture(e, at, { wrap: null });
+    expect(fig.hasAttribute("data-float")).toBe(false);
+    expect(fig.style.width).toBe("");
+    expect(fig.querySelector<HTMLElement>(".fo-figure-frame")!.style.width).toBe("33%");
+  });
+
+  test("Picture Format edits the figure: Edit title (the Caption dialog), Alt text and Credit", () => {
+    const e = editor([para(1, "Text."), pic(2, { figure: true, figureTitle: "Dawn" })]);
+    const at = posOf(e, "image");
+    const p = chrome(e);
+    p.act.altText = vi.fn();
+    p.act.credit = vi.fn();
+    const { commands, tabs } = contextual(p, { kind: "picture", pos: at, wrap: "inline", align: "center", width: null, figure: true });
+    const group = tabs[0]!.groups.find((g) => g.id === "caption")!;
+    expect(group.label).toBe("Figure");
+    expect(group.items.map((i) => ("short" in i ? i.short : ""))).toEqual(["Edit title", "Alt text", "Credit"]);
+    commands.find((c) => c.id === "pic-alt")!.run();
+    commands.find((c) => c.id === "pic-credit")!.run();
+    expect(p.act.altText).toHaveBeenCalled();
+    expect(p.act.credit).toHaveBeenCalled();
+    // A plain picture (not yet a figure) offers Insert caption.
+    const plain = contextual(p, { kind: "picture", pos: at, wrap: "inline", align: "center", width: null, figure: false });
+    expect((plain.tabs[0]!.groups.find((g) => g.id === "caption")!.items[0] as { short: string }).short).toBe("Insert caption");
+  });
+
+  test("the Alt text dialog needs words, saves them on the picture, and Esc closes it", async () => {
+    const e = editor([para(1, "Text."), pic(2, { alt: "" })]);
+    const at = posOf(e, "image");
+    const onClose = vi.fn();
+    const { container, unmount } = render(<AltTextDialog editor={e} pos={at} onClose={onClose} />);
+    const save = screen.getByRole("button", { name: "Save" }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    expect(screen.getByRole("status").textContent).toBe("Alt text is needed: write what the picture shows for readers who cannot see it.");
+    fireEvent.change(screen.getByRole("textbox", { name: "What the picture shows" }), { target: { value: "  Bar chart of four surfaces " } });
+    expect((await axe.run(container)).violations.map((v) => v.id)).toEqual([]);
+    fireEvent.click(save);
+    expect(e.getJSON().content![1]!.attrs).toMatchObject({ alt: "Bar chart of four surfaces" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(selectedPicture(e)?.pos).toBe(at);
+    unmount();
+    render(<AltTextDialog editor={e} pos={at} onClose={onClose} />);
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
+  test("the Credit dialog chooses the source and page; the credit is the core's, previewed", async () => {
+    const e = editor([para(1, "Text."), pic(2, { figure: true, figureTitle: "Dawn" })]);
+    const at = posOf(e, "image");
+    const src = { id: "src_01a232ba910774afa1d223b5757c9f77", fields: { title: "Ports of the north", authors: [{ family: "Carver" }] } };
+    const figureCaption = vi.fn(async (_s: string, _n: number, a: Record<string, unknown>) => ({ ...({} as FigureCaption), label: "Figure 1", title: "Dawn", missing: [],
+      credit: a.sourceId ? `Note. From Ports of the north, by Carver${a.figurePage ? `, p. ${String(a.figurePage)}` : ""}.` : null,
+      note: a.sourceId ? null : "This picture has no source record.", credit_runs: null, above: true, by_reference: false }));
+    const onClose = vi.fn();
+    const { container } = render(<CreditDialog editor={e} pos={at} style="apa7" onClose={onClose} api={{ figureCaption, sources: async () => [src] as never }} />);
+    const select = await screen.findByRole("combobox", { name: "Credit (the source of this picture)" });
+    await screen.findByRole("option", { name: "Ports of the north (Carver)" });
+    await screen.findByText("This picture has no source record.");
+    fireEvent.change(select, { target: { value: src.id } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Page in the source, as printed (optional)" }), { target: { value: "12" } });
+    await screen.findByText("Note. From Ports of the north, by Carver, p. 12.");
+    expect((await axe.run(container)).violations.map((v) => v.id)).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(e.getJSON().content![1]!.attrs).toMatchObject({ sourceId: src.id, figurePage: "12" });
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  test("Place a figure is a centred dialog with a preview of the picture; alt text is required; Esc closes and the paper has the keyboard again", async () => {
+    const e = editor([para(1, "Text.")]);
+    e.commands.setTextSelection(2);
+    const preset = { id: ASSET, name: "trees.png", media_type: "image/png" } as never;
+    const placement = { asset_id: ASSET, evidence_id: null, source_id: null, alt: "", label: "Figure 1", missing: [], note: "No source.", credit: null,
+      nodes: [{ type: "image", attrs: { segmentId: id(60), assetId: ASSET, alt: "", figure: true, figureTitle: "", figurePage: null } }] };
+    const api = { figures: async () => [], pictures: async () => [], sources: async () => [], readings: async () => [],
+      placement: vi.fn(async () => placement), figureCaption: vi.fn(async () => ({}) as FigureCaption),
+      imageUrl: vi.fn(async () => "data:image/png;base64,iVBORw0KGgo=") } as never;
+    const onDone = vi.fn();
+    const focus = vi.spyOn(e.view, "focus");
+    const { container } = render(<FigurePicker api={api} editor={e} evidence={[]} style="apa7" preset={preset} onDone={onDone} onProblem={() => {}} />);
+    const dialog = screen.getByRole("dialog", { name: "Place a figure" });
+    expect(dialog.getAttribute("aria-modal")).toBe("true");
+    await waitFor(() => expect(within(dialog).getByRole("figure", { name: "Preview of the picture" }).querySelector("img")?.getAttribute("src")).toMatch(/^data:image\/png/));
+    const insert = await within(dialog).findByRole("button", { name: "Insert figure" }) as HTMLButtonElement;
+    expect(insert.disabled).toBe(true);
+    expect(within(dialog).getByText("Alt text is needed: write what the figure shows for readers who cannot see it.")).toBeTruthy();
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "Alt text (for readers who cannot see the picture)" }), { target: { value: "Four bars" } });
+    await waitFor(() => expect(insert.disabled).toBe(false));
+    expect(within(dialog).getByRole("button", { name: "Cancel" })).toBeTruthy();
+    expect((await axe.run(container)).violations.map((v) => v.id)).toEqual([]);
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    expect(onDone).toHaveBeenCalled();
+    expect(focus).toHaveBeenCalled();
   });
 });
 

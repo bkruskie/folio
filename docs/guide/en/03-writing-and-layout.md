@@ -69,11 +69,18 @@ readers who cannot see it: what the picture shows that matters to your argument.
 of a picture is offered only as a suggestion; it goes into the alt text only if you copy it. The
 figure's credit comes from its source.
 
+On the page a figure looks as it will print, in your citation style: in APA 7 the number in bold
+("Figure 1"), the title in italics on the next line, then the picture and the note with its
+credit; MLA, Chicago and IEEE put one caption under the picture. A missing credit or alt text is
+shown under the picture as a quiet notice with a button, on screen only: it is never printed.
+
 ## Pictures from a file {#picture-from-file}
 
 **Insert › Pictures › From a file…** opens your computer's file dialog for one picture (PNG, JPEG
-or WebP). Folio copies it into the project, exactly as it is, and opens the figure form: give it a
-title and **alt text**, and choose its **Credit** (the source the picture comes from). With no
+or WebP). Folio copies it into the project, exactly as it is, and opens the **Place a figure**
+dialog with a preview of the picture: give it a title and **alt text** (needed before you can
+insert it), the page in the source if it has one, and choose its **Credit** (the source the
+picture comes from). **Esc** closes the dialog and puts you back in the paper. With no
 source the figure has no credit, and Folio says so; it never writes a credit it does not have. The
 picture is recorded as *imported from your computer* in the paper's record. **Your figures and
 pictures…** places a picture or a saved figure that is already in the project.
@@ -82,14 +89,25 @@ pictures…** places a picture or a saved figure that is already in the project.
 
 Select a picture and the **Picture Format** tab appears. **Wrap text** chooses *In line with
 text* (the picture on its own line), *Square* (the words flow beside it) or *Top and bottom*.
+A centred or full-width picture set to *Square* moves to the left at half the column, so there is
+room for the words beside it.
 **Left**, **Centre** and **Right** choose its side, and **Size** its width as a share of the
 column. Word documents keep all three. PDF keeps the side and the width, and puts a square-wrapped
 picture on its own lines. HTML keeps all three. Plain text and Markdown keep only the picture.
 
+## Figure title, alt text and credit {#picture-figure}
+
+Select a figure and use the **Picture Format** tab: **Edit title** opens the Caption dialog for its
+title and position, **Alt text** describes the picture for readers who cannot see it (it cannot be
+left empty), and **Credit** chooses the source it credits and the page as printed. Folio writes
+the credit itself from the source's details, in your style, and shows how it will print; it never
+invents a missing detail.
+
 ## Text boxes {#text-box}
 
 **Insert › Text box** adds a bordered box after the paragraph you are in, with the cursor inside.
-What you type in it is your writing like any other, recorded as typing. Exports draw it as a box
+What you type in it is your writing like any other, recorded as typing. As in Word, paragraphs
+in a text box have no first-line indent, on screen and in every export. Exports draw it as a box
 with a border (in Word, a one-cell table); plain text marks it with rules and Markdown as a
 quotation.
 

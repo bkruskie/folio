@@ -4,6 +4,7 @@
 import { LivePages, pagePosition, pagesState, sectionColumns, useLivePages } from "./pagination.ts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EditorContent, useEditor, useEditorState, type Editor, type JSONContent } from "@tiptap/react";
+import { NodeSelection } from "@tiptap/pm/state";
 import StarterKit from "@tiptap/starter-kit";
 import { TableKit } from "@tiptap/extension-table";
 import { Placeholder } from "@tiptap/extensions";
@@ -45,6 +46,8 @@ import { ComparePanel } from "./ComparePanel.tsx";
 import { FigurePicker } from "./FigurePicker.tsx";
 import { TextBox } from "./insertObjects.ts";
 import { CaptionDialog } from "./CaptionDialog.tsx";
+import { AltTextDialog, CreditDialog } from "./FigureDialogs.tsx";
+import { selectedPicture } from "./insertObjects.ts";
 import { TitlePageDialog } from "./TitlePageDialog.tsx";
 import { OldFiguresBanner } from "./OldFigures.tsx";
 import type { DocumentSettings } from "../../contracts/DocumentSettings";
@@ -350,6 +353,13 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
   // Insert › Picture › From a file (ADR-0074): the picture just imported, placed with the figure form.
   const [imported, setImported] = useState<AssetSummary | undefined>(undefined);
   const [captioning, setCaptioning] = useState(false);
+  // Picture Format › Alt text and Credit (wave 16): the dialog open, and the picture it is for.
+  const [figureDialog, setFigureDialog] = useState<{ kind: "alt" | "credit"; pos: number } | null>(null);
+  const openFigureDialog = useCallback((kind: "alt" | "credit", at?: number) => {
+    const pos = at ?? (editorRef.current ? selectedPicture(editorRef.current)?.pos : undefined);
+    if (pos == null) return;
+    setFigureDialog({ kind, pos });
+  }, []);
   const pictureFromFile = useCallback(async () => {
     if (!api.pictureFromFile) return;
     try {
@@ -554,8 +564,16 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
   useEffect(() => {
     const s = (editor.storage as unknown as { image: ImageStorage }).image;
     s.resolve = (a) => api.imageUrl({ evidenceId: a.evidenceId, assetId: a.assetId });
+    // The quiet notices under a picture (no credit, no alt text) open Picture Format's dialogs.
+    const select = (pos: number) => {
+      if (editor.state.doc.nodeAt(pos)?.type.name !== "image") return false;
+      editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, pos)));
+      return true;
+    };
+    s.onCredit = readOnly ? null : (pos) => { if (select(pos)) openFigureDialog("credit", pos); };
+    s.onAlt = readOnly ? null : (pos) => { if (select(pos)) openFigureDialog("alt", pos); };
     refreshImages(s);
-  }, [editor, api]);
+  }, [editor, api, readOnly, openFigureDialog]);
   // A figure's label (numbered by its place) and its credit are rendered by the core in the
   // paper's current style; a change of style redraws every figure.
   useEffect(() => {
@@ -621,6 +639,7 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
         find: () => setFinding((f) => !f), cite: () => setCiting((c) => !c), note: () => setNoting((n) => !n), figure: () => setPlacing((p) => !p),
         comment: () => startCommentRef.current(), titlePage: () => setTitlePage(true), save: flushNow, font: () => setFontOpen(true), writingSettings: () => { setWcSettings((n) => n + 1); setPanelRef.current("writing"); },
         picture: () => void pictureFromFile(), caption: () => setCaptioning(true),
+        altText: () => openFigureDialog("alt"), credit: () => openFigureDialog("credit"),
         dialog: (d) => layoutApi?.dialog(d), equation: () => mathApi.current?.equation(), equationInline: () => mathApi.current?.equationInline(), formula: (l) => mathApi.current?.insert(l), equationRef: () => mathApi.current?.equationRef(), code: () => mathApi.current?.code(),
       },
       painter: !!layoutApi?.painter, applyPainter: () => layoutApi?.applyPainter(), pictureFile: !!api.pictureFromFile,
@@ -631,7 +650,7 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
         onReplacedRef.current(await api.get(view.summary.id));
       },
     });
-  }, [hosted, editor, view.summary.id, view.summary.name, settings, look, setLook, readOnly, annotate, panel, writing, layoutApi, flushNow, saver, api, pictureFromFile]);
+  }, [hosted, editor, view.summary.id, view.summary.name, settings, look, setLook, readOnly, annotate, panel, writing, layoutApi, flushNow, saver, api, pictureFromFile, openFigureDialog]);
   useEffect(() => () => { if (editor) withdrawPaper(editor); }, [editor]);
 
   const restore = async (rev: number) => {
@@ -736,6 +755,8 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
       {placing ? <FigurePicker key={imported?.id ?? "library"} api={api} editor={editor} evidence={evidence} style={settings.style} preset={imported}
         onDone={() => { setPlacing(false); setImported(undefined); }} onProblem={onProblem} /> : null}
       {captioning ? <CaptionDialog editor={editor} style={settings.style} onClose={() => setCaptioning(false)} /> : null}
+      {figureDialog?.kind === "alt" ? <AltTextDialog key={`alt-${figureDialog.pos}`} editor={editor} pos={figureDialog.pos} onClose={() => setFigureDialog(null)} /> : null}
+      {figureDialog?.kind === "credit" ? <CreditDialog key={`credit-${figureDialog.pos}`} editor={editor} pos={figureDialog.pos} api={api} style={settings.style} onClose={() => setFigureDialog(null)} /> : null}
       {fontOpen ? <FontDialog editor={editor} settings={settings} onSettings={saveSettings} onClose={() => setFontOpen(false)} /> : null}
       {titlePage ? <TitlePageDialog settings={settings} onSave={saveSettings} onClose={() => setTitlePage(false)} /> : null}
       {finding ? <FindBar editor={editor} onClose={() => setFinding(false)} /> : null}

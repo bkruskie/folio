@@ -56,6 +56,19 @@ try {
     await sleep(300);
     await shot("05-picture-square-wrap");
   });
+  await step("alt text and credit", async () => {
+    await page.locator(".fo-prose img").first().click({ force: true });
+    await tab("Picture Format");
+    await rb().getByRole("button", { name: /Alt text/ }).first().click();
+    await page.getByRole("dialog", { name: "Alt text" }).waitFor();
+    await shot("05a-alt-text-dialog");
+    await page.keyboard.press("Escape");
+    await page.locator(".fo-prose img").first().click({ force: true });
+    await rb().getByRole("button", { name: /Credit/ }).first().click();
+    await page.getByRole("dialog", { name: "Credit" }).waitFor();
+    await shot("05b-credit-dialog");
+    await page.keyboard.press("Escape");
+  });
   await step("caption", async () => {
     await page.locator(".fo-prose img").first().click({ force: true });
     await tab("References");
@@ -72,13 +85,46 @@ try {
     await shot("07-text-box");
   });
   await step("index", async () => {
-    const p = page.locator(".fo-prose p").nth(1);
-    await p.dblclick();
+    // Select words in the paper with the mouse: a drag across them.
+    const selectText = async (words) => {
+      const r = await page.evaluate((w) => {
+        const p = [...document.querySelectorAll(".fo-prose p")].find((x) => x.textContent.includes(w));
+        const walker = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
+        for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+          const i = n.textContent.lastIndexOf(w);
+          if (i < 0) continue;
+          const range = document.createRange();
+          range.setStart(n, i); range.setEnd(n, i + w.length);
+          range.startContainer.parentElement.scrollIntoView({ block: "center" });
+          const b = range.getBoundingClientRect();
+          return { x0: b.left, x1: b.right, y: b.top + b.height / 2 };
+        }
+        return null;
+      }, words);
+      if (!r) throw new Error(`no "${words}" in the paper`);
+      await page.mouse.move(r.x0 + 0.5, r.y);
+      await page.mouse.down();
+      await page.mouse.move(r.x1 - 0.5, r.y, { steps: 5 });
+      await page.mouse.up();
+    };
+    // Only the full stop selected: refused with a clear message (punctuation is not an entry).
+    await page.locator(".fo-prose p").nth(1).click();
+    await selectText("concrete.");
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("Shift+ArrowLeft");
+    await sleep(200);
     await tab("References");
     await rb().getByRole("button", { name: /Mark Entry|Mark index entry/ }).first().click();
+    await page.getByRole("dialog").getByRole("button", { name: /^Mark$/ }).click();
+    await shot("09a-mark-punctuation-refused");
+    await page.keyboard.press("Escape");
+    // "concrete." selected with its full stop: the entry reads "concrete"; Mark all ignores case.
+    await selectText("concrete.");
+    await sleep(200);
+    await rb().getByRole("button", { name: /Mark Entry|Mark index entry/ }).first().click();
     await shot("09-mark-index-entry");
-    const mark = page.getByRole("dialog").getByRole("button", { name: /^Mark$/ });
-    if (await mark.count()) await mark.click();
+    const markAll = page.getByRole("dialog").getByRole("button", { name: /^Mark all$/ });
+    if (await markAll.count()) await markAll.click();
     await page.keyboard.press("Escape");
     await page.locator(".fo-prose p").last().click();
     await page.keyboard.press("End");

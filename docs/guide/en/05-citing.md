@@ -100,7 +100,9 @@ An index lists the paper's important words alphabetically with the pages where t
 
 1. Select a word or phrase and choose **References › Mark entry** (**Alt+Shift+X**). Change the
    entry if you like, and add a **subentry** to file it under the main word ("Photosynthesis ›
-   light reactions"). **Mark all** marks every place the same words appear.
+   light reactions"). **Mark all** marks every place the same words appear, in capitals or not; each entry keeps the
+   words as you typed them. Spaces and punctuation around the selection are left out of the
+   entry, and an entry of only punctuation is refused.
 2. Put the cursor where the index should go (usually the end) and choose **Insert index**.
 3. **Update index** brings it up to date after you edit. It also updates by itself as you type.
 

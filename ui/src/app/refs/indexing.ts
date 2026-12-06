@@ -12,9 +12,21 @@ import { pagePosition, pagesKey, pagesState } from "../paper/pagination.ts";
 import { refreshLayout } from "../paper/layoutExtensions.ts";
 import { insertBlockAtCaret } from "../paper/mathcode.ts";
 
+/** Punctuation and spaces around words (kept inside them: "C++" loses nothing, "heat." loses the
+ *  full stop). */
+const EDGE = /^[\s\p{P}]+|[\s\p{P}]+$/gu;
+
+/** The selection's words as an index term: spaces collapsed, surrounding spaces and punctuation
+ *  trimmed, and the characters Word's XE field cannot hold left out. */
+export function cleanTerm(words: string): string {
+  return words.replace(/\s+/g, " ").replace(/[:"]/g, "").replace(EDGE, "").slice(0, 200);
+}
+
 /** What the core and Word refuse in an entry (Word separates subentries with a colon). */
 export function entryProblem(term: string, sub: string): string | null {
   if (!term.trim()) return t("refs.needMain");
+  if (!/[\p{L}\p{N}]/u.test(term)) return t("refs.termPunctOnly");
+  if (sub.trim() && !/[\p{L}\p{N}]/u.test(sub)) return t("refs.termPunctOnly");
   if (term.length > 200 || sub.length > 200) return t("refs.tooLong");
   if (/[:"]/.test(term) || /[:"]/.test(sub)) return t("refs.badChars");
   return null;
@@ -100,26 +112,56 @@ export function paintIndex(dom: HTMLElement, editor: Editor, node: PMNode): void
   }
 }
 
-/** Mark the selected words (or `all` places with exactly these words) as an index entry. The
- *  entry goes right after the words, as Word's XE field does. Returns how many were marked. */
+/** The selection without the spaces and punctuation around its words: the range the entry
+ *  follows (Word's XE goes right after the words, not after a trailing full stop). */
+export function trimmedSelection(doc: PMNode, from: number, to: number): { from: number; to: number; words: string } {
+  const $f = doc.resolve(from);
+  const $t = doc.resolve(to);
+  if (!$f.sameParent($t) || !$f.parent.isTextblock) return { from, to, words: doc.textBetween(from, to, " ") };
+  // One character per position (an inline atom is one position), so offsets map straight back.
+  const text = $f.parent.textBetween($f.parentOffset, $t.parentOffset, undefined, "\uFFFC");
+  const lead = /^[\s\p{P}\uFFFC]*/u.exec(text)?.[0].length ?? 0;
+  const trail = /[\s\p{P}\uFFFC]*$/u.exec(text.slice(lead))?.[0].length ?? 0;
+  const a = from + lead;
+  const b = Math.max(a, to - trail);
+  return { from: a, to: b, words: text.slice(lead, text.length - trail).replace(/\uFFFC/g, "") };
+}
+
+const WORDCHAR = /[\p{L}\p{N}]/u;
+
+/** Mark the selected words (or `all` places with the same words, in capitals or not, as whole
+ *  words) as an index entry. The entry goes right after the words, as Word's XE field does; every
+ *  entry keeps the term as the student typed it. Returns how many were marked. */
 export function markEntry(editor: Editor, term: string, sub: string | null, all: boolean): number {
   const { from, to } = editor.state.selection;
   if (from === to) return 0;
   const attrs = { term: term.trim(), sub: sub?.trim() ? sub.trim() : null };
   const type = editor.schema.nodes.indexEntry;
   if (!type) return 0;
-  let ends = [to];
+  const sel = trimmedSelection(editor.state.doc, from, to);
+  const here = sel.to > sel.from ? sel.to : to;
+  let ends = [here];
   if (all) {
-    const words = editor.state.doc.textBetween(from, to, " ");
+    const words = sel.words.trim();
+    const needle = words.toLowerCase();
     ends = [];
-    if (words) {
+    if (needle) {
       editor.state.doc.descendants((n, pos) => {
         if (!n.isText || !n.text) return true;
-        for (let i = n.text.indexOf(words); i >= 0; i = n.text.indexOf(words, i + words.length)) ends.push(pos + i + words.length);
+        // Case ignored where lower-casing keeps every offset (it does for nearly all text).
+        const lower = n.text.toLowerCase();
+        const hay = lower.length === n.text.length ? lower : n.text;
+        const find = lower.length === n.text.length ? needle : words;
+        for (let i = hay.indexOf(find); i >= 0; i = hay.indexOf(find, i + find.length)) {
+          const before = n.text[i - 1] ?? "";
+          const after = n.text[i + find.length] ?? "";
+          if (WORDCHAR.test(before) || WORDCHAR.test(after)) continue;
+          ends.push(pos + i + find.length);
+        }
         return false;
       });
     }
-    if (!ends.includes(to)) ends.push(to);
+    if (!ends.includes(here)) ends.push(here);
   }
   const tr = editor.state.tr;
   for (const at of [...new Set(ends)].sort((a, b) => b - a)) tr.insert(at, type.create(attrs));

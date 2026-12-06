@@ -59,7 +59,15 @@ export function selectedPicture(editor: Editor): { pos: number; node: PMNode } |
 export function arrangePicture(editor: Editor, pos: number, attrs: { wrap?: Wrap | null; align?: Align | null; width?: number | null }): void {
   const node = editor.state.doc.nodeAt(pos);
   if (!node || node.type.name !== "image") return;
-  const tr = editor.state.tr.setNodeMarkup(pos, undefined, { ...node.attrs, ...attrs });
+  const next: Record<string, unknown> = { ...node.attrs, ...attrs };
+  // Square wrapping lets the words flow beside the picture, so (as Word does with a picture
+  // that fills the column) a centred or full-width picture moves to the left at half the
+  // column: otherwise nothing could sit beside it, on screen or in the exports.
+  if (attrs.wrap === "square") {
+    if (attrs.align === undefined && (next.align == null || next.align === "center")) next.align = "left";
+    if (attrs.width === undefined && (next.width == null || Number(next.width) >= 100)) next.width = 50;
+  }
+  const tr = editor.state.tr.setNodeMarkup(pos, undefined, next);
   tr.setSelection(NodeSelection.create(tr.doc, pos));
   editor.view.dispatch(tr);
 }

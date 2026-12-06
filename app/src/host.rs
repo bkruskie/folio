@@ -2095,7 +2095,7 @@ impl CoreHost {
                         ErrorEnvelope::new(ErrorCode::ValidationPayload, "Which figure?", "query")
                     })?;
                 encode(
-                    domain::paperfigures::caption_for(db.conn(), &req)
+                    domain::paperfigures::caption_view(db.conn(), &req)
                         .map_err(|why| ErrorEnvelope::new(ErrorCode::ValidationPayload, why, "query"))?,
                 )
             }

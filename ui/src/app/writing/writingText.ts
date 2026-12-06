@@ -30,6 +30,17 @@ export function blockText(node: PMNode): string {
   return out;
 }
 
+/** Text the checker sends back (a finding's words, its message, a fix's whole sentence) as the
+ *  student reads it: without the stand-ins for invisible inline atoms (an index entry, a note
+ *  mark, a citation: U+FFFC, U+E000, U+E001), which would show as boxes. Display only: offsets and
+ *  fixes keep using the passage text as checked, so a fix still lands on the right words. */
+export function shownText(s: string): string {
+  return s
+    .replace(/ ?[\uFFFC\uE000\uE001]+(?=[.,;:!?)\]])/g, "")
+    .replace(/ [\uFFFC\uE000\uE001]+ /g, " ")
+    .replace(/[\uFFFC\uE000\uE001]+/g, "");
+}
+
 /** The paper's passages in order, with where each sits (body, heading, quotation, list…). */
 export function paperSegments(doc: PMNode): WritingSegment[] {
   const out: WritingSegment[] = [];

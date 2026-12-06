@@ -74,7 +74,7 @@ describe("figures in the paper", () => {
     await waitFor(() => expect(captions()[0]).toContain("Fig. 1. Second. Source: Abbott, Bea."));
   });
 
-  test("captions are drawn from the core's words: APA above and below, others below; no credit says why", () => {
+  test("captions are drawn from the core's words: APA above and below, others below; no credit prints nothing", () => {
     const above = document.createElement("div");
     const below = document.createElement("div");
     const base: FigureCaption = { label: "Figure 2", title: "Blame by year", credit_runs: [{ text: "Note", italic: true }, { text: ". From X.", italic: false }],
@@ -84,9 +84,12 @@ describe("figures in the paper", () => {
     expect(below.querySelector("em")?.textContent).toBe("Note");
     drawCaption({ ...base, label: "Fig. 2.", above: false, by_reference: true }, above, below);
     expect(above.textContent).toBe("");
-    expect(below.textContent).toBe("Fig. 2. Blame by year. Reproduced from [reference number].");
+    // The reference number is the paper's citation label (here the fallback).
+    expect(below.textContent).toBe("Fig. 2. Blame by year. Reproduced from [#].");
+    // No credit: only what prints. Why there is none is a screen-only notice (never in the caption).
     drawCaption({ ...base, above: false, label: "Fig. 1.", credit_runs: null, note: "This picture has no source record." }, above, below);
-    expect(below.textContent).toContain("This picture has no source record.");
+    expect(below.textContent).toBe("Fig. 1. Blame by year.");
+    expect(below.textContent).not.toContain("no source record");
   });
 });
 

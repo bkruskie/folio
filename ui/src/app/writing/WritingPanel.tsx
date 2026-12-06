@@ -14,7 +14,7 @@ import type { WritingRuleInfo } from "../../contracts/WritingRuleInfo";
 import type { WritingSettingsView } from "../../contracts/WritingSettingsView";
 import { CATEGORY_LINE, CATEGORY_WORDS, type WritingApi } from "../../data/writing.ts";
 import { failureText } from "../../data/transport.ts";
-import { applyAll, applySuggestion, fixGroups, groupKey, issueElement, issueRange, paperSegments, writingKey, type CheckedState } from "./writingText.ts";
+import { applyAll, applySuggestion, fixGroups, groupKey, issueElement, issueRange, paperSegments, shownText, writingKey, type CheckedState } from "./writingText.ts";
 import { ApplyAllDialog } from "./ApplyAllDialog.tsx";
 import { t, useT } from "../../i18n/index.ts";
 import "./writing.css";
@@ -207,17 +207,17 @@ export function WritingPanel({ editor, api, check, projectId, documentId, segmen
             <li key={i.key} className="fo-wc-item" data-open={open}>
               <button className="fo-wc-summary" aria-expanded={open} onClick={() => select(i)}>
                 <span className="fo-wc-cat"><span className={`fo-wc-swatch fo-wc-${i.category}`} aria-hidden="true">ab</span>{CATEGORY_WORDS[i.category]}{i.severity === "info" ? t("writing.information") : ""}{i.confidence === "low" ? <span className="fo-wc-maybe-tag">{" "}{t("writing.worthALook")}</span> : null}</span>
-                {i.flagged ? <span className="fo-wc-change"><s className="fo-wc-flagged">{i.flagged}</s>
+                {i.flagged ? <span className="fo-wc-change"><s className="fo-wc-flagged">{shownText(i.flagged)}</s>
                   {i.suggestions.length ? <> <span aria-hidden="true">→</span><span className="fo-sr-only">{t("ribbon.writing.suggested")}</span> <ins className="fo-wc-fix">{i.suggestions[0] || t("ribbon.writing.remove")}</ins></> : null}</span> : null}
-                <span className="fo-wc-msg">{i.message}</span>
+                <span className="fo-wc-msg">{shownText(i.message)}</span>
               </button>
-              {!open && i.previews?.[0] ? <span className="fo-wc-preview fo-wc-preview-short">{i.previews[0]}</span> : null}
+              {!open && i.previews?.[0] ? <span className="fo-wc-preview fo-wc-preview-short">{shownText(i.previews[0])}</span> : null}
               {!open ? (
                 <div className="fo-wc-quick">
                   {i.suggestions.length ? <button className="fo-primary" aria-label={i.suggestions[0] ? t("ribbon.writing.applyUse", { word: i.suggestions[0] }) : t("ribbon.writing.applyRemove")} onClick={() => apply(i, i.suggestions[0]!)}>{t("ribbon.writing.apply")}</button> : null}
                   {groups.has(groupKey(i)) ? <button className="fo-secondary" data-tip={t("writing.applyAllTip")} onClick={() => setApplyGroup(groups.get(groupKey(i))!)}>
                     <CheckCheck size={14} aria-hidden="true" />{t("writing.applyAllButton", { count: groups.get(groupKey(i))!.length })}</button> : null}
-                  <button aria-label={t("ribbon.writing.ignoreOnce", { word: i.flagged })} onClick={() => void act(() => api.ignore(projectId, documentId, i), t("writing.ignoredHereItComesBack"))}>{t("ribbon.writing.ignore")}</button>
+                  <button aria-label={t("ribbon.writing.ignoreOnce", { word: shownText(i.flagged) })} onClick={() => void act(() => api.ignore(projectId, documentId, i), t("writing.ignoredHereItComesBack"))}>{t("ribbon.writing.ignore")}</button>
                   {r ? <InfoTip title={r.title} text={r.explanation} anchor="writing-check" /> : null}
                 </div>
               ) : null}
@@ -236,7 +236,7 @@ export function WritingPanel({ editor, api, check, projectId, documentId, segmen
                         <li key={n}>
                           <button className={n === 0 ? "fo-primary" : "fo-secondary"} onClick={() => apply(i, s)}
                             aria-describedby={i.previews?.[n] ? `${i.key}-fix-${n}` : undefined}>{s ? t("writing.use", { s }) : t("writing.remove")}</button>
-                          {i.previews?.[n] ? <span id={`${i.key}-fix-${n}`} className="fo-wc-preview">{i.previews[n]}</span> : null}
+                          {i.previews?.[n] ? <span id={`${i.key}-fix-${n}`} className="fo-wc-preview">{shownText(i.previews[n]!)}</span> : null}
                         </li>
                       ))}
                     </ol>

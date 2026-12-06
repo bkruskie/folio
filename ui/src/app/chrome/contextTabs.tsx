@@ -7,7 +7,7 @@ import { NodeSelection } from "@tiptap/pm/state";
 import {
   ArrowDownToLine, ArrowLeftToLine, ArrowRightToLine, ArrowUpToLine, Columns3, Hash, Link2, ListOrdered, Merge, Pencil, Play, Rows3, ShieldCheck,
   Sigma, Split, Square, TableProperties, Trash2, Code2, Radical, Omega, type LucideIcon,
-  TextWrap, AlignLeft, AlignCenter, AlignRight, Scaling, RectangleHorizontal, AlignVerticalSpaceAround, Image as ImageIcon,
+  TextWrap, AlignLeft, AlignCenter, AlignRight, Scaling, RectangleHorizontal, AlignVerticalSpaceAround, Image as ImageIcon, ScanText, BadgeCheck,
 } from "lucide-react";
 import type { Command } from "../commands.ts";
 import { CODE_LANGUAGES, mathStorage } from "../paper/mathcode.ts";
@@ -44,7 +44,7 @@ export type ObjectContext =
   | { kind: "table" }
   | { kind: "equation"; pos: number; display: boolean }
   | { kind: "code" | "lean"; pos: number; language: string }
-  | { kind: "picture"; pos: number; wrap: Wrap; align: Align; width: number | null }
+  | { kind: "picture"; pos: number; wrap: Wrap; align: Align; width: number | null; figure?: boolean }
   | null;
 
 /** What kind of object the cursor is in. */
@@ -57,7 +57,7 @@ export function useObjectContext(p: PaperChrome | null): ObjectContext {
       if (sel instanceof NodeSelection && (sel.node.type.name === "mathBlock" || sel.node.type.name === "math")) return { kind: "equation", pos: sel.from, display: sel.node.type.name === "mathBlock" };
       if (sel instanceof NodeSelection && sel.node.type.name === "image") {
         const a = sel.node.attrs;
-        return { kind: "picture", pos: sel.from, wrap: (a.wrap as Wrap | null) ?? "inline", align: (a.align as Align | null) ?? "center", width: (a.width as number | null) ?? null };
+        return { kind: "picture", pos: sel.from, wrap: (a.wrap as Wrap | null) ?? "inline", align: (a.align as Align | null) ?? "center", width: (a.width as number | null) ?? null, figure: !!a.figure };
       }
       const $f = sel.$from;
       for (let d = $f.depth; d > 0; d -= 1) {
@@ -174,6 +174,10 @@ function pictureTab(p: PaperChrome, ctx: Extract<ObjectContext, { kind: "picture
       { pressed: ctx.wrap === w, keywords: t("insert.kw.wrap") })),
     ...ALIGNS.map((a) => cmd(`pic-align-${a}`, t(`insert.arrange.align.${a}`), alignIcon[a], () => arrangePicture(ed, ctx.pos, { align: a === "center" ? null : a }),
       { pressed: ctx.align === a, keywords: t("insert.kw.align") })),
+    // The figure's words are edited here, not on the page (wave 16): its title (the Caption
+    // dialog), its alt text and the source it credits.
+    cmd("pic-alt", t("insert.figure.altCmd"), ScanText, () => p.act.altText?.(), { keywords: t("insert.kw.alt"), edits: true }),
+    cmd("pic-credit", t("insert.figure.creditCmd"), BadgeCheck, () => p.act.credit?.(), { keywords: t("insert.kw.credit"), edits: true }),
   ];
   const width = (w: number | null) => (w == null ? t("insert.arrange.widthFit") : t("insert.arrange.widthPct", { n: w }));
   return { commands, tabs: [{ id: "picture", label: t("insert.arrange.tab"), tip: "J", contextual: true, groups: [
@@ -188,6 +192,10 @@ function pictureTab(p: PaperChrome, ctx: Extract<ObjectContext, { kind: "picture
       { menu: "pic-width", label: t("insert.arrange.widthLong"), short: width(ctx.width), icon: Scaling, big: true, edits: true,
         entries: () => WIDTHS.map((w) => ({ label: width(w), checked: ctx.width === w, run: () => arrangePicture(ed, ctx.pos, { width: w }) })) },
     ] },
-    { id: "caption", label: t("insert.arrange.captionGroup"), icon: ImageIcon, items: [{ cmd: "p-caption", short: t("insert.caption.short"), big: true }] },
+    { id: "caption", label: t("insert.arrange.figureGroup"), icon: ImageIcon, items: [
+      { cmd: "p-caption", short: ctx.figure ? t("insert.figure.editTitle") : t("insert.caption.short"), big: true },
+      { cmd: "pic-alt", short: t("insert.figure.altShort"), row: true },
+      { cmd: "pic-credit", short: t("insert.figure.creditShort"), row: true },
+    ] },
   ] }] };
 }

@@ -167,10 +167,17 @@ fn a_text_box_is_a_bordered_box_in_every_export() {
     );
     // It is not a numbered table.
     assert!(!xml.contains("Table 1"));
+    // No first-line indent inside a text box, whatever the body's Normal style says (Word's
+    // way; the paper on screen agrees).
+    assert!(tbl.contains("<w:ind w:firstLine=\"0\"/>"), "{tbl}");
     let html = String::from_utf8(render(&boxed(), &s, &[], &Assets::new(), Format::Html).expect("html"))
         .expect("utf8");
     assert!(html.contains("<div class=\"textbox\" style=\"border:1px solid #000;"));
     assert!(html.contains("Key term: threshold.</p>") && html.contains("<em>Set in advance.</em>"));
+    assert!(
+        html.contains("<p style=\"text-indent:0;margin:0\">Key term: threshold.</p>"),
+        "{html}"
+    );
     let pdf = render(&boxed(), &s, &[], &Assets::new(), Format::Pdf).expect("pdf");
     let text = all_text(&read_pdf(&pdf));
     assert!(

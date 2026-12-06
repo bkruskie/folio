@@ -75,12 +75,19 @@ encabezado. Dale a la tabla una descripción para que quede numerada y en la lis
 argumento. La lectura que un modelo hace de una imagen se ofrece solo como sugerencia; entra en el
 texto alternativo únicamente si tú la copias. El crédito de la figura sale de su fuente.
 
+En la página, una figura se ve tal como se imprimirá, en tu estilo de citas: en APA 7, el número en
+negrita ("Figura 1"), el título en cursiva en la línea siguiente, luego la imagen y la nota con su
+crédito; MLA, Chicago e IEEE ponen un solo título debajo de la imagen. Si falta el crédito o el
+texto alternativo, aparece debajo de la imagen un aviso discreto con un botón, solo en pantalla:
+nunca se imprime.
+
 ## Imágenes desde un archivo {#picture-from-file}
 
 **Insertar › Imágenes › Desde un archivo…** abre el diálogo de archivos de tu equipo para elegir una
-imagen (PNG, JPEG o WebP). Folio la copia en el proyecto tal como es y abre el formulario de la
-figura: dale un título y un **texto alternativo**, y elige su **Crédito** (la fuente de la que
-procede la imagen). Sin fuente, la figura no lleva crédito, y Folio lo dice; nunca escribe un
+imagen (PNG, JPEG o WebP). Folio la copia en el proyecto tal como es y abre el diálogo **Colocar
+una figura** con una vista previa de la imagen: dale un título y un **texto alternativo** (hace
+falta para poder insertarla), la página de la fuente si la tiene, y elige su **Crédito** (la
+fuente de la que procede la imagen). **Esc** cierra el diálogo y te devuelve al trabajo. Sin fuente, la figura no lleva crédito, y Folio lo dice; nunca escribe un
 crédito que no tiene. La imagen queda registrada como *importada desde tu equipo* en el registro
 del trabajo. **Tus figuras e imágenes…** coloca una imagen o una figura guardada que ya está en el
 proyecto.
@@ -89,16 +96,27 @@ proyecto.
 
 Selecciona una imagen y aparece la pestaña **Formato de imagen**. **Ajustar texto** elige *En línea
 con el texto* (la imagen en su propia línea), *Cuadrado* (el texto fluye a su lado) o *Arriba y
-abajo*. **Izquierda**, **Centro** y **Derecha** eligen su lado, y **Tamaño** su ancho como parte de
+abajo*. Una imagen centrada o a todo el ancho que pasa a *Cuadrado* se coloca a la izquierda con
+la mitad de la columna, para que el texto quepa a su lado. **Izquierda**, **Centro** y **Derecha**
+eligen su lado, y **Tamaño** su ancho como parte de
 la columna. Los documentos de Word conservan las tres cosas. El PDF conserva el lado y el ancho, y
 pone una imagen con ajuste cuadrado en sus propias líneas. HTML conserva las tres. El texto sin
 formato y Markdown conservan solo la imagen.
+
+## Título, texto alternativo y crédito de una figura {#picture-figure}
+
+Selecciona una figura y usa la pestaña **Formato de imagen**: **Editar título** abre el diálogo
+Título para su texto y su posición, **Texto alt.** describe la imagen para quien no puede verla (no
+puede quedar vacío) y **Crédito** elige la fuente a la que da crédito y la página tal como está
+impresa. Folio escribe el crédito con los datos de la fuente, en tu estilo, y muestra cómo se
+imprimirá; nunca inventa un dato que falta.
 
 ## Cuadros de texto {#text-box}
 
 **Insertar › Cuadro de texto** añade un cuadro con borde después del párrafo en el que estás, con el
 cursor dentro. Lo que escribes en él es tu escritura como cualquier otra, registrada como
-escritura. Las exportaciones lo dibujan como un cuadro con borde (en Word, una tabla de una sola
+escritura. Como en Word, los párrafos de un cuadro de texto no llevan sangría de primera línea, ni
+en pantalla ni en ninguna exportación. Las exportaciones lo dibujan como un cuadro con borde (en Word, una tabla de una sola
 celda); el texto sin formato lo marca con líneas y Markdown como una cita.
 
 ## Títulos {#insert-caption}

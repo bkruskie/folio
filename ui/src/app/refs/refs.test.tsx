@@ -13,7 +13,7 @@ import { ribbonTabs } from "../chrome/ribbonTabs.tsx";
 import { paperCommands } from "../chrome/paperCommands.ts";
 import type { DocumentSettings } from "../../contracts/DocumentSettings";
 import { convertNotes, formatNumber, goToNote, insertNote, noteSetup, notesIn, setNoteSetup, withNotes } from "./notes.ts";
-import { entryProblem, indexLines, markEntry } from "./indexing.ts";
+import { cleanTerm, entryProblem, indexLines, markEntry, trimmedSelection } from "./indexing.ts";
 import { applyHyphenation, hyphenationOf, paperLang, toggleParagraphHyphenation, withHyphenation } from "./hyphenation.ts";
 import { RefsDialogs, openRefsDialog } from "./RefsDialogs.tsx";
 import { canUndoDelete, forgetDeleted, paperEdited, redoDelete, rememberDeleted, undoDelete, type Step } from "../comments/undo.ts";
@@ -121,11 +121,35 @@ describe("index", () => {
     expect(markEntry(e, "chlorophyll", "pigments", true)).toBe(1);
     const p2 = (() => { let at = 0; e.state.doc.descendants((n, pos) => { if (n.attrs.segmentId === seg(2)) at = pos; }); return at; })();
     e.commands.setTextSelection({ from: p2 + 1, to: p2 + 15 });
-    expect(markEntry(e, "Photosynthesis", null, true)).toBe(2);
+    // Case ignored (wave 16): "photosynthesis." in the first passage is marked too.
+    expect(markEntry(e, "Photosynthesis", null, true)).toBe(3);
     const lines = indexLines(e.state.doc).map((l) => [l.term, l.sub, l.positions.length]);
-    expect(lines).toEqual([["chlorophyll", null, 0], ["chlorophyll", "pigments", 1], ["Photosynthesis", null, 3]]);
+    expect(lines).toEqual([["chlorophyll", null, 0], ["chlorophyll", "pigments", 1], ["Photosynthesis", null, 4]]);
     // The marks are in the saved document (the core's contract).
     expect(JSON.stringify(e.getJSON())).toContain('"type":"indexEntry","attrs":{"term":"chlorophyll","sub":"pigments"}');
+  });
+
+  test("a selection's spaces and punctuation stay out of the entry; punctuation alone is refused; Mark all ignores case, keeps the typed term, matches whole words", () => {
+    expect(cleanTerm("  heat. ")).toBe("heat");
+    expect(cleanTerm("\u201cUrban heat\u201d,")).toBe("Urban heat");
+    expect(cleanTerm("C++")).toBe("C++");
+    expect(entryProblem(".", "")).toBe("An index entry needs words, not only punctuation or spaces.");
+    expect(entryProblem("—", "")).toMatch(/only punctuation/);
+    expect(entryProblem("Heat", "…")).toMatch(/only punctuation/);
+    const e = make([para(1, [text("Heat rises. The heat island heats streets; heat.")])]);
+    // "heat." selected with its full stop: the entry follows "heat", not the stop.
+    const at = e.state.doc.textContent.lastIndexOf("heat.") + 1;
+    const sel = trimmedSelection(e.state.doc, at, at + 5);
+    expect(sel).toMatchObject({ from: at, to: at + 4, words: "heat" });
+    e.commands.setTextSelection({ from: at, to: at + 5 });
+    // The term is shown as typed ("Heat"); every "heat" in any case is marked, but not "heats".
+    expect(markEntry(e, "Heat", null, true)).toBe(3);
+    const marks: { pos: number; term: string }[] = [];
+    e.state.doc.descendants((n, pos) => { if (n.type.name === "indexEntry") marks.push({ pos, term: n.attrs.term }); });
+    expect(marks.map((m) => m.term)).toEqual(["Heat", "Heat", "Heat"]);
+    const words = e.state.doc.textBetween(0, e.state.doc.content.size, "", "|");
+    expect(words).toBe("Heat| rises. The heat| island heats streets; heat|.");
+    expect(indexLines(e.state.doc).map((l) => l.term)).toEqual(["Heat"]);
   });
 
   test("an index block lists the entries with live pages in print layout and a dash without pages", () => {
@@ -237,6 +261,17 @@ describe("ribbon and dialogs", () => {
     fireEvent.change(within(dlg).getByRole("textbox", { name: "Subentry (optional)" }), { target: { value: "opening" } });
     fireEvent.click(within(dlg).getByRole("button", { name: "Mark" }));
     await waitFor(() => expect(indexLines(e.state.doc).map((l) => [l.term, l.sub])).toEqual([["Stomata", null], ["Stomata", "opening"]]));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    // Only the full stop selected: the dialog says an entry needs words, and marks nothing.
+    let dot = -1;
+    e.state.doc.descendants((n, pos) => { if (dot < 0 && n.isText && n.text?.includes(".")) dot = pos + n.text.indexOf("."); });
+    e.commands.setTextSelection({ from: dot, to: dot + 1 });
+    act(() => openRefsDialog("mark"));
+    dlg = await screen.findByRole("dialog", { name: "Mark Index Entry" });
+    expect((within(dlg).getByRole("textbox", { name: "Main entry" }) as HTMLInputElement).value).toBe("");
+    fireEvent.click(within(dlg).getByRole("button", { name: "Mark" }));
+    expect(within(dlg).getByRole("alert").textContent).toBe("An index entry needs words, not only punctuation or spaces.");
+    expect(indexLines(e.state.doc)).toHaveLength(2);
   });
 });
 

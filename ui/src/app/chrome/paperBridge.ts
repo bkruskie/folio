@@ -40,6 +40,8 @@ export interface PaperChrome {
     equation: () => void; equationInline: () => void; equationRef: () => void; code: () => void; formula: (latex: string) => void;
     /** Insert › Picture › From a file and References › Insert caption (ADR-0074). */
     picture?: () => void; caption?: () => void;
+    /** Picture Format › Alt text and Credit for the selected picture (wave 16). */
+    altText?: () => void; credit?: () => void;
   };
   /** Whether a picture can be brought in from a file here (the desktop app). */
   pictureFile?: boolean;

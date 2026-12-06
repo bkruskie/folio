@@ -371,6 +371,31 @@ pub fn caption_for(conn: &Connection, req: &CaptionRequest) -> Result<FigureCapt
     )
 }
 
+/// A figure's caption as the paper shows it on screen: the label and credit, plus the very
+/// caption blocks export writes around the picture ([`caption_blocks`]), so the page on screen
+/// and the exported paper put the same words in the same order and the same places.
+#[derive(Debug, Clone, Serialize)]
+pub struct CaptionView {
+    #[serde(flatten)]
+    pub caption: FigureCaption,
+    /// `caption` nodes written above the picture (APA's label and title by default).
+    pub above_blocks: Vec<Value>,
+    /// `caption` nodes written below it (APA's note; MLA's, Chicago's and IEEE's one caption).
+    pub below_blocks: Vec<Value>,
+}
+
+/// `figure.caption`: [`caption_for`] with the blocks export writes ([`caption_blocks`]).
+pub fn caption_view(conn: &Connection, req: &CaptionRequest) -> Result<CaptionView, String> {
+    let caption = caption_for(conn, req)?;
+    let image = json!({ "type": "image", "attrs": req.attrs });
+    let (above_blocks, below_blocks) = caption_blocks(&caption, &image);
+    Ok(CaptionView {
+        caption,
+        above_blocks,
+        below_blocks,
+    })
+}
+
 // ---------------------------------------------------------------------------------------------
 // Older figures (ADR-0042 §4): a picture with written caption paragraphs, converted to the
 // figure node with the student's confirmation.

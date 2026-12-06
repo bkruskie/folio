@@ -49,6 +49,8 @@ describe("styles and page setup", () => {
     const css = stylesCss(base, ".x");
     expect(css).toContain(".x h1{");
     expect(css).toContain("line-height:2.3");
+    // Wave 16: a text box's paragraphs never take the body's first-line indent (Word's way).
+    expect(css).toContain(".x .fo-textbox p:not([data-style]){text-indent:0}");
     expect(styleFromParagraph({ textAlign: "right", spaceAfter: 6 }, { fontFamily: "courier", bold: true }))
       .toEqual({ align: "right", space_after: 6, font: "courier", bold: true });
   });

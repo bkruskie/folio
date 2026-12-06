@@ -1,9 +1,39 @@
 /* Reviewing the paper: figures and captions on the page, comment highlights and the comment
    list, version comparison, the title-page dialog. Colours come from Folio's tokens only. */
-.fo-prose .fo-figure { margin: 12pt 0; text-align: center; text-indent: 0; }
+/* A figure is drawn as the page prints it (WYSIWYG): no card, no frame; Glass Screen's own
+   .fo-figure card look (glass.css, system.css) never reaches the paper. */
+.fo-prose .fo-figure { display: block; margin: 12pt 0; padding: 0; border: 0; border-radius: 0; background: none; text-align: start; text-indent: 0; font-size: inherit; }
+.fo-prose .fo-figure-body { text-align: center; line-height: 0; }
+.fo-prose .fo-figure[data-align="left"] .fo-figure-body { text-align: left; }
+.fo-prose .fo-figure[data-align="right"] .fo-figure-body { text-align: right; }
+.fo-prose .fo-figure-frame { display: inline-block; position: relative; max-width: 100%; vertical-align: top; }
 .fo-prose .fo-figure-img { max-width: 100%; max-height: 6in; display: inline-block; }
-.fo-prose .fo-figure.ProseMirror-selectednode { outline: 2px solid var(--fo-accent); }
-.fo-prose .fo-figure-status { font: var(--fo-type-body-sm-size)/1.4 var(--fo-font-ui); color: var(--fo-muted); }
+.fo-prose .fo-figure-frame[style*="width"] .fo-figure-img { width: 100%; max-height: none; }
+/* Selected, as in Word: a thin outline round the picture with small square handles. */
+.fo-prose .fo-figure.ProseMirror-selectednode { outline: none; }
+.fo-prose .fo-figure.ProseMirror-selectednode .fo-figure-frame { outline: 1px solid var(--fo-accent); outline-offset: 1px; }
+.fo-prose .fo-figure.ProseMirror-selectednode .fo-figure-frame::after {
+  content: ""; position: absolute; inset: -5px; pointer-events: none;
+  background:
+    linear-gradient(var(--fo-accent), var(--fo-accent)) left top / 7px 7px no-repeat,
+    linear-gradient(var(--fo-accent), var(--fo-accent)) right top / 7px 7px no-repeat,
+    linear-gradient(var(--fo-accent), var(--fo-accent)) left bottom / 7px 7px no-repeat,
+    linear-gradient(var(--fo-accent), var(--fo-accent)) right bottom / 7px 7px no-repeat,
+    linear-gradient(var(--fo-accent), var(--fo-accent)) center top / 7px 7px no-repeat,
+    linear-gradient(var(--fo-accent), var(--fo-accent)) center bottom / 7px 7px no-repeat,
+    linear-gradient(var(--fo-accent), var(--fo-accent)) left center / 7px 7px no-repeat,
+    linear-gradient(var(--fo-accent), var(--fo-accent)) right center / 7px 7px no-repeat;
+}
+.fo-prose .fo-figure-status { font: var(--fo-type-body-sm-size)/1.4 var(--fo-font-ui); color: var(--fo-muted); text-align: center; }
+/* Caption lines are the paper's caption paragraphs (the named style "Caption" draws them). */
+.fo-prose .fo-figure .fo-figure-line { margin: 0; text-indent: 0; text-align: start; }
+/* Screen-only notices (never printed or exported): an icon, one line, one button. */
+.fo-prose .fo-figure-notices { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
+.fo-prose .fo-figure-notices:empty { display: none; }
+.fo-prose .fo-figure-notice { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font: var(--fo-type-body-sm-size)/1.4 var(--fo-font-ui); color: var(--fo-muted); text-indent: 0; }
+.fo-prose .fo-figure-notice svg { flex: none; }
+.fo-prose .fo-figure-notice-btn { padding: 1px 8px; font: inherit; }
+@media print { .fo-prose .fo-figure-notices, .fo-prose .fo-figure-status { display: none; } }
 .fo-prose p.fo-caption { text-indent: 0; line-height: 2; }
 .fo-prose .fo-comment-mark { background: var(--fo-highlight); border-bottom: 2px solid var(--fo-warn); }
 .fo-prose .fo-comment-suggested { background: var(--fo-info-bg); border-bottom: 2px dashed var(--fo-info); }
@@ -38,10 +68,8 @@
 .fo-dialog h2 { margin: 0 0 var(--fo-space-2); padding-bottom: var(--fo-space-3); border-bottom: 1px solid var(--fo-line); font: var(--fo-type-title-weight) var(--fo-type-title-size)/var(--fo-type-title-line) var(--fo-font-serif); }
 .fo-dialog-actions { justify-content: flex-end; padding-top: var(--fo-space-3); border-top: 1px solid var(--fo-line); margin-top: var(--fo-space-2); }
 /* A figure's label and credit, rendered by the core from its structure (never typed). */
-.fo-prose .fo-figure-caption { font-size: var(--fo-type-body-sm-size); line-height: 1.5; text-align: start; color: var(--fo-ink); user-select: none; }
+.fo-prose .fo-figure-caption { text-align: start; color: var(--fo-ink); user-select: none; }
 .fo-prose .fo-figure-caption:empty { display: none; }
-.fo-prose .fo-figure-tools { font: var(--fo-type-body-sm-size)/1.4 var(--fo-font-ui); text-align: start; }
-.fo-prose .fo-figure-title-input { width: 100%; max-width: 32em; }
 .fo-dialog-form { display: flex; flex-direction: column; gap: 8px; }
 
 /* Older figures offered for conversion (ADR-0042). */

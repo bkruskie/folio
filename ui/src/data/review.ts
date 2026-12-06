@@ -113,6 +113,10 @@ export interface FigureCaption {
   label_above?: boolean;
   /** IEEE: credited as "Reproduced from [n]" (numbered with the reference list on export). */
   by_reference: boolean;
+  /** The caption blocks export writes above and below the picture (`caption` nodes), so the page
+   *  on screen shows the same words in the same places (`paperfigures::caption_blocks`). */
+  above_blocks?: Record<string, unknown>[];
+  below_blocks?: Record<string, unknown>[];
 }
 
 export interface Placement {

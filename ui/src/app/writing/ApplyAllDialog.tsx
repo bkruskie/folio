@@ -8,6 +8,7 @@ import type { WritingIssue } from "../../contracts/WritingIssue";
 import { Button, Dialog } from "../../components/index.tsx";
 import { InfoTip } from "../chrome/InfoTip.tsx";
 import { useT } from "../../i18n/index.ts";
+import { shownText } from "./writingText.ts";
 
 export function ApplyAllDialog({ issues, onApply, onCancel }: {
   issues: WritingIssue[];
@@ -31,7 +32,7 @@ export function ApplyAllDialog({ issues, onApply, onCancel }: {
       </>}>
       <div className="fo-wc-applyall">
         <p>
-          {fix ? t("writing.applyAllLead", { flagged: first.flagged, fix }) : t("writing.applyAllLeadRemove", { flagged: first.flagged })}{" "}
+          {fix ? t("writing.applyAllLead", { flagged: shownText(first.flagged), fix }) : t("writing.applyAllLeadRemove", { flagged: shownText(first.flagged) })}{" "}
           <InfoTip title={t("writing.applyAllTitle", { count: issues.length })} text={t("writing.applyAllTip")} anchor="writing-check-apply-all" />
         </p>
         <fieldset>
@@ -41,7 +42,7 @@ export function ApplyAllDialog({ issues, onApply, onCancel }: {
               <li key={i.key}>
                 <label className="fo-check">
                   <input type="checkbox" checked={!off.has(i.key)} onChange={() => toggle(i.key)} />
-                  <span>{i.previews?.[0] ?? `${i.flagged} → ${fix || t("ribbon.writing.remove")}`}</span>
+                  <span>{shownText(i.previews?.[0] ?? `${i.flagged} → ${fix || t("ribbon.writing.remove")}`)}</span>
                 </label>
               </li>
             ))}

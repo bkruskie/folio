@@ -1,16 +1,17 @@
 /* Picture Format › Arrange, text boxes and the caption dialog (ADR-0074). */
-/* A picture's side and width; a square wrap floats it so the words flow beside it. */
-.fo-prose .fo-figure[data-align="left"] { margin-inline: 0 auto; text-align: start; }
-.fo-prose .fo-figure[data-align="right"] { margin-inline: auto 0; text-align: end; }
-.fo-prose .fo-figure[data-align="center"] { margin-inline: auto; }
-.fo-prose .fo-figure[style*="width"] .fo-figure-img { width: 100%; max-height: none; }
-.fo-prose .fo-figure[data-wrap="square"][data-align="left"] { float: left; margin: 4pt 12pt 6pt 0; max-width: 60%; }
-.fo-prose .fo-figure[data-wrap="square"][data-align="right"] { float: right; margin: 4pt 0 6pt 12pt; max-width: 60%; }
+/* A picture's side and width; a square wrap at a side floats the figure (picture and caption)
+   so the paragraphs after it flow beside it, as in Word and the HTML export. */
+.fo-prose .fo-figure[data-float] { width: 50%; }
+.fo-prose .fo-figure[data-float] .fo-figure-frame { width: 100%; }
+.fo-prose .fo-figure[data-float] .fo-figure-img { width: 100%; max-height: none; }
+.fo-prose .fo-figure[data-float][data-align="left"] { float: left; margin: 4pt 12pt 6pt 0; }
+.fo-prose .fo-figure[data-float][data-align="right"] { float: right; margin: 4pt 0 6pt 12pt; }
 .fo-prose .fo-figure[data-wrap="topBottom"] { clear: both; }
 .fo-prose .fo-sectionbreak, .fo-prose .fo-pagebreak, .fo-prose h1, .fo-prose h2, .fo-prose h3 { clear: both; }
 /* A text box: a bordered frame around ordinary paragraphs. */
 .fo-prose .fo-textbox { border: 1px solid var(--fo-ink); padding: 6pt 9pt; margin: 12pt 0; clear: both; }
-.fo-prose .fo-textbox > p { text-indent: 0; margin: 0; }
+/* No first-line indent in a text box (as in Word), whatever the body's Normal style says. */
+.fo-prose .fo-textbox > p, .fo-sheet-doc .fo-prose .fo-textbox > p:not([data-style]) { text-indent: 0; margin: 0; }
 /* The caption dialog. */
 .fo-caption-dialog { min-width: min(420px, 90vw); }
 .fo-caption-preview { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border: 1px solid var(--fo-line); border-radius: var(--fo-radius-sm); background: var(--fo-sunken); }
@@ -18,3 +19,15 @@
 .fo-caption-position { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 4px; }
 .fo-caption-position legend { padding: 0; margin-bottom: 2px; }
 .fo-caption-position label { display: flex; align-items: center; gap: 6px; }
+/* Picture Format's figure dialogs and Place a figure (wave 16): centred like the Caption dialog. */
+.fo-figure-dialog { min-width: min(420px, 90vw); }
+.fo-figure-dialog-wide { width: min(760px, 94vw); }
+.fo-figure-dialog textarea { resize: vertical; }
+.fo-field-need { margin: 0; color: var(--fo-danger); font-size: var(--fo-type-body-sm-size); }
+.fo-place-grid { display: grid; grid-template-columns: minmax(180px, 260px) 1fr; gap: var(--fo-space-5); align-items: start; }
+.fo-place-preview { margin: 0; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.fo-place-preview img { max-width: 100%; max-height: 260px; object-fit: contain; border: 1px solid var(--fo-line); border-radius: var(--fo-radius-sm); background: var(--fo-paper); }
+.fo-place-preview-empty { width: 100%; aspect-ratio: 4 / 3; display: flex; align-items: center; justify-content: center; border: 1px dashed var(--fo-line); border-radius: var(--fo-radius-sm); }
+.fo-place-preview figcaption { font-size: var(--fo-type-body-sm-size); }
+.fo-place-list { display: flex; flex-direction: column; gap: 6px; }
+@media (max-width: 640px) { .fo-place-grid { grid-template-columns: 1fr; } }
