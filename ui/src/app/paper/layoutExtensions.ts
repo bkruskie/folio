@@ -143,6 +143,8 @@ export const ListTableLayout = Extension.create({
       { types: ["table"], attributes: {
         borders: { default: null, parseHTML: (el: HTMLElement) => el.getAttribute("data-borders"), renderHTML: (a: Record<string, unknown>) => (a.borders ? { "data-borders": a.borders } : {}) },
         borderColor: plain(), repeatHeader: plain(), tableTitle: plain(),
+        // References › Insert caption (ADR-0074): above (every style's place) or below.
+        captionPosition: plain(),
       } },
       { types: ["tableCell", "tableHeader"], attributes: {
         align: plain(), valign: plain(),
@@ -162,7 +164,8 @@ export function tableTitleWidgets(doc: PMNode, style: string): Decoration[] {
     const title = ((n.attrs.tableTitle as string | null) ?? "").trim();
     if (!title) return false;
     const label = style === "ieee" ? `TABLE ${roman(tab).toUpperCase()}` : `Table ${tab}`;
-    out.push(Decoration.widget(pos, () => {
+    const below = n.attrs.captionPosition === "below";
+    out.push(Decoration.widget(below ? pos + n.nodeSize : pos, () => {
       const d = document.createElement("div");
       d.className = "fo-table-title";
       d.contentEditable = "false";
@@ -172,7 +175,7 @@ export function tableTitleWidgets(doc: PMNode, style: string): Decoration[] {
       t.textContent = title;
       d.append(b, t);
       return d;
-    }, { side: -1, key: `table-title:${label}:${title}`, ignoreSelection: true }));
+    }, { side: below ? 1 : -1, key: `table-title:${label}:${title}:${below ? "b" : "a"}`, ignoreSelection: true }));
     return false;
   });
   return out;

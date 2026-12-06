@@ -13,9 +13,10 @@ import type { EvidenceView } from "../../contracts/EvidenceView";
 import type { FigureView } from "../../contracts/FigureView";
 import type { ModelReading } from "../../contracts/ModelReading";
 import type { DocumentsApi } from "../../data/documents.ts";
-import type { Placement } from "../../data/review.ts";
+import type { FigureCaption, Placement } from "../../data/review.ts";
+import type { SourceView } from "../../contracts/SourceView";
 import { failureText } from "../../data/transport.ts";
-import { ORIGIN_META, UNREPORTED_META } from "./extensions.ts";
+import { ORIGIN_META, UNREPORTED_META, noteOrigin } from "./extensions.ts";
 import { figureNumberAt, figurePlace } from "./review.ts";
 import { t, useT } from "../../i18n/index.ts";
 
@@ -23,8 +24,13 @@ type Choice = { kind: "figure"; f: FigureView; label: string } | { kind: "pictur
 
 /** Insert placed nodes after the block holding the cursor. A figure's words come from the
  *  student's saved evidence; a picture file's origin is not named (left unreported). */
-export function insertPlacement(editor: Editor, p: Placement, alt: string): void {
-  const nodes = p.nodes.map((n) => (n.type === "image" ? { ...n, attrs: { ...(n.attrs as object), alt } } : n));
+export function insertPlacement(editor: Editor, p: Placement, alt: string, more: { imported?: boolean; sourceId?: string | null } = {}): void {
+  const credit = (a: Record<string, unknown>) => {
+    if (more.sourceId === undefined) return a;
+    const { sourceId: _old, ...rest } = a;
+    return more.sourceId ? { ...rest, sourceId: more.sourceId } : rest;
+  };
+  const nodes = p.nodes.map((n) => (n.type === "image" ? { ...n, attrs: credit({ ...(n.attrs as Record<string, unknown>), alt }) } : n));
   const at = figurePlace(editor.state.doc, editor.state.selection.to);
   const origin: ChangeOrigin | null = p.evidence_id ? { type: "pasted_internal", from: "evidence", ref_id: p.evidence_id } : null;
   editor.chain().command(({ tr }) => {
@@ -32,16 +38,36 @@ export function insertPlacement(editor: Editor, p: Placement, alt: string): void
     else tr.setMeta(UNREPORTED_META, true);
     return true;
   }).insertContentAt(at, nodes).run();
+  // A picture brought in from the computer is recorded as imported (ADR-0074): the core checks
+  // the passage is that picture and records `document.picture_inserted` with origin "imported".
+  if (more.imported) {
+    for (const n of nodes) {
+      const seg = (n.attrs as { segmentId?: string } | undefined)?.segmentId;
+      if (n.type === "image" && seg) noteOrigin(editor, seg, { type: "imported", asset_id: p.asset_id });
+    }
+  }
 }
 
-export function FigurePicker({ api, editor, evidence, style, onDone, onProblem }: {
+export function FigurePicker({ api, editor, evidence, style, onDone, onProblem, preset }: {
   api: DocumentsApi; editor: Editor; evidence: EvidenceView[]; style: DocumentStyle;
   onDone: () => void; onProblem: (e: unknown) => void;
+  /** A picture just imported from the computer (Insert › Picture › From a file, ADR-0074). */
+  preset?: AssetSummary | undefined;
 }) {
   const t = useT();
   const [figures, setFigures] = useState<FigureView[] | null>(null);
   const [pictures, setPictures] = useState<AssetSummary[]>([]);
-  const [choice, setChoice] = useState<Choice | null>(null);
+  const [choice, setChoice] = useState<Choice | null>(preset ? { kind: "picture", a: preset } : null);
+  // Who to credit for a picture file: its source (as the library links it) unless the student
+  // chooses another source here, or none. `undefined`: as the library links it.
+  const [sources, setSources] = useState<SourceView[]>([]);
+  const [credit, setCredit] = useState<string | null | undefined>(undefined);
+  const [creditPreview, setCreditPreview] = useState<FigureCaption | null>(null);
+  useEffect(() => {
+    let live = true;
+    api.sources?.().then((l) => { if (live) setSources(l); }, () => {});
+    return () => { live = false; };
+  }, [api]);
   const [title, setTitle] = useState("");
   const [page, setPage] = useState("");
   const [alt, setAlt] = useState("");
@@ -72,6 +98,7 @@ export function FigurePicker({ api, editor, evidence, style, onDone, onProblem }
 
   const choose = (c: Choice) => {
     setChoice(c);
+    setCredit(undefined);
     setTitle("");
     setPage("");
     setReadings([]);
@@ -79,13 +106,25 @@ export function FigurePicker({ api, editor, evidence, style, onDone, onProblem }
     setAlt(c.kind === "figure" ? c.f.your_description ?? "" : "");
     if (c.kind === "figure") api.readings(c.f.evidence_id).then(setReadings, () => setReadings([]));
   };
+  // The credit as it will read with the source the student chose (the core writes it).
+  useEffect(() => {
+    if (!preview || credit === undefined) { setCreditPreview(null); return; }
+    const image = preview.nodes.find((n) => n.type === "image");
+    const attrs: Record<string, unknown> = { ...((image?.attrs as Record<string, unknown>) ?? {}), sourceId: credit };
+    let live = true;
+    api.figureCaption(style, number, attrs).then((c) => { if (live) setCreditPreview(c); }, () => { if (live) setCreditPreview(null); });
+    return () => { live = false; };
+  }, [api, preview, credit, style, number]);
   const insert = async () => {
     if (!request) return;
     try {
-      insertPlacement(editor, await api.placement(request), alt.trim());
+      insertPlacement(editor, await api.placement(request), alt.trim(), { imported: !!preset && choice?.kind === "picture" && choice.a.id === preset.id, ...(credit !== undefined ? { sourceId: credit } : {}) });
       onDone();
     } catch (e) { onProblem(e); }
   };
+  const shown = creditPreview
+    ? { credit: creditPreview.credit, note: creditPreview.note, missing: creditPreview.missing }
+    : preview ? { credit: preview.credit, note: preview.note, missing: preview.missing } : null;
   const labelOf = (f: FigureView) => evidence.find((e) => e.id === f.evidence_id)?.text ?? t("paper.figure2");
   const latest = readings[readings.length - 1];
 
@@ -130,12 +169,20 @@ export function FigurePicker({ api, editor, evidence, style, onDone, onProblem }
               <button type="button" onClick={() => setAlt(latest.text)}>{t("paper.copyIntoAltText")}</button>
             </div>
           ) : null}
-          {preview ? (
+          {choice.kind === "picture" && sources.length ? (
+            <label className="fo-field"><span>{t("insert.picture.creditSource")}</span>
+              <select value={credit === undefined ? (preview?.source_id ?? "") : (credit ?? "")} onChange={(e) => setCredit(e.target.value || null)}>
+                <option value="">{t("insert.picture.noSourceYet")}</option>
+                {sources.map((x) => <option key={x.id} value={x.id}>{sourceLabel(x)}</option>)}
+              </select>
+            </label>
+          ) : null}
+          {shown ? (
             <div className="fo-figure-preview">
               <div className="fo-label">{t("paper.credit")}</div>
-              {preview.credit ? <div className="fo-hist-text">{style === "ieee" ? t("paper.reproducedFromN", { credit: preview.credit }) : preview.credit}</div> : null}
-              {preview.note ? <p className="fo-muted">{preview.note}</p> : null}
-              {preview.missing.length ? <p className="fo-muted">{t("paper.theSourceHasNoThe", { previewMissingJoin: preview.missing.join(", ") })}</p> : null}
+              {shown.credit ? <div className="fo-hist-text">{style === "ieee" ? t("paper.reproducedFromN", { credit: shown.credit }) : shown.credit}</div> : null}
+              {shown.note ? <p className="fo-muted">{shown.note}</p> : null}
+              {shown.missing.length ? <p className="fo-muted">{t("paper.theSourceHasNoThe", { previewMissingJoin: shown.missing.join(", ") })}</p> : null}
             </div>
           ) : null}
           <div className="fo-dialog-actions">
@@ -145,4 +192,11 @@ export function FigurePicker({ api, editor, evidence, style, onDone, onProblem }
       )}
     </div>
   );
+}
+
+/** A source as the credit list names it: its title and first author when recorded. */
+function sourceLabel(s: SourceView): string {
+  const who = s.fields.authors[0]?.family ?? "";
+  const title = s.fields.title?.trim() || t("insert.picture.untitledSource");
+  return who ? `${title} (${who})` : title;
 }

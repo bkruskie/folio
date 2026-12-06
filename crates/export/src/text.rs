@@ -44,6 +44,13 @@ pub fn plain(doc: &Doc) -> String {
                     .collect();
                 out.push(rows.join("\n"));
             }
+            // A text box: its paragraphs between rules, so the box can still be seen in plain text.
+            Block::TextBox { paras, .. } => {
+                let mut l = vec!["----".to_string()];
+                l.extend(paras.iter().map(|p| plain_runs(p)));
+                l.push("----".into());
+                out.push(l.join("\n"));
+            }
             Block::Image { alt, .. } => out.push(format!(
                 "[Image: {}]",
                 if alt.is_empty() { "no description" } else { alt }
@@ -213,7 +220,17 @@ pub fn markdown(doc: &Doc) -> String {
                 }
                 out.push(lines.join("\n"));
             }
-            Block::Image { asset_id, alt } => out.push(format!("![{}](assets/{asset_id})", md_escape(alt))),
+            Block::Image { asset_id, alt, .. } => {
+                out.push(format!("![{}](assets/{asset_id})", md_escape(alt)))
+            }
+            // A text box as a quotation block: Markdown has no boxes, and this keeps it apart.
+            Block::TextBox { paras, .. } => out.push(
+                paras
+                    .iter()
+                    .map(|p| format!("> {}", md_runs(p)))
+                    .collect::<Vec<_>>()
+                    .join("\n>\n"),
+            ),
             Block::PageBreak | Block::SectionBreak(_) | Block::Endnotes => {}
             Block::Index(x) => {
                 let mut l: Vec<String> = x

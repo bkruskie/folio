@@ -40,6 +40,7 @@ mod insight;
 pub use insight::Notify as InsightNotify;
 mod merge;
 mod originality;
+mod pictures;
 mod reference;
 mod sources;
 pub use assist::{ASSIST_STOP, MODELS_TEST};

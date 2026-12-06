@@ -1419,6 +1419,7 @@ fn the_instructor_report_is_one_pdf_with_the_record_fingerprint_on_every_page() 
     assert!(cover.contains("did NOT check out"), "{cover}");
 }
 
+mod insert;
 mod mathcode;
 
 // --- Comments in exports (ADR-0066) -------------------------------------------------------------

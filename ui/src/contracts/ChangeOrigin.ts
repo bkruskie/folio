@@ -30,4 +30,4 @@ at?: number, } | { "type": "thesaurus", word: string, replacement: string, sense
  * and before Folio closed): when that journal entry was written. `from_revision` is then
  * the version the typing started from.
  */
-draft_at?: number, } | { "type": "combined", merge_id: string, side: CombinedSide, from_person?: string, };
+draft_at?: number, } | { "type": "imported", asset_id: string, } | { "type": "combined", merge_id: string, side: CombinedSide, from_person?: string, };

@@ -25,6 +25,8 @@ export const BLOCK_TYPES = [
   "mathBlock", "codeBlock", "computedOutput",
   // Charts from tables (ADR-0075).
   "chart",
+  // A bordered text box holding paragraphs (ADR-0074).
+  "textBox",
 ];
 const IDS_META = "folioIds";
 /** Transactions with this meta carry the origin of what they insert (e.g. a quotation). */
@@ -182,6 +184,13 @@ export function recordOrigin(pending: Map<string, ChangeOrigin[]>, seg: string, 
   const list = pending.get(seg) ?? [];
   if (!list.some((x) => JSON.stringify(x) === JSON.stringify(o))) list.push(o);
   pending.set(seg, list);
+}
+
+/** Note one origin for one passage directly (a picture is not a text block, so the tracker does
+ *  not see it): used for a picture imported from the computer (ADR-0074). */
+export function noteOrigin(editor: Editor, segmentId: string, o: ChangeOrigin): void {
+  const s = (editor.storage as unknown as { originTracker: TrackerStorage }).originTracker;
+  recordOrigin(s.pending, segmentId, o);
 }
 
 /** The origins noted since the last save, to send with it. */

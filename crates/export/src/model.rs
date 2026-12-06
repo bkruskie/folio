@@ -400,6 +400,13 @@ pub enum Block {
     Image {
         asset_id: String,
         alt: String,
+        /// How it sits among the words (Picture Format › Arrange, ADR-0074).
+        layout: PictureLayout,
+    },
+    /// A bordered text box: its paragraphs, each a run list (ADR-0074).
+    TextBox {
+        paras: Vec<Vec<Run>>,
+        seg: Option<String>,
     },
     PageBreak,
     /// A horizontal rule.
@@ -501,6 +508,103 @@ impl Index {
             out.push(p);
         }
         out
+    }
+}
+
+/// How text wraps around a picture (ADR-0074). Folio's pictures are blocks of their own, so
+/// "in line" is a picture on its own line, aligned like a paragraph.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Wrap {
+    #[default]
+    Inline,
+    /// The words flow beside it (DOCX and HTML; PDF puts it on its own lines).
+    Square,
+    /// Words above and below only.
+    TopBottom,
+}
+
+/// Where a picture sits across the column.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum HAlign {
+    Left,
+    #[default]
+    Center,
+    Right,
+}
+
+/// A picture's place and size (absent attributes: centred, in line, as large as fits).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PictureLayout {
+    pub wrap: Wrap,
+    pub align: HAlign,
+    /// Width as a share of the column, 10–100 per cent; `None`: as large as fits.
+    pub width_pct: Option<u8>,
+}
+
+impl PictureLayout {
+    /// Read from an `image` node's attributes (values the core checked on save).
+    pub fn from_attrs(a: &Value) -> Self {
+        PictureLayout {
+            wrap: match a.get("wrap").and_then(Value::as_str) {
+                Some("square") => Wrap::Square,
+                Some("topBottom") => Wrap::TopBottom,
+                _ => Wrap::Inline,
+            },
+            align: match a.get("align").and_then(Value::as_str) {
+                Some("left") => HAlign::Left,
+                Some("right") => HAlign::Right,
+                _ => HAlign::Center,
+            },
+            width_pct: a
+                .get("width")
+                .and_then(Value::as_f64)
+                .filter(|w| w.is_finite())
+                .map(|w| w.clamp(10.0, 100.0).round() as u8),
+        }
+    }
+    /// Display size in points of a `pw` × `ph` pixel picture in a column `col` points wide with
+    /// `room` points of height: as large as fits (never enlarged) without a width; at exactly its
+    /// share of the column with one (enlarged or reduced), never taller than `room`.
+    pub fn fit(&self, pw: u32, ph: u32, col: f64, room: f64) -> (f64, f64) {
+        match self.width_pct {
+            None => crate::img::fit_points(pw, ph, col, room),
+            Some(p) => {
+                let (w, h) = (f64::from(pw.max(1)) * 0.75, f64::from(ph.max(1)) * 0.75);
+                let k = (col * f64::from(p) / 100.0 / w).min(room / h);
+                (w * k, h * k)
+            }
+        }
+    }
+}
+
+/// A text box as a one-cell table with a box border (how DOCX and PDF draw it).
+pub fn text_box_table(paras: &[Vec<Run>], seg: &Option<String>) -> Table {
+    let mut runs = Vec::new();
+    for (k, p) in paras.iter().enumerate() {
+        if k > 0 {
+            runs.push(Run {
+                line_break: true,
+                ..Default::default()
+            });
+        }
+        runs.extend(p.iter().cloned());
+    }
+    Table {
+        rows: vec![vec![Cell {
+            runs,
+            colspan: 1,
+            rowspan: 1,
+            align: TextAlign::Left,
+            valign: VAlign::Top,
+            shade: None,
+            header: false,
+        }]],
+        header: vec![false],
+        widths: Vec::new(),
+        borders: Borders::Outer,
+        border_color: [0, 0, 0],
+        repeat_header: false,
+        seg: seg.clone(),
     }
 }
 
@@ -1761,6 +1865,18 @@ impl Builder<'_> {
                 }
                 "blockquote" => self.blocks(n.get("content"), out, depth + 1, quote + 1),
                 "table" => self.table(n, out),
+                "textBox" => {
+                    let mut paras = Vec::new();
+                    for para in n.get("content").and_then(Value::as_array).into_iter().flatten() {
+                        let mut runs = Vec::new();
+                        self.inlines(para.get("content"), &mut runs);
+                        paras.push(runs);
+                    }
+                    out.push(Block::TextBox {
+                        paras,
+                        seg: seg_of(n),
+                    });
+                }
                 "image" => out.push(Block::Image {
                     // A figure (a region of a picture or page) is supplied under its evidence
                     // id; a whole picture under its file id.
@@ -1775,6 +1891,7 @@ impl Builder<'_> {
                         .and_then(Value::as_str)
                         .unwrap_or("")
                         .to_string(),
+                    layout: PictureLayout::from_attrs(n.get("attrs").unwrap_or(&Value::Null)),
                 }),
                 "chart" => self.chart(n, out),
                 "caption" => {
@@ -1908,6 +2025,7 @@ impl Builder<'_> {
         let image = Block::Image {
             asset_id: format!("chart:{seg}"),
             alt,
+            layout: PictureLayout::default(),
         };
         let italic = |t: &str| Run {
             text: t.to_string(),
@@ -1958,20 +2076,24 @@ impl Builder<'_> {
             .unwrap_or("")
             .trim()
             .to_string();
+        // The caption goes above the table (every style's place) unless the student chose below
+        // in References › Insert caption (ADR-0074).
+        let below = a.get("captionPosition").and_then(Value::as_str) == Some("below");
+        let mut caps: Vec<Block> = Vec::new();
         if !title.is_empty() {
             // Numbered like figures, the label and title above the table (APA, MLA, Chicago,
             // IEEE each as they print it).
             let label = table_label(self.style, self.tables_seen);
             let cap = |runs: Vec<Run>, align: Option<TextAlign>| {
                 let mut p = Para::new(PKind::Caption, "caption", runs);
-                p.fmt.keep_next = Some(true);
+                p.fmt.keep_next = Some(!below);
                 p.fmt.align = align;
                 Block::P(p)
             };
             match self.style {
                 CitationStyle::Ieee => {
-                    out.push(cap(vec![Run::plain(&label)], Some(TextAlign::Center)));
-                    out.push(cap(
+                    caps.push(cap(vec![Run::plain(&label)], Some(TextAlign::Center)));
+                    caps.push(cap(
                         vec![Run {
                             text: title,
                             small_caps: true,
@@ -1981,14 +2103,14 @@ impl Builder<'_> {
                     ));
                 }
                 CitationStyle::Chicago17Notes | CitationStyle::Chicago17AuthorDate => {
-                    out.push(cap(vec![Run::plain(&format!("{label}. {title}"))], None));
+                    caps.push(cap(vec![Run::plain(&format!("{label}. {title}"))], None));
                 }
                 CitationStyle::Mla9 => {
-                    out.push(cap(vec![Run::plain(&label)], None));
-                    out.push(cap(vec![Run::plain(&title)], None));
+                    caps.push(cap(vec![Run::plain(&label)], None));
+                    caps.push(cap(vec![Run::plain(&title)], None));
                 }
                 _ => {
-                    out.push(cap(
+                    caps.push(cap(
                         vec![Run {
                             text: label,
                             bold: true,
@@ -1996,7 +2118,7 @@ impl Builder<'_> {
                         }],
                         None,
                     ));
-                    out.push(cap(
+                    caps.push(cap(
                         vec![Run {
                             text: title,
                             italic: true,
@@ -2103,6 +2225,12 @@ impl Builder<'_> {
             repeat_header: a.get("repeatHeader").and_then(Value::as_bool).unwrap_or(true),
             seg: seg_of(n),
         }));
+        if below {
+            out.extend(caps);
+        } else {
+            let at = out.len() - 1;
+            out.splice(at..at, caps);
+        }
     }
 }
 

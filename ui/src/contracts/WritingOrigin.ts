@@ -3,4 +3,4 @@
 /**
  * Where a writing change came from, as the record has it.
  */
-export type WritingOrigin = "typed" | "pasted_internal" | "pasted_external" | "ai_suggestion" | "writing_check" | "thesaurus" | "run_output" | "restored" | "combined" | "not_reported";
+export type WritingOrigin = "typed" | "pasted_internal" | "pasted_external" | "ai_suggestion" | "writing_check" | "thesaurus" | "run_output" | "restored" | "combined" | "imported" | "not_reported";

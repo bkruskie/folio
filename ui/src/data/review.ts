@@ -109,6 +109,8 @@ export interface FigureCaption {
   note: string | null;
   /** APA: label and title above the figure, the note below. */
   above: boolean;
+  /** Where the label goes: the style's place unless the student chose one (ADR-0074). */
+  label_above?: boolean;
   /** IEEE: credited as "Reproduced from [n]" (numbered with the reference list on export). */
   by_reference: boolean;
 }

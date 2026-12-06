@@ -15,6 +15,10 @@ export interface ImageAttrs {
   assetId: string; alt: string; evidenceId: string | null; sourceId: string | null;
   /** A figure stored as structure: numbered by its place, credited in the paper's style. */
   figure: boolean; figureTitle: string | null; figurePage: string | null;
+  /** Picture Format › Arrange (ADR-0074): wrapping, side and width (per cent of the column). */
+  wrap?: "inline" | "square" | "topBottom" | null; align?: "left" | "center" | "right" | null; width?: number | null;
+  /** References › Insert caption: where the label goes (null: the paper's style decides). */
+  captionPosition?: "above" | "below" | null;
 }
 /** How the paper turns an image's ids into something to show, and a figure's structure into
  *  its label and credit (set by the paper; the core renders both). */
@@ -27,9 +31,26 @@ export interface ImageStorage {
 
 /** The figure's label and credit as DOM: APA above (label, title) and below (note); other
  *  styles one line below. The words are the core's (crates/cite). */
-export function drawCaption(c: FigureCaption, above: HTMLElement, below: HTMLElement): void {
+export function drawCaption(c: FigureCaption, above: HTMLElement, below: HTMLElement, position: "above" | "below" | null = null): void {
   above.replaceChildren();
   below.replaceChildren();
+  // The student's chosen position (References › Insert caption, ADR-0074) moves the label; APA's
+  // note with the credit stays below the figure.
+  const labelAbove = position ? position === "above" : (c.label_above ?? c.above);
+  if (c.above && !labelAbove) {
+    const head = document.createElement("div");
+    const label = document.createElement("strong");
+    label.textContent = c.label;
+    head.appendChild(label);
+    if (c.title) { head.appendChild(document.createElement("br")); const t = document.createElement("em"); t.textContent = c.title; head.appendChild(t); }
+    below.appendChild(head);
+  }
+  const statusTo = below;
+  if (!c.above && labelAbove) {
+    const swap = above;
+    above = below;
+    below = swap;
+  }
   const runs = (el: HTMLElement) => {
     for (const r of c.credit_runs ?? []) {
       const n = r.italic ? document.createElement("em") : document.createElement("span");
@@ -37,7 +58,7 @@ export function drawCaption(c: FigureCaption, above: HTMLElement, below: HTMLEle
       el.appendChild(n);
     }
   };
-  if (c.above) {
+  if (c.above && labelAbove) {
     const label = document.createElement("strong");
     label.textContent = c.label;
     above.appendChild(label);
@@ -48,6 +69,8 @@ export function drawCaption(c: FigureCaption, above: HTMLElement, below: HTMLEle
       above.appendChild(t);
     }
     runs(below);
+  } else if (c.above) {
+    runs(below);
   } else {
     below.append(`${c.label} ${c.title ? `${c.title.replace(/\.$/, "")}. ` : ""}`);
     if (c.by_reference && c.credit_runs) below.append("Reproduced from [reference number].");
@@ -57,12 +80,12 @@ export function drawCaption(c: FigureCaption, above: HTMLElement, below: HTMLEle
     const n = document.createElement("div");
     n.className = "fo-figure-status";
     n.textContent = c.note;
-    below.appendChild(n);
+    statusTo.appendChild(n);
   } else if (c.missing.length) {
     const n = document.createElement("div");
     n.className = "fo-figure-status";
     n.textContent = `The source has no ${c.missing.join(", ")}; the credit leaves it out.`;
-    below.appendChild(n);
+    statusTo.appendChild(n);
   }
 }
 
@@ -98,6 +121,14 @@ export const FigureImage = Node.create<object, ImageStorage>({
       },
       figureTitle: plain("figureTitle", "data-figure-title", null),
       figurePage: plain("figurePage", "data-figure-page", null),
+      wrap: plain("wrap", "data-wrap", null),
+      align: plain("align", "data-align", null),
+      width: {
+        default: null,
+        parseHTML: (el: HTMLElement) => { const w = Number(el.getAttribute("data-width")); return Number.isFinite(w) && w > 0 ? w : null; },
+        renderHTML: (a: Record<string, unknown>) => (a.width != null ? { "data-width": String(a.width) } : {}),
+      },
+      captionPosition: plain("captionPosition", "data-caption-position", null),
     };
   },
   parseHTML() {
@@ -150,12 +181,20 @@ export const FigureImage = Node.create<object, ImageStorage>({
         if (key === drawn) return;
         drawn = key;
         storage.caption(a(), number).then(
-          (c) => { if (drawn === key) drawCaption(c, above, below); },
+          (c) => { if (drawn === key) drawCaption(c, above, below, a().captionPosition ?? null); },
           () => { if (drawn === key) below.textContent = "Folio could not write this figure's caption."; },
         );
       };
       const redraw = () => { drawn = ""; drawCaptionNow(); };
+      // Picture Format › Arrange (ADR-0074): the side, the wrapping and the width, as the export
+      // keeps them (a square wrap floats the picture so the words flow beside it).
+      const arrange = () => {
+        dom.dataset.wrap = a().wrap ?? "inline";
+        dom.dataset.align = a().align ?? "center";
+        dom.style.width = a().width != null ? `${a().width}%` : "";
+      };
       const drawAll = () => {
+        arrange();
         img.alt = a().alt ?? "";
         alt.textContent = a().alt ? "" : "No alt text yet: describe the figure in Glass Screen (Your description) and place it again.";
         drawCaptionNow();
@@ -207,7 +246,8 @@ export const FigureImage = Node.create<object, ImageStorage>({
       return {
         dom,
         update: (next) => {
-          if (next.type !== node.type || next.attrs.assetId !== node.attrs.assetId || next.attrs.evidenceId !== node.attrs.evidenceId) return false;
+          if (next.type !== node.type || next.attrs.assetId !== node.attrs.assetId || next.attrs.evidenceId !== node.attrs.evidenceId
+            || !!next.attrs.figure !== !!node.attrs.figure) return false;
           node = next;
           drawAll();
           return true;

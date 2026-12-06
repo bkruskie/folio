@@ -139,7 +139,7 @@ export default async function run(s) {
     await page.locator(".fo-tour").getByRole("button", { name: "Skip" }).click();
   }
 
-  // In Spanish: Start here and The window are translated; another chapter says it is in English.
+  // In Spanish: every chapter is translated, so none shows the "not translated" notice.
   await page.evaluate(() => localStorage.setItem("folio.language.v1", JSON.stringify({ choice: "es" })));
   await page.reload();
   await page.locator(".fo-prose").first().waitFor({ timeout: 30000 });
@@ -150,8 +150,9 @@ export default async function run(s) {
     await guia.getByRole("button", { name: /Empieza aquí/ }).click();
     s.expect(await guia.getByRole("heading", { level: 1, name: "Empieza aquí" }).count() === 1, "Start here is in Spanish");
     await shot("guide-es-start-here");
-    await guia.getByRole("button", { name: /Citing/ }).click();
-    s.expect(await guia.getByText(/no está traducido/).count() === 1, "an untranslated chapter is shown in English with a notice");
+    await guia.getByRole("button", { name: /Citar/ }).click();
+    s.expect(await guia.getByRole("heading", { level: 1, name: /Citar/ }).count() === 1, "Citing is in Spanish");
+    s.expect(await guia.getByText(/no está traducido/).count() === 0, "no chapter says it is untranslated");
     await axeCheck(s, page, "the guide in Spanish");
   }
 }

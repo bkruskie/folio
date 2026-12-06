@@ -786,6 +786,7 @@ fn origin_of(o: &ChangeOrigin) -> WritingOrigin {
         ChangeOrigin::RunOutput { .. } => WritingOrigin::RunOutput,
         ChangeOrigin::Restored { .. } => WritingOrigin::Restored,
         ChangeOrigin::Combined { .. } => WritingOrigin::Combined,
+        ChangeOrigin::Imported { .. } => WritingOrigin::Imported,
     }
 }
 

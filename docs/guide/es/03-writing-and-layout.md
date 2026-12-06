@@ -70,10 +70,46 @@ encabezado. Dale a la tabla una descripción para que quede numerada y en la lis
 
 ## Figuras {#figures}
 
-**Insertar › Figura** coloca una imagen de tus fuentes o de una página capturada. Escribe un
+**Insertar › Imágenes › Tus figuras e imágenes…** coloca una imagen de tus fuentes o de una página capturada. Escribe un
 **texto alternativo** para quienes no pueden verla: lo que muestra la imagen que importa para tu
 argumento. La lectura que un modelo hace de una imagen se ofrece solo como sugerencia; entra en el
 texto alternativo únicamente si tú la copias. El crédito de la figura sale de su fuente.
+
+## Imágenes desde un archivo {#picture-from-file}
+
+**Insertar › Imágenes › Desde un archivo…** abre el diálogo de archivos de tu equipo para elegir una
+imagen (PNG, JPEG o WebP). Folio la copia en el proyecto tal como es y abre el formulario de la
+figura: dale un título y un **texto alternativo**, y elige su **Crédito** (la fuente de la que
+procede la imagen). Sin fuente, la figura no lleva crédito, y Folio lo dice; nunca escribe un
+crédito que no tiene. La imagen queda registrada como *importada desde tu equipo* en el registro
+del trabajo. **Tus figuras e imágenes…** coloca una imagen o una figura guardada que ya está en el
+proyecto.
+
+## Organizar una imagen {#picture-arrange}
+
+Selecciona una imagen y aparece la pestaña **Formato de imagen**. **Ajustar texto** elige *En línea
+con el texto* (la imagen en su propia línea), *Cuadrado* (el texto fluye a su lado) o *Arriba y
+abajo*. **Izquierda**, **Centro** y **Derecha** eligen su lado, y **Tamaño** su ancho como parte de
+la columna. Los documentos de Word conservan las tres cosas. El PDF conserva el lado y el ancho, y
+pone una imagen con ajuste cuadrado en sus propias líneas. HTML conserva las tres. El texto sin
+formato y Markdown conservan solo la imagen.
+
+## Cuadros de texto {#text-box}
+
+**Insertar › Cuadro de texto** añade un cuadro con borde después del párrafo en el que estás, con el
+cursor dentro. Lo que escribes en él es tu escritura como cualquier otra, registrada como
+escritura. Las exportaciones lo dibujan como un cuadro con borde (en Word, una tabla de una sola
+celda); el texto sin formato lo marca con líneas y Markdown como una cita.
+
+## Títulos {#insert-caption}
+
+**Referencias › Insertar título** (también en la pestaña **Formato de imagen**) rotula la imagen, la
+tabla o la ecuación destacada que está en el cursor o junto a él: elige **Figura**, **Tabla** o
+**Ecuación**, escribe qué muestra y elige dónde va el título (donde lo pone tu estilo de citas,
+encima o debajo). Nunca escribes el número: Folio numera figuras, tablas y ecuaciones según su
+lugar y las vuelve a numerar al mover, añadir o quitar una. El título de una tabla necesita texto,
+porque las tablas con título son las que se numeran y enumeran. El número de una ecuación va junto
+a ella.
 
 ## Ecuaciones {#equations}
 

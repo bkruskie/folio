@@ -63,7 +63,7 @@ export const RELATION_COLOUR: Record<MapRelation, string> = {
 };
 export const ORIGIN_COLOUR: Record<WritingOrigin, string> = {
   typed: "#2e5a88", pasted_internal: "#24501f", pasted_external: "#7a4510",
-  ai_suggestion: "#6a2f7a", writing_check: "#3d4f1c", thesaurus: "#4a3d1c", run_output: "#1c4a4a", restored: "#0f5a5a", combined: "#3f3f74", not_reported: "#5f5850",
+  ai_suggestion: "#6a2f7a", writing_check: "#3d4f1c", thesaurus: "#4a3d1c", run_output: "#1c4a4a", restored: "#0f5a5a", combined: "#3f3f74", imported: "#5a3d6f", not_reported: "#5f5850",
 };
 export const LANE_COLOUR: Record<Exclude<MapLane, "writing">, string> = {
   sources: "#24496f", evidence: "#24501f", ai: "#6a2f7a", milestones: "#7a4510", work: "#5f5850",
@@ -71,7 +71,7 @@ export const LANE_COLOUR: Record<Exclude<MapLane, "writing">, string> = {
 
 const ORIGIN_WORD = words<WritingOrigin>({
   typed: "maps.origin.typed", pasted_internal: "maps.origin.pastedInternal", pasted_external: "maps.origin.pastedExternal",
-  ai_suggestion: "maps.origin.ai", writing_check: "maps.origin.writingCheck", thesaurus: "maps.origin.thesaurus", run_output: "mathsci.origin.runOutput", restored: "maps.origin.restored", combined: "maps.origin.combined", not_reported: "maps.origin.notReported",
+  ai_suggestion: "maps.origin.ai", writing_check: "maps.origin.writingCheck", thesaurus: "maps.origin.thesaurus", run_output: "mathsci.origin.runOutput", restored: "maps.origin.restored", combined: "maps.origin.combined", imported: "insert.origin.imported", not_reported: "maps.origin.notReported",
 });
 const LANE_WORD = words<MapLane>({
   writing: "maps.lane.writing", sources: "maps.lane.sources", evidence: "maps.lane.evidence", ai: "maps.lane.ai", milestones: "maps.lane.milestones", work: "maps.lane.work",
