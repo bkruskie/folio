@@ -82,6 +82,18 @@ impl Fx {
         });
         self.core.execute(who, &c).map(|o| o.result)
     }
+    fn events(&self, ty: &str) -> Vec<Value> {
+        let mut st = self
+            .conn()
+            .prepare("SELECT payload FROM audit WHERE event_type = ?1 ORDER BY rowid")
+            .expect("audit");
+        let rows = st
+            .query_map([ty], |r| r.get::<_, String>(0))
+            .expect("rows")
+            .map(|p| serde_json::from_str(&p.expect("row")).expect("json"))
+            .collect();
+        rows
+    }
     fn conn(&self) -> &rusqlite::Connection {
         self.core.project_db().expect("open").conn()
     }
@@ -422,14 +434,53 @@ fn charts_name_their_table_and_follow_the_contract() {
         .expect("saved");
     // The chart's history names its kind and its table (its data origin); it is not words.
     let h = documents::segment_history(fx.conn(), d.summary.id, &ch).expect("history");
-    assert_eq!(
-        h.versions[0].text,
-        format!("[bar chart of table {t}: Wins by year]")
-    );
+    assert_eq!(h.versions[0].text, format!("[chart of table {t}: Wins by year]"));
+    // ADR-0077: a new kind, columns, axis titles, alt text and a data table are formatting —
+    // no new version of the passage, one `document.formatted` naming what changed.
+    let before = fx.events("document.formatted").len();
+    let d = fx
+        .save(
+            &d,
+            doc(vec![table.clone(), chart(json!({ "segmentId": ch, "table": t, "kind": "pie", "figureTitle": "Wins by year",
+                "series": [1], "xColumn": 0, "alt": "Pie chart of wins", "dataTable": true, "patterns": false }))]),
+            json!([]),
+        )
+        .expect("formatting");
+    let h = documents::segment_history(fx.conn(), d.summary.id, &ch).expect("history");
+    assert_eq!(h.versions.len(), 1, "formatting is not authorship");
+    let ev = fx.events("document.formatted");
+    assert_eq!(ev.len(), before + 1);
+    let p = ev.last().expect("formatted")["passages"]
+        .as_array()
+        .expect("passages")
+        .iter()
+        .find(|p| p["segment_id"] == ch.as_str())
+        .cloned()
+        .expect("the chart");
+    assert_eq!(p["attrs"], json!(["alt", "dataTable", "kind", "patterns"]));
+    let mut d = d;
+    for kind in ["stackedColumn", "stackedBar", "line", "scatter", "bar"] {
+        d = fx
+            .save(
+                &d,
+                doc(vec![
+                    table.clone(),
+                    chart(
+                        json!({ "segmentId": ch, "table": t, "kind": kind, "figureTitle": "Wins by year" }),
+                    ),
+                ]),
+                json!([]),
+            )
+            .unwrap_or_else(|e| panic!("{kind}: {}", e.summary));
+    }
     for (bad, why) in [
         (
-            json!({ "segmentId": seg(), "table": t, "kind": "pie" }),
-            "bar, line or scatter",
+            json!({ "segmentId": seg(), "table": t, "kind": "donut" }),
+            "stacked column, stacked bar",
+        ),
+        (
+            json!({ "segmentId": seg(), "table": t, "kind": "bar", "dataTable": "yes" }),
+            "true or false",
         ),
         (json!({ "segmentId": seg(), "kind": "bar" }), "names the table"),
         (

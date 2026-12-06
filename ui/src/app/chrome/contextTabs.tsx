@@ -7,7 +7,7 @@ import { NodeSelection } from "@tiptap/pm/state";
 import {
   ArrowDownToLine, ArrowLeftToLine, ArrowRightToLine, ArrowUpToLine, Columns3, Hash, Link2, ListOrdered, Merge, Pencil, Play, Rows3, ShieldCheck,
   Sigma, Split, Square, TableProperties, Trash2, Code2, Radical, Omega, type LucideIcon,
-  TextWrap, AlignLeft, AlignCenter, AlignRight, Scaling, RectangleHorizontal, AlignVerticalSpaceAround, Image as ImageIcon, ScanText, BadgeCheck,
+  TextWrap, AlignLeft, AlignCenter, AlignRight, Scaling, RectangleHorizontal, AlignVerticalSpaceAround, Image as ImageIcon, ScanText, BadgeCheck, Table2,
 } from "lucide-react";
 import type { Command } from "../commands.ts";
 import { CODE_LANGUAGES, mathStorage } from "../paper/mathcode.ts";
@@ -19,7 +19,7 @@ import { RS } from "./ribbonStrings.ts";
 import { CHEM_ICON, CHEMISTRY, COMMON, STRUCTURES, UNITS, UNITS_ICON, galleryMenu } from "./equationGallery.tsx";
 import { BarChart3 } from "lucide-react";
 import { CHART_KINDS, type ChartKind } from "../paper/chart.ts";
-import { KIND_ICONS } from "../paper/ChartView.tsx";
+import { KIND_ICONS, chartStorage } from "../paper/ChartView.tsx";
 import type { Editor } from "@tiptap/core";
 
 /** Put a chart of the table holding the cursor right after that table, as a figure titled like
@@ -45,6 +45,7 @@ export type ObjectContext =
   | { kind: "equation"; pos: number; display: boolean }
   | { kind: "code" | "lean"; pos: number; language: string }
   | { kind: "picture"; pos: number; wrap: Wrap; align: Align; width: number | null; figure?: boolean }
+  | { kind: "chart"; pos: number; chart: ChartKind; alt: boolean }
   | null;
 
 /** What kind of object the cursor is in. */
@@ -58,6 +59,9 @@ export function useObjectContext(p: PaperChrome | null): ObjectContext {
       if (sel instanceof NodeSelection && sel.node.type.name === "image") {
         const a = sel.node.attrs;
         return { kind: "picture", pos: sel.from, wrap: (a.wrap as Wrap | null) ?? "inline", align: (a.align as Align | null) ?? "center", width: (a.width as number | null) ?? null, figure: !!a.figure };
+      }
+      if (sel instanceof NodeSelection && sel.node.type.name === "chart") {
+        return { kind: "chart", pos: sel.from, chart: (sel.node.attrs.kind as ChartKind | null) ?? "bar", alt: !!String(sel.node.attrs.alt ?? "").trim() };
       }
       const $f = sel.$from;
       for (let d = $f.depth; d > 0; d -= 1) {
@@ -108,6 +112,7 @@ export function contextual(p: PaperChrome | null, ctx: ObjectContext): { command
     ] }] };
   }
   if (ctx.kind === "picture") return pictureTab(p, ctx, cmd);
+  if (ctx.kind === "chart") return chartTab(p, ctx, cmd);
   if (ctx.kind === "equation") {
     const node = ed.state.doc.nodeAt(ctx.pos);
     const latex = String(node?.attrs.latex ?? "");
@@ -196,6 +201,34 @@ function pictureTab(p: PaperChrome, ctx: Extract<ObjectContext, { kind: "picture
       { cmd: "p-caption", short: ctx.figure ? t("insert.figure.editTitle") : t("insert.caption.short"), big: true },
       { cmd: "pic-alt", short: t("insert.figure.altShort"), row: true },
       { cmd: "pic-credit", short: t("insert.figure.creditShort"), row: true },
+    ] },
+  ] }] };
+}
+
+/** Chart (ADR-0077), as Word's Chart Design tab while a chart is selected: Chart data (the dialog
+ *  that chooses columns, kind, titles and alt text), the chart type, and its alt text. */
+function chartTab(p: PaperChrome, ctx: Extract<ObjectContext, { kind: "chart" }>,
+  cmd: (id: string, label: string, icon: LucideIcon, run: () => void, extra?: Partial<Command>) => Command): { commands: Command[]; tabs: RibbonTab[] } {
+  const ed = p.editor;
+  const setKind = (k: ChartKind) => {
+    if (ed.state.doc.nodeAt(ctx.pos)?.type.name !== "chart") return;
+    const tr = ed.state.tr.setNodeAttribute(ctx.pos, "kind", k);
+    tr.setSelection(NodeSelection.create(tr.doc, ctx.pos));
+    ed.view.dispatch(tr);
+  };
+  const commands = [
+    cmd("chart-data", t("mathsci.chart.data"), Table2, () => chartStorage(ed).editChart(ctx.pos), { keywords: t("mathsci.chart.dataTip") }),
+    cmd("chart-alt", t("mathsci.chart.alt"), ScanText, () => chartStorage(ed).editChart(ctx.pos, "alt"), { keywords: t("insert.kw.alt") }),
+    ...CHART_KINDS.map((k) => cmd(`chart-kind-${k}`, t(`mathsci.chart.${k}`), KIND_ICONS[k], () => setKind(k), { pressed: ctx.chart === k })),
+  ];
+  return { commands, tabs: [{ id: "chart", label: t("mathsci.chart.tab"), tip: "J", contextual: true, groups: [
+    { id: "data", label: t("mathsci.chart.groupData"), icon: Table2, items: [{ cmd: "chart-data", short: t("mathsci.chart.data"), big: true }] },
+    { id: "type", label: t("mathsci.chart.groupType"), icon: KIND_ICONS[ctx.chart], items: [
+      { menu: "chart-type", label: t("mathsci.chart.typeLong"), short: t("mathsci.chart.typeShort"), icon: KIND_ICONS[ctx.chart], big: true, edits: true,
+        entries: () => CHART_KINDS.map((k) => ({ label: t(`mathsci.chart.${k}`), icon: KIND_ICONS[k], checked: ctx.chart === k, run: () => setKind(k) })) },
+    ] },
+    { id: "access", label: t("mathsci.chart.groupAccess"), icon: ScanText, items: [
+      { cmd: "chart-alt", short: ctx.alt ? t("mathsci.chart.altShort") : t("mathsci.chart.altNeeded"), big: true },
     ] },
   ] }] };
 }

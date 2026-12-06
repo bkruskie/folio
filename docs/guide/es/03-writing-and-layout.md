@@ -171,12 +171,38 @@ revisar**. Es solo una sugerencia: Folio nunca cambia tu ecuación.
 
 ## Gráficos a partir de tablas {#charts}
 
-Pon el cursor en una tabla y elige **Tabla › Gráfico** y después barras, líneas o dispersión. El
-gráfico se coloca bajo la tabla como figura numerada. Se dibuja con los números de la tabla y se
-actualiza al editarlos; las celdas vacías son huecos, nunca ceros. Ponle un título y títulos de los
-ejes en el propio gráfico. Las exportaciones lo imprimen como imagen con su etiqueta, su título y
-una nota que nombra la tabla de origen («Datos de Tabla 2»). Si borras la tabla, el gráfico lo dice
-en lugar de mostrar números antiguos.
+Pon el cursor en una tabla y elige **Tabla › Gráfico** y después barras, columnas apiladas, barras
+apiladas, líneas, dispersión o circular. El gráfico se coloca bajo la tabla como figura numerada. Se
+dibuja con los números de la tabla y se actualiza al editarlos; las celdas vacías son huecos, nunca
+ceros. Ponle un título en el propio gráfico. Las exportaciones lo imprimen como imagen con su
+etiqueta, su título y una nota que nombra la tabla de origen («Datos de Tabla 2»). Si borras la
+tabla, el gráfico lo dice en lugar de mostrar números antiguos.
+
+Un gráfico circular muestra una columna como partes de un todo. Las filas sin número, o con cero o
+menos, no pueden ser porciones: el gráfico dice cuántas deja fuera. Los gráficos apilados suman las
+columnas de cada fila; los valores por debajo de cero se apilan hacia abajo (o hacia la izquierda).
+
+## Datos del gráfico y texto alternativo {#chart-data}
+
+Selecciona un gráfico (o usa su botón **Datos del gráfico**) para ver la pestaña **Gráfico**.
+**Datos del gráfico** abre un cuadro como el de Word: eliges la columna con las categorías o los
+valores x, qué columnas son series, el tipo de gráfico, el título, los títulos de los ejes y el texto
+alternativo, con una vista previa dibujada igual que en el trabajo y en las exportaciones. La tabla
+sigue siendo el origen de los datos: para cambiar un número, cámbialo en la tabla. Estas elecciones
+quedan registradas como formato, no como escritura.
+
+Todo gráfico necesita **texto alternativo**: una frase sobre lo que muestra, para quien no puede
+verlo. Mientras no lo escribas, el gráfico muestra **Falta el texto alternativo**. Folio sugiere una
+frase escrita a partir de los datos (los valores más alto y más bajo, o la parte de cada porción).
+Es solo una sugerencia: pasa al texto alternativo cuando eliges **Usar esta**, y puedes cambiarla
+antes de aplicar. Activa **Describir los datos para lectores de pantalla** para añadir los datos del
+gráfico como una tabla que leen los lectores de pantalla; las exportaciones añaden los mismos datos
+en palabras a la descripción de la imagen.
+
+Los colores de las series salen de la paleta de Folio. Para que un gráfico impreso en blanco y negro
+se siga leyendo, las barras y porciones después de la primera llevan tramas de líneas finas, cada
+serie de líneas tiene su propio trazo discontinuo y los puntos su propia forma. Puedes quitar las
+tramas en Datos del gráfico.
 
 ## Código {#code}
 

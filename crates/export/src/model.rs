@@ -1454,6 +1454,9 @@ fn parse_locator(s: &str) -> Locator {
 }
 
 struct Builder<'a> {
+    /// Each chart's data in words, by its passage id, when the student asked for a data table
+    /// for screen readers (ADR-0077): added to the picture's alt text.
+    chart_data: HashMap<String, String>,
     style: CitationStyle,
     bib: Bibliography,
     known: HashSet<String>,
@@ -2265,6 +2268,11 @@ impl Builder<'_> {
             p.fmt.keep_next = Some(keep);
             Block::P(p)
         };
+        // The data in words after the alt text, when asked for (screen readers read both).
+        let alt = match self.chart_data.get(&seg) {
+            Some(data) => format!("{alt} {data}"),
+            None => alt,
+        };
         let image = Block::Image {
             asset_id: format!("chart:{seg}"),
             alt,
@@ -2614,6 +2622,16 @@ pub fn build(body: &Value, settings: &Settings, sources: &[Source]) -> Result<Do
         setup,
         sections: vec![first],
         numbers: crate::mathcode::Numbers::of(body),
+        chart_data: crate::chart::charts(body)
+            .into_iter()
+            .filter(|n| n.pointer("/attrs/dataTable").and_then(Value::as_bool) == Some(true))
+            .filter_map(|n| {
+                let table = crate::chart::find_segment(body, n.pointer("/attrs/table")?.as_str()?)
+                    .filter(|t| t.get("type").and_then(Value::as_str) == Some("table"))?;
+                let d = crate::chart::read(n, table)?;
+                Some((seg_of(n)?, crate::chart::data_description(&d)))
+            })
+            .collect(),
     };
     b.collect(body);
     b.blocks(body.get("content"), &mut blocks, 0, 0);

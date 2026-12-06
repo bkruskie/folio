@@ -47,6 +47,7 @@ import { FigurePicker } from "./FigurePicker.tsx";
 import { TextBox } from "./insertObjects.ts";
 import { CaptionDialog } from "./CaptionDialog.tsx";
 import { AltTextDialog, CreditDialog } from "./FigureDialogs.tsx";
+import { ChartDataHost } from "./ChartDataDialog.tsx";
 import { selectedPicture } from "./insertObjects.ts";
 import { TitlePageDialog } from "./TitlePageDialog.tsx";
 import { OldFiguresBanner } from "./OldFigures.tsx";
@@ -755,6 +756,7 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
       {placing ? <FigurePicker key={imported?.id ?? "library"} api={api} editor={editor} evidence={evidence} style={settings.style} preset={imported}
         onDone={() => { setPlacing(false); setImported(undefined); }} onProblem={onProblem} /> : null}
       {captioning ? <CaptionDialog editor={editor} style={settings.style} onClose={() => setCaptioning(false)} /> : null}
+      {readOnly ? null : <ChartDataHost editor={editor} />}
       {figureDialog?.kind === "alt" ? <AltTextDialog key={`alt-${figureDialog.pos}`} editor={editor} pos={figureDialog.pos} onClose={() => setFigureDialog(null)} /> : null}
       {figureDialog?.kind === "credit" ? <CreditDialog key={`credit-${figureDialog.pos}`} editor={editor} pos={figureDialog.pos} api={api} style={settings.style} onClose={() => setFigureDialog(null)} /> : null}
       {fontOpen ? <FontDialog editor={editor} settings={settings} onSettings={saveSettings} onClose={() => setFontOpen(false)} /> : null}
