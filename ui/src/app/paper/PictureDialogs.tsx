@@ -44,8 +44,8 @@ export function CropDialog({ editor, pos, onClose }: { editor: Editor; pos: numb
       <div className="fo-crop-grid">
         {SIDES.map((s, i) => (
           <div key={s} className="fo-field"><label htmlFor={`fo-crop-${s}`}>{t(`insert.crop.${s}`)}</label>
-            <span className="fo-rb-size">
-              <input id={`fo-crop-${s}`} type="number" min={0} max={90} step={0.5} value={crop[s]} autoFocus={i === 0} aria-describedby="fo-crop-unit"
+            <span className="fo-pic-size">
+              <input id={`fo-crop-${s}`} type="number" min={0} max={90} step="any" value={crop[s]} autoFocus={i === 0} aria-describedby="fo-crop-unit"
                 onChange={(e) => set(s, e.target.value)} /> <span aria-hidden="true">{t("insert.size.pct")}</span>
             </span>
           </div>
@@ -81,7 +81,7 @@ export function PictureWidthField({ editor, pos }: { editor: Editor; pos: number
     resizePicture(editor, pos, w);
   };
   return (
-    <span className="fo-rb-size">
+    <span className="fo-pic-size">
       <label htmlFor="fo-pic-width">{t("insert.size.field")}</label>
       <input id="fo-pic-width" type="number" min={10} max={100} step={1} value={text} title={t("insert.size.fieldLong")} aria-label={t("insert.size.fieldLong")}
         onChange={(e) => setText(e.target.value)}

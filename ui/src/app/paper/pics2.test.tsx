@@ -250,6 +250,8 @@ describe("resize, crop and rotate", () => {
     const onClose = vi.fn();
     const { container } = render(<CropDialog editor={e} pos={at} onClose={onClose} />);
     expect((screen.getByLabelText("Top") as HTMLInputElement).value).toBe("10");
+    // Any value is accepted (a crop dragged to 10.9 % must not make the form invalid).
+    expect(screen.getByLabelText("Left").getAttribute("step")).toBe("any");
     fireEvent.change(screen.getByLabelText("Left"), { target: { value: "60" } });
     fireEvent.change(screen.getByLabelText("Right"), { target: { value: "40" } });
     expect(screen.getByRole("alert").textContent).toBe("Leave at least 5% of the picture each way.");

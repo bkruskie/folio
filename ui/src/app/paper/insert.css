@@ -73,6 +73,6 @@
 .fo-crop-preview { display: flex; justify-content: center; padding: 8px; border: 1px solid var(--fo-line); border-radius: var(--fo-radius-sm); background: var(--fo-sunken); }
 .fo-crop-preview .fo-figure-frame { position: relative; display: inline-block; max-width: 100%; }
 .fo-crop-preview .fo-figure-img { max-width: 100%; max-height: 200px; display: block; }
-.fo-rb-size { display: flex; align-items: center; gap: 4px; flex-shrink: 0; white-space: nowrap; }
-.fo-rb-size input { width: 4.5em; min-width: 4.5em; }
-.fo-rb-custom:has(> .fo-rb-size) { min-width: max-content; margin-right: 4px; }
+.fo-pic-size { display: flex; align-items: center; gap: 4px; flex-shrink: 0; white-space: nowrap; }
+.fo-pic-size input { width: 4.5em; min-width: 4.5em; }
+.fo-rb-custom:has(> .fo-pic-size) { min-width: max-content; margin-right: 4px; }
