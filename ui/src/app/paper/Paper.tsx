@@ -48,6 +48,7 @@ import { TextBox } from "./insertObjects.ts";
 import { CaptionDialog } from "./CaptionDialog.tsx";
 import { CropDialog } from "./PictureDialogs.tsx";
 import { AltTextDialog, CreditDialog } from "./FigureDialogs.tsx";
+import { ChartDataHost } from "./ChartDataDialog.tsx";
 import { selectedPicture } from "./insertObjects.ts";
 import { TitlePageDialog } from "./TitlePageDialog.tsx";
 import { OldFiguresBanner } from "./OldFigures.tsx";
@@ -764,6 +765,7 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
         onDone={() => { setPlacing(false); setImported(undefined); }} onProblem={onProblem} /> : null}
       {captioning ? <CaptionDialog editor={editor} style={settings.style} settings={settings} onSettings={saveSettings} onClose={() => setCaptioning(false)} /> : null}
       {figureDialog?.kind === "crop" ? <CropDialog key={`crop-${figureDialog.pos}`} editor={editor} pos={figureDialog.pos} onClose={() => setFigureDialog(null)} /> : null}
+      {readOnly ? null : <ChartDataHost editor={editor} />}
       {figureDialog?.kind === "alt" ? <AltTextDialog key={`alt-${figureDialog.pos}`} editor={editor} pos={figureDialog.pos} onClose={() => setFigureDialog(null)} /> : null}
       {figureDialog?.kind === "credit" ? <CreditDialog key={`credit-${figureDialog.pos}`} editor={editor} pos={figureDialog.pos} api={api} style={settings.style} onClose={() => setFigureDialog(null)} /> : null}
       {fontOpen ? <FontDialog editor={editor} settings={settings} onSettings={saveSettings} onClose={() => setFontOpen(false)} /> : null}

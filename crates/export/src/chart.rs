@@ -28,6 +28,7 @@ const INK: &str = "#2b2723";
 const SOFT: &str = "#5d564e";
 const GRID: &str = "#e4dfd6";
 const AXIS: &str = "#8a8379";
+const WHITE: &str = "#ffffff";
 /// Text size of tick labels, legend and axis titles.
 const TEXT: f64 = 11.0;
 /// Width the layout assumes for one character (the editor and this file agree on it).
@@ -38,6 +39,12 @@ pub enum Kind {
     Bar,
     Line,
     Scatter,
+    /// One series as shares of a whole (ADR-0077).
+    Pie,
+    /// Word's "Stacked Column": the series stacked in one upright bar per category.
+    StackedColumn,
+    /// Word's "Stacked Bar": the same, lying down (categories down the left).
+    StackedBar,
 }
 
 impl Kind {
@@ -46,6 +53,9 @@ impl Kind {
             "bar" => Some(Self::Bar),
             "line" => Some(Self::Line),
             "scatter" => Some(Self::Scatter),
+            "pie" => Some(Self::Pie),
+            "stackedColumn" => Some(Self::StackedColumn),
+            "stackedBar" => Some(Self::StackedBar),
             _ => None,
         }
     }
@@ -62,6 +72,9 @@ pub struct Data {
     pub series: Vec<Series>,
     pub x_label: String,
     pub y_label: String,
+    /// Textures on filled marks and dashes on lines, so the chart reads in black and white
+    /// (attribute `patterns`, on unless set to false).
+    pub patterns: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -246,7 +259,10 @@ pub fn read(node: &Value, table: &Value) -> Option<Data> {
             }
         },
         y_label: attr_str(node, "yLabel"),
+        patterns: node.pointer("/attrs/patterns").and_then(Value::as_bool) != Some(false),
     })
+    // A pie needs at least one value above zero.
+    .filter(|d| d.kind != Kind::Pie || !pie_slices(d).0.is_empty())
 }
 
 /// Round to 12 significant digits (ticks without floating-point dust).
@@ -315,17 +331,27 @@ pub fn fit(s: &str, w: f64) -> String {
 /// One mark of the drawing, in layout pixels.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Prim {
+    /// A filled box; `pattern` 0 plain, else the texture laid over it ([`PATTERNS`]).
     Rect {
         x: f64,
         y: f64,
         w: f64,
         h: f64,
         color: &'static str,
+        pattern: usize,
     },
+    /// A filled polygon (a pie slice), with a texture like [`Prim::Rect`].
+    Poly {
+        pts: Vec<(f64, f64)>,
+        color: &'static str,
+        pattern: usize,
+    },
+    /// A polyline; `dash` 0 solid, else one of [`DASHES`].
     Line {
         pts: Vec<(f64, f64)>,
         width: f64,
         color: &'static str,
+        dash: usize,
     },
     /// A series marker: 0 circle, 1 square, 2 triangle, 3 diamond (then again).
     Marker {
@@ -346,29 +372,229 @@ pub enum Prim {
     },
 }
 
+/// Textures for filled marks so series stay apart in black and white (ADR-0077): none, lines at
+/// 45°, lines at 135°, both. Inked a darker step of the fill's own colour.
+pub const PATTERNS: usize = 4;
+/// Period and half width of a texture's lines, in layout pixels.
+pub const PATTERN_PERIOD: f64 = 6.0;
+pub const PATTERN_HALF: f64 = 0.9;
+/// Dash patterns for line series (layout pixels, on/off), so lines differ without colour.
+pub const DASHES: [&[f64]; 4] = [&[], &[7.0, 3.0], &[2.0, 3.0], &[9.0, 3.0, 2.0, 3.0]];
+
+/// The texture of series (or pie slice) `k`.
+fn pattern_of(d: &Data, k: usize) -> usize {
+    if d.patterns {
+        k % PATTERNS
+    } else {
+        0
+    }
+}
+
+/// Whether the kind fills areas (bars, slices) rather than drawing lines and markers.
+pub fn fills(kind: Kind) -> bool {
+    matches!(
+        kind,
+        Kind::Bar | Kind::StackedColumn | Kind::StackedBar | Kind::Pie
+    )
+}
+
 /// The plot area: left, top, right, bottom.
 pub fn plot_area(d: &Data) -> (f64, f64, f64, f64) {
-    let left = if d.y_label.is_empty() { 52.0 } else { 70.0 };
     let top = if d.series.len() > 1 { 40.0 } else { 16.0 };
+    if d.kind == Kind::StackedBar {
+        // Categories down the left, values along the bottom.
+        let left = if d.x_label.is_empty() { 16.0 } else { 34.0 } + category_width(d);
+        let bottom = HEIGHT - if d.y_label.is_empty() { 30.0 } else { 50.0 };
+        return (left, top, WIDTH - 16.0, bottom);
+    }
+    let left = if d.y_label.is_empty() { 52.0 } else { 70.0 };
     let bottom = HEIGHT - if d.x_label.is_empty() { 30.0 } else { 50.0 };
     (left, top, WIDTH - 16.0, bottom)
 }
 
+/// Room for the category names down the left of a horizontal bar chart.
+fn category_width(d: &Data) -> f64 {
+    let longest = d.categories.iter().map(|c| c.chars().count()).max().unwrap_or(0) as f64;
+    (longest * CHAR_W).min(140.0) + 8.0
+}
+
+/// The range the value axis must cover: the values (and zero for bars); for stacked kinds the
+/// largest sums above and below zero.
+pub fn value_range(d: &Data) -> (f64, f64) {
+    match d.kind {
+        Kind::Pie => (0.0, 1.0),
+        Kind::StackedColumn | Kind::StackedBar => {
+            let (mut lo, mut hi) = (0.0f64, 0.0f64);
+            for i in 0..d.categories.len() {
+                let (mut up, mut down) = (0.0, 0.0);
+                for s in &d.series {
+                    if let Some(Some(v)) = s.values.get(i) {
+                        if *v >= 0.0 {
+                            up += v;
+                        } else {
+                            down += v;
+                        }
+                    }
+                }
+                hi = hi.max(up);
+                lo = lo.min(down);
+            }
+            (lo, hi)
+        }
+        _ => {
+            let values = d.series.iter().flat_map(|s| s.values.iter().flatten().copied());
+            let (mut lo, mut hi) = values.fold((f64::INFINITY, f64::NEG_INFINITY), |(a, z), v| {
+                (a.min(v), z.max(v))
+            });
+            if !lo.is_finite() {
+                (lo, hi) = (0.0, 1.0);
+            }
+            if d.kind == Kind::Bar {
+                lo = lo.min(0.0);
+                hi = hi.max(0.0);
+            }
+            (lo, hi)
+        }
+    }
+}
+
+/// One slice of a pie: which data row, its words, its value and its share in tenths of a percent.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Slice {
+    pub row: usize,
+    pub category: String,
+    pub value: f64,
+    pub tenths: i64,
+}
+
+/// The slices of a pie (the first series): rows with a number above zero, in table order, and
+/// how many rows were left out (no number, zero or below) — shown, never dropped silently.
+pub fn pie_slices(d: &Data) -> (Vec<Slice>, usize) {
+    let Some(s) = d.series.first() else {
+        return (Vec::new(), 0);
+    };
+    let mut out = Vec::new();
+    let mut skipped = 0;
+    for (i, v) in s.values.iter().enumerate() {
+        match v {
+            Some(v) if *v > 0.0 => out.push(Slice {
+                row: i,
+                category: d.categories.get(i).cloned().unwrap_or_default(),
+                value: *v,
+                tenths: 0,
+            }),
+            _ => skipped += 1,
+        }
+    }
+    let total: f64 = out.iter().map(|s| s.value).sum();
+    for s in &mut out {
+        s.tenths = (s.value * 1000.0 / total + 0.5).floor() as i64;
+    }
+    (out, skipped)
+}
+
+/// A share in tenths of a percent as written: `42.5%`.
+pub fn percent(tenths: i64) -> String {
+    format!("{}.{}%", tenths / 10, tenths % 10)
+}
+
+/// A number as the data description writes it (shortest form that reads back the same).
+fn num(v: f64) -> String {
+    format!("{v}")
+}
+
+/// The chart's data as one line of words for screen readers (the optional "data table"
+/// description, ADR-0077): the column names, then each row. Gaps are "—". Language-neutral, the
+/// same in the editor and the exports.
+pub fn data_description(d: &Data) -> String {
+    let names: Vec<&str> = d.series.iter().map(|s| s.name.as_str()).collect();
+    let mut out = if d.x_label.is_empty() {
+        format!("{}.", names.join(", "))
+    } else {
+        format!("{}: {}.", d.x_label, names.join(", "))
+    };
+    for (i, c) in d.categories.iter().enumerate() {
+        let vals: Vec<String> = d
+            .series
+            .iter()
+            .map(|s| s.values.get(i).copied().flatten().map_or("—".to_string(), num))
+            .collect();
+        out.push_str(&format!(
+            " {}: {}.",
+            if c.is_empty() { "—" } else { c },
+            vals.join(", ")
+        ));
+    }
+    out
+}
+
+/// The legend over the plot (two or more series): a swatch with the series' texture for filled
+/// kinds, its marker for lines and points.
+fn legend(d: &Data, l: f64, out: &mut Vec<Prim>) {
+    if d.series.len() < 2 {
+        return;
+    }
+    let mut x = l;
+    for (k, ser) in d.series.iter().enumerate() {
+        let color = PALETTE[k % PALETTE.len()];
+        let name = fit(&ser.name, 140.0);
+        if fills(d.kind) {
+            out.push(Prim::Rect {
+                x,
+                y: 15.0,
+                w: 10.0,
+                h: 10.0,
+                color,
+                pattern: pattern_of(d, k),
+            });
+        } else {
+            out.push(Prim::Marker {
+                x: x + 5.0,
+                y: 20.0,
+                shape: k,
+                color,
+            });
+        }
+        out.push(Prim::Text {
+            x: x + 14.0,
+            y: 24.0,
+            text: name.clone(),
+            anchor: 0,
+            up: false,
+            color: INK,
+        });
+        x += 14.0 + name.chars().count() as f64 * CHAR_W + 16.0;
+    }
+}
+
+/// A stacked segment from `from` to `to` (screen units along the value axis), with a 2-pixel gap
+/// on its inner end when it sits on another segment: (start, length).
+fn segment(a: f64, b: f64, stacked_on: bool, keep_start: bool) -> (f64, f64) {
+    let mut start = a.min(b);
+    let mut len = (a - b).abs();
+    if stacked_on {
+        len -= 2.0;
+        if !keep_start {
+            start += 2.0;
+        }
+    }
+    (start, len)
+}
+
 /// The chart as marks, in the order they are drawn.
 pub fn layout(d: &Data) -> Vec<Prim> {
+    match d.kind {
+        Kind::Pie => layout_pie(d),
+        Kind::StackedBar => layout_across(d),
+        _ => layout_up(d),
+    }
+}
+
+/// Bar, stacked column, line and scatter charts: values up the left.
+fn layout_up(d: &Data) -> Vec<Prim> {
     let mut out = Vec::new();
     let (l, t, r, b) = plot_area(d);
-    let values = d.series.iter().flat_map(|s| s.values.iter().flatten().copied());
-    let (mut lo, mut hi) = values.fold((f64::INFINITY, f64::NEG_INFINITY), |(a, z), v| {
-        (a.min(v), z.max(v))
-    });
-    if !lo.is_finite() {
-        (lo, hi) = (0.0, 1.0);
-    }
-    if d.kind == Kind::Bar {
-        lo = lo.min(0.0);
-        hi = hi.max(0.0);
-    }
+    let (lo, hi) = value_range(d);
     let (yt, ystep) = ticks(lo, hi);
     let (y0, y1) = (yt[0], *yt.last().unwrap_or(&1.0));
     let sy = |v: f64| b - (v - y0) / (y1 - y0) * (b - t);
@@ -379,6 +605,7 @@ pub fn layout(d: &Data) -> Vec<Prim> {
             pts: vec![(l, y), (r, y)],
             width: 1.0,
             color: GRID,
+            dash: 0,
         });
         out.push(Prim::Text {
             x: l - 6.0,
@@ -407,6 +634,7 @@ pub fn layout(d: &Data) -> Vec<Prim> {
                 pts: vec![(x, b), (x, b + 4.0)],
                 width: 1.0,
                 color: AXIS,
+                dash: 0,
             });
             out.push(Prim::Text {
                 x,
@@ -436,8 +664,11 @@ pub fn layout(d: &Data) -> Vec<Prim> {
     // The baseline (zero for bars, inside the range).
     let base = sy(0f64.clamp(y0, y1));
     let s = d.series.len();
+    let mut up = vec![0.0f64; d.categories.len()];
+    let mut down = vec![0.0f64; d.categories.len()];
     for (k, ser) in d.series.iter().enumerate() {
         let color = PALETTE[k % PALETTE.len()];
+        let pattern = pattern_of(d, k);
         match d.kind {
             Kind::Bar => {
                 let group = band * 0.72;
@@ -452,10 +683,41 @@ pub fn layout(d: &Data) -> Vec<Prim> {
                         w,
                         h: (y - base).abs(),
                         color,
+                        pattern,
+                    });
+                }
+            }
+            Kind::StackedColumn => {
+                let w = band * 0.6;
+                for (i, v) in ser.values.iter().enumerate() {
+                    let Some(v) = v else { continue };
+                    if *v == 0.0 {
+                        continue;
+                    }
+                    let from = if *v >= 0.0 { up[i] } else { down[i] };
+                    let to = from + v;
+                    if *v >= 0.0 {
+                        up[i] = to;
+                    } else {
+                        down[i] = to;
+                    }
+                    // Upward segments keep their top and lose 2 px at the bottom.
+                    let (y, h) = segment(sy(from), sy(to), from != 0.0, *v >= 0.0);
+                    if h <= 0.0 {
+                        continue;
+                    }
+                    out.push(Prim::Rect {
+                        x: l + band * i as f64 + (band - w) / 2.0,
+                        y,
+                        w,
+                        h,
+                        color,
+                        pattern,
                     });
                 }
             }
             Kind::Line => {
+                let dash = if d.patterns { k % DASHES.len() } else { 0 };
                 let mut run: Vec<(f64, f64)> = Vec::new();
                 for (i, v) in ser.values.iter().enumerate() {
                     match (v, sx(i)) {
@@ -466,6 +728,7 @@ pub fn layout(d: &Data) -> Vec<Prim> {
                                     pts: std::mem::take(&mut run),
                                     width: 2.0,
                                     color,
+                                    dash,
                                 });
                             }
                             run.clear();
@@ -477,6 +740,7 @@ pub fn layout(d: &Data) -> Vec<Prim> {
                         pts: run,
                         width: 2.0,
                         color,
+                        dash,
                     });
                 }
                 for (i, v) in ser.values.iter().enumerate() {
@@ -490,7 +754,7 @@ pub fn layout(d: &Data) -> Vec<Prim> {
                     }
                 }
             }
-            Kind::Scatter => {
+            _ => {
                 for (i, v) in ser.values.iter().enumerate() {
                     if let (Some(v), Some(x)) = (v, sx(i)) {
                         out.push(Prim::Marker {
@@ -508,30 +772,9 @@ pub fn layout(d: &Data) -> Vec<Prim> {
         pts: vec![(l, base), (r, base)],
         width: 1.0,
         color: AXIS,
+        dash: 0,
     });
-    // Legend over the plot (two or more series).
-    if s > 1 {
-        let mut x = l;
-        for (k, ser) in d.series.iter().enumerate() {
-            let color = PALETTE[k % PALETTE.len()];
-            let name = fit(&ser.name, 140.0);
-            out.push(Prim::Marker {
-                x: x + 5.0,
-                y: 20.0,
-                shape: if d.kind == Kind::Bar { 1 } else { k },
-                color,
-            });
-            out.push(Prim::Text {
-                x: x + 14.0,
-                y: 24.0,
-                text: name.clone(),
-                anchor: 0,
-                up: false,
-                color: INK,
-            });
-            x += 14.0 + name.chars().count() as f64 * CHAR_W + 16.0;
-        }
-    }
+    legend(d, l, &mut out);
     if !d.x_label.is_empty() {
         out.push(Prim::Text {
             x: (l + r) / 2.0,
@@ -555,12 +798,208 @@ pub fn layout(d: &Data) -> Vec<Prim> {
     out
 }
 
-/// A short description of the chart for its alt text (when the student wrote none).
+/// A stacked bar chart (Word's "Stacked Bar"): categories down the left, values along the bottom.
+fn layout_across(d: &Data) -> Vec<Prim> {
+    let mut out = Vec::new();
+    let (l, t, r, b) = plot_area(d);
+    let (lo, hi) = value_range(d);
+    let (xt, xstep) = ticks(lo, hi);
+    let (x0, x1) = (xt[0], *xt.last().unwrap_or(&1.0));
+    let px = |v: f64| l + (v - x0) / (x1 - x0) * (r - l);
+    for v in &xt {
+        let x = px(*v);
+        out.push(Prim::Line {
+            pts: vec![(x, t), (x, b)],
+            width: 1.0,
+            color: GRID,
+            dash: 0,
+        });
+        out.push(Prim::Text {
+            x,
+            y: b + 17.0,
+            text: tick_label(*v, xstep),
+            anchor: 1,
+            up: false,
+            color: SOFT,
+        });
+    }
+    let n = d.categories.len().max(1);
+    let band = (b - t) / n as f64;
+    let cw = category_width(d);
+    for (i, c) in d.categories.iter().enumerate() {
+        out.push(Prim::Text {
+            x: l - 6.0,
+            y: t + band * (i as f64 + 0.5) + 4.0,
+            text: fit(c, cw - 7.5),
+            anchor: 2,
+            up: false,
+            color: SOFT,
+        });
+    }
+    let mut up = vec![0.0f64; d.categories.len()];
+    let mut down = vec![0.0f64; d.categories.len()];
+    let h = band * 0.6;
+    for (k, ser) in d.series.iter().enumerate() {
+        let color = PALETTE[k % PALETTE.len()];
+        let pattern = pattern_of(d, k);
+        for (i, v) in ser.values.iter().enumerate() {
+            let Some(v) = v else { continue };
+            if *v == 0.0 {
+                continue;
+            }
+            let from = if *v >= 0.0 { up[i] } else { down[i] };
+            let to = from + v;
+            if *v >= 0.0 {
+                up[i] = to;
+            } else {
+                down[i] = to;
+            }
+            // Rightward segments keep their end and lose 2 px at the start.
+            let (x, w) = segment(px(from), px(to), from != 0.0, *v < 0.0);
+            if w <= 0.0 {
+                continue;
+            }
+            out.push(Prim::Rect {
+                x,
+                y: t + band * i as f64 + (band - h) / 2.0,
+                w,
+                h,
+                color,
+                pattern,
+            });
+        }
+    }
+    let base = px(0f64.clamp(x0, x1));
+    out.push(Prim::Line {
+        pts: vec![(base, t), (base, b)],
+        width: 1.0,
+        color: AXIS,
+        dash: 0,
+    });
+    legend(d, l, &mut out);
+    if !d.y_label.is_empty() {
+        out.push(Prim::Text {
+            x: (l + r) / 2.0,
+            y: HEIGHT - 12.0,
+            text: fit(&d.y_label, r - l),
+            anchor: 1,
+            up: false,
+            color: INK,
+        });
+    }
+    if !d.x_label.is_empty() {
+        out.push(Prim::Text {
+            x: 16.0,
+            y: (t + b) / 2.0,
+            text: fit(&d.x_label, b - t),
+            anchor: 1,
+            up: true,
+            color: INK,
+        });
+    }
+    out
+}
+
+/// Pie geometry: centre and radius, and where the legend starts.
+pub const PIE_CX: f64 = 180.0;
+pub const PIE_CY: f64 = HEIGHT / 2.0;
+pub const PIE_R: f64 = (HEIGHT - 40.0) / 2.0;
+const PIE_LEGEND_X: f64 = PIE_CX + PIE_R + 40.0;
+const PIE_ROW: f64 = 18.0;
+
+/// A pie chart of the first series: slices clockwise from twelve o'clock, white gaps between
+/// them, and a legend naming each slice with its share.
+fn layout_pie(d: &Data) -> Vec<Prim> {
+    let mut out = Vec::new();
+    let (slices, _) = pie_slices(d);
+    let total: f64 = slices.iter().map(|s| s.value).sum();
+    let tau = std::f64::consts::TAU;
+    let at = |a: f64| (PIE_CX + PIE_R * a.cos(), PIE_CY + PIE_R * a.sin());
+    let mut cum = 0.0;
+    let mut edges = Vec::new();
+    for s in &slices {
+        let a0 = -tau / 4.0 + tau * cum / total;
+        cum += s.value;
+        let a1 = -tau / 4.0 + tau * cum / total;
+        let steps = ((a1 - a0) / tau * 96.0).ceil().max(2.0) as usize;
+        let mut pts = vec![(PIE_CX, PIE_CY)];
+        for j in 0..=steps {
+            pts.push(at(a0 + (a1 - a0) * j as f64 / steps as f64));
+        }
+        out.push(Prim::Poly {
+            pts,
+            color: PALETTE[s.row % PALETTE.len()],
+            pattern: pattern_of(d, s.row),
+        });
+        edges.push(a0);
+    }
+    if slices.len() > 1 {
+        for a in edges {
+            out.push(Prim::Line {
+                pts: vec![(PIE_CX, PIE_CY), at(a)],
+                width: 2.0,
+                color: WHITE,
+                dash: 0,
+            });
+        }
+    }
+    let max_rows = ((HEIGHT - 32.0) / PIE_ROW).floor() as usize;
+    let shown = if slices.len() > max_rows {
+        max_rows - 1
+    } else {
+        slices.len()
+    };
+    let rows = shown + usize::from(slices.len() > shown);
+    let mut y = PIE_CY - rows as f64 * PIE_ROW / 2.0 + PIE_ROW / 2.0;
+    for s in &slices[..shown] {
+        out.push(Prim::Rect {
+            x: PIE_LEGEND_X,
+            y: y - 5.0,
+            w: 10.0,
+            h: 10.0,
+            color: PALETTE[s.row % PALETTE.len()],
+            pattern: pattern_of(d, s.row),
+        });
+        out.push(Prim::Text {
+            x: PIE_LEGEND_X + 16.0,
+            y: y + 4.0,
+            text: fit(&s.category, WIDTH - 16.0 - PIE_LEGEND_X - 16.0 - 52.0),
+            anchor: 0,
+            up: false,
+            color: INK,
+        });
+        out.push(Prim::Text {
+            x: WIDTH - 16.0,
+            y: y + 4.0,
+            text: percent(s.tenths),
+            anchor: 2,
+            up: false,
+            color: SOFT,
+        });
+        y += PIE_ROW;
+    }
+    if slices.len() > shown {
+        out.push(Prim::Text {
+            x: PIE_LEGEND_X + 16.0,
+            y: y + 4.0,
+            text: format!("+{}", slices.len() - shown),
+            anchor: 0,
+            up: false,
+            color: SOFT,
+        });
+    }
+    out
+}
+
+/// A short description of the chart (English), for tests and logs; alt text is the student's.
 pub fn describe(d: &Data) -> String {
     let kind = match d.kind {
         Kind::Bar => "Bar chart",
         Kind::Line => "Line chart",
         Kind::Scatter => "Scatter chart",
+        Kind::Pie => "Pie chart",
+        Kind::StackedColumn => "Stacked column chart",
+        Kind::StackedBar => "Stacked bar chart",
     };
     let names: Vec<&str> = d.series.iter().map(|s| s.name.as_str()).collect();
     format!("{kind} of {} ({} rows)", names.join(", "), d.categories.len())
@@ -588,6 +1027,12 @@ impl Canvas {
     /// Fill polygons (non-zero winding by signed area, anti-aliased) with a colour. Points are in
     /// pixels.
     fn fill(&mut self, polys: &[Vec<(f64, f64)>], color: &str) {
+        self.fill_textured(polys, color, 0);
+    }
+
+    /// Fill polygons with a colour and one of the [`PATTERNS`] laid over it, inked a darker step
+    /// of the same colour.
+    fn fill_textured(&mut self, polys: &[Vec<(f64, f64)>], color: &str, pattern: usize) {
         let pts = polys.iter().flatten();
         let (mut x0, mut y0, mut x1, mut y1) =
             (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
@@ -619,20 +1064,82 @@ impl Canvas {
             }
         }
         let c = rgb(color);
+        let ink = c.map(|v| v * TEXTURE_INK);
         for y in 0..h {
             let mut sum = 0f32;
             for x in 0..w {
                 sum += acc[y * stride + x];
                 let a = sum.abs().min(1.0);
                 if a > 0.0 {
+                    let m = texture(pattern, (bx + x) as f64 + 0.5, (by + y) as f64 + 0.5);
                     let p = &mut self.px[(by + y) * self.w + bx + x];
                     for k in 0..3 {
-                        p[k] = p[k] * (1.0 - a) + c[k] * a;
+                        let col = c[k] * (1.0 - m) + ink[k] * m;
+                        p[k] = p[k] * (1.0 - a) + col * a;
                     }
                 }
             }
         }
     }
+}
+
+/// How dark a texture's lines are: this share of the fill's own colour (the SVG uses the same).
+pub const TEXTURE_INK: f32 = 0.55;
+
+/// How much of a texture line covers the device pixel centred at (x, y): 0..1, anti-aliased.
+fn texture(pattern: usize, x: f64, y: f64) -> f32 {
+    if pattern == 0 {
+        return 0.0;
+    }
+    let (u, v) = (x / SCALE, y / SCALE);
+    let stripe = |s: f64| {
+        let m = s.rem_euclid(PATTERN_PERIOD);
+        let dist = (m - PATTERN_PERIOD / 2.0).abs();
+        ((PATTERN_HALF - dist) * SCALE + 0.5).clamp(0.0, 1.0) as f32
+    };
+    let r = std::f64::consts::FRAC_1_SQRT_2;
+    match pattern % PATTERNS {
+        1 => stripe((u + v) * r),
+        2 => stripe((u - v) * r),
+        _ => stripe((u + v) * r).max(stripe((u - v) * r)),
+    }
+}
+
+/// A polyline cut into its dashes (layout pixels).
+fn dashes(pts: &[(f64, f64)], dash: usize) -> Vec<Vec<(f64, f64)>> {
+    let pat = DASHES[dash % DASHES.len()];
+    if pat.is_empty() || pts.len() < 2 {
+        return vec![pts.to_vec()];
+    }
+    let mut out = Vec::new();
+    let (mut idx, mut left, mut on) = (0usize, pat[0], true);
+    let mut cur = vec![pts[0]];
+    for s in pts.windows(2) {
+        let (a, b) = (s[0], s[1]);
+        let len = ((b.0 - a.0).powi(2) + (b.1 - a.1).powi(2)).sqrt();
+        let mut done = 0.0;
+        while len - done > left {
+            done += left;
+            let p = (a.0 + (b.0 - a.0) * done / len, a.1 + (b.1 - a.1) * done / len);
+            if on {
+                cur.push(p);
+                out.push(std::mem::take(&mut cur));
+            } else {
+                cur = vec![p];
+            }
+            on = !on;
+            idx = (idx + 1) % pat.len();
+            left = pat[idx];
+        }
+        left -= len - done;
+        if on {
+            cur.push(b);
+        }
+    }
+    if on && cur.len() > 1 {
+        out.push(cur);
+    }
+    out
 }
 
 /// Add one edge's signed coverage to the accumulation buffer (the classic area-accumulation
@@ -751,29 +1258,48 @@ pub fn draw(prims: &[Prim]) -> Picture {
     let sc = |pts: &[(f64, f64)]| pts.iter().map(|(x, y)| (x * k, y * k)).collect::<Vec<_>>();
     for p in prims {
         match p {
-            Prim::Rect { x, y, w, h, color } => {
-                c.fill(
+            Prim::Rect {
+                x,
+                y,
+                w,
+                h,
+                color,
+                pattern,
+            } => {
+                c.fill_textured(
                     &[sc(&[(*x, *y), (x + w, *y), (x + w, y + h), (*x, y + h)])],
                     color,
+                    *pattern,
                 );
             }
-            Prim::Line { pts, width, color } => {
+            Prim::Poly { pts, color, pattern } => {
+                c.fill_textured(&[ccw(sc(pts))], color, *pattern);
+            }
+            Prim::Line {
+                pts,
+                width,
+                color,
+                dash,
+            } => {
                 let mut polys = Vec::new();
                 let hw = width / 2.0;
-                for s in pts.windows(2) {
-                    let ((ax, ay), (bx, by)) = (s[0], s[1]);
-                    let len = ((bx - ax).powi(2) + (by - ay).powi(2)).sqrt().max(1e-9);
-                    let (nx, ny) = (-(by - ay) / len * hw, (bx - ax) / len * hw);
-                    polys.push(ccw(sc(&[
-                        (ax + nx, ay + ny),
-                        (bx + nx, by + ny),
-                        (bx - nx, by - ny),
-                        (ax - nx, ay - ny),
-                    ])));
-                }
-                if pts.len() > 2 {
-                    for (x, y) in &pts[1..pts.len() - 1] {
-                        polys.push(circle(x * k, y * k, hw * k));
+                let pieces = dashes(pts, *dash);
+                for pts in &pieces {
+                    for s in pts.windows(2) {
+                        let ((ax, ay), (bx, by)) = (s[0], s[1]);
+                        let len = ((bx - ax).powi(2) + (by - ay).powi(2)).sqrt().max(1e-9);
+                        let (nx, ny) = (-(by - ay) / len * hw, (bx - ax) / len * hw);
+                        polys.push(ccw(sc(&[
+                            (ax + nx, ay + ny),
+                            (bx + nx, by + ny),
+                            (bx - nx, by - ny),
+                            (ax - nx, ay - ny),
+                        ])));
+                    }
+                    if pts.len() > 2 {
+                        for (x, y) in &pts[1..pts.len() - 1] {
+                            polys.push(circle(x * k, y * k, hw * k));
+                        }
                     }
                 }
                 c.fill(&polys, color);
@@ -907,30 +1433,87 @@ mod tests {
                 .map(|x| x.map_or(Value::Null, |f| json!(f)))
                 .collect::<Vec<_>>()
         };
-        let lo = d
-            .series
-            .iter()
-            .flat_map(|s| s.values.iter().flatten().copied())
-            .fold(f64::INFINITY, f64::min);
-        let hi = d
-            .series
-            .iter()
-            .flat_map(|s| s.values.iter().flatten().copied())
-            .fold(f64::NEG_INFINITY, f64::max);
-        let (lo, hi) = if d.kind == Kind::Bar {
-            (lo.min(0.0), hi.max(0.0))
-        } else {
-            (lo, hi)
-        };
+        let (lo, hi) = value_range(&d);
         let (t, step) = ticks(lo, hi);
+        let y_ticks: Vec<String> = if d.kind == Kind::Pie {
+            Vec::new()
+        } else {
+            t.iter().map(|v| tick_label(*v, step)).collect()
+        };
+        let pie = (d.kind == Kind::Pie).then(|| {
+            let (slices, skipped) = pie_slices(&d);
+            json!({
+                "slices": slices.iter().map(|s| json!({ "row": s.row, "category": s.category, "value": s.value, "percent": percent(s.tenths) })).collect::<Vec<_>>(),
+                "skipped": skipped,
+            })
+        });
         json!({
             "categories": d.categories,
             "xs": values(&d.xs),
             "series": d.series.iter().map(|s| json!({ "name": s.name, "values": values(&s.values) })).collect::<Vec<_>>(),
             "x_label": d.x_label,
             "y_label": d.y_label,
-            "y_ticks": t.iter().map(|v| tick_label(*v, step)).collect::<Vec<_>>(),
+            "y_ticks": y_ticks,
+            "pie": pie,
+            "description": data_description(&d),
+            "marks": marks(&layout(&d)),
         })
+    }
+
+    /// The marks as short lines (positions in tenths of a layout pixel), which the editor's
+    /// layout must reproduce exactly.
+    fn marks(prims: &[Prim]) -> Vec<String> {
+        let q = |v: f64| format!("{}", (v * 10.0 + 0.5).floor() as i64);
+        let pts = |p: &[(f64, f64)]| {
+            let (a, z) = (p[0], p[p.len() - 1]);
+            format!("{} {},{} {},{}", p.len(), q(a.0), q(a.1), q(z.0), q(z.1))
+        };
+        prims
+            .iter()
+            .map(|p| match p {
+                Prim::Rect {
+                    x,
+                    y,
+                    w,
+                    h,
+                    color,
+                    pattern,
+                } => {
+                    format!("rect {} {} {} {} {color} {pattern}", q(*x), q(*y), q(*w), q(*h))
+                }
+                Prim::Poly {
+                    pts: p,
+                    color,
+                    pattern,
+                } => format!("poly {} {color} {pattern}", pts(p)),
+                Prim::Line {
+                    pts: p,
+                    width,
+                    color,
+                    dash,
+                } => {
+                    format!("line {} {} {color} {dash}", pts(p), q(*width))
+                }
+                Prim::Marker { x, y, shape, color } => {
+                    format!("marker {} {} {shape} {color}", q(*x), q(*y))
+                }
+                Prim::Text {
+                    x,
+                    y,
+                    text,
+                    anchor,
+                    up,
+                    color,
+                } => {
+                    format!(
+                        "text {} {} {anchor} {} {color} {text}",
+                        q(*x),
+                        q(*y),
+                        u8::from(*up)
+                    )
+                }
+            })
+            .collect()
     }
 
     #[test]
@@ -947,6 +1530,40 @@ mod tests {
         for c in v["cases"].as_array().expect("cases") {
             assert_eq!(reading(c), c["want"], "{}", c["name"]);
         }
+    }
+
+    /// The chart colours are the Folio tokens' (`documentPalette.chart`), as the editor uses them.
+    #[test]
+    fn colours_are_the_folio_tokens() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../ui/tokens/tokens.json");
+        let t: Value = serde_json::from_str(&std::fs::read_to_string(path).expect("tokens")).expect("json");
+        let c = &t["documentPalette"]["chart"];
+        let series: Vec<&str> = c["series"]
+            .as_array()
+            .expect("series")
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        assert_eq!(series, PALETTE.to_vec());
+        for (k, v) in [
+            ("ink", INK),
+            ("soft", SOFT),
+            ("grid", GRID),
+            ("axis", AXIS),
+            ("surface", WHITE),
+        ] {
+            assert_eq!(c[k].as_str(), Some(v), "{k}");
+        }
+    }
+
+    #[test]
+    fn dashes_cut_a_line_into_pieces_along_its_length() {
+        let pieces = dashes(&[(0.0, 0.0), (20.0, 0.0), (20.0, 10.0)], 1);
+        // 7 on, 3 off along 30 px: on 0–7, 10–17, 20(corner)–27.
+        assert_eq!(pieces.len(), 3);
+        assert_eq!(pieces[0], vec![(0.0, 0.0), (7.0, 0.0)]);
+        assert_eq!(pieces[2], vec![(20.0, 0.0), (20.0, 7.0)]);
+        assert_eq!(dashes(&[(0.0, 0.0), (5.0, 0.0)], 0).len(), 1);
     }
 
     #[test]
@@ -994,13 +1611,20 @@ mod tests {
         assert!(prims
             .iter()
             .any(|p| matches!(p, Prim::Text { text, .. } if text == "Losses")));
-        assert_eq!(prims.iter().filter(|p| matches!(p, Prim::Rect { .. })).count(), 4);
+        // Four bars and two legend swatches; the second series wears a texture.
+        assert_eq!(prims.iter().filter(|p| matches!(p, Prim::Rect { .. })).count(), 6);
+        assert!(prims
+            .iter()
+            .any(|p| matches!(p, Prim::Rect { pattern: 1, h, .. } if *h > 10.0)));
         let pic = draw(&prims);
         assert_eq!((pic.width(), pic.height()), (1800, 1080));
         // FOLIO_CHART_PNG=<folder> keeps pictures of each kind to look at.
         if let Some(dir) = std::env::var_os("FOLIO_CHART_PNG") {
             let dir = std::path::PathBuf::from(dir);
-            for (k, kind) in ["bar", "line", "scatter"].iter().enumerate() {
+            for (k, kind) in ["bar", "line", "scatter", "pie", "stackedColumn", "stackedBar"]
+                .iter()
+                .enumerate()
+            {
                 let n = json!({ "type": "chart", "attrs": { "kind": kind, "yLabel": "Games", "table": "seg_t" } });
                 let p = draw(&layout(&read(&n, &table).expect("data")));
                 std::fs::write(dir.join(format!("chart-{k}-{kind}.png")), p.to_png()).expect("png");
