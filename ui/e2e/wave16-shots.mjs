@@ -76,6 +76,81 @@ try {
     await shot("06-caption-dialog");
     await page.keyboard.press("Escape");
   });
+  // Wave 17: resize with the handles, the Width field, crop by dragging and Crop margins,
+  // rotate, caption numbering with chapters, a listing caption.
+  const pic = () => page.locator(".fo-prose .fo-figure").first();
+  await step("resize with handles", async () => {
+    await page.locator(".fo-prose img").first().click({ force: true });
+    await tab("Picture Format");
+    await shot("20-picture-format-wave17");
+    const h = pic().locator('.fo-figure-handle[data-h="se"]');
+    const b = await h.boundingBox();
+    if (!b) throw new Error("no resize handle");
+    await page.mouse.move(b.x + 4, b.y + 4);
+    await page.mouse.down();
+    await page.mouse.move(b.x - 120, b.y - 60, { steps: 8 });
+    await shot("21-resizing-live");
+    await page.mouse.up();
+    await sleep(300);
+    await shot("22-resized");
+    const field = rb().getByLabel(/Picture width in per cent/);
+    await field.focus();
+    await page.keyboard.press("Shift+ArrowUp");
+    await sleep(300);
+    await shot("23-width-field");
+  });
+  await step("crop by dragging", async () => {
+    await page.locator(".fo-prose img").first().click({ force: true });
+    await rb().getByRole("button", { name: /Crop the picture|^Crop$/ }).first().click();
+    await page.locator(".fo-rb-menu").getByText("Crop by dragging", { exact: true }).click();
+    await sleep(300);
+    const h = pic().locator('.fo-crop-handle[data-h="w"]');
+    const b = await h.boundingBox();
+    if (!b) throw new Error("no crop handle");
+    await page.mouse.move(b.x + 2, b.y + 8);
+    await page.mouse.down();
+    await page.mouse.move(b.x + 70, b.y + 8, { steps: 6 });
+    await page.mouse.up();
+    await shot("24-crop-dragging");
+    await page.keyboard.press("Enter");
+    await sleep(400);
+    await shot("25-cropped");
+  });
+  await step("crop margins", async () => {
+    await page.locator(".fo-prose img").first().click({ force: true });
+    await rb().getByRole("button", { name: /Crop the picture|^Crop$/ }).first().click();
+    await page.locator(".fo-rb-menu").getByText("Crop margins…", { exact: true }).click();
+    const d = page.getByRole("dialog", { name: "Crop" });
+    await d.waitFor();
+    await d.getByLabel("Bottom").fill("15");
+    await sleep(300);
+    await shot("26-crop-margins-dialog");
+    await d.getByRole("button", { name: "OK" }).click();
+    await d.waitFor({ state: "detached", timeout: 5000 });
+  });
+  await step("rotate", async () => {
+    await page.locator(".fo-prose img").first().click({ force: true });
+    await rb().getByRole("button", { name: /Rotate or flip/ }).first().click();
+    await shot("27-rotate-menu");
+    await page.locator(".fo-rb-menu").getByText("Rotate right 90°", { exact: true }).click();
+    await sleep(500);
+    await shot("28-rotated");
+  });
+  await step("caption numbering", async () => {
+    await page.locator(".fo-prose img").first().click({ force: true });
+    await tab("References");
+    await rb().getByRole("button", { name: /caption/i }).first().click();
+    await page.getByRole("button", { name: "Numbering…" }).click();
+    await page.getByLabel("Include chapter number").check();
+    await shot("29-caption-numbering");
+    await page.getByRole("dialog").getByRole("button", { name: "OK" }).click();
+    await sleep(600);
+    await shot("30-caption-dialog-chapter");
+    await page.keyboard.press("Escape");
+    await sleep(800);
+    await page.locator(".fo-prose .fo-figure").first().scrollIntoViewIfNeeded();
+    await shot("31-figure-numbered-by-chapter");
+  });
   await step("text box", async () => {
     await page.locator(".fo-prose p").nth(3).click({ force: true });
     await page.keyboard.press("End");

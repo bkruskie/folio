@@ -594,5 +594,10 @@ fn pictures_and_text_boxes_open_in_libreoffice() {
     );
     let images: usize = pages.iter().map(|p| p.images.len()).sum();
     assert!(images >= 2, "LibreOffice drew {images} pictures");
-    let _ = std::fs::remove_dir_all(&dir);
+    // FOLIO_LO_KEEP=1 keeps the DOCX and LibreOffice's PDF to look at.
+    if std::env::var_os("FOLIO_LO_KEEP").is_some() {
+        eprintln!("kept in {}", dir.display());
+    } else {
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
