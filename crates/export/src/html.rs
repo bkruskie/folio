@@ -7,15 +7,17 @@ use std::collections::BTreeMap;
 
 use crate::img;
 use crate::model::{
-    fill_fields, format_number, Block, Borders, Doc, FontFamily, HAlign, PKind, Para, Run, Section, Start, Style,
-    Table, TextAlign, VAlign, Vert, Wrap,
+    fill_fields, format_number, Block, Borders, Doc, FontFamily, HAlign, PKind, Para, Run, Section, Start,
+    Style, Table, TextAlign, VAlign, Vert, Wrap,
 };
 use crate::{placeholder, Asset, Assets};
 
-/// A picture's place and size as CSS (ADR-0072): square wrap floats it so the words flow
+/// A picture's place and size as CSS (ADR-0073): square wrap floats it so the words flow
 /// beside it; in line and top-and-bottom put it on its own lines at its side.
 fn picture_style(l: &crate::model::PictureLayout) -> String {
-    let width = l.width_pct.map_or("max-width:100%".to_string(), |p| format!("width:{p}%"));
+    let width = l
+        .width_pct
+        .map_or("max-width:100%".to_string(), |p| format!("width:{p}%"));
     let place = match (l.wrap, l.align) {
         (Wrap::Square, HAlign::Left) => "float:left;margin:0 1em 0.5em 0",
         (Wrap::Square, HAlign::Right) => "float:right;margin:0 0 0.5em 1em",
@@ -547,7 +549,11 @@ pub fn write(doc: &Doc, assets: &Assets) -> String {
                 }
                 cur.push_str("</div>\n");
             }
-            Block::Image { asset_id, alt, layout } => match assets.get(asset_id).and_then(Asset::picture) {
+            Block::Image {
+                asset_id,
+                alt,
+                layout,
+            } => match assets.get(asset_id).and_then(Asset::picture) {
                 Some(a) => cur.push_str(&format!(
                     "<img src=\"data:image/png;base64,{}\" alt=\"{}\" style=\"{}\">\n",
                     img::base64(&a.to_png()),

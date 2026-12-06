@@ -30,7 +30,7 @@ pub enum Origin {
     /// Pasted from outside Folio.
     Pasted,
     /// Brought in from another copy of a group project (combining copies), or a picture file
-    /// imported from the computer (ADR-0072).
+    /// imported from the computer (ADR-0073).
     Imported,
     /// Pasted from the project's evidence (a quotation or passage from a source).
     Quoted,

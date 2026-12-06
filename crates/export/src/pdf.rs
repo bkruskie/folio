@@ -30,8 +30,8 @@ use miniz_oxide::deflate::compress_to_vec_zlib;
 use crate::font::{self, Face, FACES};
 use crate::img;
 use crate::model::{
-    fill_fields, format_number, Block, Borders, Code, Doc, FontFamily, HAlign, LineNumberRestart, PKind, Para,
-    PictureLayout, Run, Section, Start, Style, Table, TextAlign, Toc, VAlign, Vert,
+    fill_fields, format_number, Block, Borders, Code, Doc, FontFamily, HAlign, LineNumberRestart, PKind,
+    Para, PictureLayout, Run, Section, Start, Style, Table, TextAlign, Toc, VAlign, Vert,
 };
 use crate::{placeholder, Asset, Assets, Picture};
 
@@ -1885,7 +1885,7 @@ impl<'a> Writer<'a> {
         items
     }
 
-    /// A picture on its own lines, at its side of the column and its width (ADR-0072). PDF does
+    /// A picture on its own lines, at its side of the column and its width (ADR-0073). PDF does
     /// not flow words beside a picture: a square wrap is laid out as top-and-bottom.
     fn image_item(&mut self, asset_id: &str, alt: &str, layout: PictureLayout, col_w: f64) -> Vec<Item> {
         let obj = self
@@ -1956,7 +1956,11 @@ impl<'a> Writer<'a> {
                     }
                     self.push_from(items, o);
                 }
-                Block::Image { asset_id, alt, layout } => {
+                Block::Image {
+                    asset_id,
+                    alt,
+                    layout,
+                } => {
                     let items = self.image_item(asset_id, alt, *layout, col_w);
                     self.push(items);
                 }

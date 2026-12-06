@@ -139,7 +139,7 @@ export function contextual(p: PaperChrome | null, ctx: ObjectContext): { command
   ] }] };
 }
 
-/** Picture Format (ADR-0072), as Word's contextual tab while a picture is selected: Arrange (how
+/** Picture Format (ADR-0073), as Word's contextual tab while a picture is selected: Arrange (how
  *  words wrap around it and which side it sits on), Size (its width, as a share of the column)
  *  and its caption. Kept as the picture's attributes; DOCX, PDF and HTML keep what they can. */
 function pictureTab(p: PaperChrome, ctx: Extract<ObjectContext, { kind: "picture" }>,

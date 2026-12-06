@@ -191,7 +191,7 @@ const BLOCKS: &[&str] = &[
     "mathBlock",
     "codeBlock",
     "computedOutput",
-    // A bordered text box holding paragraphs (ADR-0072).
+    // A bordered text box holding paragraphs (ADR-0073).
     "textBox",
 ];
 const INLINES: &[&str] = &[
@@ -1355,7 +1355,7 @@ fn origins_of(
             } if !thesaurus_ok(word, replacement, sense) => {
                 return Err(invalid(ctx, "A thesaurus change is malformed."))
             }
-            // Only the picture placed from that file is "imported" (ADR-0072); words never are.
+            // Only the picture placed from that file is "imported" (ADR-0073); words never are.
             ChangeOrigin::Imported { asset_id }
                 if pictures(body)
                     .get(&r.segment_id)
@@ -1525,7 +1525,7 @@ fn save(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvelop
     Ok(view)
 }
 
-/// A picture in a paper body, by its passage id (ADR-0072).
+/// A picture in a paper body, by its passage id (ADR-0073).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PictureInBody {
     pub asset_id: Option<String>,

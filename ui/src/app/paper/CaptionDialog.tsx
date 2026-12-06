@@ -1,4 +1,4 @@
-// References › Insert caption (ADR-0072), as Word's Caption dialog: the label (Figure, Table,
+// References › Insert caption (ADR-0073), as Word's Caption dialog: the label (Figure, Table,
 // Equation), the caption's words and where it goes. The number is never typed: it is the
 // object's place in the paper (ADR-0042), so captions renumber themselves when a figure or
 // table is moved, added or removed. The caption belongs to the picture, table or equation at or
@@ -8,15 +8,16 @@ import type { Editor } from "@tiptap/core";
 import { NodeSelection } from "@tiptap/pm/state";
 import { useT } from "../../i18n/index.ts";
 import { InfoTip } from "../chrome/InfoTip.tsx";
-import { CAPTION_LABELS, captionLabelAt, captionOf, captionTargets, setCaption, type CaptionLabel } from "./insertObjects.ts";
+import { CAPTION_LABELS, captionHere, captionLabelAt, captionOf, captionTargets, setCaption, type CaptionLabel } from "./insertObjects.ts";
 
 export function CaptionDialog({ editor, style, onClose }: { editor: Editor; style: string; onClose: () => void }) {
   const t = useT();
-  const targets = useMemo(() => {
+  const [targets, here] = useMemo(() => {
     const sel = editor.state.selection;
-    return captionTargets(editor.state.doc, { from: sel.from, to: sel.to, node: sel instanceof NodeSelection ? sel.node : null });
+    const node = sel instanceof NodeSelection ? sel.node : null;
+    return [captionTargets(editor.state.doc, { from: sel.from, to: sel.to, node }), captionHere(editor.state.doc, { from: sel.from, node })] as const;
   }, [editor]);
-  const first = CAPTION_LABELS.find((l) => targets[l] != null) ?? "figure";
+  const first = here ?? CAPTION_LABELS.find((l) => targets[l] != null) ?? "figure";
   const [label, setLabel] = useState<CaptionLabel>(first);
   const pos = targets[label];
   const now = pos != null ? captionOf(editor.state.doc, pos) : null;

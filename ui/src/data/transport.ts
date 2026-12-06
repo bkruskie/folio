@@ -347,7 +347,7 @@ export interface CoreTransport {
   /** Open the system's open dialog and say what the chosen file is (desktop only). The file is
    *  only read: not imported, opened, unpacked or run. The window never learns where it is. */
   identifyFileDialog?(): Promise<void>;
-  /** Insert › Picture › From a file (ADR-0072): the system's open dialog for one picture, imported
+  /** Insert › Picture › From a file (ADR-0073): the system's open dialog for one picture, imported
    *  by the core; `onPictureImported` then names the file it became (or why not). */
   insertPictureDialog?(): Promise<void>;
   onPictureImported?(cb: (r: PictureImported) => void): Subscription;

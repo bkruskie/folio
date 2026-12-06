@@ -220,7 +220,9 @@ pub fn markdown(doc: &Doc) -> String {
                 }
                 out.push(lines.join("\n"));
             }
-            Block::Image { asset_id, alt, .. } => out.push(format!("![{}](assets/{asset_id})", md_escape(alt))),
+            Block::Image { asset_id, alt, .. } => {
+                out.push(format!("![{}](assets/{asset_id})", md_escape(alt)))
+            }
             // A text box as a quotation block: Markdown has no boxes, and this keeps it apart.
             Block::TextBox { paras, .. } => out.push(
                 paras

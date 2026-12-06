@@ -1,4 +1,4 @@
-//! Insert › Picture › From a file (ADR-0072): the picture chosen in the system's open dialog is
+//! Insert › Picture › From a file (ADR-0073): the picture chosen in the system's open dialog is
 //! imported through the same trusted import as any file (checked, streamed into the project's
 //! blob store, recorded as `asset.imported`), and the window is told which file it became once
 //! the import has finished, so the paper can place it as a figure. The window never sees a path.
@@ -20,7 +20,10 @@ fn refused(summary: &str) -> ErrorEnvelope {
 
 impl CoreHost {
     /// Queue the import of one picture file; the task to wait for and the events to deliver.
-    pub fn import_picture(&self, path: PathBuf) -> Result<(Id<kinds::Task>, Vec<EventDelivery>), ErrorEnvelope> {
+    pub fn import_picture(
+        &self,
+        path: PathBuf,
+    ) -> Result<(Id<kinds::Task>, Vec<EventDelivery>), ErrorEnvelope> {
         let media = assets::media_type_for(&path).unwrap_or("");
         if !domain::vision::is_image(media) {
             return Err(refused(

@@ -1,4 +1,4 @@
-// Insert › Text box, References › Insert caption and Picture Format › Arrange (ADR-0072), on
+// Insert › Text box, References › Insert caption and Picture Format › Arrange (ADR-0073), on
 // TipTap/ProseMirror (MIT):
 // - `textBox`: a bordered box holding paragraphs. The box is layout; the words in it are the
 //   student's passages like any other (each paragraph keeps its segment id and its typing is
@@ -99,6 +99,19 @@ export function captionTargets(doc: PMNode, selection: { from: number; to: numbe
     if (next && nk && out[nk] == null) out[nk] = after;
   }
   return out;
+}
+
+/** The kind of object selected or holding the cursor, if any (the caption dialog starts there). */
+export function captionHere(doc: PMNode, selection: { from: number; node?: PMNode | null }): CaptionLabel | null {
+  const kindOf = (n: PMNode): CaptionLabel | null =>
+    n.type.name === "image" ? "figure" : n.type.name === "table" ? "table" : n.type.name === "mathBlock" ? "equation" : null;
+  if (selection.node) return kindOf(selection.node);
+  const $f = doc.resolve(selection.from);
+  for (let d = $f.depth; d > 0; d -= 1) {
+    const k = kindOf($f.node(d));
+    if (k) return k;
+  }
+  return null;
 }
 
 /** The label the object at `pos` has (or would have) in the paper's style: "Figure 3", "Fig. 3",

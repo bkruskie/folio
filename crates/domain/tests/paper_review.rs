@@ -1320,10 +1320,15 @@ fn older_comments_belong_to_the_owner() {
 }
 
 // Insert › Picture › From a file, text boxes, caption positions and Picture Format › Arrange
-// (ADR-0072).
+// (ADR-0073).
 
 impl Fx {
-    fn save_with(&mut self, d: &DocumentView, body: Value, origins: Value) -> Result<DocumentView, csm::ErrorEnvelope> {
+    fn save_with(
+        &mut self,
+        d: &DocumentView,
+        body: Value,
+        origins: Value,
+    ) -> Result<DocumentView, csm::ErrorEnvelope> {
         self.run(
             &user(),
             documents::SAVE,
@@ -1363,7 +1368,11 @@ fn a_picture_from_a_file_is_recorded_as_imported_and_its_arrangement_as_formatti
 
     // "Imported" belongs to that picture only: not to words, not naming another file.
     let on_words = fx
-        .save_with(&d, body.clone(), json!([{ "segment_id": p, "origin": { "type": "imported", "asset_id": photo.to_string() } }]))
+        .save_with(
+            &d,
+            body.clone(),
+            json!([{ "segment_id": p, "origin": { "type": "imported", "asset_id": photo.to_string() } }]),
+        )
         .expect_err("words are never imported pictures");
     assert_eq!(on_words.code, ErrorCode::ValidationPayload);
     let wrong_file = fx
@@ -1394,9 +1403,14 @@ fn a_picture_from_a_file_is_recorded_as_imported_and_its_arrangement_as_formatti
     assert_eq!(placed[0]["segment_id"], fig_seg);
     assert!(placed[0]["source_id"].is_null());
     // The arrangement is kept as the student set it.
-    let stored = documents::get(fx.conn(), d.summary.id).expect("get").expect("doc");
+    let stored = documents::get(fx.conn(), d.summary.id)
+        .expect("get")
+        .expect("doc");
     let img = stored.body["content"][1]["attrs"].clone();
-    assert_eq!((img["wrap"].as_str(), img["align"].as_str(), img["width"].as_u64()), (Some("square"), Some("right"), Some(50)));
+    assert_eq!(
+        (img["wrap"].as_str(), img["align"].as_str(), img["width"].as_u64()),
+        (Some("square"), Some("right"), Some(50))
+    );
 
     // Changing the side is formatting, never authorship, and places nothing new.
     let mut left = fig.clone();
@@ -1418,8 +1432,12 @@ fn a_picture_from_a_file_is_recorded_as_imported_and_its_arrangement_as_formatti
 
     // A picture placed from the library without a declared origin is not called imported.
     let again = place(&fx, other, "");
-    fx.save_with(&d, doc(vec![para(&p, "Before the picture."), fig, again]), json!([]))
-        .expect("saved");
+    fx.save_with(
+        &d,
+        doc(vec![para(&p, "Before the picture."), fig, again]),
+        json!([]),
+    )
+    .expect("saved");
     let placed = fx.payloads("document.picture_inserted");
     assert_eq!(placed.len(), 2);
     assert_eq!(placed[1]["origin"], "not_reported");
@@ -1440,18 +1458,25 @@ fn a_text_box_holds_passages_recorded_as_typing_and_is_itself_layout() {
         .expect("saved");
     // The words in the box are a passage of the paper, recorded as typed.
     let segs = documents::text_segments(&d.body);
-    assert!(segs.iter().any(|(s, t)| s == &inner && t == "Key term: a threshold."), "{segs:?}");
+    assert!(
+        segs.iter()
+            .any(|(s, t)| s == &inner && t == "Key term: a threshold."),
+        "{segs:?}"
+    );
     let history = documents::segment_history(fx.conn(), d.summary.id, &inner).expect("history");
     assert!(
-        history.versions.iter().any(|e| e.origins.contains(&csm::ChangeOrigin::Typed)),
+        history
+            .versions
+            .iter()
+            .any(|e| e.origins.contains(&csm::ChangeOrigin::Typed)),
         "{history:?}"
     );
     // The box itself is recorded as layout added.
     let formatted = fx.payloads("document.formatted");
     assert!(
-        formatted
-            .iter()
-            .any(|f| f["layout_added"].as_array().is_some_and(|a| a.iter().any(|x| x["type"] == "textBox"))),
+        formatted.iter().any(|f| f["layout_added"]
+            .as_array()
+            .is_some_and(|a| a.iter().any(|x| x["type"] == "textBox"))),
         "{formatted:?}"
     );
 }
@@ -1496,22 +1521,31 @@ fn a_chosen_caption_position_moves_the_label_and_the_style_decides_otherwise() {
     // MLA puts its one caption below; chosen above, it goes above.
     let mut above = fig.clone();
     above["attrs"]["captionPosition"] = json!("above");
-    let mla_above = paperfigures::expand(fx.conn(), &doc(vec![above.clone()]), csm::CitationStyle::Mla9).expect("x");
+    let mla_above =
+        paperfigures::expand(fx.conn(), &doc(vec![above.clone()]), csm::CitationStyle::Mla9).expect("x");
     let k = kinds(&mla_above);
     assert_eq!(image_at(&mla_above), 1, "{k:?}");
     assert!(k[0].starts_with("Fig. 1. Harbour traffic."), "{k:?}");
     let cap = paperfigures::caption_for(
         fx.conn(),
-        &paperfigures::CaptionRequest { style: Some("mla9".into()), number: 1, attrs: above["attrs"].clone() },
+        &paperfigures::CaptionRequest {
+            style: Some("mla9".into()),
+            number: 1,
+            attrs: above["attrs"].clone(),
+        },
     )
     .expect("caption");
     assert!(cap.label_above && !cap.above);
     // A table's caption position is checked like a picture's.
     let d = fx.paper(vec![para(&seg(), "Text.")]);
     let cell = |t: &str| json!({ "type": "tableCell", "attrs": { "segmentId": seg() }, "content": [para(&seg(), t)] });
-    let table = |pos: &str| json!({ "type": "table", "attrs": { "segmentId": seg(), "tableTitle": "Counts", "captionPosition": pos },
-        "content": [{ "type": "tableRow", "attrs": { "segmentId": seg() }, "content": [cell("a")] }] });
+    let table = |pos: &str| {
+        json!({ "type": "table", "attrs": { "segmentId": seg(), "tableTitle": "Counts", "captionPosition": pos },
+        "content": [{ "type": "tableRow", "attrs": { "segmentId": seg() }, "content": [cell("a")] }] })
+    };
     assert!(fx.save_with(&d, doc(vec![table("below")]), json!([])).is_ok());
-    let d = documents::get(fx.conn(), d.summary.id).expect("get").expect("doc");
+    let d = documents::get(fx.conn(), d.summary.id)
+        .expect("get")
+        .expect("doc");
     assert!(fx.save_with(&d, doc(vec![table("sideways")]), json!([])).is_err());
 }

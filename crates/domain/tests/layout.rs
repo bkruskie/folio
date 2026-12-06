@@ -298,7 +298,7 @@ fn layout_is_kept_and_checked_and_formatting_is_recorded_as_formatting() {
         ),
         (
             "bad contents kind",
-            bad(&|b| b["content"][0]["attrs"]["kind"] = json!("index")),
+            bad(&|b| b["content"][0]["attrs"]["kind"] = json!("glossary")),
         ),
         (
             "dangling cross-reference",

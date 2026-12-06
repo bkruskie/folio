@@ -98,7 +98,7 @@ export interface DocumentsApi {
   files?: (() => Promise<AssetSummary[]>) | undefined;
   detect?: ((assetId: string) => Promise<import("../contracts/FileDetection").FileDetection>) | undefined;
   createSource?: ((projectId: string, kind: import("../contracts/SourceKind").SourceKind, fields: import("../contracts/SourceFields").SourceFields, assetId: string, fromFile: string[]) => Promise<import("../contracts/SourceView").SourceView>) | undefined;
-  /** Insert › Picture › From a file (desktop, ADR-0072): the system's open dialog; the picture is
+  /** Insert › Picture › From a file (desktop, ADR-0073): the system's open dialog; the picture is
    *  imported by the core and comes back as the file it became (null: the dialog was closed). */
   pictureFromFile?: (() => Promise<AssetSummary | null>) | undefined;
   /** The project's sources, to cite a work as a whole (with a page) before saving evidence. */

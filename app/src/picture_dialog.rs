@@ -1,4 +1,4 @@
-//! Insert › Picture › From a file (ADR-0072): the system's open dialog, for pictures only. The
+//! Insert › Picture › From a file (ADR-0073): the system's open dialog, for pictures only. The
 //! chosen file goes straight to the core's trusted import (never through the window); when the
 //! import has finished the window hears `paper://picture` with the file it became, and places it
 //! in the paper as a figure (the student confirms the title, alt text and credit first).

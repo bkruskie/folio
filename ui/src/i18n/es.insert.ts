@@ -1,5 +1,5 @@
 // Insertar › Imagen desde un archivo, Insertar › Cuadro de texto, Referencias › Insertar título y
-// Formato de imagen › Organizar (ADR-0072). Parte del catálogo en español (es.ts lo incluye).
+// Formato de imagen › Organizar (ADR-0073). Parte del catálogo en español (es.ts lo incluye).
 import type { enInsert } from "./en.insert.ts";
 
 export const esInsert: Record<keyof typeof enInsert, string> = {
