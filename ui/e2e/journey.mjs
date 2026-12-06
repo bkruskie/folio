@@ -836,7 +836,7 @@ for (const [tab, name] of [["Evidence map", "80-map-evidence"], ["Argument map",
   await contrast(tab);
   if (tab === "Argument map") await page.setViewportSize({ width: 1440, height: 900 });
 }
-await page.getByRole("button", { name: "Back to the paper" }).click();
+await page.getByRole("button", { name: "Back", exact: true }).click();
 await sourcesPanel(page);
 await evidencePanel(page);
 
@@ -1008,7 +1008,7 @@ await page.locator("#fo-map-panel .fo-map-svg").first().waitFor();
 await page.getByRole("button", { name: /^Concept: accountability/ }).focus();
 await shot("137-map-knowledge");
 await contrast("knowledge map");
-await page.getByRole("button", { name: "Back to the paper" }).click();
+await page.getByRole("button", { name: "Back", exact: true }).click();
 await sourcesPanel(page);
 await evidencePanel(page);
 await tool(page, "Project insights");
@@ -1032,7 +1032,7 @@ await page.getByRole("tablist", { name: "Maps" }).getByRole("tab", { name: "Evid
 await page.locator("#fo-map-panel svg").first().waitFor();
 await shot("92-dark-evidence-map");
 await contrast("dark evidence map");
-await page.getByRole("button", { name: "Back to the paper" }).click();
+await page.getByRole("button", { name: "Back", exact: true }).click();
 await sourcesPanel(page);
 await page.getByRole("button", { name: /attribution-chart\.png/ }).click();
 await toSource(page);
@@ -1055,7 +1055,7 @@ const nextAll = page.locator("[data-tour='next-steps'] .fo-next-all > summary");
 if (await nextAll.count()) await nextAll.click();
 await page.locator("[data-tour='next-steps']").scrollIntoViewIfNeeded();
 await page.locator("[data-tour='next-steps']").screenshot({ path: `${out}/126-next-steps-from-the-project.png` }); shots.push("126-next-steps-from-the-project");
-await page.locator(".fo-backstage").getByRole("button", { name: "Back to the paper" }).click();
+await page.locator(".fo-backstage").getByRole("button", { name: "Back", exact: true }).click();
 // An ⓘ note beside a panel's title: one or two sentences and the guide.
 await sourcesPanel(page);
 await page.locator("nav.fo-left .fo-infotip-btn").first().click();

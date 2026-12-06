@@ -8,18 +8,20 @@ import { LOCALES, localeChoice, setLocale, subscribeLocale, systemLocale, t, use
 
 export const LANGUAGE_SELECT_ID = "fo-interface-language";
 
-export function LanguageSettings() {
+/** `selectId`: the field's id (File › Options › Language uses its own, so the two never clash);
+ *  `heading`: false where the page already names the section. */
+export function LanguageSettings({ selectId = LANGUAGE_SELECT_ID, heading = true }: { selectId?: string; heading?: boolean } = {}) {
   const current = useLocale();
   const choice = useSyncExternalStore(subscribeLocale, localeChoice, localeChoice);
   const hint = useId();
   const system = LOCALES.find((l) => l.id === systemLocale())!;
   const shown = LOCALES.filter((l) => !l.testing || import.meta.env.DEV || l.id === current.id);
   return (
-    <section className="fo-a11y-lang" aria-labelledby={`${hint}-h`}>
-      <h3 className="fo-a11y-head" id={`${hint}-h`}>{t("settings.language")}</h3>
+    <section className="fo-a11y-lang" {...(heading ? { "aria-labelledby": `${hint}-h` } : { "aria-label": t("settings.language") })}>
+      {heading ? <h3 className="fo-a11y-head" id={`${hint}-h`}>{t("settings.language")}</h3> : null}
       <div className="fo-a11y-row">
-        <label htmlFor={LANGUAGE_SELECT_ID}>{t("settings.interfaceLanguage")}</label>
-        <select id={LANGUAGE_SELECT_ID} value={choice} aria-describedby={hint}
+        <label htmlFor={selectId}>{t("settings.interfaceLanguage")}</label>
+        <select id={selectId} value={choice} aria-describedby={hint}
           onChange={(e) => { setLocale(e.target.value); announce(t("settings.saidLanguage", { name: LOCALES.find((l) => l.id === (e.target.value === "system" ? systemLocale() : e.target.value))!.name })); }}>
           <option value="system">{t("settings.languageSystem", { name: system.name })}</option>
           {shown.map((l) => <option key={l.id} value={l.id} lang={l.testing ? undefined : l.intl}>{l.name}</option>)}

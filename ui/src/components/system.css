@@ -103,6 +103,8 @@
 .fo-field { display: flex; flex-direction: column; gap: var(--fo-space-2); }
 .fo-field > span:first-child:not(.fo-muted) { font-size: var(--fo-type-body-sm-size); font-weight: 600; color: var(--fo-ink-soft); }
 .fo-field.fo-field-inline > span:first-child { font-weight: 500; color: var(--fo-ink); font-size: var(--fo-type-body-size); }
+/* One line under a field that says what the chosen option means (options keep short names). */
+.fo-field-note { margin: 2px 0 0; color: var(--fo-ink-soft); font-size: var(--fo-type-body-sm-size); line-height: var(--fo-type-body-sm-line); }
 
 /* ------------------------------------------------------------------------ Tabs
    One tab look: words in ink-soft, the chosen tab in ink with an accent rule under it. */

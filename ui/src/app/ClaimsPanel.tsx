@@ -33,6 +33,9 @@ export const RELATIONS: { relation: ClaimRelation; label: string }[] = [
 ];
 
 /** The words for one end of a link: a claim's text or a passage's words and place. */
+/** What a kind of statement is, shown under the kind field (the options hold the name alone). */
+const kindHint = (k: ClaimKind): string => CLAIM_KINDS.find((x) => x.kind === k)?.hint ?? "";
+
 export function nameOf(tx: LinkTarget, claims: ClaimView[], evidence: EvidenceView[]): string {
   if (tx.type === "claim") {
     const c = claims.find((x) => x.id === tx.id);
@@ -100,9 +103,10 @@ export function ClaimsPanel({ claims, evidence, onCreate, api, projectId, onProb
         <label htmlFor="fo-claim-text" className="fo-label">{t("claims.newClaim")}</label>
         <textarea id="fo-claim-text" value={text} onChange={(e) => setText(e.target.value)} rows={3} maxLength={4000} placeholder={t("claims.whatDoesYourPaperAssert")} />
         <label htmlFor="fo-claim-kind" className="fo-muted">{t("claims.whatKindOfStatementIs")}</label>
-        <select id="fo-claim-kind" value={kind} onChange={(e) => setKind(e.target.value as ClaimKind)}>
-          {CLAIM_KINDS.map((k) => <option key={k.kind} value={k.kind}>{k.label} — {k.hint}</option>)}
+        <select id="fo-claim-kind" value={kind} onChange={(e) => setKind(e.target.value as ClaimKind)} aria-describedby="fo-claim-kind-note">
+          {CLAIM_KINDS.map((k) => <option key={k.kind} value={k.kind}>{k.label}</option>)}
         </select>
+        <p id="fo-claim-kind-note" className="fo-field-note">{kindHint(kind)}</p>
         {usable.length ? (
           <fieldset className="fo-rests">
             <legend className="fo-muted">{t("claims.itRestsOn")}</legend>
@@ -183,10 +187,11 @@ function ClaimItem({ c, claims, evidence, act }: { c: ClaimView; claims: ClaimVi
       {act && kindOpen ? (
         <form className="fo-claim-inline" onSubmit={(e) => { e.preventDefault(); void act((a, p) => a.setClaimKind(p, c, newKind)).then((ok) => { if (ok) setKindOpen(false); }); }}>
           <label className="fo-field"><span>{t("claims.whatKindOfStatementIs")}</span>
-            <select value={newKind} onChange={(e) => setNewKind(e.target.value as ClaimKind)}>
-              {CLAIM_KINDS.map((k) => <option key={k.kind} value={k.kind}>{k.label} — {k.hint}</option>)}
+            <select value={newKind} onChange={(e) => setNewKind(e.target.value as ClaimKind)} aria-describedby={`fo-claim-kind-note-${c.id}`}>
+              {CLAIM_KINDS.map((k) => <option key={k.kind} value={k.kind}>{k.label}</option>)}
             </select>
           </label>
+          <p id={`fo-claim-kind-note-${c.id}`} className="fo-field-note">{kindHint(newKind)}</p>
           <div className="fo-dialog-actions">
             <button type="button" className="fo-quiet" onClick={() => setKindOpen(false)}>{t("claims.cancel")}</button>
             <button type="submit" className="fo-primary" disabled={newKind === c.kind && c.kind_basis === "declared"}>{t("claims.setKind")}</button>

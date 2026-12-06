@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { InfoTip } from "./chrome/InfoTip.tsx";
 import { EmptyState } from "../components/guide.tsx";
-import { ExternalLink, FileText, RefreshCw, Download, ScanSearch, Sparkles, X, CircleCheck } from "lucide-react";
+import { ArrowLeft, ExternalLink, FileText, RefreshCw, Download, ScanSearch, Sparkles, X, CircleCheck } from "lucide-react";
 import type { DocumentSummary } from "../contracts/DocumentSummary";
 import type { MarkedPiece } from "../contracts/MarkedPiece";
 import type { MatchJudgement } from "../contracts/MatchJudgement";
@@ -223,7 +223,7 @@ export function Originality({ api, projectId, paperBody, onClose, onOpenSection,
       </div>
       {problem ? <p className="fo-or-problem" role="alert">{problem} <button type="button" className="fo-iconbtn" aria-label={t("orig.dismiss")} data-tip={t("orig.dismiss")} onClick={() => setProblem(null)}><X size={14} aria-hidden="true" focusable="false" /></button></p> : null}
       {notice ? <p className="fo-cc-notice" role="status">{notice}</p> : null}
-      {!doc ? <EmptyState icon={FileText} title={t("orig.noPaper")} action={{ label: t("maps.back"), icon: FileText, onClick: onClose }} />
+      {!doc ? <EmptyState icon={FileText} title={t("orig.noPaper")} action={{ label: t("maps.back"), icon: ArrowLeft, onClick: onClose }} />
         : !loaded ? <p className="fo-muted">{t("orig.reading")}</p>
         : !report ? <EmptyState icon={ScanSearch} title={t("orig.notChecked")} action={{ label: t("orig.checkNow"), icon: RefreshCw, onClick: () => void checkNow() }} />
         : (

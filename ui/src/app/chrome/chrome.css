@@ -148,6 +148,17 @@
 .fo-bs-recordline { display: inline-flex; align-items: center; gap: 6px; color: var(--fo-ink-soft); }
 .fo-bs-row { margin: 10px 0; }
 .fo-backstage .fo-next { max-width: 560px; }
+/* File › Options, as Word's Options: the sections in a list on the left, one shown beside it. */
+.fo-opt { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 28px; align-items: start; }
+.fo-opt-nav { display: flex; flex-direction: column; gap: 2px; padding-inline-end: 12px; border-inline-end: 1px solid var(--fo-line); }
+.fo-opt-nav [role="tab"] { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border: 0; border-radius: var(--fo-radius-md); background: none; color: var(--fo-ink-soft); font: 500 var(--fo-type-body-size)/1.2 var(--fo-font-ui); text-align: start; }
+.fo-opt-nav [role="tab"]:hover { background: var(--fo-sunken); color: var(--fo-ink); }
+.fo-opt-nav [role="tab"][aria-selected="true"] { background: var(--fo-accent-tint); color: var(--fo-ink); font-weight: 600; }
+.fo-opt-panel { min-width: 0; }
+.fo-opt-head { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+.fo-opt .fo-a11y-lang { border: 0; padding: 0; }
+.fo-opt .fo-a11y-row { justify-content: flex-start; }
+.fo-app .fo-opt .fo-appearance > label { display: inline; }
 
 /* Panels on demand. */
 .fo-panelframe { display: flex; flex-direction: column; min-height: 0; }
@@ -205,11 +216,13 @@
   .fo-bs-nav [role="tablist"] { flex-direction: row; flex-wrap: wrap; }
   .fo-bs-nav [role="tab"] { padding: 6px 10px; border-inline-start: 0; border-bottom: 3px solid transparent; border-radius: var(--fo-radius-md) var(--fo-radius-md) 0 0; }
   .fo-bs-nav [role="tab"][aria-selected="true"] { border-bottom-color: var(--fo-accent); }
-  .fo-bs-main { padding: 20px; } .fo-rb-assistant > :not(svg) { display: none; } }
+  .fo-bs-main { padding: 20px; } .fo-rb-assistant > :not(svg) { display: none; }
+  .fo-opt { grid-template-columns: 1fr; gap: 12px; } .fo-opt-nav { flex-direction: row; flex-wrap: wrap; padding: 0 0 8px; border-inline-end: 0; border-bottom: 1px solid var(--fo-line); } }
 
 @media (forced-colors: active) {
   .fo-rb-btn, .fo-rb-tabs [role="tab"], .fo-bs-action, .fo-infotip-btn { border: 1px solid ButtonText; }
   .fo-rb-tabs [role="tab"][aria-selected="true"], .fo-bs-nav [role="tab"][aria-selected="true"] { border-color: Highlight; }
+  .fo-opt-nav [role="tab"][aria-selected="true"] { border: 1px solid Highlight; }
   .fo-keytip, .fo-infotip-box, .fo-rb-pop { border: 1px solid CanvasText; }
 }
 .fo-recording { color: var(--fo-danger); }
