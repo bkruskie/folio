@@ -207,7 +207,10 @@ fn choices_checks_and_summary() {
     assert_eq!(
         h.versions.last().unwrap().origins,
         vec![ChangeOrigin::WritingCheck {
-            rule: "spelling".into()
+            rule: "spelling".into(),
+            flagged: None,
+            fix: None,
+            at: None,
         }]
     );
     // A malformed rule in an origin is refused.

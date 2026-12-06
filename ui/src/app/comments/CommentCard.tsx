@@ -43,6 +43,8 @@ export interface CommentCardProps {
   onAct: (a: CommentAction) => void;
   onReply: (text: string, mentions: string[]) => void;
   onEdit: (text: string) => void;
+  /** Edit one of this person's own replies (ADR-0072). */
+  onEditReply?: ((seq: number, text: string) => void) | undefined;
   onWithdraw: () => void;
   /** Esc: back to the paper's words. */
   onEscape?: (() => void) | undefined;
@@ -53,6 +55,7 @@ export function CommentCard(p: CommentCardProps) {
   const { c } = p;
   const [replying, setReplying] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [editingReply, setEditingReply] = useState<number | null>(null);
   const [confirm, setConfirm] = useState(false);
   const name = writerName(c);
   const withdrawn = c.withdrawn_at != null;
@@ -95,6 +98,7 @@ export function CommentCard(p: CommentCardProps) {
       ) : (
         <p className="fo-cmt-text">{c.text}{edited ? <span className="fo-cmt-edited" title={t("comments.editedTip", { count: c.edits!.length })}> · {t("comments.edited")}</span> : null}</p>
       )}
+      {edited ? <Earlier first={c.original_text ?? ""} edits={c.edits ?? []} instructor={c.source === "instructor_feedback"} /> : null}
       {c.mentions?.length ? <p className="fo-cmt-mentions"><AtSign {...I} />{c.mentions.map((m) => m.name).join(", ")}</p> : null}
       {c.replies.length ? (
         <ol className="fo-cmt-replies" aria-label={t("comments.replies", { count: c.replies.length })}>
@@ -102,7 +106,17 @@ export function CommentCard(p: CommentCardProps) {
             <li key={r.seq}>
               <span className="fo-cmt-reply-who"><CornerDownRight {...I} />{r.author_name || t("comments.student")}</span>
               <span className="fo-cmt-when">{when(r.at)}</span>
-              <span className="fo-cmt-reply-text">{r.text}</span>
+              {editingReply === r.seq ? (
+                <TextForm initial={r.text} label={t("comments.editReplyLabel")} submit={t("comments.save")} onCancel={() => setEditingReply(null)}
+                  onSubmit={(tx) => { setEditingReply(null); if (tx !== r.text) p.onEditReply?.(r.seq, tx); }} />
+              ) : <>
+                <span className="fo-cmt-reply-text">{r.text}{r.edits?.length ? <span className="fo-cmt-edited" title={t("comments.editedTip", { count: r.edits.length })}> · {t("comments.edited")}</span> : null}</span>
+                {r.mine && p.onEditReply && !p.readOnly && !withdrawn ? (
+                  <button type="button" className="fo-iconbtn" aria-label={t("comments.editReply")} data-tip={t("comments.editReply")}
+                    onClick={() => { p.onActivate(); setEditingReply(r.seq); }}><Pencil {...I} /></button>
+                ) : null}
+                {r.edits?.length ? <Earlier first={r.original_text ?? ""} edits={r.edits} instructor={false} /> : null}
+              </>}
             </li>
           ))}
         </ol>
@@ -119,7 +133,7 @@ export function CommentCard(p: CommentCardProps) {
           ) : null}
           {c.status === "open" && !draft ? <button type="button" className="fo-secondary" onClick={() => p.onAct("resolve")}><Check {...I} />{t("comments.resolve")}</button> : null}
           {c.status === "resolved" ? <button type="button" className="fo-secondary" onClick={() => p.onAct("reopen")}><RotateCcw {...I} />{t("comments.reopen")}</button> : null}
-          {c.mine && (c.status === "open" || c.status === "resolved") && !editing ? (
+          {c.mine && c.source !== "instructor_feedback" && (c.status === "open" || c.status === "resolved") && !editing ? (
             <button type="button" className="fo-iconbtn" aria-label={t("comments.edit")} data-tip={t("comments.edit")} onClick={() => { p.onActivate(); setEditing(true); }}><Pencil {...I} /></button>
           ) : null}
           {c.mine && c.author === "student" ? (
@@ -224,5 +238,21 @@ export function CommentComposer({ quote, members, me, onSubmit, onCancel, bar }:
       <TextForm label={t("comments.newLabel")} submit={t("comments.add")} placeholder={t("comments.placeholder")} members={members} me={me}
         autoFocus={false} onCancel={onCancel} onSubmit={(tx, m) => onSubmit(tx, kind, m)} />
     </div>
+  );
+}
+
+/** The earlier words of an edited comment or reply, oldest first: never lost (ADR-0072). */
+function Earlier({ first, edits, instructor }: { first: string; edits: { seq: number; text: string; at: number }[]; instructor: boolean }) {
+  const t = useT();
+  // The words before each edit: the first words, then every edit but the last (which is shown).
+  const before = [first, ...edits.slice(0, -1).map((e) => e.text)];
+  return (
+    <details className="fo-cmt-earlier">
+      <summary>{t("comments.earlierWords", { count: before.length })}</summary>
+      {instructor ? <p className="fo-muted">{t("comments.earlierInstructor")}</p> : null}
+      <ol>
+        {before.map((w, i) => <li key={i}><span className="fo-cmt-when">{i === 0 ? t("comments.firstWords") : when(edits[i - 1]!.at)}</span> {w}</li>)}
+      </ol>
+    </details>
   );
 }

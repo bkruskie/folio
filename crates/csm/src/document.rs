@@ -138,7 +138,22 @@ pub enum ChangeOrigin {
     AiInserted { suggestion_id: String },
     /// A writing-check suggestion (Folio's deterministic checker, not AI) that the student
     /// applied with a click; `rule` names the rule that suggested it.
-    WritingCheck { rule: String },
+    WritingCheck {
+        rule: String,
+        /// The words the fix replaced and what replaced them (ADR-0072: every fix of an "apply
+        /// all" is recorded on its own). Absent in older records.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        flagged: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        fix: Option<String>,
+        /// Where in the passage (character offset when checked), so two fixes of the same words
+        /// in one passage stay two records.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        at: Option<u32>,
+    },
     /// A thesaurus synonym (Folio's built-in dictionary, not AI) that the student chose with a
     /// click: the word replaced, what replaced it and the meaning it was offered for.
     Thesaurus {

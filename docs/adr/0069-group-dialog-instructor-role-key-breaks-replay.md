@@ -69,8 +69,7 @@ and no one else can vouch for the new one, and a way to watch the paper being wr
 A key break is a student's statement signed by a new key: it proves nothing about who they are; it
 is shown as exactly that. A confirmation proves the confirmer's Folio signed it, not that they
 compared in person. The problems list is local and editable by anyone with the computer; it is
-help, not evidence. Combining copies whose new events include `member.instructor_added` or
-`member.key_break` is refused whole (not yet combined).
+help, not evidence. Combining copies that carry key breaks or instructor feedback: see ADR-0072.
 
 ## Consequences
 
@@ -80,5 +79,5 @@ help, not evidence. Combining copies whose new events include `member.instructor
   `policy_audit.rs`. Queries `people.key_card`, `group.key_history`, `group.key_breaks`,
   `group.problems`, `group.lost_key_options`, `replay.timeline`, `passage.story`.
 - `MemberRole::Instructor`; csm `groupwork` types.
-- Not yet: a problem is not auto-resolved when its fix succeeds; the instructor feedback file and
+- A problem resolves by itself when its fix succeeds (ADR-0072). Not yet: the instructor feedback file and
   overview page (other work) should show `group.key_breaks`.

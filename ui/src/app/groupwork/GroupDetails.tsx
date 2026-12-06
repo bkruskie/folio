@@ -310,8 +310,9 @@ function ProblemsTab({ api, problems, all, onAll, members, onChanged, onProblem,
                   <FileWarning size={14} aria-hidden="true" />
                   <strong>{KIND_WORD[p.kind]}</strong>
                   <span className="fo-muted">{when(p.at)}</span>
-                  {done ? <span className="fo-tag">{t("gw.problems.dealt")}</span> : null}
+                  {done ? <span className="fo-tag" data-tone={p.fixed_by ? "ok" : undefined}>{p.fixed_by ? t("gw.problems.fixed") : t("gw.problems.dealt")}</span> : null}
                 </div>
+                {done && p.fixed_by ? <p className="fo-gw-fixed" role="note"><CircleCheck size={14} aria-hidden="true" />{t("gw.problems.fixedBy", { fix: p.fixed_by })}</p> : null}
                 <div className="fo-muted">{[p.project_name, p.file_name, p.other_name ? t("gw.problems.with", { name: p.other_name }) : ""].filter(Boolean).join(" · ")}</div>
                 <p className="fo-gw-reason">{p.reason}</p>
                 {comparing === p.id ? (

@@ -76,6 +76,10 @@ export function CommentsPanel({ api, projectId, documentId, editor, refresh, onP
     if (!api.editComment) return;
     try { replace(await api.editComment(projectId, c, text)); } catch (e) { onProblem(e); }
   };
+  const editReply = async (c: CommentView, seq: number, text: string) => {
+    if (!api.editReply) return;
+    try { replace(await api.editReply(projectId, c, seq, text)); } catch (e) { onProblem(e); }
+  };
   const withdraw = async (c: CommentView) => {
     if (!api.withdrawComment) return;
     try { replace(await api.withdrawComment(projectId, c)); } catch (e) { onProblem(e); }
@@ -100,7 +104,7 @@ export function CommentsPanel({ api, projectId, documentId, editor, refresh, onP
   const withdrawn = list.length - live.length;
   const item = (c: CommentView) => (
     <CommentItem key={c.id} c={c} number={numbers.get(c.id) ?? 0} colour={colour(c)} by={prefs.colourBy} active={c.id === active} members={members} me={me} readOnly={readOnly}
-      onGo={() => go(c)} onAct={(a) => void act(c, a)} onReply={(tx, m) => void reply(c, tx, m)} onEdit={(tx) => void edit(c, tx)} onWithdraw={() => void withdraw(c)} />
+      onGo={() => go(c)} onAct={(a) => void act(c, a)} onReply={(tx, m) => void reply(c, tx, m)} onEdit={(tx) => void edit(c, tx)} onEditReply={(seq, tx) => void editReply(c, seq, tx)} onWithdraw={() => void withdraw(c)} />
   );
   return (
     <aside className="fo-side" aria-label={t("paper.comments")}>
@@ -128,9 +132,9 @@ const ANCHOR_WORDS: Record<string, string> = {
   exact: "", get shifted() { return t("paper.movedWithinItsPassage"); }, get followed() { return t("paper.followedItsWords"); }, get detached() { return t("paper.itsWordsAreGone"); },
 };
 
-function CommentItem({ c, number, colour, by, active, members, me, readOnly, onGo, onAct, onReply, onEdit, onWithdraw }: {
+function CommentItem({ c, number, colour, by, active, members, me, readOnly, onGo, onAct, onReply, onEdit, onEditReply, onWithdraw }: {
   c: CommentView; number: number; colour: string; by: "author" | "kind"; active: boolean; members: Member[]; me: string | null; readOnly?: boolean | undefined;
-  onGo: () => void; onAct: (a: CommentAction) => void; onReply: (tx: string, m: string[]) => void; onEdit: (tx: string) => void; onWithdraw: () => void;
+  onGo: () => void; onAct: (a: CommentAction) => void; onReply: (tx: string, m: string[]) => void; onEdit: (tx: string) => void; onEditReply: (seq: number, tx: string) => void; onWithdraw: () => void;
 }) {
   const t = useT();
   const gone = c.anchor.state === "detached";
@@ -145,7 +149,7 @@ function CommentItem({ c, number, colour, by, active, members, me, readOnly, onG
           <span className="fo-muted">{c.anchor.note}</span></div>
       ) : null}
       <CommentCard c={c} number={number} colour={colour} by={by} active={active} members={members} me={me} readOnly={readOnly}
-        onActivate={() => setActiveComment(c.id)} onGo={gone ? undefined : onGo} onAct={onAct} onReply={onReply} onEdit={onEdit} onWithdraw={onWithdraw} />
+        onActivate={() => setActiveComment(c.id)} onGo={gone ? undefined : onGo} onAct={onAct} onReply={onReply} onEdit={onEdit} onEditReply={onEditReply} onWithdraw={onWithdraw} />
     </li>
   );
 }

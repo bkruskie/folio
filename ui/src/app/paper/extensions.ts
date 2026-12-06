@@ -27,6 +27,9 @@ export const BLOCK_TYPES = [
 const IDS_META = "folioIds";
 /** Transactions with this meta carry the origin of what they insert (e.g. a quotation). */
 export const ORIGIN_META = "folioOrigin";
+/** Transactions with this meta carry one origin per change, each for its own passage (ADR-0072:
+ *  the writing check's "apply all" is one undo step whose fixes are recorded one by one). */
+export const ORIGINS_META = "folioOrigins";
 /** Transactions with this meta insert something whose origin Folio cannot name (left unreported). */
 export const UNREPORTED_META = "folioUnreported";
 
@@ -153,6 +156,11 @@ export const OriginTracker = Extension.create<object, TrackerStorage>({
     // records it as formatting).
     if (isFormatting(tr)) return;
     if (!tr.docChanged || tr.getMeta(IDS_META) || tr.getMeta("history$") || tr.getMeta(UNREPORTED_META)) return;
+    const each = tr.getMeta(ORIGINS_META) as SegmentOriginReport[] | undefined;
+    if (each) {
+      for (const r of each) recordOrigin(this.storage.pending, r.segment_id, r.origin);
+      return;
+    }
     const ui = tr.getMeta("uiEvent") as string | undefined;
     let origin: ChangeOrigin | null = (tr.getMeta(ORIGIN_META) as ChangeOrigin | undefined) ?? null;
     if (!origin && ui === "paste") origin = this.storage.nextPaste ?? { type: "pasted_external", url: null };

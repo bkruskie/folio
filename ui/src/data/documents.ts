@@ -56,6 +56,8 @@ export interface DocumentsApi {
   reply(projectId: string, c: CommentView, text: string, mentions?: string[]): Promise<CommentView>;
   /** The writer changes their comment's words (the earlier words stay on record; ADR-0066). */
   editComment?(projectId: string, c: CommentView, text: string): Promise<CommentView>;
+  /** A reply's writer changes its words; the earlier words stay in the record (ADR-0072). */
+  editReply?(projectId: string, c: CommentView, replySeq: number, text: string): Promise<CommentView>;
   /** The writer withdraws their comment: out of the margin, kept on record. */
   withdrawComment?(projectId: string, c: CommentView): Promise<CommentView>;
   /** The group's members, for @mentions (absent where people are not available). */
@@ -136,6 +138,8 @@ export function documentsFrom(t: CoreTransport): DocumentsApi {
       t.execute(makeCommand("comment.reply", p, { text, ...(mentions?.length ? { mentions } : {}) }, { record_id: c.id, expected_revision: c.revision })) as Promise<CommentView>,
     editComment: (p, c, text) =>
       t.execute(makeCommand("comment.edit", p, { text }, { record_id: c.id, expected_revision: c.revision })) as Promise<CommentView>,
+    editReply: (p, c, reply_seq, text) =>
+      t.execute(makeCommand("comment.reply_edit", p, { reply_seq, text }, { record_id: c.id, expected_revision: c.revision })) as Promise<CommentView>,
     withdrawComment: (p, c) =>
       t.execute(makeCommand("comment.withdraw", p, {}, { record_id: c.id, expected_revision: c.revision })) as Promise<CommentView>,
     members: async () => (await t.query("people.members")).map((m) => ({ person_id: m.person_id, display_name: m.display_name, role: String(m.role) })),

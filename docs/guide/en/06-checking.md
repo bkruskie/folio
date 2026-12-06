@@ -18,6 +18,15 @@ confident about, and says how confident it is.
 
 Nothing is "AI detection". The check looks at your words, never at who wrote them.
 
+### Apply all {#writing-check-apply-all}
+
+When the same finding comes up in several places — the same rule, the same words, the same fix —
+its card has a **Fix all** button with the count. It opens a list of every change in its sentence;
+untick any you want to leave, then **Apply**. The changes go in as one step (one **Undo** puts
+them all back), and each one is recorded on its own in the passage history as a writing-check
+fix, with the words and the fix — never as your typing. A passage you changed since the check is
+skipped and said so.
+
 ## Originality {#originality}
 
 ![The originality check: matches with your sources, by category.](img/checking-originality.webp)
@@ -54,11 +63,20 @@ alone).
   words.
 - Each card has **Reply** (with @ for group members), **Resolve**, and, on your own comment,
   **Edit** and **Withdraw**. An edit keeps the earlier words; a withdrawn comment leaves the margin
-  but stays in the record.
+  but stays in the record. Your own replies have **Edit** too; see
+  [Editing comments and replies](#comment-edits).
 - **Review › Show comments ▾** chooses the margin, the side panel or hidden; colours by author or
   by kind; the margin on the right or left; and whether resolved comments show.
 - Exports can carry them: tick **With comments** beside the export buttons to get real Word
   comments in DOCX and balloons in the margin of a PDF. Without it, exports are clean.
+
+### Editing comments and replies {#comment-edits}
+
+Only the person who wrote a comment or a reply can change its words (the pencil on the card). The
+card then says **edited**, and **Earlier words** opens every earlier version: they stay in the
+project's record, with when each changed. Your instructor's feedback comments are theirs: you
+reply to them, but only a later feedback file signed by the same instructor can change their
+words, and then the comment shows the change as theirs, with the earlier words kept.
 
 ## Word count {#word-count}
 

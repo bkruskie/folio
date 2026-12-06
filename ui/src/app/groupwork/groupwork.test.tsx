@@ -46,9 +46,13 @@ const history: MemberKeyHistory[] = [
 const problems: GroupProblem[] = [
   { id: "evt_1", at: 1_700_000_600_000, kind: "receive", project_id: PID, project_name: "Rivers", file_name: "from-ben.folio", other_name: "Ben Okafor",
     reason: "Ben Okafor is signed in this file with a different key from the one this computer knows for them.", next_step: "compare_fingerprints",
-    fingerprints: [["Ben Okafor (this computer)", "9f8e-7d6c-5b4a-3928"], ["Ben Okafor (in the file)", "0000-1111-2222-3333"]], resolved_at: null },
+    fingerprints: [["Ben Okafor (this computer)", "9f8e-7d6c-5b4a-3928"], ["Ben Okafor (in the file)", "0000-1111-2222-3333"]], resolved_at: null, fixed_by: null },
   { id: "evt_2", at: 1_700_000_700_000, kind: "receive", project_id: PID, project_name: "Rivers", file_name: "cam.folio", other_name: "Cam Diaz",
-    reason: "Your copy and this file were both changed after they parted. You can combine them.", next_step: "combine", fingerprints: [], resolved_at: null },
+    reason: "Your copy and this file were both changed after they parted. You can combine them.", next_step: "combine", fingerprints: [], resolved_at: null, fixed_by: null },
+  // ADR-0072: resolved by itself when the copies were combined.
+  { id: "evt_3", at: 1_700_000_500_000, kind: "receive", project_id: PID, project_name: "Rivers", file_name: "old-cam.folio", other_name: "Cam Diaz",
+    reason: "Your copy and this file were both changed after they parted. You can combine them.", next_step: "combine", fingerprints: [],
+    resolved_at: 1_700_000_800_000, fixed_by: "combined" },
 ];
 
 const timeline: ReplayTimeline = {
@@ -153,6 +157,9 @@ describe("the Group dialog", () => {
     render(<GroupDetails api={f.group} people={f.people} projectId={PID} review={false} initial="problems" onClose={noop} onNotice={noop} onProblem={noop} run={(id) => ran.push(id)} />);
     await screen.findByText(/different key from the one this computer knows/);
     expect(screen.getByRole("tab", { name: "Problems and fixes (2)" }).getAttribute("aria-selected")).toBe("true");
+    // A problem its fix resolved says so, and by what (ADR-0072).
+    expect(screen.getByText("Resolved by itself: the copies were combined.")).toBeTruthy();
+    expect(screen.getByText("Fixed")).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: "Compare fingerprints" }));
     const table = screen.getByRole("table");
     expect(within(table).getByText("0000-1111-2222-3333")).toBeTruthy();

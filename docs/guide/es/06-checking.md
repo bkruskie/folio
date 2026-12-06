@@ -19,6 +19,15 @@ en este equipo; solo señala lo que tiene claro, y dice con qué seguridad.
 
 Nada de esto es «detección de IA». La revisión mira tus palabras, nunca quién las escribió.
 
+### Aplicar todas {#writing-check-apply-all}
+
+Cuando el mismo hallazgo aparece en varios lugares —la misma regla, las mismas palabras, la misma
+corrección—, su tarjeta tiene un botón **Corregir las N** con el número. Abre una lista con cada cambio en su
+frase; desmarca los que quieras dejar y elige **Aplicar**. Los cambios entran en un solo paso (un
+**Deshacer** los revierte todos) y cada uno queda anotado por separado en el historial del pasaje
+como corrección de la revisión de escritura, con las palabras y la corrección: nunca como algo que
+escribiste. Un pasaje que cambiaste desde la revisión se omite, y se indica.
+
 ## Originalidad {#originality}
 
 ![La revisión de originalidad: coincidencias con tus fuentes, por categoría.](img/checking-originality.webp)
@@ -56,13 +65,23 @@ icono y su palabra, nunca solo con un color).
   sus palabras.
 - Cada tarjeta tiene **Responder** (con @ para los miembros del grupo), **Resolver** y, en tus
   propios comentarios, **Editar** y **Retirar**. Una edición conserva las palabras anteriores; un
-  comentario retirado sale del margen pero sigue en el registro.
+  comentario retirado sale del margen pero sigue en el registro. Tus propias respuestas también se
+  pueden **Editar**; consulta [Editar comentarios y respuestas](#comment-edits).
 - **Revisar › Mostrar comentarios ▾** elige el margen, el panel lateral u ocultarlos; colores por
   autor o por tipo; el margen a la derecha o a la izquierda; y si se muestran los comentarios
   resueltos.
 - Las exportaciones pueden incluirlos: marca **Con comentarios** junto a los botones de exportar
   para obtener comentarios reales de Word en DOCX y globos en el margen de un PDF. Sin esa opción,
   las exportaciones salen limpias.
+
+### Editar comentarios y respuestas {#comment-edits}
+
+Solo quien escribió un comentario o una respuesta puede cambiar sus palabras (el lápiz de la
+tarjeta). La tarjeta indica entonces **editado**, y **Palabras anteriores** muestra cada versión
+anterior: se conservan en el registro del proyecto, con la fecha de cada cambio. Los comentarios de
+tu docente son suyos: puedes responderlos, pero solo un archivo de comentarios posterior firmado por
+el mismo docente puede cambiar sus palabras, y entonces el comentario muestra el cambio como suyo,
+con las palabras anteriores conservadas.
 
 ## Contar palabras {#word-count}
 

@@ -164,3 +164,7 @@ by its words where it can; the rest are listed as "couldn't place". Comments app
 margin in your instructor's colour: reply and resolve them as usual. The rubric and questions
 are in the panel, with the passages you changed since. Opening the file is recorded in your
 project's record, with the instructor's key fingerprint.
+
+If your instructor edits a comment and sends a new file, opening it does not add a second comment:
+the same margin comment shows their new words as **edited**, with the earlier words kept. Comments
+they did not change stay as they are. You cannot change your instructor's words yourself.

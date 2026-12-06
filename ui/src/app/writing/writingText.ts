@@ -13,7 +13,7 @@ import type { ChangeOrigin } from "../../contracts/ChangeOrigin";
 import type { WritingBlockKind } from "../../contracts/WritingBlockKind";
 import type { WritingIssue } from "../../contracts/WritingIssue";
 import type { WritingSegment } from "../../contracts/WritingSegment";
-import { ORIGIN_META } from "../paper/extensions.ts";
+import { ORIGIN_META, ORIGINS_META } from "../paper/extensions.ts";
 
 export const CITE = "";
 export const NOTE = "";
@@ -148,4 +148,45 @@ export function issueElement(view: { dom: Element; nodeDOM: (pos: number) => Nod
   if (!at) return null;
   const block = view.nodeDOM(at.from - 1);
   return block instanceof HTMLElement ? block : null;
+}
+
+/** Findings that make the same change: the same rule, the same words, the same first fix. Only
+ *  groups of two or more are offered as "apply all" (ADR-0072). */
+export function fixGroups(issues: WritingIssue[]): Map<string, WritingIssue[]> {
+  const m = new Map<string, WritingIssue[]>();
+  for (const i of issues) {
+    if (!i.suggestions.length || i.confidence === "low" || i.end <= i.start) continue;
+    const k = groupKey(i);
+    m.set(k, [...(m.get(k) ?? []), i]);
+  }
+  for (const [k, v] of m) if (v.length < 2) m.delete(k);
+  return m;
+}
+
+export const groupKey = (i: WritingIssue) => JSON.stringify([i.rule, i.flagged, i.suggestions[0] ?? ""]);
+
+/** One transaction (one undo step) applying the first fix of each chosen finding whose passage
+ *  still reads as it did when checked. Every fix is declared on its own as a writing-check change
+ *  (rule, words, fix, place): never as typing. Returns the transaction and how many were applied
+ *  and skipped (passage changed since). */
+export function applyAll(state: EditorState, st: Pick<CheckedState, "texts">, chosen: WritingIssue[]) {
+  const ranged = chosen
+    .map((i) => ({ i, r: issueRange(state.doc, st, i) }))
+    .filter((x): x is { i: WritingIssue; r: { from: number; to: number } } => !!x.r)
+    .sort((a, b) => b.r.from - a.r.from);
+  // Overlapping findings: the later one in the paper wins; the other is left for a recheck.
+  const kept: typeof ranged = [];
+  for (const x of ranged) if (!kept.length || x.r.to <= kept[kept.length - 1]!.r.from) kept.push(x);
+  if (!kept.length) return { tr: null, applied: 0, skipped: chosen.length };
+  const tr = state.tr;
+  for (const { i, r } of kept) {
+    const fix = i.suggestions[0] ?? "";
+    if (fix) tr.insertText(fix, r.from, r.to); else tr.delete(r.from, r.to);
+  }
+  const origins = kept.map(({ i }) => ({
+    segment_id: i.segment_id,
+    origin: { type: "writing_check", rule: i.rule, flagged: i.flagged, fix: i.suggestions[0] ?? "", at: i.start } as ChangeOrigin,
+  }));
+  tr.setMeta(ORIGINS_META, origins);
+  return { tr, applied: kept.length, skipped: chosen.length - kept.length };
 }

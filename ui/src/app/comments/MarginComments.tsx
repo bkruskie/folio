@@ -140,6 +140,10 @@ export function MarginComments({ api, projectId, documentId, editor, refresh, pa
     if (!api.editComment) return;
     try { replace(await api.editComment(projectId, c, text)); announce(t("comments.done.edit")); } catch (e) { onProblem(e); }
   };
+  const editReply = async (c: CommentView, seq: number, text: string) => {
+    if (!api.editReply) return;
+    try { replace(await api.editReply(projectId, c, seq, text)); } catch (e) { onProblem(e); }
+  };
   const withdraw = useCallback(async (c: CommentView) => {
     if (!api.withdrawComment) return;
     try { replace(await api.withdrawComment(projectId, c)); setActiveComment(null); announce(t("comments.done.withdraw")); } catch (e) { onProblem(e); }
@@ -320,7 +324,7 @@ export function MarginComments({ api, projectId, documentId, editor, refresh, pa
               style={{ top: placed.get(c.id) ?? geo?.anchors.get(c.id)?.top ?? 0, visibility: placed.has(c.id) ? "visible" : "hidden" }}>
               <CommentCard c={c} number={i + 1} colour={colour(c)} by={prefs.colourBy} active={c.id === active} members={members} me={me}
                 readOnly={readOnly || (onlyOwn && !c.mine)} onActivate={() => { if (active !== c.id) setActiveComment(c.id); }} onGo={() => go(c)}
-                onAct={(a) => void act(c, a)} onReply={(tx, m) => void reply(c, tx, m)} onEdit={(tx) => void edit(c, tx)}
+                onAct={(a) => void act(c, a)} onReply={(tx, m) => void reply(c, tx, m)} onEdit={(tx) => void edit(c, tx)} onEditReply={(seq, tx) => void editReply(c, seq, tx)}
                 onWithdraw={() => void withdraw(c)} onEscape={() => go(c, true)} />
             </li>
           ))}

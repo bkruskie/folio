@@ -5,14 +5,15 @@
 // decision is made; both records are kept whole. Native radios in fieldsets, labelled for screen
 // readers; tokens and the shared system classes only.
 import { useMemo, useState } from "react";
-import { GitMerge } from "lucide-react";
+import { GitMerge, KeyRound, MessageSquareQuote } from "lucide-react";
+import { InfoTip } from "../chrome/InfoTip.tsx";
 import type { MergeChoice } from "../../contracts/MergeChoice";
 import type { MergeDecision } from "../../contracts/MergeDecision";
 import type { MergeOutcome } from "../../contracts/MergeOutcome";
 import type { MergePassage } from "../../contracts/MergePassage";
 import type { MergePlan } from "../../contracts/MergePlan";
 import { Button, Dialog } from "../../components/index.tsx";
-import { t, useT } from "../../i18n/index.ts";
+import { formatDate, t, useT } from "../../i18n/index.ts";
 import "./merge.css";
 
 export function outcomeWords(o: MergeOutcome, from: string): string {
@@ -108,6 +109,25 @@ export function MergeView({ plan, isOpen, busy, onCombine, onCancel }: {
         <p role="status" aria-live="polite" className={left ? "fo-warn" : "fo-people-ok"}>
           {needed.length === 0 ? t("people.nothingWasChangedInBoth") : t("people.ofDecisionMade", { done, neededCount: needed.length })}
         </p>
+
+        {plan.carried?.length ? (
+          // Key breaks and instructor feedback are carried across whole and shown (ADR-0072).
+          <section aria-labelledby="fo-merge-carried" className="fo-merge-carried">
+            <h3 id="fo-merge-carried" className="fo-label">{t("people.carriedTitle")}
+              {" "}<InfoTip title={t("people.carriedTitle")} text={t("people.carriedTip")} anchor="combine-carried" /></h3>
+            <ul className="fo-people-passages">
+              {plan.carried.map((c) => (
+                <li key={c.id} data-kind={c.kind}>
+                  {c.kind === "key_break" ? <KeyRound size={14} aria-hidden="true" /> : <MessageSquareQuote size={14} aria-hidden="true" />}{" "}
+                  {c.kind === "key_break"
+                    ? t("people.carriedBreak", { name: c.name, from, fingerprint: c.fingerprint, reason: c.reason, at: formatDate(new Date(c.at), { dateStyle: "medium" }) })
+                    : t("people.carriedFeedback", { name: c.name, from, fingerprint: c.fingerprint, count: c.comments })}
+                  {c.already_here ? <div className="fo-muted">{t("people.carriedAlreadyHere")}</div> : null}
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
 
         {plan.documents.map((d) => {
           const conflicts = d.passages.filter((p) => p.outcome === "conflict");
