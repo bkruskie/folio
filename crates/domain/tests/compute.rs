@@ -296,15 +296,26 @@ fn runs_are_recorded_by_folio_for_the_saved_code_and_compared() {
         para(&p, json!([{ "type": "text", "text": "Result: 3.14" }])),
     ]);
     let d = fx
-        .save(&d, with_text.clone(), json!([{ "segment_id": p, "origin": { "type": "run_output", "run_id": run_id, "output": 0 } }]))
+        .save(
+            &d,
+            with_text.clone(),
+            json!([{ "segment_id": p, "origin": { "type": "run_output", "run_id": run_id, "output": 0 } }]),
+        )
         .expect("run output in the text");
     let h = documents::segment_history(fx.conn(), d.summary.id, &p).expect("history");
     assert!(
-        h.versions.iter().any(|v| v.origins.iter().any(|o| matches!(o, csm::ChangeOrigin::RunOutput { output: 0, .. }))),
+        h.versions.iter().any(|v| v
+            .origins
+            .iter()
+            .any(|o| matches!(o, csm::ChangeOrigin::RunOutput { output: 0, .. }))),
         "{h:?}"
     );
     let e = fx
-        .save(&d, with_text.clone(), json!([{ "segment_id": p, "origin": { "type": "run_output", "run_id": run_id, "output": 7 } }]))
+        .save(
+            &d,
+            with_text.clone(),
+            json!([{ "segment_id": p, "origin": { "type": "run_output", "run_id": run_id, "output": 7 } }]),
+        )
         .expect_err("no such output");
     assert!(e.summary.contains("not in this project"), "{}", e.summary);
     let e = fx
@@ -394,8 +405,10 @@ fn charts_name_their_table_and_follow_the_contract() {
     let mut fx = Fx::new();
     let d = fx.create();
     let (t, ch) = (seg(), seg());
-    let cell = |ty: &str, text: &str| json!({ "type": ty, "attrs": { "segmentId": seg() }, "content": [
-        { "type": "paragraph", "attrs": { "segmentId": seg() }, "content": [{ "type": "text", "text": text }] }] });
+    let cell = |ty: &str, text: &str| {
+        json!({ "type": ty, "attrs": { "segmentId": seg() }, "content": [
+        { "type": "paragraph", "attrs": { "segmentId": seg() }, "content": [{ "type": "text", "text": text }] }] })
+    };
     let table = json!({ "type": "table", "attrs": { "segmentId": t }, "content": [
         { "type": "tableRow", "attrs": { "segmentId": seg() }, "content": [cell("tableHeader", "Year"), cell("tableHeader", "Wins")] },
         { "type": "tableRow", "attrs": { "segmentId": seg() }, "content": [cell("tableCell", "2021"), cell("tableCell", "12")] }] });
@@ -409,13 +422,24 @@ fn charts_name_their_table_and_follow_the_contract() {
         .expect("saved");
     // The chart's history names its kind and its table (its data origin); it is not words.
     let h = documents::segment_history(fx.conn(), d.summary.id, &ch).expect("history");
-    assert_eq!(h.versions[0].text, format!("[bar chart of table {t}: Wins by year]"));
+    assert_eq!(
+        h.versions[0].text,
+        format!("[bar chart of table {t}: Wins by year]")
+    );
     for (bad, why) in [
-        (json!({ "segmentId": seg(), "table": t, "kind": "pie" }), "bar, line or scatter"),
+        (
+            json!({ "segmentId": seg(), "table": t, "kind": "pie" }),
+            "bar, line or scatter",
+        ),
         (json!({ "segmentId": seg(), "kind": "bar" }), "names the table"),
-        (json!({ "segmentId": seg(), "table": t, "kind": "bar", "series": [1, 2, 3, 4, 5, 6, 7, 8, 9] }), "up to eight"),
+        (
+            json!({ "segmentId": seg(), "table": t, "kind": "bar", "series": [1, 2, 3, 4, 5, 6, 7, 8, 9] }),
+            "up to eight",
+        ),
     ] {
-        let e = fx.save(&d, doc(vec![table.clone(), chart(bad)]), json!([])).expect_err(why);
+        let e = fx
+            .save(&d, doc(vec![table.clone(), chart(bad)]), json!([]))
+            .expect_err(why);
         assert!(e.summary.contains(why), "{}", e.summary);
     }
 }

@@ -1285,7 +1285,7 @@ impl Builder<'_> {
             let ty = n.get("type").and_then(Value::as_str).unwrap_or("");
             let seg = seg_of(n);
             match ty {
-                // A chart made from a table counts as a figure, as a picture does (ADR-0073).
+                // A chart made from a table counts as a figure, as a picture does (ADR-0075).
                 "image" | "chart" => {
                     figures += 1;
                     let label = figure_label(self.style, figures);
@@ -1866,7 +1866,7 @@ impl Builder<'_> {
         }
     }
 
-    /// A chart from a table (ADR-0073): its label and title as the style places a figure's
+    /// A chart from a table (ADR-0075): its label and title as the style places a figure's
     /// (APA and Chicago above, MLA and IEEE below), the picture (drawn by `chart`, supplied under
     /// "chart:<passage>"), and a note naming the table its numbers come from.
     fn chart(&mut self, n: &Value, out: &mut Vec<Block>) {
@@ -1893,7 +1893,13 @@ impl Builder<'_> {
             .map(str::trim)
             .filter(|a| !a.is_empty())
             .map(str::to_string)
-            .unwrap_or_else(|| if title.is_empty() { label.clone() } else { title.clone() });
+            .unwrap_or_else(|| {
+                if title.is_empty() {
+                    label.clone()
+                } else {
+                    title.clone()
+                }
+            });
         let cap = |runs: Vec<Run>, keep: bool| {
             let mut p = Para::new(PKind::Caption, "caption", runs);
             p.fmt.keep_next = Some(keep);
@@ -1934,7 +1940,10 @@ impl Builder<'_> {
                 }
                 out.push(image);
                 if let Some(t) = table {
-                    out.push(cap(vec![italic("Note"), Run::plain(&format!(". Data from {t}."))], false));
+                    out.push(cap(
+                        vec![italic("Note"), Run::plain(&format!(". Data from {t}."))],
+                        false,
+                    ));
                 }
             }
         }

@@ -12,7 +12,8 @@ fn expansions_match_the_shared_examples_and_export() {
     if std::env::var_os("FOLIO_WRITE_FIXTURE").is_some() {
         for case in v["cases"].as_array_mut().expect("cases") {
             if case["error"].as_bool() != Some(true) {
-                let out = math::expand(case["in"].as_str().expect("in")).unwrap_or_else(|e| format!("ERROR {e}"));
+                let out =
+                    math::expand(case["in"].as_str().expect("in")).unwrap_or_else(|e| format!("ERROR {e}"));
                 case["out"] = Value::String(out);
             }
         }
@@ -46,8 +47,15 @@ fn expansions_match_the_shared_examples_and_export() {
 
 #[test]
 fn chemistry_exports_as_upright_symbols_with_scripts() {
-    let m = math::mathml(&math::parse(r"\ce{SO4^2-}").expect("parse"), r"\ce{SO4^2-}", false);
-    assert!(m.contains("<mi mathvariant=\"normal\">S</mi>") || m.contains(">S<"), "{m}");
+    let m = math::mathml(
+        &math::parse(r"\ce{SO4^2-}").expect("parse"),
+        r"\ce{SO4^2-}",
+        false,
+    );
+    assert!(
+        m.contains("<mi mathvariant=\"normal\">S</mi>") || m.contains(">S<"),
+        "{m}"
+    );
     assert!(m.contains("<msubsup>") || m.contains("<msup>"), "{m}");
     let o = math::omml(&math::parse(r"\ce{2H2 + O2 -> 2H2O}").expect("parse"));
     assert!(o.contains("⟶"), "{o}");
@@ -63,7 +71,10 @@ fn units_carry_their_dimensions() {
     assert_eq!(math::units::dim_text(&j.dim.expect("dim")), "kg·m²·s⁻²·mol⁻¹");
     let jk = math::units::unit("J/(kg K)").expect("unit");
     assert_eq!(math::units::dim_text(&jk.dim.expect("dim")), "m²·s⁻²·K⁻¹");
-    assert!(math::units::unit("furlong").expect("unknown symbols print").dim.is_none());
+    assert!(math::units::unit("furlong")
+        .expect("unknown symbols print")
+        .dim
+        .is_none());
 }
 
 #[test]
@@ -94,21 +105,33 @@ fn the_unit_check_flags_sums_and_equalities_of_different_dimensions() {
     assert!(check(r"A = (\SI{2}{m})^2 = 4\,\si{m^2}").is_empty());
     assert_eq!(check(r"A = (\SI{2}{m})^2 = 4\,\si{m^3}").len(), 1);
     // Aligned rows continue the chain.
-    assert_eq!(check(r"\begin{aligned} E &= \SI{3}{J} \\ &= \SI{3}{W} \end{aligned}").len(), 1);
+    assert_eq!(
+        check(r"\begin{aligned} E &= \SI{3}{J} \\ &= \SI{3}{W} \end{aligned}").len(),
+        1
+    );
 }
 
 /// Every tile of the Equation tab's galleries (ui/src/app/chrome/equationGallery.json) is LaTeX
 /// the exporter writes to Word, PDF and the web.
 #[test]
 fn every_gallery_tile_exports() {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../ui/src/app/chrome/equationGallery.json");
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../ui/src/app/chrome/equationGallery.json"
+    );
     let v: Value = serde_json::from_str(&std::fs::read_to_string(path).expect("gallery")).expect("json");
     let mut groups: Vec<&Value> = v["structures"].as_array().expect("structures").iter().collect();
     groups.extend([&v["common"], &v["chemistry"], &v["units"]]);
     let mut n = 0;
     let mut wrong = Vec::new();
     for g in groups {
-        for tex in std::iter::once(&g["icon"]).chain(g["entries"].as_array().expect("entries").iter().map(|e| &e["tex"])) {
+        for tex in std::iter::once(&g["icon"]).chain(
+            g["entries"]
+                .as_array()
+                .expect("entries")
+                .iter()
+                .map(|e| &e["tex"]),
+        ) {
             let tex = tex.as_str().expect("tex");
             n += 1;
             if let Err(e) = math::parse(tex) {

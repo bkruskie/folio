@@ -1,4 +1,4 @@
-// Equations, chemistry, units, charts and code (ADR-0073). Part of the English catalogue (en.ts spreads it).
+// Equations, chemistry, units, charts and code (ADR-0075). Part of the English catalogue (en.ts spreads it).
 export const enMathsci = {
   "mathsci.chart.group": "Chart",
   "mathsci.chart.insert": "Chart",

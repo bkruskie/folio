@@ -1,5 +1,5 @@
 // Charts from tables, the unit check's notes, a run's output put into the text and the Equation
-// tab's galleries (ADR-0073).
+// tab's galleries (ADR-0075).
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeAll, describe, expect, test } from "vitest";

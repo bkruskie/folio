@@ -1,4 +1,4 @@
-//! Charts made from a table of the paper (ADR-0073): a `chart` node names its table by passage id,
+//! Charts made from a table of the paper (ADR-0075): a `chart` node names its table by passage id,
 //! the kind (bar, line, scatter), which column gives the categories or x values and which
 //! columns are the series. The numbers are read from the table as it is when the paper is
 //! exported, so the chart always shows the table's current data. The editor draws the same chart
@@ -21,7 +21,9 @@ pub const SCALE: f64 = 3.0;
 
 /// Series colours in a fixed order (validated for colour-vision deficiencies on white), with a
 /// marker shape per series so identity never depends on colour alone.
-pub const PALETTE: [&str; 8] = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"];
+pub const PALETTE: [&str; 8] = [
+    "#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647",
+];
 const INK: &str = "#2b2723";
 const SOFT: &str = "#5d564e";
 const GRID: &str = "#e4dfd6";
@@ -74,7 +76,12 @@ pub fn number(cell: &str) -> Option<f64> {
     let mut t: String = cell
         .trim()
         .chars()
-        .filter(|c| !matches!(c, ' ' | '\u{A0}' | '\u{2009}' | '\u{202F}' | '%' | '$' | '€' | '£' | '¥'))
+        .filter(|c| {
+            !matches!(
+                c,
+                ' ' | '\u{A0}' | '\u{2009}' | '\u{202F}' | '%' | '$' | '€' | '£' | '¥'
+            )
+        })
         .map(|c| if c == '\u{2212}' { '-' } else { c })
         .collect();
     if t.is_empty() {
@@ -82,7 +89,11 @@ pub fn number(cell: &str) -> Option<f64> {
     }
     if t.contains(',') && t.contains('.') {
         // Whichever mark comes last is the decimal mark: 1,234.5 or 1.234,5.
-        t = if t.rfind(',') > t.rfind('.') { t.replace('.', "").replace(',', ".") } else { t.replace(',', "") };
+        t = if t.rfind(',') > t.rfind('.') {
+            t.replace('.', "").replace(',', ".")
+        } else {
+            t.replace(',', "")
+        };
     } else if t.contains(',') {
         let thousands = {
             let parts: Vec<&str> = t.trim_start_matches('-').split(',').collect();
@@ -91,9 +102,16 @@ pub fn number(cell: &str) -> Option<f64> {
                 && parts[1..].iter().all(|p| p.len() == 3)
                 && parts.iter().all(|p| p.chars().all(|c| c.is_ascii_digit()))
         };
-        t = if thousands { t.replace(',', "") } else { t.replace(',', ".") };
+        t = if thousands {
+            t.replace(',', "")
+        } else {
+            t.replace(',', ".")
+        };
     }
-    let ok = t.chars().enumerate().all(|(i, c)| c.is_ascii_digit() || c == '.' || (i == 0 && (c == '-' || c == '+')))
+    let ok = t
+        .chars()
+        .enumerate()
+        .all(|(i, c)| c.is_ascii_digit() || c == '.' || (i == 0 && (c == '-' || c == '+')))
         && t.chars().any(|c| c.is_ascii_digit())
         && t.matches('.').count() <= 1;
     if !ok {
@@ -124,10 +142,24 @@ fn words(n: &Value) -> String {
 pub fn cells(table: &Value) -> (Vec<Vec<String>>, bool) {
     let mut rows = Vec::new();
     let mut header = false;
-    for (i, r) in table.get("content").and_then(Value::as_array).into_iter().flatten().enumerate() {
-        let cs: Vec<&Value> = r.get("content").and_then(Value::as_array).into_iter().flatten().collect();
+    for (i, r) in table
+        .get("content")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .enumerate()
+    {
+        let cs: Vec<&Value> = r
+            .get("content")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .collect();
         if i == 0 {
-            header = !cs.is_empty() && cs.iter().all(|c| c.get("type").and_then(Value::as_str) == Some("tableHeader"));
+            header = !cs.is_empty()
+                && cs
+                    .iter()
+                    .all(|c| c.get("type").and_then(Value::as_str) == Some("tableHeader"));
         }
         rows.push(cs.iter().map(|c| words(c)).collect());
     }
@@ -135,24 +167,41 @@ pub fn cells(table: &Value) -> (Vec<Vec<String>>, bool) {
 }
 
 fn attr_str(node: &Value, k: &str) -> String {
-    node.pointer(&format!("/attrs/{k}")).and_then(Value::as_str).unwrap_or("").trim().to_string()
+    node.pointer(&format!("/attrs/{k}"))
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string()
 }
 
 /// Read a chart node against its table. `None` when the kind is unknown or the table has no
 /// rows of data.
 pub fn read(node: &Value, table: &Value) -> Option<Data> {
-    let kind = Kind::parse(node.pointer("/attrs/kind").and_then(Value::as_str).unwrap_or("bar"))?;
+    let kind = Kind::parse(
+        node.pointer("/attrs/kind")
+            .and_then(Value::as_str)
+            .unwrap_or("bar"),
+    )?;
     let (rows, header_cells) = cells(table);
     let cols = rows.iter().map(Vec::len).max().unwrap_or(0);
     if rows.is_empty() || cols < 2 {
         return None;
     }
-    let x_col = node.pointer("/attrs/xColumn").and_then(Value::as_u64).unwrap_or(0) as usize;
+    let x_col = node
+        .pointer("/attrs/xColumn")
+        .and_then(Value::as_u64)
+        .unwrap_or(0) as usize;
     let x_col = if x_col < cols { x_col } else { 0 };
-    let cell = |r: usize, c: usize| rows.get(r).and_then(|row| row.get(c)).map(String::as_str).unwrap_or("");
+    let cell = |r: usize, c: usize| {
+        rows.get(r)
+            .and_then(|row| row.get(c))
+            .map(String::as_str)
+            .unwrap_or("")
+    };
     // The first row names the columns when it is header cells or any of its other cells is not a
     // number.
-    let header = header_cells || (0..cols).any(|c| c != x_col && !cell(0, c).is_empty() && number(cell(0, c)).is_none());
+    let header = header_cells
+        || (0..cols).any(|c| c != x_col && !cell(0, c).is_empty() && number(cell(0, c)).is_none());
     let first = usize::from(header);
     if rows.len() <= first {
         return None;
@@ -172,7 +221,11 @@ pub fn read(node: &Value, table: &Value) -> Option<Data> {
         .into_iter()
         .take(PALETTE.len())
         .map(|c| Series {
-            name: if header && !cell(0, c).is_empty() { cell(0, c).to_string() } else { format!("{}", c + 1) },
+            name: if header && !cell(0, c).is_empty() {
+                cell(0, c).to_string()
+            } else {
+                format!("{}", c + 1)
+            },
             values: (first..rows.len()).map(|r| number(cell(r, c))).collect(),
         })
         .collect();
@@ -186,7 +239,11 @@ pub fn read(node: &Value, table: &Value) -> Option<Data> {
         series,
         x_label: {
             let l = attr_str(node, "xLabel");
-            if l.is_empty() && header { cell(0, x_col).to_string() } else { l }
+            if l.is_empty() && header {
+                cell(0, x_col).to_string()
+            } else {
+                l
+            }
         },
         y_label: attr_str(node, "yLabel"),
     })
@@ -216,7 +273,17 @@ pub fn ticks(lo: f64, hi: f64) -> (Vec<f64>, f64) {
     let raw = (hi - lo) / 5.0;
     let mag = 10f64.powf(raw.log10().floor());
     let r = raw / mag;
-    let step = tidy(mag * if r <= 1.0 { 1.0 } else if r <= 2.0 { 2.0 } else if r <= 5.0 { 5.0 } else { 10.0 });
+    let step = tidy(
+        mag * if r <= 1.0 {
+            1.0
+        } else if r <= 2.0 {
+            2.0
+        } else if r <= 5.0 {
+            5.0
+        } else {
+            10.0
+        },
+    );
     let start = (lo / step).floor() as i64;
     let end = (hi / step).ceil() as i64;
     ((start..=end).map(|k| tidy(k as f64 * step)).collect(), step)
@@ -248,13 +315,35 @@ pub fn fit(s: &str, w: f64) -> String {
 /// One mark of the drawing, in layout pixels.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Prim {
-    Rect { x: f64, y: f64, w: f64, h: f64, color: &'static str },
-    Line { pts: Vec<(f64, f64)>, width: f64, color: &'static str },
+    Rect {
+        x: f64,
+        y: f64,
+        w: f64,
+        h: f64,
+        color: &'static str,
+    },
+    Line {
+        pts: Vec<(f64, f64)>,
+        width: f64,
+        color: &'static str,
+    },
     /// A series marker: 0 circle, 1 square, 2 triangle, 3 diamond (then again).
-    Marker { x: f64, y: f64, shape: usize, color: &'static str },
+    Marker {
+        x: f64,
+        y: f64,
+        shape: usize,
+        color: &'static str,
+    },
     /// Text at (x, y) on its baseline; `anchor` 0 start, 1 middle, 2 end; `up`: turned 90°
     /// counter-clockwise (the y axis title).
-    Text { x: f64, y: f64, text: String, anchor: u8, up: bool, color: &'static str },
+    Text {
+        x: f64,
+        y: f64,
+        text: String,
+        anchor: u8,
+        up: bool,
+        color: &'static str,
+    },
 }
 
 /// The plot area: left, top, right, bottom.
@@ -270,7 +359,9 @@ pub fn layout(d: &Data) -> Vec<Prim> {
     let mut out = Vec::new();
     let (l, t, r, b) = plot_area(d);
     let values = d.series.iter().flat_map(|s| s.values.iter().flatten().copied());
-    let (mut lo, mut hi) = values.fold((f64::INFINITY, f64::NEG_INFINITY), |(a, z), v| (a.min(v), z.max(v)));
+    let (mut lo, mut hi) = values.fold((f64::INFINITY, f64::NEG_INFINITY), |(a, z), v| {
+        (a.min(v), z.max(v))
+    });
     if !lo.is_finite() {
         (lo, hi) = (0.0, 1.0);
     }
@@ -284,30 +375,61 @@ pub fn layout(d: &Data) -> Vec<Prim> {
     // Grid and y tick labels.
     for v in &yt {
         let y = sy(*v);
-        out.push(Prim::Line { pts: vec![(l, y), (r, y)], width: 1.0, color: GRID });
-        out.push(Prim::Text { x: l - 6.0, y: y + 4.0, text: tick_label(*v, ystep), anchor: 2, up: false, color: SOFT });
+        out.push(Prim::Line {
+            pts: vec![(l, y), (r, y)],
+            width: 1.0,
+            color: GRID,
+        });
+        out.push(Prim::Text {
+            x: l - 6.0,
+            y: y + 4.0,
+            text: tick_label(*v, ystep),
+            anchor: 2,
+            up: false,
+            color: SOFT,
+        });
     }
     let n = d.categories.len().max(1);
     let band = (r - l) / n as f64;
     // The x axis: categories, or numbers for a scatter chart.
     let sx: Box<dyn Fn(usize) -> Option<f64>> = if d.kind == Kind::Scatter {
         let xs: Vec<f64> = d.xs.iter().flatten().copied().collect();
-        let (xlo, xhi) = xs.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, z), v| (a.min(*v), z.max(*v)));
+        let (xlo, xhi) = xs.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, z), v| {
+            (a.min(*v), z.max(*v))
+        });
         let (xlo, xhi) = if xlo.is_finite() { (xlo, xhi) } else { (0.0, 1.0) };
         let (xt, xstep) = ticks(xlo, xhi);
         let (x0, x1) = (xt[0], *xt.last().unwrap_or(&1.0));
         let px = move |v: f64| l + (v - x0) / (x1 - x0) * (r - l);
         for v in &xt {
             let x = px(*v);
-            out.push(Prim::Line { pts: vec![(x, b), (x, b + 4.0)], width: 1.0, color: AXIS });
-            out.push(Prim::Text { x, y: b + 17.0, text: tick_label(*v, xstep), anchor: 1, up: false, color: SOFT });
+            out.push(Prim::Line {
+                pts: vec![(x, b), (x, b + 4.0)],
+                width: 1.0,
+                color: AXIS,
+            });
+            out.push(Prim::Text {
+                x,
+                y: b + 17.0,
+                text: tick_label(*v, xstep),
+                anchor: 1,
+                up: false,
+                color: SOFT,
+            });
         }
         let xsv = d.xs.clone();
         Box::new(move |i| xsv.get(i).copied().flatten().map(px))
     } else {
         for (i, c) in d.categories.iter().enumerate() {
             let x = l + band * (i as f64 + 0.5);
-            out.push(Prim::Text { x, y: b + 17.0, text: fit(c, band - 4.0), anchor: 1, up: false, color: SOFT });
+            out.push(Prim::Text {
+                x,
+                y: b + 17.0,
+                text: fit(c, band - 4.0),
+                anchor: 1,
+                up: false,
+                color: SOFT,
+            });
         }
         Box::new(move |i| Some(l + band * (i as f64 + 0.5)))
     };
@@ -324,7 +446,13 @@ pub fn layout(d: &Data) -> Vec<Prim> {
                     let Some(v) = v else { continue };
                     let x = l + band * i as f64 + (band - group) / 2.0 + k as f64 * (w + 2.0);
                     let y = sy(*v);
-                    out.push(Prim::Rect { x, y: y.min(base), w, h: (y - base).abs(), color });
+                    out.push(Prim::Rect {
+                        x,
+                        y: y.min(base),
+                        w,
+                        h: (y - base).abs(),
+                        color,
+                    });
                 }
             }
             Kind::Line => {
@@ -334,47 +462,95 @@ pub fn layout(d: &Data) -> Vec<Prim> {
                         (Some(v), Some(x)) => run.push((x, sy(*v))),
                         _ => {
                             if run.len() > 1 {
-                                out.push(Prim::Line { pts: std::mem::take(&mut run), width: 2.0, color });
+                                out.push(Prim::Line {
+                                    pts: std::mem::take(&mut run),
+                                    width: 2.0,
+                                    color,
+                                });
                             }
                             run.clear();
                         }
                     }
                 }
                 if run.len() > 1 {
-                    out.push(Prim::Line { pts: run, width: 2.0, color });
+                    out.push(Prim::Line {
+                        pts: run,
+                        width: 2.0,
+                        color,
+                    });
                 }
                 for (i, v) in ser.values.iter().enumerate() {
                     if let (Some(v), Some(x)) = (v, sx(i)) {
-                        out.push(Prim::Marker { x, y: sy(*v), shape: k, color });
+                        out.push(Prim::Marker {
+                            x,
+                            y: sy(*v),
+                            shape: k,
+                            color,
+                        });
                     }
                 }
             }
             Kind::Scatter => {
                 for (i, v) in ser.values.iter().enumerate() {
                     if let (Some(v), Some(x)) = (v, sx(i)) {
-                        out.push(Prim::Marker { x, y: sy(*v), shape: k, color });
+                        out.push(Prim::Marker {
+                            x,
+                            y: sy(*v),
+                            shape: k,
+                            color,
+                        });
                     }
                 }
             }
         }
     }
-    out.push(Prim::Line { pts: vec![(l, base), (r, base)], width: 1.0, color: AXIS });
+    out.push(Prim::Line {
+        pts: vec![(l, base), (r, base)],
+        width: 1.0,
+        color: AXIS,
+    });
     // Legend over the plot (two or more series).
     if s > 1 {
         let mut x = l;
         for (k, ser) in d.series.iter().enumerate() {
             let color = PALETTE[k % PALETTE.len()];
             let name = fit(&ser.name, 140.0);
-            out.push(Prim::Marker { x: x + 5.0, y: 20.0, shape: if d.kind == Kind::Bar { 1 } else { k }, color });
-            out.push(Prim::Text { x: x + 14.0, y: 24.0, text: name.clone(), anchor: 0, up: false, color: INK });
+            out.push(Prim::Marker {
+                x: x + 5.0,
+                y: 20.0,
+                shape: if d.kind == Kind::Bar { 1 } else { k },
+                color,
+            });
+            out.push(Prim::Text {
+                x: x + 14.0,
+                y: 24.0,
+                text: name.clone(),
+                anchor: 0,
+                up: false,
+                color: INK,
+            });
             x += 14.0 + name.chars().count() as f64 * CHAR_W + 16.0;
         }
     }
     if !d.x_label.is_empty() {
-        out.push(Prim::Text { x: (l + r) / 2.0, y: HEIGHT - 12.0, text: fit(&d.x_label, r - l), anchor: 1, up: false, color: INK });
+        out.push(Prim::Text {
+            x: (l + r) / 2.0,
+            y: HEIGHT - 12.0,
+            text: fit(&d.x_label, r - l),
+            anchor: 1,
+            up: false,
+            color: INK,
+        });
     }
     if !d.y_label.is_empty() {
-        out.push(Prim::Text { x: 16.0, y: (t + b) / 2.0, text: fit(&d.y_label, b - t), anchor: 1, up: true, color: INK });
+        out.push(Prim::Text {
+            x: 16.0,
+            y: (t + b) / 2.0,
+            text: fit(&d.y_label, b - t),
+            anchor: 1,
+            up: true,
+            color: INK,
+        });
     }
     out
 }
@@ -395,7 +571,11 @@ pub fn describe(d: &Data) -> String {
 
 fn rgb(hex: &str) -> [f32; 3] {
     let v = u32::from_str_radix(hex.trim_start_matches('#'), 16).unwrap_or(0);
-    [((v >> 16) & 255) as f32, ((v >> 8) & 255) as f32, (v & 255) as f32]
+    [
+        ((v >> 16) & 255) as f32,
+        ((v >> 8) & 255) as f32,
+        (v & 255) as f32,
+    ]
 }
 
 struct Canvas {
@@ -409,7 +589,8 @@ impl Canvas {
     /// pixels.
     fn fill(&mut self, polys: &[Vec<(f64, f64)>], color: &str) {
         let pts = polys.iter().flatten();
-        let (mut x0, mut y0, mut x1, mut y1) = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
+        let (mut x0, mut y0, mut x1, mut y1) =
+            (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
         for (x, y) in pts {
             x0 = x0.min(*x);
             y0 = y0.min(*y);
@@ -460,7 +641,11 @@ fn line(acc: &mut [f32], stride: usize, h: usize, p0: (f64, f64), p1: (f64, f64)
     if (p0.1 - p1.1).abs() < 1e-9 {
         return;
     }
-    let (dir, p0, p1) = if p0.1 < p1.1 { (1.0f32, p0, p1) } else { (-1.0f32, p1, p0) };
+    let (dir, p0, p1) = if p0.1 < p1.1 {
+        (1.0f32, p0, p1)
+    } else {
+        (-1.0f32, p1, p0)
+    };
     let dxdy = (p1.0 - p0.0) / (p1.1 - p0.1);
     let mut x = p0.0;
     if p0.1 < 0.0 {
@@ -509,10 +694,12 @@ fn line(acc: &mut [f32], stride: usize, h: usize, p0: (f64, f64), p1: (f64, f64)
 
 /// A polygon wound counter-clockwise on screen (so overlapping pieces of one mark add up).
 fn ccw(mut p: Vec<(f64, f64)>) -> Vec<(f64, f64)> {
-    let area: f64 = (0..p.len()).map(|i| {
-        let (a, b) = (p[i], p[(i + 1) % p.len()]);
-        a.0 * b.1 - b.0 * a.1
-    }).sum();
+    let area: f64 = (0..p.len())
+        .map(|i| {
+            let (a, b) = (p[i], p[(i + 1) % p.len()]);
+            a.0 * b.1 - b.0 * a.1
+        })
+        .sum();
     if area > 0.0 {
         p.reverse();
     }
@@ -520,17 +707,24 @@ fn ccw(mut p: Vec<(f64, f64)>) -> Vec<(f64, f64)> {
 }
 
 fn circle(cx: f64, cy: f64, r: f64) -> Vec<(f64, f64)> {
-    ccw((0..24).map(|i| {
-        let a = i as f64 / 24.0 * std::f64::consts::TAU;
-        (cx + r * a.cos(), cy + r * a.sin())
-    }).collect())
+    ccw((0..24)
+        .map(|i| {
+            let a = i as f64 / 24.0 * std::f64::consts::TAU;
+            (cx + r * a.cos(), cy + r * a.sin())
+        })
+        .collect())
 }
 
 /// A marker's outline (layout pixels): circle, square, triangle, diamond.
 pub fn marker(x: f64, y: f64, shape: usize) -> Vec<(f64, f64)> {
     match shape % 4 {
         0 => circle(x, y, 4.0),
-        1 => ccw(vec![(x - 4.0, y - 4.0), (x + 4.0, y - 4.0), (x + 4.0, y + 4.0), (x - 4.0, y + 4.0)]),
+        1 => ccw(vec![
+            (x - 4.0, y - 4.0),
+            (x + 4.0, y - 4.0),
+            (x + 4.0, y + 4.0),
+            (x - 4.0, y + 4.0),
+        ]),
         2 => ccw(vec![(x, y - 5.0), (x + 5.0, y + 4.0), (x - 5.0, y + 4.0)]),
         _ => ccw(vec![(x, y - 5.0), (x + 5.0, y), (x, y + 5.0), (x - 5.0, y)]),
     }
@@ -548,13 +742,20 @@ fn text_width(f: &Face, s: &str) -> f64 {
 /// The chart drawn into pixels on white.
 pub fn draw(prims: &[Prim]) -> Picture {
     let (w, h) = ((WIDTH * SCALE) as usize, (HEIGHT * SCALE) as usize);
-    let mut c = Canvas { w, h, px: vec![[255.0; 3]; w * h] };
+    let mut c = Canvas {
+        w,
+        h,
+        px: vec![[255.0; 3]; w * h],
+    };
     let k = SCALE;
     let sc = |pts: &[(f64, f64)]| pts.iter().map(|(x, y)| (x * k, y * k)).collect::<Vec<_>>();
     for p in prims {
         match p {
             Prim::Rect { x, y, w, h, color } => {
-                c.fill(&[sc(&[(*x, *y), (x + w, *y), (x + w, y + h), (*x, y + h)])], color);
+                c.fill(
+                    &[sc(&[(*x, *y), (x + w, *y), (x + w, y + h), (*x, y + h)])],
+                    color,
+                );
             }
             Prim::Line { pts, width, color } => {
                 let mut polys = Vec::new();
@@ -563,7 +764,12 @@ pub fn draw(prims: &[Prim]) -> Picture {
                     let ((ax, ay), (bx, by)) = (s[0], s[1]);
                     let len = ((bx - ax).powi(2) + (by - ay).powi(2)).sqrt().max(1e-9);
                     let (nx, ny) = (-(by - ay) / len * hw, (bx - ax) / len * hw);
-                    polys.push(ccw(sc(&[(ax + nx, ay + ny), (bx + nx, by + ny), (bx - nx, by - ny), (ax - nx, ay - ny)])));
+                    polys.push(ccw(sc(&[
+                        (ax + nx, ay + ny),
+                        (bx + nx, by + ny),
+                        (bx - nx, by - ny),
+                        (ax - nx, ay - ny),
+                    ])));
                 }
                 if pts.len() > 2 {
                     for (x, y) in &pts[1..pts.len() - 1] {
@@ -577,7 +783,14 @@ pub fn draw(prims: &[Prim]) -> Picture {
                 c.fill(&[circle(x * k, y * k, 6.0 * k)], "#ffffff");
                 c.fill(&[sc(&marker(*x, *y, *shape))], color);
             }
-            Prim::Text { x, y, text, anchor, up, color } => {
+            Prim::Text {
+                x,
+                y,
+                text,
+                anchor,
+                up,
+                color,
+            } => {
                 let f = sans();
                 let tw = text_width(f, text);
                 let start = match anchor {
@@ -621,7 +834,10 @@ pub fn find_segment<'a>(body: &'a Value, seg: &str) -> Option<&'a Value> {
     if body.pointer("/attrs/segmentId").and_then(Value::as_str) == Some(seg) {
         return Some(body);
     }
-    body.get("content").and_then(Value::as_array)?.iter().find_map(|c| find_segment(c, seg))
+    body.get("content")
+        .and_then(Value::as_array)?
+        .iter()
+        .find_map(|c| find_segment(c, seg))
 }
 
 /// Every chart node in the body.
@@ -641,7 +857,12 @@ pub fn charts(body: &Value) -> Vec<&Value> {
 
 /// The asset id a chart's picture is supplied under.
 pub fn asset_id(node: &Value) -> String {
-    format!("chart:{}", node.pointer("/attrs/segmentId").and_then(Value::as_str).unwrap_or(""))
+    format!(
+        "chart:{}",
+        node.pointer("/attrs/segmentId")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+    )
 }
 
 /// The chart's picture, or why there is none (its table was removed, or holds no numbers).
@@ -678,11 +899,29 @@ mod tests {
         let cells: Vec<Vec<String>> = serde_json::from_value(case["cells"].clone()).expect("cells");
         let table = table_of(&cells, case["header"].as_bool().unwrap_or(false));
         let node = json!({ "type": "chart", "attrs": case["attrs"] });
-        let Some(d) = read(&node, &table) else { return Value::Null };
-        let values = |v: &[Option<f64>]| v.iter().map(|x| x.map_or(Value::Null, |f| json!(f))).collect::<Vec<_>>();
-        let lo = d.series.iter().flat_map(|s| s.values.iter().flatten().copied()).fold(f64::INFINITY, f64::min);
-        let hi = d.series.iter().flat_map(|s| s.values.iter().flatten().copied()).fold(f64::NEG_INFINITY, f64::max);
-        let (lo, hi) = if d.kind == Kind::Bar { (lo.min(0.0), hi.max(0.0)) } else { (lo, hi) };
+        let Some(d) = read(&node, &table) else {
+            return Value::Null;
+        };
+        let values = |v: &[Option<f64>]| {
+            v.iter()
+                .map(|x| x.map_or(Value::Null, |f| json!(f)))
+                .collect::<Vec<_>>()
+        };
+        let lo = d
+            .series
+            .iter()
+            .flat_map(|s| s.values.iter().flatten().copied())
+            .fold(f64::INFINITY, f64::min);
+        let hi = d
+            .series
+            .iter()
+            .flat_map(|s| s.values.iter().flatten().copied())
+            .fold(f64::NEG_INFINITY, f64::max);
+        let (lo, hi) = if d.kind == Kind::Bar {
+            (lo.min(0.0), hi.max(0.0))
+        } else {
+            (lo, hi)
+        };
         let (t, step) = ticks(lo, hi);
         json!({
             "categories": d.categories,
@@ -735,17 +974,26 @@ mod tests {
 
     #[test]
     fn a_chart_draws_bars_text_and_a_legend_into_pixels() {
-        let cells: Vec<Vec<String>> = [["Year", "Wins", "Losses"], ["2021", "12", "4"], ["2022", "9", "7"]]
-            .iter()
-            .map(|r| r.iter().map(|s| s.to_string()).collect())
-            .collect();
+        let cells: Vec<Vec<String>> = [
+            ["Year", "Wins", "Losses"],
+            ["2021", "12", "4"],
+            ["2022", "9", "7"],
+        ]
+        .iter()
+        .map(|r| r.iter().map(|s| s.to_string()).collect())
+        .collect();
         let table = table_of(&cells, true);
-        let node = json!({ "type": "chart", "attrs": { "kind": "bar", "table": "seg_t", "segmentId": "seg_c" } });
+        let node =
+            json!({ "type": "chart", "attrs": { "kind": "bar", "table": "seg_t", "segmentId": "seg_c" } });
         let d = read(&node, &table).expect("data");
         let prims = layout(&d);
         // Two series: a legend with both names; bars for every value.
-        assert!(prims.iter().any(|p| matches!(p, Prim::Text { text, .. } if text == "Wins")));
-        assert!(prims.iter().any(|p| matches!(p, Prim::Text { text, .. } if text == "Losses")));
+        assert!(prims
+            .iter()
+            .any(|p| matches!(p, Prim::Text { text, .. } if text == "Wins")));
+        assert!(prims
+            .iter()
+            .any(|p| matches!(p, Prim::Text { text, .. } if text == "Losses")));
         assert_eq!(prims.iter().filter(|p| matches!(p, Prim::Rect { .. })).count(), 4);
         let pic = draw(&prims);
         assert_eq!((pic.width(), pic.height()), (1800, 1080));
@@ -763,8 +1011,14 @@ mod tests {
             [pic.rgba()[i], pic.rgba()[i + 1], pic.rgba()[i + 2]]
         };
         // The first bar (2021 Wins, series 1 blue) is filled in its colour at its middle.
-        let Some(Prim::Rect { x, y, w, h, .. }) = prims.iter().find(|p| matches!(p, Prim::Rect { .. })) else { panic!() };
-        assert_eq!(px(((x + w / 2.0) * SCALE) as usize, ((y + h / 2.0) * SCALE) as usize), [0x25, 0x7d, 0xe0]);
+        let Some(Prim::Rect { x, y, w, h, .. }) = prims.iter().find(|p| matches!(p, Prim::Rect { .. }))
+        else {
+            panic!()
+        };
+        assert_eq!(
+            px(((x + w / 2.0) * SCALE) as usize, ((y + h / 2.0) * SCALE) as usize),
+            [0x25, 0x7d, 0xe0]
+        );
         // Words are drawn: dark pixels where the legend's first name is.
         let dark = (16 * 3..24 * 3)
             .flat_map(|yy| (66 * 3..100 * 3).map(move |xx| (xx, yy)))
@@ -773,6 +1027,8 @@ mod tests {
         assert!(dark > 20, "legend text drawn ({dark} dark pixels)");
         // Missing table: a reason, never a guessed chart.
         let body = json!({ "type": "doc", "content": [node] });
-        assert!(picture(&body, &body["content"][0]).expect_err("no table").contains("no longer"));
+        assert!(picture(&body, &body["content"][0])
+            .expect_err("no table")
+            .contains("no longer"));
     }
 }

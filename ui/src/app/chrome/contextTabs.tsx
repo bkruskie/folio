@@ -95,7 +95,7 @@ export function contextual(p: PaperChrome | null, ctx: ObjectContext): { command
       { id: "delete", label: X.delete, icon: Trash2, items: [{ cmd: "t-del-row", short: X.delRowShort, row: true }, { cmd: "t-del-col", short: X.delColShort, row: true }, { cmd: "p-del-table", short: X.delTableShort, row: true }] },
       { id: "merge", label: X.mergeGroup, icon: Merge, items: [{ cmd: "t-merge", short: X.mergeShort, row: true }, { cmd: "t-split", short: X.splitShort, row: true }] },
       { id: "props", label: X.tableGroup, icon: TableProperties, items: [{ cmd: "t-header", short: X.headerRowShort, row: true }, { cmd: "p-table-props", short: X.propsShort, big: true }] },
-      // A chart drawn from this table's numbers, kept up to date as the table changes (ADR-0073).
+      // A chart drawn from this table's numbers, kept up to date as the table changes (ADR-0075).
       { id: "chart", label: t("mathsci.chart.group"), icon: BarChart3, items: [{ menu: "t-chart", label: t("mathsci.chart.insertLong"), short: t("mathsci.chart.insert"), icon: BarChart3, big: true, edits: true,
         entries: () => CHART_KINDS.map((k) => ({ label: t(`mathsci.chart.${k}`), icon: KIND_ICONS[k], run: () => insertChart(ed, k) })) }] },
     ] }] };

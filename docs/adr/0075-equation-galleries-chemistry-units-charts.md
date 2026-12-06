@@ -1,4 +1,4 @@
-# ADR-0073: Equation galleries, chemistry, units, charts from tables, run output in text
+# ADR-0075: Equation galleries, chemistry, units, charts from tables, run output in text
 
 Status: accepted (built). Extends ADR-0049.
 

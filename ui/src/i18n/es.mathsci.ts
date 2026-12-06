@@ -1,4 +1,4 @@
-// Equations, chemistry, units, charts and code (ADR-0073). Part of the Spanish catalogue (es.ts spreads it).
+// Equations, chemistry, units, charts and code (ADR-0075). Part of the Spanish catalogue (es.ts spreads it).
 import type { enMathsci } from "./en.mathsci.ts";
 
 export const esMathsci: Record<keyof typeof enMathsci, string> = {

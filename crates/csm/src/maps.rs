@@ -245,7 +245,7 @@ pub enum WritingOrigin {
     WritingCheck,
     /// A thesaurus synonym the student chose (Folio's dictionary, not AI).
     Thesaurus,
-    /// The output of a recorded code run, put into the text (ADR-0073).
+    /// The output of a recorded code run, put into the text (ADR-0075).
     RunOutput,
     Restored,
     /// Taken in when two copies of a group project were combined (ADR-0060).

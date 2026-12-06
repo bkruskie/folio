@@ -1,4 +1,4 @@
-// A chart made from a table of the paper (ADR-0073): the `chart` node names its table by passage
+// A chart made from a table of the paper (ADR-0075): the `chart` node names its table by passage
 // id and is drawn here as SVG from the table's current cells, so editing the table redraws the
 // chart. It is a figure (numbered with the pictures, listed in the list of figures), with a
 // title, the kind (bar, line, scatter), axis titles and a note naming its table. Exports draw

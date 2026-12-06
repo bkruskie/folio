@@ -1,5 +1,5 @@
 // Prism's own grammars (MIT, bundled, offline) for the common languages of code blocks
-// (ADR-0073): C, C++, Java, Rust, Go, TypeScript, MATLAB, Haskell, LaTeX, SQL, shell, JSON, HTML
+// (ADR-0075): C, C++, Java, Rust, Go, TypeScript, MATLAB, Haskell, LaTeX, SQL, shell, JSON, HTML
 // and CSS. Python, R, Julia and Lean keep Folio's own grammars (mathcode.ts).
 import Prism from "./prismGlobal.ts";
 import "prismjs/components/prism-clike.js";

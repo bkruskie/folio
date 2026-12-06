@@ -327,7 +327,8 @@ pub fn unit(src: &str) -> Result<Unit, MathError> {
                         prefix.push_str(p);
                     } else if let Some((_, sym)) = UNIT_MACROS.iter().find(|(m, _)| *m == n) {
                         let full = format!("{prefix}{sym}");
-                        let (tex, d) = symbol(&full).map_or((format!("\\mathrm{{{full}}}"), None), |(t, d)| (t, Some(d)));
+                        let (tex, d) = symbol(&full)
+                            .map_or((format!("\\mathrm{{{full}}}"), None), |(t, d)| (t, Some(d)));
                         push_unit(&mut out, &mut dim, &mut last, tex, d, pre_power, per);
                         prefix.clear();
                         pre_power = 1;
@@ -551,7 +552,11 @@ fn group(d: &str, from_left: bool) -> String {
     let c: Vec<char> = d.chars().collect();
     let mut out = String::new();
     for (k, ch) in c.iter().enumerate() {
-        let boundary = if from_left { k > 0 && k % 3 == 0 } else { k > 0 && (n - k) % 3 == 0 };
+        let boundary = if from_left {
+            k > 0 && k.is_multiple_of(3)
+        } else {
+            k > 0 && (n - k).is_multiple_of(3)
+        };
         if boundary {
             out.push_str("\\,");
         }
@@ -569,7 +574,11 @@ fn is_arc(u: &str) -> bool {
 pub fn quantity(n: &str, u: &str) -> Result<String, MathError> {
     let n = num(n)?;
     let u = unit(u)?.tex;
-    Ok(if is_arc(&u) { format!("{n}{u}") } else { format!("{n}\\,{u}") })
+    Ok(if is_arc(&u) {
+        format!("{n}{u}")
+    } else {
+        format!("{n}\\,{u}")
+    })
 }
 
 /// `\ang{30}` or `\ang{12;30;15}` (degrees; minutes; seconds).
@@ -663,7 +672,10 @@ pub fn check(latex: &str) -> Vec<UnitIssue> {
                     b: b.0.trim().to_string(),
                     b_dim: dim_text(&b.1.unwrap_or(NONE)),
                 };
-                if !out.iter().any(|o| o.a_dim == issue.a_dim && o.b_dim == issue.b_dim) {
+                if !out
+                    .iter()
+                    .any(|o| o.a_dim == issue.a_dim && o.b_dim == issue.b_dim)
+                {
                     out.push(issue);
                 }
                 if out.len() >= 3 {
@@ -727,7 +739,9 @@ fn split_terms(s: &[char], terms: &mut Vec<(String, Option<Dim>, bool)>) {
             '+' | '-' if depth == 0 => {
                 // A sign at the start of a term is not a split.
                 let before: String = s[start..i].iter().collect();
-                if !before.trim().is_empty() && !matches!(s.get(i.wrapping_sub(1)), Some('^' | '_' | 'e' | 'E')) {
+                if !before.trim().is_empty()
+                    && !matches!(s.get(i.wrapping_sub(1)), Some('^' | '_' | 'e' | 'E'))
+                {
                     cut(start, i, terms);
                     start = i + 1;
                 }

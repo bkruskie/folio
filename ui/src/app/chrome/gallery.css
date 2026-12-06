@@ -1,4 +1,4 @@
-/* Equation galleries on the Equation tab (ADR-0073): buttons that show their structure, and menus
+/* Equation galleries on the Equation tab (ADR-0075): buttons that show their structure, and menus
    of tiles drawn by the equation renderer, as Word's Structures galleries. */
 .fo-rb-picture { display: inline-flex; align-items: center; justify-content: center; height: 24px; min-width: 22px; overflow: hidden; color: var(--fo-ink); }
 .fo-rb-picture .fo-texpic { font-size: 11px; line-height: 1; }

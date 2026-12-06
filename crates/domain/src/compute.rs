@@ -246,7 +246,12 @@ pub fn check_node(
                 Some(t) if t.parse::<Id<kinds::Segment>>().is_ok() => {}
                 _ => return Err("A chart names the table its numbers come from.".into()),
             }
-            for (k, max) in [("figureTitle", 500), ("xLabel", 200), ("yLabel", 200), ("alt", 1000)] {
+            for (k, max) in [
+                ("figureTitle", 500),
+                ("xLabel", 200),
+                ("yLabel", 200),
+                ("alt", 1000),
+            ] {
                 match attrs.get(k) {
                     None | Some(Value::Null) => {}
                     Some(Value::String(s)) if s.chars().count() <= max => {}
@@ -260,7 +265,8 @@ pub fn check_node(
             }
             match attrs.get("series") {
                 None | Some(Value::Null) => {}
-                Some(Value::Array(a)) if a.len() <= 8 && a.iter().all(|v| v.as_u64().is_some_and(|n| n < 64)) => {}
+                Some(Value::Array(a))
+                    if a.len() <= 8 && a.iter().all(|v| v.as_u64().is_some_and(|n| n < 64)) => {}
                 _ => return Err("A chart's series are up to eight column numbers.".into()),
             }
             if node.contains_key("content") {
@@ -325,7 +331,12 @@ pub fn node_text(n: &Value) -> Option<String> {
         "eqref" => format!("({})", a("label")),
         "computedOutput" => format!("[computed output of {}]", a("runId")),
         // A chart names the table its numbers come from (its data origin) and its kind.
-        "chart" => format!("[{} chart of table {}: {}]", a("kind"), a("table"), a("figureTitle")),
+        "chart" => format!(
+            "[{} chart of table {}: {}]",
+            a("kind"),
+            a("table"),
+            a("figureTitle")
+        ),
         _ => return None,
     })
 }

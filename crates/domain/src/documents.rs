@@ -191,7 +191,7 @@ const BLOCKS: &[&str] = &[
     "mathBlock",
     "codeBlock",
     "computedOutput",
-    // Charts from tables (ADR-0073).
+    // Charts from tables (ADR-0075).
     "chart",
 ];
 const INLINES: &[&str] = &[
@@ -1362,7 +1362,10 @@ fn origins_of(
                     return Err(invalid(ctx, "A run reference is malformed."));
                 }
                 if !crate::compute::output_exists(ctx.tx(), run_id, *output).map_err(|e| storage(ctx, e))? {
-                    return Err(invalid(ctx, "The paper names the output of a run that is not in this project."));
+                    return Err(invalid(
+                        ctx,
+                        "The paper names the output of a run that is not in this project.",
+                    ));
                 }
             }
             _ => {}

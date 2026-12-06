@@ -200,7 +200,8 @@ fn species(t: &str) -> String {
             i = j;
         } else if c.is_ascii_digit() {
             let mut j = i;
-            while j < s.len() && (s[j].is_ascii_digit() || (last != Last::Atom && matches!(s[j], '.' | '/'))) {
+            while j < s.len() && (s[j].is_ascii_digit() || (last != Last::Atom && matches!(s[j], '.' | '/')))
+            {
                 j += 1;
             }
             let d: String = s[i..j].iter().collect();

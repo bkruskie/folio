@@ -1,6 +1,6 @@
 // The Equation tab's galleries, as Word's Structures: each kind of structure is a button showing
 // its picture, opening tiles drawn by the equation renderer (KaTeX, the same as the paper), plus
-// common equations, chemistry (mhchem's \ce, ADR-0073) and quantities with SI units (siunitx's
+// common equations, chemistry (mhchem's \ce, ADR-0075) and quantities with SI units (siunitx's
 // \SI, \num). The LaTeX of every tile is in equationGallery.json, which the Rust tests also read
 // to prove each one exports to Word, PDF and the web.
 import { Atom, Ruler, Sigma, type LucideIcon } from "lucide-react";

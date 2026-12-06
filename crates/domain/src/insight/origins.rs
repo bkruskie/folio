@@ -295,9 +295,9 @@ fn category(o: &ChangeOrigin) -> Origin {
         } => Origin::CopiedWithin,
         ChangeOrigin::AiInserted { .. } => Origin::AiAccepted,
         // A run's output is produced by the student's own code, run by Folio (not AI).
-        ChangeOrigin::WritingCheck { .. } | ChangeOrigin::Thesaurus { .. } | ChangeOrigin::RunOutput { .. } => {
-            Origin::FolioTool
-        }
+        ChangeOrigin::WritingCheck { .. }
+        | ChangeOrigin::Thesaurus { .. }
+        | ChangeOrigin::RunOutput { .. } => Origin::FolioTool,
         ChangeOrigin::Restored { .. } => Origin::Restored,
         ChangeOrigin::Combined { side, .. } => match side {
             CombinedSide::Edited => Origin::Typed,

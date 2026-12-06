@@ -234,7 +234,11 @@ impl Face {
                     i += 8;
                 }
                 // Only offsets given as x/y values (ARGS_ARE_XY_VALUES) are placed.
-                let (ox, oy) = if flags & 0x0002 != 0 { (dx as f64, dy as f64) } else { (0.0, 0.0) };
+                let (ox, oy) = if flags & 0x0002 != 0 {
+                    (dx as f64, dy as f64)
+                } else {
+                    (0.0, 0.0)
+                };
                 for c in self.outline_at(c, depth + 1) {
                     out.push(c.into_iter().map(|(x, y)| (x * k + ox, y * k + oy)).collect());
                 }
@@ -289,7 +293,8 @@ impl Face {
             if end < start || end >= count {
                 break;
             }
-            let pts: Vec<(f64, f64, bool)> = (start..=end).map(|k| (xs[k], ys[k], flags[k] & 1 != 0)).collect();
+            let pts: Vec<(f64, f64, bool)> =
+                (start..=end).map(|k| (xs[k], ys[k], flags[k] & 1 != 0)).collect();
             start = end + 1;
             if pts.len() < 2 {
                 continue;
@@ -387,7 +392,10 @@ fn flatten_quadratic(pts: &[(f64, f64, bool)]) -> Vec<(f64, f64)> {
         for k in 1..=8 {
             let t = k as f64 / 8.0;
             let u = 1.0 - t;
-            out.push((u * u * a.0 + 2.0 * u * t * c.0 + t * t * b.0, u * u * a.1 + 2.0 * u * t * c.1 + t * t * b.1));
+            out.push((
+                u * u * a.0 + 2.0 * u * t * c.0 + t * t * b.0,
+                u * u * a.1 + 2.0 * u * t * c.1 + t * t * b.1,
+            ));
         }
     };
     for k in 1..=n {
