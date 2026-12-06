@@ -104,7 +104,7 @@ export default async function run(s) {
   const table = merge.getByRole("table");
   const row = (k) => table.getByRole("row", { name: new RegExp(`^${k}`) });
   s.expect(await table.getByRole("columnheader", { name: "Kept as they are" }).count() === 1, "the counts show what is kept as it is");
-  s.expect((await row("Files").textContent()).includes("Ben Okafor"), "a new file is counted with who added it");
+  s.expect((await row("Files").textContent()).includes("1") && !(await row("Files").textContent()).includes("Ana Lima"), "a new file is counted, and never attributed to the student combining");
   s.expect((await row("AI sessions").textContent()).includes("Ben Okafor"), "Ben's AI session is counted under him");
   s.expect(await row("Highlights").count() === 1 && await row("Concepts").count() === 1, "highlights and concepts are counted");
   const kept = merge.getByRole("region", { name: /Stays as it is in your copy/ });

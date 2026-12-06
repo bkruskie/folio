@@ -1741,12 +1741,29 @@ pub fn compute(
     let mut kept: Vec<MergeKept> = Vec::new();
     let mut ops = Vec::new();
     // Who made each record in the other copy (its own events' actors: never attributed again).
+    // Work Folio did in the background for someone (a file read after they imported it) is
+    // theirs through the request it answered (its correlation id names that request or the
+    // task the person queued), never the combiner's.
+    let user_of = |r: &StoredRow| match serde_json::from_str::<Actor>(&r.actor) {
+        Ok(Actor::User { person: Some(p) }) => Some(p.to_string()),
+        _ => None,
+    };
+    let mut by_request: HashMap<&str, String> = HashMap::new();
+    for r in theirs_after {
+        if let Some(p) = user_of(r) {
+            if let Some(task) = r.record_id.as_deref().filter(|_| r.event_type == "task.queued") {
+                by_request.entry(task).or_insert_with(|| p.clone());
+            }
+            by_request.entry(r.correlation_id.as_str()).or_insert(p);
+        }
+    }
     let mut author_of: HashMap<String, String> = HashMap::new();
     for r in theirs_after {
-        if let (Some(id), Ok(Actor::User { person: Some(p) })) =
-            (&r.record_id, serde_json::from_str::<Actor>(&r.actor))
-        {
-            author_of.entry(id.clone()).or_insert_with(|| p.to_string());
+        let Some(id) = &r.record_id else {
+            continue;
+        };
+        if let Some(p) = user_of(r).or_else(|| by_request.get(r.correlation_id.as_str()).cloned()) {
+            author_of.entry(id.clone()).or_insert(p);
         }
     }
     let mut names: HashMap<String, String> = HashMap::new();
@@ -2010,7 +2027,21 @@ pub fn compute(
                         .collect();
                     let by_t = ids.iter().any(|i| touched_t.contains(i));
                     let by_o = ids.iter().any(|i| touched_o.contains(i));
-                    let names: Vec<String> = diff.iter().map(|(c, _)| c.clone()).collect();
+                    // What the student compares: the changed words and settings, not the
+                    // bookkeeping (when, which revision), which still goes with the choice.
+                    let names: Vec<String> = {
+                        let all: Vec<String> = diff.iter().map(|(c, _)| c.clone()).collect();
+                        let shown: Vec<String> = all
+                            .iter()
+                            .filter(|c| !matches!(c.as_str(), "updated_at" | "revision"))
+                            .cloned()
+                            .collect();
+                        if shown.is_empty() {
+                            all
+                        } else {
+                            shown
+                        }
+                    };
                     let key = format!("i:{}:{k}", spec.table);
                     if !spec.removed.is_empty() {
                         let (o_rem, t_rem) = (is_removed(spec, o), is_removed(spec, &r));
@@ -3632,9 +3663,17 @@ mod tests {
                 json!({ "asset_id": "ast_theirs", "seq": 1, "text": "Alpha beta gamma.", "line_start": 1, "line_end": 1,
                     "char_start": 0, "char_end": 17 }),
             );
+            // The new file was read in the background (Folio's own event) for Ben's request.
+            let read = StoredRow {
+                actor: json!({ "type": "system" }).to_string(),
+                correlation_id: "tsk_1".into(),
+                ..ev("asset.imported", "ast_new")
+            };
+            let asked = ev("task.queued", "tsk_1");
             let after = [
                 ev("asset.imported", "ast_theirs"),
-                ev("asset.imported", "ast_new"),
+                asked,
+                read,
                 ev("source.created", "src_b"),
                 ev("research.highlight_added", "hl_b"),
             ];
