@@ -1,4 +1,4 @@
-// Equations, chemistry, units, charts and code (ADR-0072). Part of the English catalogue (en.ts spreads it).
+// Equations, chemistry, units, charts and code (ADR-0073). Part of the English catalogue (en.ts spreads it).
 export const enMathsci = {
   "mathsci.chart.group": "Chart",
   "mathsci.chart.insert": "Chart",
@@ -22,14 +22,10 @@ export const enMathsci = {
   "mathsci.origin.runOutputOf": "The output of a code run you put in the text ({run})",
   "mathsci.code.copyToText": "Put in text",
   "mathsci.code.copyToTextTip": "Put this output in the paper as ordinary text, recorded as the output of this run",
-  "mathsci.code.runOutput": "Output of a run: {run}",
-  "mathsci.code.language": "Language",
-  "mathsci.code.lines": "Line numbers",
   "mathsci.units.title": "Units to look at",
   "mathsci.units.mismatch": "{a} ({aDim}) and {b} ({bDim}) are added or set equal, but their units measure different things.",
   "mathsci.units.noUnit": "no unit",
   "mathsci.units.info": "Folio compares the units of quantities written with \\SI, \\qty or \\si. It is a suggestion: your equation is never changed.",
-  "mathsci.eq.chemHint": "Chemistry: \\ce{2H2 + O2 -> 2H2O}. Units: \\SI{9.81}{m/s^2}.",
   "mathsci.g.fraction": "Fraction",
   "mathsci.g.fraction.stacked": "Stacked fraction",
   "mathsci.g.fraction.linear": "Linear fraction",

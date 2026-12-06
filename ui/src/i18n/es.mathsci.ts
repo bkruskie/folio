@@ -1,4 +1,4 @@
-// Equations, chemistry, units, charts and code (ADR-0072). Part of the Spanish catalogue (es.ts spreads it).
+// Equations, chemistry, units, charts and code (ADR-0073). Part of the Spanish catalogue (es.ts spreads it).
 import type { enMathsci } from "./en.mathsci.ts";
 
 export const esMathsci: Record<keyof typeof enMathsci, string> = {
@@ -24,14 +24,10 @@ export const esMathsci: Record<keyof typeof enMathsci, string> = {
   "mathsci.origin.runOutputOf": "La salida de una ejecución de código que pusiste en el texto ({run})",
   "mathsci.code.copyToText": "Poner en el texto",
   "mathsci.code.copyToTextTip": "Pon esta salida en el trabajo como texto normal, registrada como salida de esta ejecución",
-  "mathsci.code.runOutput": "Salida de una ejecución: {run}",
-  "mathsci.code.language": "Lenguaje",
-  "mathsci.code.lines": "Números de línea",
   "mathsci.units.title": "Unidades que conviene revisar",
   "mathsci.units.mismatch": "{a} ({aDim}) y {b} ({bDim}) se suman o se igualan, pero sus unidades miden cosas distintas.",
   "mathsci.units.noUnit": "sin unidad",
   "mathsci.units.info": "Folio compara las unidades de las magnitudes escritas con \\SI, \\qty o \\si. Es una sugerencia: tu ecuación nunca se cambia.",
-  "mathsci.eq.chemHint": "Química: \\ce{2H2 + O2 -> 2H2O}. Unidades: \\SI{9.81}{m/s^2}.",
   "mathsci.g.fraction": "Fracción",
   "mathsci.g.fraction.stacked": "Fracción apilada",
   "mathsci.g.fraction.linear": "Fracción lineal",

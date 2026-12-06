@@ -1,4 +1,4 @@
-//! Charts made from a table of the paper (ADR-0072): a `chart` node names its table by passage id,
+//! Charts made from a table of the paper (ADR-0073): a `chart` node names its table by passage id,
 //! the kind (bar, line, scatter), which column gives the categories or x values and which
 //! columns are the series. The numbers are read from the table as it is when the paper is
 //! exported, so the chart always shows the table's current data. The editor draws the same chart

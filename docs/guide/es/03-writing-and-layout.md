@@ -69,12 +69,45 @@ texto alternativo únicamente si tú la copias. El crédito de la figura sale de
 mal, por ejemplo «A { le falta su }». Ponle una etiqueta a una ecuación para remitir a ella
 (**Ref. ecuación**).
 
+Mientras el cursor está en una ecuación, la pestaña **Ecuación** muestra las estructuras de Word
+—fracción, índice, radical, integral, operador grande, paréntesis, función, acento, límite y
+logaritmo, operador y matriz—, cada una como un botón con su imagen. Su menú muestra cada variante
+dibujada tal como se imprimirá; elige una para añadirla. **Ecuación ▾** trae ecuaciones comunes
+(fórmula cuadrática, teoremas de Pitágoras y del binomio, media y desviación típica, y más).
+
+## Química y unidades {#equations-units}
+
+Escribe la química al estilo de mhchem: `\ce{2H2 + O2 -> 2H2O}` imprime los símbolos de los
+elementos en redonda, los subíndices, las cargas (`\ce{SO4^2-}`), los estados (`\ce{NaCl(aq)}`) y
+las flechas de reacción con condiciones (`\ce{CaCO3 ->[\Delta] CaO + CO2 ^}`). Escribe las
+magnitudes al estilo de siunitx: `\SI{9.81}{m/s^2}` o `\qty{25}{\celsius}` dejan un espacio fino
+entre el número y la unidad, `\num{12345.6}` agrupa las cifras y `\num{6.022e23}` escribe la
+potencia de diez. Las galerías **Química** y **Unidades** de la pestaña Ecuación traen ejemplos
+listos. Word, el PDF y la página web los imprimen tal como los muestra el editor.
+
+El editor de ecuaciones compara las unidades de las magnitudes que se suman o se igualan. Si
+`\SI{5}{kg} + \SI{3}{m}` suma una masa y una longitud, lo indica en **Unidades que conviene
+revisar**. Es solo una sugerencia: Folio nunca cambia tu ecuación.
+
+## Gráficos a partir de tablas {#charts}
+
+Pon el cursor en una tabla y elige **Tabla › Gráfico** y después barras, líneas o dispersión. El
+gráfico se coloca bajo la tabla como figura numerada. Se dibuja con los números de la tabla y se
+actualiza al editarlos; las celdas vacías son huecos, nunca ceros. Ponle un título y títulos de los
+ejes en el propio gráfico. Las exportaciones lo imprimen como imagen con su etiqueta, su título y
+una nota que nombra la tabla de origen («Datos de Tabla 2»). Si borras la tabla, el gráfico lo dice
+en lugar de mostrar números antiguos.
+
 ## Código {#code}
 
 **Insertar › Código** añade un bloque de código con resaltado para muchos lenguajes. Los bloques de
 Python, R y Julia se pueden **ejecutar** en este equipo dentro de un entorno aislado: sin red y
 escribiendo solo en la carpeta propia de la ejecución. La salida y la huella del código quedan en
 el registro. Folio nunca descarga un intérprete; usa el que tú instalaste.
+
+Elige el lenguaje en el bloque (o en **Código › Lenguaje**) para su resaltado y activa o desactiva
+los **Números de línea**. **Poner en el texto**, junto a la salida impresa, la pone en el trabajo
+como palabras normales que puedes editar; tu registro las anota como salida de esa ejecución.
 
 ## Lean {#lean}
 

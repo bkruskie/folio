@@ -23,7 +23,7 @@ export const BLOCK_TYPES = [
   "horizontalRule", "sectionBreak", "tableOfContents",
   // Equations, code and computed outputs (ADR-0049).
   "mathBlock", "codeBlock", "computedOutput",
-  // Charts from tables (ADR-0072).
+  // Charts from tables (ADR-0073).
   "chart",
 ];
 const IDS_META = "folioIds";

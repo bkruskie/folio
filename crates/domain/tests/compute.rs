@@ -276,7 +276,19 @@ fn runs_are_recorded_by_folio_for_the_saved_code_and_compared() {
     assert_eq!(files[0].0, format!("{run_id}#0"));
     assert_eq!(files[0].2, png);
 
-    // A run's output put into the text is recorded as that run's output (ADR-0072); an output
+    // The reports list the runs, and the AI statement the run of AI-suggested code.
+    let blocks = compute::report_blocks(fx.conn(), false).expect("report");
+    let md = provreport::markdown(&blocks);
+    assert!(md.contains("Code runs recorded: 3"), "{md}");
+    assert!(md.contains("Runs whose outputs appear in a paper: 1"), "{md}");
+    assert!(
+        md.contains(&format!("AI suggestion {}", sug.replace('_', "\\_"))),
+        "{md}"
+    );
+    let ai = provreport::markdown(&compute::report_blocks(fx.conn(), true).expect("ai"));
+    assert!(ai.contains("Code runs recorded: 3"), "{ai}");
+
+    // A run's output put into the text is recorded as that run's output (ADR-0073); an output
     // or a run that is not in the project is refused.
     let p = seg();
     let with_text = doc(vec![
@@ -299,18 +311,6 @@ fn runs_are_recorded_by_folio_for_the_saved_code_and_compared() {
         .save(&d, with_text, json!([{ "segment_id": p, "origin": { "type": "run_output", "run_id": "crn_nope", "output": 0 } }]))
         .expect_err("malformed");
     assert!(e.summary.contains("malformed"), "{}", e.summary);
-
-    // The reports list the runs, and the AI statement the run of AI-suggested code.
-    let blocks = compute::report_blocks(fx.conn(), false).expect("report");
-    let md = provreport::markdown(&blocks);
-    assert!(md.contains("Code runs recorded: 3"), "{md}");
-    assert!(md.contains("Runs whose outputs appear in a paper: 1"), "{md}");
-    assert!(
-        md.contains(&format!("AI suggestion {}", sug.replace('_', "\\_"))),
-        "{md}"
-    );
-    let ai = provreport::markdown(&compute::report_blocks(fx.conn(), true).expect("ai"));
-    assert!(ai.contains("Code runs recorded: 3"), "{ai}");
 }
 
 #[test]
@@ -394,13 +394,11 @@ fn charts_name_their_table_and_follow_the_contract() {
     let mut fx = Fx::new();
     let d = fx.create();
     let (t, ch) = (seg(), seg());
+    let cell = |ty: &str, text: &str| json!({ "type": ty, "attrs": { "segmentId": seg() }, "content": [
+        { "type": "paragraph", "attrs": { "segmentId": seg() }, "content": [{ "type": "text", "text": text }] }] });
     let table = json!({ "type": "table", "attrs": { "segmentId": t }, "content": [
-        { "type": "tableRow", "content": [
-            { "type": "tableHeader", "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "Year" }] }] },
-            { "type": "tableHeader", "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "Wins" }] }] }] },
-        { "type": "tableRow", "content": [
-            { "type": "tableCell", "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "2021" }] }] },
-            { "type": "tableCell", "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "12" }] }] }] }] });
+        { "type": "tableRow", "attrs": { "segmentId": seg() }, "content": [cell("tableHeader", "Year"), cell("tableHeader", "Wins")] },
+        { "type": "tableRow", "attrs": { "segmentId": seg() }, "content": [cell("tableCell", "2021"), cell("tableCell", "12")] }] });
     let chart = |attrs: Value| json!({ "type": "chart", "attrs": attrs });
     let d = fx
         .save(

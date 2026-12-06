@@ -63,12 +63,43 @@ figure's credit comes from its source.
 `\frac{a}{b}`), with common formulas ready to insert. A broken equation says what is wrong, for
 example "A { has no matching }". Give an equation a label to refer to it (**Equation reference**).
 
+While the cursor is in an equation, the **Equation** tab shows Word's structures — fraction, script,
+radical, integral, large operator, bracket, function, accent, limit and log, operator and matrix —
+each as a button with its picture. Its menu shows every variant drawn as it will print; choose one to
+add it. **Equation ▾** has common equations (quadratic formula, Pythagorean and binomial theorems,
+mean and standard deviation, and more).
+
+## Chemistry and units {#equations-units}
+
+Write chemistry the mhchem way: `\ce{2H2 + O2 -> 2H2O}` prints element symbols upright, counts as
+subscripts, charges (`\ce{SO4^2-}`), states (`\ce{NaCl(aq)}`) and reaction arrows with conditions
+(`\ce{CaCO3 ->[\Delta] CaO + CO2 ^}`). Write quantities the siunitx way: `\SI{9.81}{m/s^2}` or
+`\qty{25}{\celsius}` put a thin space between number and unit, `\num{12345.6}` groups digits and
+`\num{6.022e23}` writes the power of ten. The **Chemistry** and **Units** galleries on the Equation
+tab have ready examples. Word, the PDF and the web page print them exactly as the editor shows them.
+
+The equation editor compares the units of quantities that are added or set equal. If
+`\SI{5}{kg} + \SI{3}{m}` adds a mass to a length, it says so under **Units to look at**. It is
+only a suggestion: Folio never changes your equation.
+
+## Charts from tables {#charts}
+
+Put the cursor in a table and choose **Table › Chart**, then bar, line or scatter. The chart goes
+under the table as a numbered figure. It is drawn from the table's numbers and redraws as you edit
+them; empty cells are gaps, never zeros. Give it a title and axis titles in the chart itself.
+Exports print it as a picture with its label, title and a note naming the table it comes from
+("Data from Table 2"). If the table is deleted, the chart says so instead of showing old numbers.
+
 ## Code {#code}
 
 **Insert › Code** adds a code block with highlighting for many languages. Python, R and Julia
 blocks can be **run** on this computer in a confined sandbox: no network, and writes only in the
 run's own folder. The output and the code's fingerprint go into the record. Folio never downloads
 an interpreter; it uses the one you installed.
+
+Choose the language in the block (or **Code › Language**) for its highlighting, and turn **Line
+numbers** on or off. **Put in text** next to printed output puts it in the paper as ordinary words
+you can edit; your record notes them as the output of that run.
 
 ## Lean {#lean}
 

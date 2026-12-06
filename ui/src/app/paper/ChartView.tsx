@@ -1,4 +1,4 @@
-// A chart made from a table of the paper (ADR-0072): the `chart` node names its table by passage
+// A chart made from a table of the paper (ADR-0073): the `chart` node names its table by passage
 // id and is drawn here as SVG from the table's current cells, so editing the table redraws the
 // chart. It is a figure (numbered with the pictures, listed in the list of figures), with a
 // title, the kind (bar, line, scatter), axis titles and a note naming its table. Exports draw
@@ -10,6 +10,7 @@ import { BarChart3, ChartLine, ChartScatter, TableProperties } from "lucide-reac
 import { CHART_KINDS, chartSvg, findTable, readChart, tableCells, type ChartKind } from "./chart.ts";
 import { targets } from "./layoutExtensions.ts";
 import { useT } from "../../i18n/index.ts";
+import { InfoTip } from "../chrome/InfoTip.tsx";
 import "./chart.css";
 
 export const KIND_ICONS: Record<ChartKind, typeof BarChart3> = { bar: BarChart3, line: ChartLine, scatter: ChartScatter };
@@ -102,6 +103,7 @@ export function ChartView({ node, editor, updateAttributes, selected }: NodeView
             );
           })}
         </span>
+        <InfoTip title={t("mathsci.chart.chart")} text={t("mathsci.chart.info")} anchor="charts" />
         <input aria-label={t("mathsci.chart.xLabel")} placeholder={t("mathsci.chart.xLabel")} maxLength={200}
           value={(node.attrs.xLabel as string | null) ?? ""} onChange={(e) => updateAttributes({ xLabel: e.target.value || null })} />
         <input aria-label={t("mathsci.chart.yLabel")} placeholder={t("mathsci.chart.yLabel")} maxLength={200}

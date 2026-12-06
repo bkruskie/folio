@@ -295,7 +295,7 @@ pub fn render_with_comments(
 }
 
 /// The pictures handed in, plus each chart of the body drawn from its table's current numbers
-/// (ADR-0072), or the reason it cannot be drawn. Borrowed unchanged when the paper has no chart.
+/// (ADR-0073), or the reason it cannot be drawn. Borrowed unchanged when the paper has no chart.
 fn with_charts<'a>(body: &Value, assets: &'a Assets) -> std::borrow::Cow<'a, Assets> {
     let charts = chart::charts(body);
     if charts.is_empty() {

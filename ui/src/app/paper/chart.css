@@ -1,4 +1,4 @@
-/* Charts from tables in the paper (ADR-0072). */
+/* Charts from tables in the paper (ADR-0073). */
 .fo-prose .fo-chart { margin: 10pt 0; text-align: center; }
 .fo-prose .fo-chart.is-selected { outline: 2px solid var(--fo-accent); }
 .fo-chart-head { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: start; }

@@ -191,7 +191,7 @@ const BLOCKS: &[&str] = &[
     "mathBlock",
     "codeBlock",
     "computedOutput",
-    // Charts from tables (ADR-0072).
+    // Charts from tables (ADR-0073).
     "chart",
 ];
 const INLINES: &[&str] = &[

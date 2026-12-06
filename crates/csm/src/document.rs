@@ -147,7 +147,7 @@ pub enum ChangeOrigin {
         sense: String,
     },
     /// The output of a recorded code run (ADR-0049) put into the paper as ordinary text with a
-    /// click (ADR-0072): which run, and which of its outputs. The core checks the run exists.
+    /// click (ADR-0073): which run, and which of its outputs. The core checks the run exists.
     RunOutput {
         run_id: String,
         #[ts(type = "number")]

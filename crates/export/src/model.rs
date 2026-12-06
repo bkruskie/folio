@@ -1094,7 +1094,7 @@ impl Builder<'_> {
             let ty = n.get("type").and_then(Value::as_str).unwrap_or("");
             let seg = seg_of(n);
             match ty {
-                // A chart made from a table counts as a figure, as a picture does (ADR-0072).
+                // A chart made from a table counts as a figure, as a picture does (ADR-0073).
                 "image" | "chart" => {
                     figures += 1;
                     let label = figure_label(self.style, figures);
@@ -1630,7 +1630,7 @@ impl Builder<'_> {
         }
     }
 
-    /// A chart from a table (ADR-0072): its label and title as the style places a figure's
+    /// A chart from a table (ADR-0073): its label and title as the style places a figure's
     /// (APA and Chicago above, MLA and IEEE below), the picture (drawn by `chart`, supplied under
     /// "chart:<passage>"), and a note naming the table its numbers come from.
     fn chart(&mut self, n: &Value, out: &mut Vec<Block>) {

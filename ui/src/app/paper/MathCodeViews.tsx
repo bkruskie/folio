@@ -240,7 +240,7 @@ function when(ms: number) {
 }
 
 /** Printed output as ordinary text of the paper, after the code block at `pos` and its outputs,
- *  recorded as the output of this run (ADR-0072): the student can then edit it like any words. */
+ *  recorded as the output of this run (ADR-0073): the student can then edit it like any words. */
 export function insertRunText(editor: Editor, pos: number, r: RunView, o: OutputView): boolean {
   const block = editor.state.doc.nodeAt(pos);
   const text = (o.text ?? "").replace(/\s+$/, "");

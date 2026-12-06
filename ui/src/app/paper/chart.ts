@@ -1,4 +1,4 @@
-// Charts from a table of the paper (ADR-0072), the editor's half of `crates/export/src/chart.rs`:
+// Charts from a table of the paper (ADR-0073), the editor's half of `crates/export/src/chart.rs`:
 // the same reading of the table (header row, numbers as written, gaps kept as gaps), the same
 // round ticks and the same layout, drawn here as SVG. Both are held to
 // `crates/export/tests/fixtures/charts.json`. The export draws the same marks into a picture.

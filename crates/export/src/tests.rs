@@ -1664,3 +1664,34 @@ fn dates_are_written_in_utc() {
     assert_eq!(date_label(1_796_300_000_000), "3 Dec 2026");
     assert_eq!(iso_utc(951_782_400_000), "2000-02-29T00:00:00Z");
 }
+
+/// A chart made from a table (ADR-0073) exports as a numbered figure: a picture drawn from the
+/// table's numbers in Word, the PDF and the web page, its label and title, and a note naming the
+/// table; a chart whose table is gone prints why instead.
+#[test]
+fn charts_from_tables_export_as_figures_with_their_data_origin() {
+    let cell = |ty: &str, t: &str| json!({ "type": ty, "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": t }] }] });
+    let table = json!({ "type": "table", "attrs": { "segmentId": "seg_t", "tableTitle": "Season record" }, "content": [
+        { "type": "tableRow", "content": [cell("tableHeader", "Year"), cell("tableHeader", "Wins")] },
+        { "type": "tableRow", "content": [cell("tableCell", "2021"), cell("tableCell", "12")] },
+        { "type": "tableRow", "content": [cell("tableCell", "2022"), cell("tableCell", "9")] }] });
+    let chart = json!({ "type": "chart", "attrs": { "segmentId": "seg_c", "table": "seg_t", "kind": "bar", "figureTitle": "Wins by year" } });
+    let body = json!({ "type": "doc", "content": [table, chart] });
+    let none = Assets::new();
+    let parts = read_stored(&render(&body, &settings("apa7"), &[], &none, Format::Docx).expect("docx")).expect("zip");
+    let doc = String::from_utf8(parts.iter().find(|(k, _)| k == "word/document.xml").expect("doc").1.clone()).expect("utf8");
+    assert!(parts.iter().any(|(k, b)| k == "word/media/image1.png" && b.starts_with(b"\x89PNG")));
+    assert!(doc.contains("Figure 1"), "{doc}");
+    assert!(doc.contains("Wins by year"));
+    assert!(doc.contains(". Data from Table 1."), "{doc}");
+    let html = String::from_utf8(render(&body, &settings("apa7"), &[], &none, Format::Html).expect("html")).expect("utf8");
+    assert!(html.contains("<img src=\"data:image/png;base64,"), "{html}");
+    let pages = read_pdf(&render(&body, &settings("ieee"), &[], &none, Format::Pdf).expect("pdf"));
+    assert_eq!(pages.iter().map(|p| p.images.len()).sum::<usize>(), 1);
+    let all = all_text(&pages).replace(['\r', '\n'], " ");
+    assert!(all.contains("Fig. 1. Wins by year. Data from TABLE I."), "{all}");
+    // The table removed: the chart's place says why, nothing is guessed.
+    let orphan = json!({ "type": "doc", "content": [body["content"][1].clone()] });
+    let txt = String::from_utf8(render(&orphan, &settings("apa7"), &[], &none, Format::Html).expect("html")).expect("utf8");
+    assert!(txt.contains("no longer in the paper"), "{txt}");
+}
