@@ -10,6 +10,7 @@ import {
 import type { ProjectSummary } from "../../contracts/ProjectSummary";
 import { RS } from "./ribbonStrings.ts";
 import { usePaperList } from "./paperBridge.ts";
+import { InfoTip } from "./InfoTip.tsx";
 import { t } from "../../i18n/index.ts";
 
 export type BackstageSection = "info" | "new" | "open" | "export" | "print" | "share" | "settings" | "help";
@@ -214,7 +215,8 @@ function Options(p: BackstageProps & { act: (label: string, why: string | undefi
         })}
       </div>
       <div className="fo-opt-panel" role="tabpanel" id="fo-opt-panel" aria-labelledby={`fo-opt-tab-${at}`} data-section={at}>
-        <h4 className="fo-bs-sub fo-opt-head"><SIcon size={16} aria-hidden="true" focusable="false" />{OPT_SECTION_LABEL[at]()}</h4>
+        <h4 className="fo-bs-sub fo-opt-head"><SIcon size={16} aria-hidden="true" focusable="false" />{OPT_SECTION_LABEL[at]()}
+          <InfoTip title={F.sections.settings} text={t("options.info")} anchor="options" /></h4>
         {at === "general" ? <>
           {p.theme ? <div className="fo-bs-row">{p.theme}</div> : null}
           {p.capture ? <div className="fo-bs-row">{p.capture}</div> : null}

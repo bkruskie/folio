@@ -2,7 +2,7 @@
 
 Every action in Folio can be reached from the keyboard. The tables below are made from Folio's own
 list of commands, so they always match this version, and they show **your** keys if you changed
-any in **File › Options › Keyboard shortcuts**.
+any in **File › Options › Shortcuts**.
 
 On a Mac, Ctrl is ⌘ and Alt is ⌥.
 
@@ -16,7 +16,7 @@ with the reason. **Ctrl+/** shows the shortcut sheet.
 
 ## Change your keys {#custom-keys}
 
-**File › Options › Keyboard shortcuts** lists every command. Choose **Change** beside one and press
+**File › Options › Shortcuts** lists every command. Choose **Change** beside one and press
 the keys you want. If the keys already belong to another command, Folio asks before replacing it.
 **Reset** puts one back; **Reset all** puts them all back. Keys the window needs (copy, paste,
 cut, undo, redo, select all, Esc, Tab, F6) cannot be given to a command.

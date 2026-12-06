@@ -118,6 +118,10 @@ describe("Claims panel", () => {
     expect(sent.at(-1)!.payload).toEqual({ kind: "inference" });
     await user.click(screen.getByRole("button", { name: "Change kind" }));
     await user.selectOptions(screen.getByLabelText("What kind of statement is it?", { selector: ".fo-claim-inline select" }), "hypothesis");
+    // Short option names; what the kind means is one line under the field (qa2: nothing clipped).
+    const kindSelect = screen.getByLabelText("What kind of statement is it?", { selector: ".fo-claim-inline select" }) as HTMLSelectElement;
+    expect([...kindSelect.options].every((o) => !o.textContent!.includes("—"))).toBe(true);
+    expect(kindSelect).toHaveAccessibleDescription("Tentative; to be tested");
     await user.click(screen.getByRole("button", { name: "Set kind" }));
     expect(sent.at(-1)!.payload).toEqual({ kind: "hypothesis" });
     expect(sent.at(-1)!.target).toEqual({ record_id: A, expected_revision: 4 });

@@ -507,6 +507,7 @@ export const es: Catalog = {
   "settings.interfaceLanguage": "Idioma de la interfaz",
   "settings.interfaceTextSize": "Tamaño del texto de la interfaz",
   "options.sections": "Secciones de Opciones",
+  "options.info": "Los ajustes de Folio, en secciones como las Opciones de Word: elige una a la izquierda.",
   "options.general": "General",
   "options.language": "Idioma",
   "options.accessibility": "Accesibilidad",

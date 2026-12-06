@@ -112,6 +112,8 @@ describe("Chart data", () => {
     // The suggestion is shown apart, and nothing is in the alt text until the student uses it.
     const sugg = screen.getByRole("group", { name: /Suggested from the data/ });
     expect(sugg.textContent).toContain("Bar chart of 2010, 2020");
+    // Right under the alt-text field, so it is seen without scrolling (qa2).
+    expect(alt.closest("label")!.nextElementSibling).toBe(sugg);
     // A live preview, redrawn as the kind changes.
     expect(document.querySelector(".fo-chart-dialog-preview svg rect")).toBeTruthy();
     fireEvent.click(screen.getByRole("radio", { name: "Stacked bar chart" }));

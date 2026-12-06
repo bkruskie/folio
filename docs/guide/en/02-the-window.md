@@ -84,7 +84,8 @@ The outline is built from the heading levels, the same levels the table of conte
 
 ![The status bar: pages, words, proofing, saved; the record, recording and zoom.](img/window-status.webp)
 
-Left: **Page X of N**, the **word count** (click for details), the **proofing** icon (a dot means
+Left: **Page X of N** (X is the page in the middle of the window, as in Word: it changes as you
+scroll, not as the cursor moves), the **word count** (click for details), the **proofing** icon (a dot means
 the writing check has something to show you) and **Saved**.
 
 Right: **recording** (see [Your record](#your-record)), the record's **shield**, the
@@ -101,8 +102,19 @@ has the same choices. Zoom changes only what you see, never the paper.
 ![File › Info: properties, checks and next steps.](img/window-file.webp)
 
 **File** opens a full page over the window. **Info** shows the project's properties, the checks
-before you submit, versions and the next steps. **Options** holds accessibility, theme, contrast,
-Folio Capture and keyboard shortcuts. **Esc** or **Back** returns to the paper.
+before you submit, versions and the next steps. **Options** holds Folio's settings (see
+[Options](#options)). **Esc** or **← Back** returns to the paper.
+
+## Options {#options}
+
+**File › Options** is laid out like Word's: a list of sections on the left (↑ and ↓ move between
+them) and the chosen section beside it.
+
+- **General**: the theme, high contrast and Folio Capture (when a project is open).
+- **Language**: the language of Folio's menus and messages.
+- **Accessibility**: text size, contrast, typeface, motion and larger click targets.
+- **Proofing**: the writing check's settings for the open paper.
+- **Shortcuts**: every command and its keys; change any of them.
 
 ## Moving around by keyboard {#keyboard-moving}
 

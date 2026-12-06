@@ -508,6 +508,7 @@ export const en = {
   "settings.interfaceLanguage": "Interface language",
   "settings.interfaceTextSize": "Interface text size",
   "options.sections": "Options sections",
+  "options.info": "Folio's settings, in sections as in Word's Options: choose one on the left.",
   "options.general": "General",
   "options.language": "Language",
   "options.accessibility": "Accessibility",
