@@ -1346,7 +1346,12 @@ fn origins_of(
             {
                 return Err(invalid(ctx, "An AI suggestion reference is malformed."))
             }
-            ChangeOrigin::WritingCheck { rule } if !csm::writing::valid_rule_id(rule) => {
+            ChangeOrigin::WritingCheck {
+                rule, flagged, fix, ..
+            } if !csm::writing::valid_rule_id(rule)
+                || flagged.as_ref().is_some_and(|w| w.chars().count() > 200)
+                || fix.as_ref().is_some_and(|w| w.chars().count() > 200) =>
+            {
                 return Err(invalid(ctx, "A writing-check rule name is malformed."))
             }
             ChangeOrigin::Thesaurus {

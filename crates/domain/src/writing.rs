@@ -623,7 +623,7 @@ pub fn summary(conn: &Connection) -> rusqlite::Result<WritingSummary> {
     let mut by_rule: BTreeMap<String, u32> = BTreeMap::new();
     for o in origins {
         for x in serde_json::from_str::<Vec<ChangeOrigin>>(&o).unwrap_or_default() {
-            if let ChangeOrigin::WritingCheck { rule } = x {
+            if let ChangeOrigin::WritingCheck { rule, .. } = x {
                 *by_rule.entry(rule).or_insert(0) += 1;
             }
         }

@@ -31,6 +31,20 @@ the continuation of the other and says why. You can open it as a **separate copy
 the two: search for **Combine a copy** in the command palette (**Ctrl+K**). Combining shows each
 passage that differs, and you choose.
 
+### Key breaks and instructor feedback in a combination {#combine-carried}
+
+A copy can carry things that are never mixed into the paper: a **key break** (a member who
+continued under a new key with no one to confirm it) and **instructor feedback** opened in that
+copy. Combining lists them under **Kept as they are**. Folio checks each one first — the key
+break against its signature by the new key and its place in the record, the feedback against the
+instructor's signature and the words it placed — then carries it across whole. The break stays
+visible in the combined record, the names and the reports; the feedback stays the instructor's,
+with their signature. If both copies opened the same feedback file it is kept once, and replies
+from both stay on the same comments. Folio refuses to combine only what it cannot settle: two
+different key breaks for the same member (or a break in one copy and a confirmed new key in the
+other), one instructor signing with two keys, or a break or feedback that does not match its
+signature or record. The reason is shown, and you can still open the file as a separate copy.
+
 ## Keys and members who leave {#group-keys}
 
 - **New key**: if your key may have been seen by someone else, make a new one; the record notes
@@ -70,4 +84,9 @@ fixes**, with the reason in plain words and one next step as a button: **Compare
 **Open as separate copy…**, **Combine copies…**, **Paste a confirmation…** or **Choose the file
 again…**. These are kept on this computer only, never in the project's record: a refused file
 changed nothing. Mark one **Dealt with** when it is.
+
+When the suggested step works — you combine the copies, open the file as a separate copy, receive
+the project, get the key confirmed, write your name, pass the project on or import the file — the
+problems it answers resolve by themselves, marked **Fixed** with what fixed them. Folio checks at
+that moment, never by watching in the background.
 

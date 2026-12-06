@@ -27,6 +27,13 @@
 //!   words (`comment.edit`: the original stays, every edit is kept in `paper_comment_edits` and
 //!   recorded with the words before and after) or withdraw it (`comment.withdraw`: it leaves the
 //!   margin, and stays in the record and the list as withdrawn).
+//! * **Replies edited, never silently (ADR-0073).** Only a reply's writer changes its words
+//!   (`comment.reply_edit`): the first words stay in the reply, every edit is kept in
+//!   `paper_comment_reply_edits`, and the event carries the words before. Both a comment and a
+//!   reply show "edited", with the earlier words in the record.
+//! * **Instructor feedback is the instructor's.** A comment from a signed feedback file
+//!   (`source = 'instructor_feedback'`) is never edited here: its later words come only from a
+//!   later file signed by the same instructor (`feedback::import`), kept as an edit by them.
 //! * **Never the paper.** No comment command touches the paper's text or its segment history.
 //!
 //! Events: `comment.added`, `comment.proposed`, `comment.kept`, `comment.dismissed`,
@@ -58,6 +65,7 @@ pub const RESOLVE: &str = "comment.resolve";
 pub const REOPEN: &str = "comment.reopen";
 pub const EDIT: &str = "comment.edit";
 pub const WITHDRAW: &str = "comment.withdraw";
+pub const REPLY_EDIT: &str = "comment.reply_edit";
 /// Undo of a withdrawal (Word's Ctrl+Z after Delete Comment), by the writer, recorded.
 pub const RESTORE: &str = "comment.restore";
 
@@ -123,6 +131,28 @@ pub const REVIEW_COMMENTS_V2: Migration = Migration {
     ",
 };
 
+/// Project-database migration (ADR-0073): kept edits of replies (the first words stay in the
+/// reply; replies themselves are still never changed or deleted).
+pub const COMMENTS_V5: Migration = Migration {
+    version: 42,
+    name: "paper_comment_reply_edits",
+    sql: "
+        CREATE TABLE paper_comment_reply_edits (
+            comment_id TEXT NOT NULL REFERENCES paper_comments (id),
+            reply_seq  INTEGER NOT NULL,
+            seq        INTEGER NOT NULL,
+            text       TEXT NOT NULL,
+            at         INTEGER NOT NULL,
+            person_id  TEXT,
+            PRIMARY KEY (comment_id, reply_seq, seq)
+        );
+        CREATE TRIGGER paper_comment_reply_edits_fixed BEFORE UPDATE ON paper_comment_reply_edits
+            BEGIN SELECT RAISE(ABORT, 'reply edits are never changed'); END;
+        CREATE TRIGGER paper_comment_reply_edits_kept BEFORE DELETE ON paper_comment_reply_edits
+            BEGIN SELECT RAISE(ABORT, 'reply edits are never deleted'); END;
+    ",
+};
+
 /// Project-database migration (ADR-0066): who wrote each comment and reply, the comment's kind,
 /// where it comes from, whom it mentions, its kept edits and its withdrawal. Older comments
 /// belong to the owner (`person_id` NULL) and come from the student.
@@ -176,7 +206,7 @@ pub const COMMENTS_V4: Migration = Migration {
 
 pub fn grant(policy: &mut Policy) {
     for c in [
-        ADD, KEEP, DISMISS, REPLY, RESOLVE, REOPEN, EDIT, WITHDRAW, RESTORE,
+        ADD, KEEP, DISMISS, REPLY, RESOLVE, REOPEN, EDIT, WITHDRAW, RESTORE, REPLY_EDIT,
     ] {
         policy.grant(c, &[ActorClass::User]);
     }
@@ -184,8 +214,9 @@ pub fn grant(policy: &mut Policy) {
 }
 
 pub fn register(core: &mut Core) {
-    let handlers: [(&'static str, crate::Handler); 10] = [
+    let handlers: [(&'static str, crate::Handler); 11] = [
         (ADD, add),
+        (REPLY_EDIT, reply_edit),
         (EDIT, edit),
         (WITHDRAW, withdraw),
         (RESTORE, restore),
@@ -253,6 +284,15 @@ pub struct Reply {
     pub author_name: Option<String>,
     #[serde(default)]
     pub mentions: Vec<Mention>,
+    /// Written by the person asking (they may edit it).
+    #[serde(default)]
+    pub mine: bool,
+    /// The words as first written (equal to `text` when never edited).
+    #[serde(default)]
+    pub original_text: String,
+    /// Every edit, oldest first (ADR-0073).
+    #[serde(default)]
+    pub edits: Vec<CommentEdit>,
 }
 
 /// One kept edit of a comment's words.
@@ -531,7 +571,38 @@ fn anchor(conn: &Connection, c: &Row, segs: &HashMap<String, String>) -> rusqlit
     })
 }
 
+fn reply_edits(conn: &Connection, id: &str) -> rusqlite::Result<HashMap<u32, Vec<CommentEdit>>> {
+    let mut out: HashMap<u32, Vec<CommentEdit>> = HashMap::new();
+    let has: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'paper_comment_reply_edits')",
+        [],
+        |r| r.get(0),
+    )?;
+    if !has {
+        return Ok(out);
+    }
+    let mut st = conn.prepare(
+        "SELECT reply_seq, seq, text, at FROM paper_comment_reply_edits WHERE comment_id = ?1 ORDER BY reply_seq, seq",
+    )?;
+    let rows = st.query_map([id], |r| {
+        Ok((
+            r.get::<_, u32>(0)?,
+            CommentEdit {
+                seq: r.get(1)?,
+                text: r.get(2)?,
+                at: r.get(3)?,
+            },
+        ))
+    })?;
+    for r in rows {
+        let (reply, e) = r?;
+        out.entry(reply).or_default().push(e);
+    }
+    Ok(out)
+}
+
 fn replies(conn: &Connection, id: &str, people: &People) -> rusqlite::Result<Vec<Reply>> {
+    let mut edits = reply_edits(conn, id)?;
     let mut st = conn.prepare(
         "SELECT seq, text, at, person_id, mentions FROM paper_comment_replies WHERE comment_id = ?1 ORDER BY seq",
     )?;
@@ -545,13 +616,22 @@ fn replies(conn: &Connection, id: &str, people: &People) -> rusqlite::Result<Vec
         ))
     })?;
     rows.map(|r| {
-        r.map(|(seq, text, at, person_id, mentions)| Reply {
-            seq,
-            text,
-            at,
-            author_name: people.name(person_id.as_deref()),
-            mentions: people.mentions(&mentions),
-            person_id,
+        r.map(|(seq, text, at, person_id, mentions)| {
+            let edits = edits.remove(&seq).unwrap_or_default();
+            Reply {
+                seq,
+                text: edits
+                    .last()
+                    .map(|e| e.text.clone())
+                    .unwrap_or_else(|| text.clone()),
+                original_text: text,
+                at,
+                author_name: people.name(person_id.as_deref()),
+                mentions: people.mentions(&mentions),
+                mine: people.same(person_id.as_deref(), people.me.as_deref()),
+                person_id,
+                edits,
+            }
         })
     })
     .collect()
@@ -1326,6 +1406,12 @@ fn edit(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvelop
         serde_json::from_value(payload.clone()).map_err(|_| invalid(ctx, "That edit was not understood."))?;
     let text = clean_text(ctx, &p.text)?;
     let c = own(ctx, "edit")?;
+    if c.source == "instructor_feedback" {
+        return Err(ctx.error(
+            ErrorCode::AuthDenied,
+            "Your instructor's comment is theirs: only a new feedback file they sign can change it. Reply to it instead. Nothing was changed.",
+        ));
+    }
     if c.author != "student" || !matches!(c.status.as_str(), "open" | "resolved") {
         return Err(invalid(ctx, "Only an open or resolved comment can be edited."));
     }
@@ -1346,6 +1432,62 @@ fn edit(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvelop
         "comment.edited",
         &c.id,
         json!({ "before": c.text, "edit_seq": next }),
+    )
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReplyEdit {
+    reply_seq: u32,
+    text: String,
+}
+
+/// `comment.reply_edit` (ADR-0073): a reply's writer changes its words. The reply keeps its
+/// first words; every edit is kept in `paper_comment_reply_edits`; the event carries the words
+/// before, so the change is never silent.
+fn reply_edit(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvelope> {
+    let p: ReplyEdit =
+        serde_json::from_value(payload.clone()).map_err(|_| invalid(ctx, "That edit was not understood."))?;
+    let text = clean_text(ctx, &p.text)?;
+    let c = current(ctx)?;
+    if c.withdrawn_at.is_some() {
+        return Err(invalid(ctx, "This comment was withdrawn by its writer."));
+    }
+    let r = c
+        .replies
+        .iter()
+        .find(|r| r.seq == p.reply_seq)
+        .cloned()
+        .ok_or_else(|| {
+            ctx.error(
+                ErrorCode::NotFoundRecord,
+                "That reply is not here. Nothing was changed.",
+            )
+        })?;
+    if !r.mine {
+        return Err(ctx.error(
+            ErrorCode::AuthDenied,
+            "Only the person who wrote a reply can edit it. Nothing was changed.",
+        ));
+    }
+    if text == r.text {
+        return Err(invalid(ctx, "The words are the same as before."));
+    }
+    let now = csm::now_ms();
+    let next = r.edits.iter().map(|e| e.seq).max().unwrap_or(0) + 1;
+    ctx.tx()
+        .execute(
+            "INSERT INTO paper_comment_reply_edits (comment_id, reply_seq, seq, text, at, person_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![c.id, r.seq, next, text, now, me(ctx)],
+        )
+        .map_err(|e| storage(ctx, e))?;
+    bump(ctx, &c, now, false)?;
+    emit_with(
+        ctx,
+        "comment.reply_edited",
+        &c.id,
+        json!({ "reply_seq": r.seq, "before": r.text, "edit_seq": next }),
     )
 }
 

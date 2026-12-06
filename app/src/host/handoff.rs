@@ -111,6 +111,10 @@ impl CoreHost {
                     Vec::new(),
                 );
             })
+            .map(|(passed, mut events)| {
+                events.extend(self.problems_fixed(csm::ProblemFix::Passed, Some(id.to_string()), None));
+                (passed, events)
+            })
     }
 
     fn pass_handoff_inner(
@@ -375,6 +379,27 @@ impl CoreHost {
     /// The student's decision on a waiting hand-off file: continue from it (`separate` false), or
     /// open it as a separate copy beside theirs. Returns the project and the recorded events.
     pub fn accept_handoff(
+        &self,
+        token: &str,
+        separate: bool,
+    ) -> Result<(Value, Vec<EventDelivery>), ErrorEnvelope> {
+        let project = self.pending_handoff.lock().ok().and_then(|g| {
+            g.as_ref()
+                .filter(|p| p.token == token)
+                .map(|p| p.package.project_id)
+        });
+        let (out, mut events) = self.accept_handoff_inner(token, separate)?;
+        // The problems this answers resolve by themselves (ADR-0073).
+        let fix = if separate {
+            csm::ProblemFix::OpenedSeparate
+        } else {
+            csm::ProblemFix::Received
+        };
+        events.extend(self.problems_fixed(fix, project.map(|p| p.to_string()), None));
+        Ok((out, events))
+    }
+
+    fn accept_handoff_inner(
         &self,
         token: &str,
         separate: bool,

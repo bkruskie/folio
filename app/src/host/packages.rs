@@ -112,27 +112,33 @@ impl CoreHost {
         path: &Path,
         password: Option<&str>,
     ) -> Result<(Value, Vec<EventDelivery>), ErrorEnvelope> {
-        self.adopt(path, password, "package").inspect_err(|e| {
-            // Refused imports are kept on this computer with a next step (ADR-0069); a password
-            // asked for is not a refusal.
-            if e.code != ErrorCode::AuthDenied {
-                let file = path
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_default();
-                self.note_problem(
-                    super::groupwork::Attempt {
-                        kind: csm::ProblemKind::Import,
-                        project_id: None,
-                        project_name: String::new(),
-                        file_name: file,
-                        other_name: String::new(),
-                    },
-                    &e.summary,
-                    Vec::new(),
-                );
-            }
-        })
+        self.adopt(path, password, "package")
+            .inspect_err(|e| {
+                // Refused imports are kept on this computer with a next step (ADR-0069); a password
+                // asked for is not a refusal.
+                if e.code != ErrorCode::AuthDenied {
+                    let file = path
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default();
+                    self.note_problem(
+                        super::groupwork::Attempt {
+                            kind: csm::ProblemKind::Import,
+                            project_id: None,
+                            project_name: String::new(),
+                            file_name: file,
+                            other_name: String::new(),
+                        },
+                        &e.summary,
+                        Vec::new(),
+                    );
+                }
+            })
+            .map(|(out, mut events)| {
+                let file = path.file_name().map(|n| n.to_string_lossy().into_owned());
+                events.extend(self.problems_fixed(csm::ProblemFix::Imported, None, file));
+                (out, events)
+            })
     }
 
     /// Open a `.folio` file (chosen in the system's open dialog) **for review only**, without

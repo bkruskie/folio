@@ -56,6 +56,8 @@ export interface DocumentsApi {
   reply(projectId: string, c: CommentView, text: string, mentions?: string[]): Promise<CommentView>;
   /** The writer changes their comment's words (the earlier words stay on record; ADR-0066). */
   editComment?(projectId: string, c: CommentView, text: string): Promise<CommentView>;
+  /** A reply's writer changes its words; the earlier words stay in the record (ADR-0073). */
+  editReply?(projectId: string, c: CommentView, replySeq: number, text: string): Promise<CommentView>;
   /** The writer withdraws their comment: out of the margin, kept on record. */
   withdrawComment?(projectId: string, c: CommentView): Promise<CommentView>;
   /** The writer puts back a comment they withdrew (Undo after Delete; recorded, ADR-0072). */
@@ -138,6 +140,8 @@ export function documentsFrom(t: CoreTransport): DocumentsApi {
       t.execute(makeCommand("comment.reply", p, { text, ...(mentions?.length ? { mentions } : {}) }, { record_id: c.id, expected_revision: c.revision })) as Promise<CommentView>,
     editComment: (p, c, text) =>
       t.execute(makeCommand("comment.edit", p, { text }, { record_id: c.id, expected_revision: c.revision })) as Promise<CommentView>,
+    editReply: (p, c, reply_seq, text) =>
+      t.execute(makeCommand("comment.reply_edit", p, { reply_seq, text }, { record_id: c.id, expected_revision: c.revision })) as Promise<CommentView>,
     withdrawComment: (p, c) =>
       t.execute(makeCommand("comment.withdraw", p, {}, { record_id: c.id, expected_revision: c.revision })) as Promise<CommentView>,
     restoreComment: (p, c) =>

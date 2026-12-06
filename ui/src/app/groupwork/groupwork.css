@@ -17,6 +17,7 @@
 .fo-gw-list li[data-resolved] { opacity: 1; border-inline-start-color: var(--fo-line-faint); }
 .fo-gw-step-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--fo-space-2); }
 .fo-gw-reason { margin: 0; color: var(--fo-ink); }
+.fo-gw-fixed { display: flex; gap: 6px; align-items: center; margin: 0; color: var(--fo-ink-soft); }
 .fo-gw-warn { display: flex; align-items: center; gap: var(--fo-space-2); color: var(--fo-ink); margin: 0;
   padding: var(--fo-space-1) var(--fo-space-2); background: var(--fo-warn-bg); border-radius: var(--fo-radius-sm); }
 .fo-gw-break { display: flex; align-items: flex-start; gap: var(--fo-space-2); margin: 0; padding: var(--fo-space-3);

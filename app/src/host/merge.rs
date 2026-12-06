@@ -205,7 +205,21 @@ impl CoreHost {
         let ours_after = domain::audit::rows_after(&local, since).map_err(read)?;
         let theirs_after = domain::audit::rows_after(&staged, since).map_err(read)?;
         let side = merge::read_side(&staged).map_err(read)?;
-        let c = merge::compute(&local, since, &ours_after, &side, &theirs_after).map_err(|e| refuse(&e))?;
+        let from_words = if inspection.handoff.from_name.is_empty() {
+            "the other member".to_string()
+        } else {
+            inspection.handoff.from_name.clone()
+        };
+        let prepared = merge::prepare(
+            &local,
+            &info.project_id.to_string(),
+            &side,
+            &theirs_after,
+            &from_words,
+        )
+        .map_err(|e| refuse(&e))?;
+        let c = merge::compute(&local, since, &ours_after, &prepared.side, &theirs_after)
+            .map_err(|e| refuse(&e))?;
         let ours_by = passage_people(&local, since).map_err(read)?;
         let theirs_by = passage_people(&staged, since).map_err(read)?;
         let documents = merge::passages(&c, &ours_by, &theirs_by);
@@ -235,6 +249,7 @@ impl CoreHost {
                 },
                 if needed == 0 { " “Combine the copies”" } else { "" }
             ),
+            carried: prepared.carried,
         })
     }
 
@@ -381,6 +396,7 @@ impl CoreHost {
             people::remember_members(core.app_db().conn(), &people::members(db.conn(), None)?)?;
         }
         self.cancel_handoff();
+        events.extend(self.problems_fixed(csm::ProblemFix::Combined, Some(pid.to_string()), None));
         Ok((json!({ "project_id": pid, "merge": result }), events))
     }
 }

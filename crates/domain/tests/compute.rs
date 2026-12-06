@@ -288,7 +288,7 @@ fn runs_are_recorded_by_folio_for_the_saved_code_and_compared() {
     let ai = provreport::markdown(&compute::report_blocks(fx.conn(), true).expect("ai"));
     assert!(ai.contains("Code runs recorded: 3"), "{ai}");
 
-    // A run's output put into the text is recorded as that run's output (ADR-0073); an output
+    // A run's output put into the text is recorded as that run's output (ADR-0075); an output
     // or a run that is not in the project is refused.
     let p = seg();
     let with_text = doc(vec![

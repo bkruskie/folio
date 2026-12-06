@@ -76,6 +76,10 @@ const plan: MergePlan = {
   items: [{ kind: "Learning record", added: 2, taken: 0 }],
   item_conflicts: [{ key: "i:paper_comments:cmt_1", kind: "Comments", label: "“Check this number”", ours: "status: resolved", theirs: "status: open" }],
   decisions_needed: 2, explanation: "Both records are kept whole.",
+  carried: [
+    { kind: "key_break", id: "kbr_1", name: "Ana Lima", fingerprint: "1234-5678-9abc-def0", at: 1_700_000_300_000, reason: "Laptop stolen", comments: 0, already_here: false },
+    { kind: "feedback", id: "fbk_1", name: "Dr Rosa Reyes", fingerprint: "aaaa-bbbb-cccc-dddd", at: 1_700_000_350_000, reason: "", comments: 3, already_here: true },
+  ],
 };
 
 function inspection(over: Partial<HandoffInspection> = {}): HandoffInspection {
@@ -241,6 +245,12 @@ describe("group work", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Combine the copies…" }));
     const merge = await screen.findByRole("dialog", { name: "Combine Ben Okafor's copy with yours" });
     expect(within(merge).getByRole("status").textContent).toMatch(/0 of 2 decisions made/);
+    // Key breaks and instructor feedback are carried as they are, and shown (ADR-0073).
+    const carried = within(merge).getByRole("region", { name: /Kept as they are/ });
+    expect(within(carried).getByText(/Key break: in Ben Okafor's copy, Ana Lima continued under a new key \(1234-5678-9abc-def0\)/)).toBeTruthy();
+    expect(within(carried).getByText(/Laptop stolen/)).toBeTruthy();
+    expect(within(carried).getByText(/Instructor feedback from Dr Rosa Reyes .* 3 comments in the margin/)).toBeTruthy();
+    expect(within(carried).getByText(/You opened the same file too/)).toBeTruthy();
     const go = within(merge).getByRole("button", { name: "Combine the copies" });
     expect(go.getAttribute("aria-disabled") === "true" || (go as HTMLButtonElement).disabled).toBe(true);
     const passage = within(merge).getByRole("group", { name: "Passage 1: changed in both copies" });

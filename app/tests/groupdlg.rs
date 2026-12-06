@@ -635,3 +635,54 @@ fn replay_and_passage_story_come_from_a_crafted_history() {
     let t2 = reyes.q("replay.timeline", json!({ "document_id": doc }));
     assert_eq!(t2["versions"].as_array().map(Vec::len), Some(versions.len()));
 }
+
+/// ADR-0073: when the step a problem suggested succeeds, the problem resolves by itself and says
+/// by what; problems the fix does not answer stay open.
+#[test]
+fn a_problem_resolves_by_itself_when_its_fix_succeeds() {
+    let ana = Computer::new("Ana Lima");
+    let ben = Computer::new("Ben Okafor");
+    let cam = Computer::new("Cam Diaz");
+    let junk = cam.root.join("junk.folio");
+    std::fs::write(&junk, b"not a folio file").expect("write");
+    assert!(cam.host.inspect_handoff(&junk, None).is_err());
+    let pid = new_project(&ana, "Both changed");
+    ana.write(&pid, "Shared start.");
+    let f = ana.pass(&pid, None, "Both of you", "both.folio").expect("pass");
+    ben.take(&f);
+    cam.take(&f);
+    ben.write(&pid, "Ben's part.");
+    cam.write(&pid, "Cam's part.");
+    let fb = ben
+        .pass(&pid, Some(&cam), "Cam Diaz", "from-ben.folio")
+        .expect("pass");
+    let i = cam.host.inspect_handoff(&fb, None).expect("inspect");
+    assert!(!i.can_continue && i.can_merge, "{}", i.explanation);
+    let open = |c: &Computer, file: &str| -> Vec<Value> {
+        c.problems()
+            .into_iter()
+            .filter(|p| p["file_name"] == file && p["resolved_at"].is_null())
+            .collect()
+    };
+    assert!(!open(&cam, "from-ben.folio").is_empty(), "kept with a next step");
+    // Cam combines the copies (the step it suggested): it resolves by itself, saying so.
+    let plan = cam.host.merge_plan(&i.token).expect("plan");
+    assert_eq!(plan.decisions_needed, 0);
+    let (_, events) = cam.host.merge_decide(&i.token, vec![]).expect("combined");
+    assert!(
+        events
+            .iter()
+            .any(|e| e.event.event_type == "group.problem.resolved"),
+        "the window hears of it at once"
+    );
+    assert!(open(&cam, "from-ben.folio").is_empty());
+    let done: Vec<Value> = cam
+        .problems()
+        .into_iter()
+        .filter(|p| p["file_name"] == "from-ben.folio")
+        .collect();
+    assert!(done.iter().all(|p| p["fixed_by"] == "combined"), "{done:?}");
+    // The unrelated refused file stays open (another file, no project).
+    assert_eq!(open(&cam, "junk.folio").len(), 1);
+    assert!(open(&cam, "junk.folio")[0]["fixed_by"].is_null());
+}

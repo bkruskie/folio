@@ -7,7 +7,9 @@
 
 use std::path::Path;
 
-use csm::{kinds, CommandEnvelope, ErrorCode, ErrorEnvelope, EventDelivery, Id, NextStep, ProblemKind};
+use csm::{
+    kinds, CommandEnvelope, ErrorCode, ErrorEnvelope, EventDelivery, Id, NextStep, ProblemFix, ProblemKind,
+};
 use domain::{people, problems, roles, Session};
 use serde_json::{json, Value};
 
@@ -56,6 +58,34 @@ impl CoreHost {
         if let Err(e) = out {
             tracing::warn!(error = %e.summary, "a refused attempt could not be kept");
         }
+    }
+
+    /// A suggested fix succeeded: resolve every open problem it answers (ADR-0073). Called right
+    /// after the successful action (never by polling); never fails the caller.
+    pub(crate) fn problems_fixed(
+        &self,
+        fix: ProblemFix,
+        project_id: Option<String>,
+        file_name: Option<String>,
+    ) -> Vec<EventDelivery> {
+        let payload = problems::Fixed {
+            fix,
+            project_id,
+            file_name,
+        };
+        let Ok(value) = serde_json::to_value(&payload) else {
+            return Vec::new();
+        };
+        let Ok(mut core) = self.core.lock() else {
+            return Vec::new();
+        };
+        if let Err(e) = core.execute(
+            &Session::new(csm::Actor::System),
+            &CommandEnvelope::new(problems::FIXED, None, value),
+        ) {
+            tracing::warn!(error = %e.summary, "problems answered by a fix could not be resolved");
+        }
+        self.drain_locked(&mut core)
     }
 
     /// Members whose key in a file differs from the one this computer knows: (name, fingerprint

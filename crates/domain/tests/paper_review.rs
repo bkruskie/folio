@@ -1318,3 +1318,161 @@ fn older_comments_belong_to_the_owner() {
         "no empty edit"
     );
 }
+
+/// ADR-0073: a reply's writer edits it (the first words stay, every edit is kept and recorded
+/// with the words before); nobody else can. An instructor's feedback comment is never edited
+/// here, not even by the person it names: only a later signed file changes it.
+#[test]
+fn replies_are_edited_only_by_their_writer_and_instructor_feedback_never_here() {
+    let mut fx = Fx::new();
+    let ana: Id<kinds::Person> = Id::new();
+    let ben: Id<kinds::Person> = Id::new();
+    for (p, name, role) in [(ana, "Ana Lima", "owner"), (ben, "Ben Okafor", "member")] {
+        fx.conn()
+            .execute(
+                "INSERT INTO members (person_id, display_name, public_key, role, joined_at) VALUES (?1, ?2, ?3, ?4, 1)",
+                rusqlite::params![p.to_string(), name, "00".repeat(32), role],
+            )
+            .expect("member");
+    }
+    let (as_ana, as_ben) = (Session::new(Actor::person(ana)), Session::new(Actor::person(ben)));
+    let a = seg();
+    let d = fx.paper(vec![para(&a, "Renewable energy has become essential.")]);
+    let on = |fx: &mut Fx, who: &Session, ty: &str, c: &CommentView, p: Value| {
+        let mut cmd = CommandEnvelope::new(ty, Some(fx.project), p);
+        cmd.target = Some(Target {
+            record_id: c.id.clone(),
+            expected_revision: Some(Revision(c.revision)),
+        });
+        fx.core
+            .execute(who, &cmd)
+            .map(|o| serde_json::from_value::<CommentView>(o.result).expect("view"))
+    };
+    let c: CommentView = serde_json::from_value(
+        fx.run(
+            &as_ben,
+            comments::ADD,
+            json!({ "document_id": d.summary.id, "revision": d.summary.revision.0, "segment_id": a,
+                    "start": 0, "end": 16, "text": "Which source?" }),
+            None,
+        )
+        .expect("comment"),
+    )
+    .expect("view");
+    let c = on(
+        &mut fx,
+        &as_ana,
+        comments::REPLY,
+        &c,
+        json!({ "text": "The IEA, 2024." }),
+    )
+    .expect("reply");
+    assert!(
+        !comments::list_for(fx.conn(), d.summary.id, Some(&ben.to_string())).expect("l")[0].replies[0].mine
+    );
+    // Ben cannot edit Ana's reply.
+    let e = on(
+        &mut fx,
+        &as_ben,
+        comments::REPLY_EDIT,
+        &c,
+        json!({ "reply_seq": 1, "text": "Wikipedia." }),
+    )
+    .expect_err("not his");
+    assert_eq!(e.code, ErrorCode::AuthDenied);
+    // Ana edits hers: the first words stay, the edit is kept and recorded with the words before.
+    let c = on(
+        &mut fx,
+        &as_ana,
+        comments::REPLY_EDIT,
+        &c,
+        json!({ "reply_seq": 1, "text": "The IEA, 2025 report." }),
+    )
+    .expect("edit");
+    let r = &c.replies[0];
+    assert_eq!(r.text, "The IEA, 2025 report.");
+    assert_eq!(r.original_text, "The IEA, 2024.");
+    assert_eq!(r.edits.len(), 1);
+    let payload: String = fx
+        .conn()
+        .query_row(
+            "SELECT payload FROM audit WHERE event_type = 'comment.reply_edited'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("event");
+    assert!(payload.contains("The IEA, 2024."), "{payload}");
+    // The same words again, and a reply that is not there, are refused.
+    assert!(on(
+        &mut fx,
+        &as_ana,
+        comments::REPLY_EDIT,
+        &c,
+        json!({ "reply_seq": 1, "text": "The IEA, 2025 report." })
+    )
+    .is_err());
+    assert!(on(
+        &mut fx,
+        &as_ana,
+        comments::REPLY_EDIT,
+        &c,
+        json!({ "reply_seq": 9, "text": "x" })
+    )
+    .is_err());
+    // Kept for good.
+    assert!(fx
+        .conn()
+        .execute("DELETE FROM paper_comment_reply_edits", [])
+        .is_err());
+    assert!(fx
+        .conn()
+        .execute("UPDATE paper_comment_reply_edits SET text = 'x'", [])
+        .is_err());
+    // The export shows the reply's words now.
+    let ex = comments::for_export(fx.conn(), d.summary.id).expect("export");
+    assert_eq!(ex[0].replies[0].text, "The IEA, 2025 report.");
+
+    // An instructor feedback comment, even one naming the person acting, is not edited here.
+    let fb_id = Id::<kinds::Comment>::new().to_string();
+    fx.conn()
+        .execute(
+            "INSERT INTO paper_comments (id, document_id, segment_id, char_start, char_end, quote, anchored_revision, text,
+                author, status, revision, created_at, updated_at, person_id, source, mentions)
+             VALUES (?4, ?1, ?2, 0, 9, 'Renewable', 1, 'Cite this.', 'student', 'open', 1, 1, 1, ?3,
+                'instructor_feedback', '[]')",
+            rusqlite::params![d.summary.id.to_string(), a, ana.to_string(), fb_id],
+        )
+        .expect("instructor comment");
+    let fb = comments::get_for(fx.conn(), &fb_id, Some(&ana.to_string()))
+        .expect("get")
+        .expect("there");
+    let e = on(
+        &mut fx,
+        &as_ana,
+        comments::EDIT,
+        &fb,
+        json!({ "text": "Well done." }),
+    )
+    .expect_err("instructor's");
+    assert_eq!(e.code, ErrorCode::AuthDenied, "{}", e.summary);
+    assert!(e.summary.contains("instructor"), "{}", e.summary);
+    // Replying to it is the student's own (and editable by them).
+    let fb = on(
+        &mut fx,
+        &as_ana,
+        comments::REPLY,
+        &fb,
+        json!({ "text": "Added Smith (2020)." }),
+    )
+    .expect("reply");
+    let fb = on(
+        &mut fx,
+        &as_ana,
+        comments::REPLY_EDIT,
+        &fb,
+        json!({ "reply_seq": 1, "text": "Added Smith (2021)." }),
+    )
+    .expect("edit own reply");
+    assert_eq!(fb.text, "Cite this.", "the instructor's words are untouched");
+    assert_eq!(fb.replies[0].text, "Added Smith (2021).");
+}
