@@ -9,7 +9,8 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use cite::{Bibliography, CitationStyle, Locator, Source};
 pub use csm::layout::{
-    FontFamily, HeaderFooterText, LineNumberRestart, NumberFormat, Orientation, PageSize, TextAlign,
+    EndnotePlace, FontFamily, HeaderFooterText, LineNumberRestart, NumberFormat, Orientation, PageSize,
+    TextAlign,
 };
 use csm::layout::{ParagraphStyle, SectionSetup};
 use csm::DocumentStyle;
@@ -93,6 +94,14 @@ pub struct Run {
     pub math: Option<String>,
     /// The comments (their numbers) this text is under (ADR-0066); empty in a clean export.
     pub comments: Vec<u32>,
+    /// An endnote reference (1-based), shown as its mark; `text` is empty (ADR-0072).
+    pub endnote: Option<u32>,
+    /// The note's or endnote's mark as numbered ("3", "iv"), set once the paper is built.
+    pub label: Option<String>,
+    /// A place an index points at (an index entry's position, "ix-3"); `text` is empty.
+    pub dest: Option<String>,
+    /// The index entry here, as Word's XE field reads it ("Term" or "Term:Subentry").
+    pub xe: Option<String>,
 }
 
 impl Run {
@@ -119,6 +128,8 @@ pub struct ParaFmt {
     pub page_break_before: Option<bool>,
     pub widow: Option<bool>,
     pub tabs: Option<Vec<i32>>,
+    /// The paragraph is never hyphenated (Word's "Don't hyphenate"; ADR-0072).
+    pub no_hyphen: Option<bool>,
 }
 
 /// A named style, every value set.
@@ -403,6 +414,94 @@ pub enum Block {
     },
     /// A code listing, or a computed output (`output`, no label or line numbers).
     Code(Code),
+    /// Where the endnotes are collected (ADR-0072): Word writes them itself; the other formats
+    /// print them here under "Notes".
+    Endnotes,
+    /// An index of the paper's marked entries (ADR-0072).
+    Index(Index),
+}
+
+/// An alphabetical index: each entry with the places it was marked.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Index {
+    pub title: Option<String>,
+    pub entries: Vec<IndexEntry>,
+}
+
+/// One line of an index: a main entry (no `sub`) or a subentry under the one before.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct IndexEntry {
+    pub term: String,
+    pub sub: Option<String>,
+    /// The places marked ("ix-3"), in the paper's order.
+    pub dests: Vec<String>,
+    /// The pages of those places as printed, one per page (filled in once pages are known).
+    pub pages: Vec<(String, String)>,
+}
+
+impl Index {
+    /// Build the index from the entries marked, in the paper's order: alphabetical (letters
+    /// first, case ignored), each term's subentries under it, every page once.
+    pub fn of(marks: &[(String, Option<String>, String)]) -> Vec<IndexEntry> {
+        let key = |t: &str| t.trim().to_lowercase();
+        let mut by: BTreeMap<(String, String), IndexEntry> = BTreeMap::new();
+        for (term, sub, dest) in marks {
+            let main = by
+                .entry((key(term), String::new()))
+                .or_insert_with(|| IndexEntry {
+                    term: term.trim().to_string(),
+                    ..Default::default()
+                });
+            match sub.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                None => main.dests.push(dest.clone()),
+                Some(s) => by
+                    .entry((key(term), key(s)))
+                    .or_insert_with(|| IndexEntry {
+                        term: term.trim().to_string(),
+                        sub: Some(s.to_string()),
+                        ..Default::default()
+                    })
+                    .dests
+                    .push(dest.clone()),
+            }
+        }
+        by.into_values().collect()
+    }
+
+    /// The index as paragraphs (every format but DOCX, which writes Word's INDEX field): the
+    /// term, then its pages, each linked to its place.
+    pub fn paras(&self) -> Vec<Para> {
+        let mut out = Vec::new();
+        if let Some(t) = &self.title {
+            let mut p = Para::new(PKind::Front, "title", vec![Run::plain(t)]);
+            p.fmt.keep_next = Some(true);
+            out.push(p);
+        }
+        if self.entries.is_empty() {
+            out.push(Para::new(
+                PKind::Plain,
+                "toc",
+                vec![Run::plain("No index entries yet.")],
+            ));
+        }
+        for e in &self.entries {
+            let mut runs = vec![Run::plain(e.sub.as_deref().unwrap_or(&e.term))];
+            for (page, dest) in &e.pages {
+                runs.push(Run::plain(", "));
+                runs.push(Run {
+                    text: page.clone(),
+                    anchor: Some(dest.clone()),
+                    ..Default::default()
+                });
+            }
+            let mut p = Para::new(PKind::Plain, "toc", runs);
+            p.fmt.first = Some(0);
+            p.fmt.left = Some(if e.sub.is_some() { 360 } else { 0 });
+            p.fmt.line = Some(240);
+            out.push(p);
+        }
+        out
+    }
 }
 
 /// A code block as printed: "Listing 2" and its caption above, the code in a monospaced face.
@@ -428,6 +527,14 @@ pub struct Doc {
     pub blocks: Vec<Block>,
     /// Footnotes (and Chicago citation notes), 1-based by position.
     pub notes: Vec<Vec<Run>>,
+    /// Endnotes, 1-based by position (ADR-0072).
+    pub endnotes: Vec<Vec<Run>>,
+    /// How footnotes and endnotes are numbered, and where endnotes go.
+    pub footnote_format: NumberFormat,
+    pub endnote_format: NumberFormat,
+    pub endnote_place: EndnotePlace,
+    /// Automatic hyphenation (DOCX and HTML; the PDF engine does not hyphenate).
+    pub hyphenate: bool,
     /// The style guide's page-header text before the page number (MLA: the author's surname;
     /// APA: the running head if the student set one).
     pub header: Option<String>,
@@ -533,6 +640,7 @@ impl Doc {
     pub fn needs_pages(&self) -> bool {
         self.blocks.iter().any(|b| match b {
             Block::Toc(t) => !t.entries.is_empty(),
+            Block::Index(x) => x.entries.iter().any(|e| !e.dests.is_empty()),
             Block::P(p) => p.runs.iter().any(|r| r.page_of.is_some()),
             Block::Table(t) => t
                 .rows
@@ -568,6 +676,21 @@ impl Doc {
                         }
                     }
                 }
+                Block::Index(x) => {
+                    for e in &mut x.entries {
+                        let mut got: Vec<(String, String)> = Vec::new();
+                        for d in &e.dests {
+                            let p = pages.get(d).cloned().unwrap_or_else(|| "?".into());
+                            if !got.iter().any(|(q, _)| *q == p) {
+                                got.push((p, d.clone()));
+                            }
+                        }
+                        if e.pages != got {
+                            e.pages = got;
+                            changed = true;
+                        }
+                    }
+                }
                 Block::P(p) => fill(&mut p.runs, &mut changed),
                 Block::Table(t) => {
                     for c in t.rows.iter_mut().flatten() {
@@ -578,6 +701,70 @@ impl Doc {
             }
         }
         changed
+    }
+
+    /// A footnote's mark as numbered.
+    pub fn footnote_label(&self, n: u32) -> String {
+        format_number(n as u64, self.footnote_format)
+    }
+    /// An endnote's mark as numbered.
+    pub fn endnote_label(&self, n: u32) -> String {
+        format_number(n as u64, self.endnote_format)
+    }
+
+    /// Every format but DOCX prints the endnotes where they are collected: "Notes" on a new
+    /// page, each note after its mark ("iv. "). ("Endnotes" when the paper has footnotes too,
+    /// which those formats list as "Notes" at the end.)
+    pub fn expand_endnotes(&mut self) {
+        let Some(at) = self.blocks.iter().position(|b| matches!(b, Block::Endnotes)) else {
+            return;
+        };
+        let mut add = Vec::new();
+        if !self.endnotes.is_empty() {
+            add.push(Block::PageBreak);
+            let heading = if self.notes.is_empty() {
+                "Notes"
+            } else {
+                "Endnotes"
+            };
+            let mut head = Para::new(PKind::RefHeading, "title", vec![Run::plain(heading)]);
+            head.fmt.keep_next = Some(true);
+            head.fmt.align = Some(TextAlign::Center);
+            add.push(Block::P(head));
+            for (i, n) in self.endnotes.iter().enumerate() {
+                let mut runs = vec![Run::plain(&format!("{}. ", self.endnote_label(i as u32 + 1)))];
+                runs.extend(n.iter().cloned());
+                let mut p = Para::new(PKind::Body, "normal", runs);
+                p.bookmark = Some(format!("endnote-{}", i + 1));
+                add.push(Block::P(p));
+            }
+        }
+        self.blocks.splice(at..=at, add);
+    }
+
+    /// Write every note's and endnote's mark into its run.
+    fn label_notes(&mut self) {
+        let (ff, ef) = (self.footnote_format, self.endnote_format);
+        let label = |runs: &mut Vec<Run>| {
+            for r in runs.iter_mut() {
+                if let Some(n) = r.note {
+                    r.label = Some(format_number(n as u64, ff));
+                } else if let Some(n) = r.endnote {
+                    r.label = Some(format_number(n as u64, ef));
+                }
+            }
+        };
+        for b in &mut self.blocks {
+            match b {
+                Block::P(p) => label(&mut p.runs),
+                Block::Table(t) => {
+                    for c in t.rows.iter_mut().flatten() {
+                        label(&mut c.runs);
+                    }
+                }
+                _ => {}
+            }
+        }
     }
 }
 
@@ -989,6 +1176,9 @@ struct Builder<'a> {
     bib: Bibliography,
     known: HashSet<String>,
     notes: Vec<Vec<Run>>,
+    endnotes: Vec<Vec<Run>>,
+    /// Index entries met so far: term, subentry, the place's name.
+    index: Vec<(String, Option<String>, String)>,
     noted: HashSet<String>,
     styles: &'a BTreeMap<String, Style>,
     /// Lists started so far (numbers each list).
@@ -1069,6 +1259,7 @@ fn para_fmt(a: &Value) -> ParaFmt {
         keep_lines: flag("keepLines"),
         page_break_before: flag("pageBreakBefore"),
         widow: flag("widowControl"),
+        no_hyphen: flag("noHyphen"),
         tabs: a
             .get("tabs")
             .and_then(Value::as_array)
@@ -1354,9 +1545,45 @@ impl Builder<'_> {
                 }
                 Some("footnote") => {
                     let t = n.pointer("/attrs/text").and_then(Value::as_str).unwrap_or("");
-                    self.notes.push(vec![Run::plain(t)]);
+                    if n.pointer("/attrs/kind").and_then(Value::as_str) == Some("endnote") {
+                        self.endnotes.push(vec![Run::plain(t)]);
+                        out.push(Run {
+                            endnote: Some(self.endnotes.len() as u32),
+                            ..Default::default()
+                        });
+                    } else {
+                        self.notes.push(vec![Run::plain(t)]);
+                        out.push(Run {
+                            note: Some(self.notes.len() as u32),
+                            ..Default::default()
+                        });
+                    }
+                }
+                Some("indexEntry") => {
+                    let term = n
+                        .pointer("/attrs/term")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .trim();
+                    if term.is_empty() {
+                        return;
+                    }
+                    let sub = n
+                        .pointer("/attrs/sub")
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_string);
+                    let dest = format!("ix-{}", self.index.len() + 1);
+                    // Word's XE field separates a subentry with a colon.
+                    let xe = match &sub {
+                        Some(s) => format!("{term}:{s}"),
+                        None => term.to_string(),
+                    };
+                    self.index.push((term.to_string(), sub, dest.clone()));
                     out.push(Run {
-                        note: Some(self.notes.len() as u32),
+                        dest: Some(dest),
+                        xe: Some(xe.replace('"', "")),
                         ..Default::default()
                     });
                 }
@@ -1602,11 +1829,20 @@ impl Builder<'_> {
                             match kind.as_str() {
                                 "figures" => "List of Figures",
                                 "tables" => "List of Tables",
+                                "index" => "Index",
                                 _ => "Contents",
                             }
                             .to_string(),
                         ),
                     };
+                    if kind == "index" {
+                        // Filled in once the whole paper is read (entries may come after it).
+                        out.push(Block::Index(Index {
+                            title,
+                            entries: Vec::new(),
+                        }));
+                        continue;
+                    }
                     let entry = |level: u8, text: &str, target: &str| TocEntry {
                         level,
                         text: text.to_string(),
@@ -1975,6 +2211,8 @@ pub fn build(body: &Value, settings: &Settings, sources: &[Source]) -> Result<Do
         bib,
         known: cited.iter().map(|s| s.key.clone()).collect(),
         notes: Vec::new(),
+        endnotes: Vec::new(),
+        index: Vec::new(),
         noted: HashSet::new(),
         styles: &styles,
         lists: 0,
@@ -1993,6 +2231,18 @@ pub fn build(body: &Value, settings: &Settings, sources: &[Source]) -> Result<Do
     };
     b.collect(body);
     b.blocks(body.get("content"), &mut blocks, 0, 0);
+    let entries = Index::of(&b.index);
+    for blk in &mut blocks {
+        if let Block::Index(x) = blk {
+            x.entries = entries.clone();
+        }
+    }
+    let notes_setup = layout.notes.clone().unwrap_or_default();
+    // Endnotes are collected at the end of the paper, before the references or after them.
+    let endnotes_here = !b.endnotes.is_empty() && notes_setup.place() == EndnotePlace::BeforeReferences;
+    if endnotes_here {
+        blocks.push(Block::Endnotes);
+    }
 
     // The reference list on a new page.
     let listed: Vec<&cite::Entry> = b.bib.entries().iter().filter(|e| e.formatted.listed).collect();
@@ -2033,9 +2283,13 @@ pub fn build(body: &Value, settings: &Settings, sources: &[Source]) -> Result<Do
             _ => {}
         }
     }
+    if !b.endnotes.is_empty() && !endnotes_here {
+        blocks.push(Block::Endnotes);
+    }
     let notes = b.notes.into_iter().map(linkify).collect();
+    let endnotes = b.endnotes.into_iter().map(linkify).collect();
     let sections = b.sections;
-    Ok(Doc {
+    let mut doc = Doc {
         style,
         title,
         author: val(&settings.author).unwrap_or("").to_string(),
@@ -2053,7 +2307,14 @@ pub fn build(body: &Value, settings: &Settings, sources: &[Source]) -> Result<Do
         footer: None,
         single_spaced: Vec::new(),
         comments: Vec::new(),
-    })
+        endnotes,
+        footnote_format: notes_setup.footnotes(),
+        endnote_format: notes_setup.endnotes(),
+        endnote_place: notes_setup.place(),
+        hyphenate: layout.hyphenation == Some(csm::layout::Hyphenation::Automatic),
+    };
+    doc.label_notes();
+    Ok(doc)
 }
 
 /// A header or footer part with its fields filled in.

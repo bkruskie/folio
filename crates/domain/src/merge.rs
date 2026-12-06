@@ -520,7 +520,7 @@ fn blocks(body: &Value) -> (Vec<String>, HashMap<String, Value>) {
 fn has_atoms(node: &Value) -> bool {
     matches!(
         node["type"].as_str(),
-        Some("citation" | "footnote" | "image" | "table")
+        Some("citation" | "footnote" | "indexEntry" | "image" | "table")
     ) || node["content"]
         .as_array()
         .is_some_and(|c| c.iter().any(has_atoms))

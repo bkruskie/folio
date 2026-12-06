@@ -74,7 +74,43 @@ The check suggests; you decide. Each finding says what to do and where.
 ## Footnotes and notes styles {#notes}
 
 In Chicago notes style, citations become numbered footnotes. **References › Insert footnote**
-adds your own note; **Next footnote** moves to the next one.
+(**Ctrl+Alt+F**) adds your own note; **Next footnote ▾** moves to the next or previous footnote or
+endnote.
+
+## Endnotes {#endnotes}
+
+**References › Insert endnote** (**Ctrl+Alt+D**) adds a note that is collected at the end of the
+paper instead of the foot of the page. Endnotes are numbered on their own (i, ii, iii by default,
+as in Word), so a paper can have both kinds.
+
+- The ↘ launcher of the Footnotes group opens **Footnote and Endnote**: the numbering of each kind
+  (1, 2, 3 · i, ii, iii · a, b, c…) and where endnotes go: **before the references** (Chicago's
+  "Notes" page) or **at the end of the document**, after them (Word's default).
+- **Convert** turns every footnote into an endnote, every endnote into a footnote, or swaps them.
+  A single note can be converted from the same dialog when the cursor is on it.
+- The paper shows the endnotes after its last line, each with its number; click one to go to the
+  place that refers to it.
+- Exports keep them: real Word endnotes in DOCX (Word renumbers them as you edit), and a "Notes"
+  page in PDF, web page, Markdown and plain text. When the paper also has footnotes, that page is
+  called "Endnotes".
+
+## Index {#index}
+
+An index lists the paper's important words alphabetically with the pages where they appear.
+
+1. Select a word or phrase and choose **References › Mark entry** (**Alt+Shift+X**). Change the
+   entry if you like, and add a **subentry** to file it under the main word ("Photosynthesis ›
+   light reactions"). **Mark all** marks every place the same words appear.
+2. Put the cursor where the index should go (usually the end) and choose **Insert index**.
+3. **Update index** brings it up to date after you edit. It also updates by itself as you type.
+
+In print layout the index shows the page numbers from Folio's live pagination; in web layout,
+where there are no pages, it shows "–" until you switch to print layout. A marked entry is
+invisible in the paper except for a thin dotted mark you can hover to read.
+
+Exports: in DOCX each mark is a Word **XE** field and the index is an **INDEX** field, so Word's
+*Update field* rebuilds it; PDF, web page, Markdown and plain text print the index with the pages
+of the PDF layout.
 
 ## Lists of figures and tables {#captions}
 

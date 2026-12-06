@@ -50,8 +50,11 @@ numbered balloon in the margin beside its line, joined to its words. Choose a ki
 praise, suggestion, question or must fix (each shown with its icon and word, never by colour
 alone).
 
-- **Review › Previous** and **Next** move between comments; **Esc** in a balloon goes back to its
-  words.
+- **Review › Previous** (**Alt+Page Up**) and **Next** (**Alt+Page Down**) move between comments;
+  **Esc** in a balloon goes back to its words.
+- **Review › Delete** (**Alt+Delete**) withdraws the selected comment, if it is yours. Like Word,
+  **Undo** (**Ctrl+Z**) right after brings it back; both the withdrawal and the return are in the
+  record.
 - Each card has **Reply** (with @ for group members), **Resolve**, and, on your own comment,
   **Edit** and **Withdraw**. An edit keeps the earlier words; a withdrawn comment leaves the margin
   but stays in the record.

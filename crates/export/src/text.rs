@@ -7,8 +7,8 @@ fn plain_runs(runs: &[Run]) -> String {
     for r in runs {
         if r.line_break {
             s.push('\n');
-        } else if let Some(n) = r.note {
-            s.push_str(&format!("[{n}]"));
+        } else if let Some(n) = r.note.or(r.endnote) {
+            s.push_str(&format!("[{}]", r.label.clone().unwrap_or_else(|| n.to_string())));
         } else if let Some(latex) = &r.math {
             s.push_str(&crate::mathcode::md_inline(latex));
         } else {
@@ -54,7 +54,12 @@ pub fn plain(doc: &Doc) -> String {
                 out.push(crate::mathcode::plain_equation(latex, number.as_deref()))
             }
             Block::Code(c) => out.push(crate::mathcode::plain_code(c)),
-            Block::SectionBreak(_) => {}
+            Block::SectionBreak(_) | Block::Endnotes => {}
+            Block::Index(x) => {
+                let mut l: Vec<String> = x.title.iter().cloned().collect();
+                l.push(index_lines(x, "", "    "));
+                out.push(l.join("\n"));
+            }
             Block::Toc(t) => {
                 let mut l: Vec<String> = t.title.iter().cloned().collect();
                 for e in &t.entries {
@@ -72,7 +77,7 @@ pub fn plain(doc: &Doc) -> String {
     if !doc.notes.is_empty() {
         out.push("Notes".into());
         for (i, n) in doc.notes.iter().enumerate() {
-            out.push(format!("{}. {}", i + 1, plain_runs(n)));
+            out.push(format!("{}. {}", doc.footnote_label(i as u32 + 1), plain_runs(n)));
         }
     }
     let mut s = out.join("\n\n");
@@ -100,6 +105,14 @@ fn md_runs(runs: &[Run]) -> String {
         }
         if let Some(n) = r.note {
             s.push_str(&format!("[^{n}]"));
+            continue;
+        }
+        if let Some(n) = r.endnote {
+            // Endnotes are printed where they are collected, under "Notes" (ADR-0072).
+            s.push_str(&format!(
+                "<sup>{}</sup>",
+                r.label.clone().unwrap_or_else(|| n.to_string())
+            ));
             continue;
         }
         if let Some(latex) = &r.math {
@@ -201,7 +214,16 @@ pub fn markdown(doc: &Doc) -> String {
                 out.push(lines.join("\n"));
             }
             Block::Image { asset_id, alt } => out.push(format!("![{}](assets/{asset_id})", md_escape(alt))),
-            Block::PageBreak | Block::SectionBreak(_) => {}
+            Block::PageBreak | Block::SectionBreak(_) | Block::Endnotes => {}
+            Block::Index(x) => {
+                let mut l: Vec<String> = x
+                    .title
+                    .iter()
+                    .map(|t| format!("**{}**\n", md_escape(t)))
+                    .collect();
+                l.push(index_lines(x, "- ", "  - "));
+                out.push(l.join("\n"));
+            }
             Block::Rule => out.push("---".into()),
             Block::Equation { latex, number } => {
                 out.push(crate::mathcode::md_equation(latex, number.as_deref()))
@@ -233,6 +255,27 @@ pub fn markdown(doc: &Doc) -> String {
     let mut s = out.join("\n\n");
     s.push('\n');
     s
+}
+
+/// An index's lines: each term with its pages ("Photosynthesis, 3, 7"), subentries indented.
+fn index_lines(x: &crate::model::Index, main: &str, sub: &str) -> String {
+    if x.entries.is_empty() {
+        return format!("{main}No index entries yet.");
+    }
+    x.entries
+        .iter()
+        .map(|e| {
+            let pages: Vec<&str> = e.pages.iter().map(|(p, _)| p.as_str()).collect();
+            let words = e.sub.as_deref().unwrap_or(&e.term);
+            let lead = if e.sub.is_some() { sub } else { main };
+            if pages.is_empty() {
+                format!("{lead}{words}")
+            } else {
+                format!("{lead}{words}, {}", pages.join(", "))
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// Headings and title lines are bold by layout; Markdown marks them by syntax instead.

@@ -95,6 +95,7 @@ pub const PROJECT: &[Migration] = &[
     crate::comments::COMMENTS_V3,
     crate::roles::ROLES_PROJECT_V1,
     crate::feedback::import::FEEDBACK_PROJECT_V1,
+    crate::comments::COMMENTS_V4,
 ];
 
 /// Schema version of a fully migrated app database.

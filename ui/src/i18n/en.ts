@@ -7,6 +7,7 @@
 import { enGuide } from "./en.guide.ts";
 import { enScreens } from "./en.screens.ts";
 import { enFeedback } from "./en.feedback.ts";
+import { enRefs } from "./en.refs.ts";
 import { enInsight } from "./en.insight.ts";
 import { enMathsci } from "./en.mathsci.ts";
 
@@ -14,6 +15,7 @@ export const en = {
   ...enGuide,
   ...enScreens,
   ...enFeedback,
+  ...enRefs,
   ...enInsight,
   ...enMathsci,
   // Words used in many places

@@ -72,5 +72,6 @@
 | [0068](0068-illustrated-guide-chaptered-tour-and-wording-pass.md) | The illustrated guide inside Folio, the chaptered tour, and the wording pass over the remaining screens | accepted (built) |
 | [0069](0069-group-dialog-instructor-role-key-breaks-replay.md) | The Group dialog, the instructor role, key breaks and replay | accepted (built) |
 | [0070](0070-instructor-feedback-layer.md) | The instructor feedback layer: signed feedback files, rubrics, questions from the record, citation spot-check, feedback PDF | accepted (built) |
+| [0072](0072-endnotes-index-hyphenation-comment-undo.md) | Endnotes, the index, hyphenation, and undo after deleting a comment | accepted (built) |
 
 ADRs 0001–0022 and 0026 were written for Blueprint and carry over with its code. ADR-0001 says "Windows first"; Folio targets Windows, macOS and Linux (owner decision, 1 Dec 2026) and needs an amendment.

@@ -50,6 +50,8 @@ const REVIEWED: &[(&str, &str, bool)] = &[
     ("comment.reopen", "u", true),
     ("comment.reply", "u", true),
     ("comment.resolve", "u", true),
+    // ADR-0072: Undo after Delete; only the comment's writer (checked in the handler).
+    ("comment.restore", "u", true),
     ("comment.withdraw", "u", true),
     ("compute.lake.set", "u", false),
     ("compute.limits.set", "u", true),

@@ -6,6 +6,7 @@ import type { Catalog } from "./index.ts";
 import { esGuide } from "./es.guide.ts";
 import { esScreens } from "./es.screens.ts";
 import { esFeedback } from "./es.feedback.ts";
+import { esRefs } from "./es.refs.ts";
 import { esInsight } from "./es.insight.ts";
 import { esMathsci } from "./es.mathsci.ts";
 
@@ -13,6 +14,7 @@ export const es: Catalog = {
   ...esGuide,
   ...esScreens,
   ...esFeedback,
+  ...esRefs,
   ...esInsight,
   ...esMathsci,
   // Words used in many places

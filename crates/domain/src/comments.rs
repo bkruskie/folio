@@ -31,7 +31,11 @@
 //!
 //! Events: `comment.added`, `comment.proposed`, `comment.kept`, `comment.dismissed`,
 //! `comment.replied`, `comment.resolved`, `comment.reopened`, `comment.edited`,
-//! `comment.withdrawn`.
+//! `comment.withdrawn`, `comment.restored`.
+//!
+//! * **Delete is undoable, on record (ADR-0072).** Review › Delete withdraws the comment; Undo
+//!   puts it back (`comment.restore`, the writer only): both stay in the record, so the margin
+//!   is never changed silently.
 
 use std::collections::HashMap;
 
@@ -54,6 +58,8 @@ pub const RESOLVE: &str = "comment.resolve";
 pub const REOPEN: &str = "comment.reopen";
 pub const EDIT: &str = "comment.edit";
 pub const WITHDRAW: &str = "comment.withdraw";
+/// Undo of a withdrawal (Word's Ctrl+Z after Delete Comment), by the writer, recorded.
+pub const RESTORE: &str = "comment.restore";
 
 /// The kinds a comment can be (chosen when writing it).
 pub const KINDS: [&str; 4] = ["praise", "suggestion", "question", "must_fix"];
@@ -153,18 +159,36 @@ pub const COMMENTS_V3: Migration = Migration {
     ",
 };
 
+/// Project-database migration (ADR-0072): a withdrawn comment can be put back by its writer
+/// (Undo after Delete). The row still refuses a silent change: a withdrawal can only be undone
+/// together with a new revision (what `comment.restore` writes), and never re-dated.
+pub const COMMENTS_V4: Migration = Migration {
+    version: 41,
+    name: "paper_comments_restore",
+    sql: "
+        DROP TRIGGER paper_comments_withdrawn_kept;
+        CREATE TRIGGER paper_comments_withdrawn_kept BEFORE UPDATE OF withdrawn_at ON paper_comments
+            WHEN OLD.withdrawn_at IS NOT NULL
+                AND (NEW.withdrawn_at IS NOT NULL OR NEW.revision <= OLD.revision)
+            BEGIN SELECT RAISE(ABORT, 'a withdrawn comment stays withdrawn unless its writer puts it back'); END;
+    ",
+};
+
 pub fn grant(policy: &mut Policy) {
-    for c in [ADD, KEEP, DISMISS, REPLY, RESOLVE, REOPEN, EDIT, WITHDRAW] {
+    for c in [
+        ADD, KEEP, DISMISS, REPLY, RESOLVE, REOPEN, EDIT, WITHDRAW, RESTORE,
+    ] {
         policy.grant(c, &[ActorClass::User]);
     }
     policy.grant(PROPOSE, &[ActorClass::Assistant]);
 }
 
 pub fn register(core: &mut Core) {
-    let handlers: [(&'static str, crate::Handler); 9] = [
+    let handlers: [(&'static str, crate::Handler); 10] = [
         (ADD, add),
         (EDIT, edit),
         (WITHDRAW, withdraw),
+        (RESTORE, restore),
         (PROPOSE, propose),
         (KEEP, keep),
         (DISMISS, dismiss),
@@ -1331,6 +1355,42 @@ fn withdraw(ctx: &mut HandlerCtx<'_>, _p: &Value) -> Result<Value, ErrorEnvelope
     let c = own(ctx, "withdraw")?;
     bump(ctx, &c, csm::now_ms(), true)?;
     emit(ctx, "comment.withdrawn", &c.id)
+}
+
+/// `comment.restore`: the writer undoes their withdrawal (Undo after Delete, ADR-0072). The
+/// comment comes back as it was; the withdrawal and the restoration both stay in the record.
+fn restore(ctx: &mut HandlerCtx<'_>, _p: &Value) -> Result<Value, ErrorEnvelope> {
+    let c = current(ctx)?;
+    if !c.mine {
+        return Err(ctx.error(
+            ErrorCode::AuthDenied,
+            "Only the person who wrote a comment can put it back. Nothing was changed.",
+        ));
+    }
+    if c.withdrawn_at.is_none() {
+        return Err(invalid(ctx, "This comment was not withdrawn."));
+    }
+    let now = csm::now_ms();
+    let n = ctx
+        .tx()
+        .execute(
+            "UPDATE paper_comments SET withdrawn_at = NULL, revision = revision + 1, updated_at = ?1
+             WHERE id = ?2 AND revision = ?3",
+            params![now, c.id, c.revision],
+        )
+        .map_err(|e| storage(ctx, e))?;
+    if n != 1 {
+        return Err(ctx.error(
+            ErrorCode::ConflictStaleRevision,
+            "This comment changed. Nothing was changed.",
+        ));
+    }
+    emit_with(
+        ctx,
+        "comment.restored",
+        &c.id,
+        json!({ "withdrawn_at": c.withdrawn_at }),
+    )
 }
 
 // ---------------------------------------------------------------------------------------------

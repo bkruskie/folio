@@ -27,6 +27,20 @@ style for the whole paper. **Layout › Style** shows the rules of your citation
 The ↘ launcher opens Page setup with every setting at once. **View › Ruler** shows a ruler over the
 page; drag its markers to set indents.
 
+### Hyphenation {#hyphenation}
+
+**Layout › Hyphenation ▾** chooses **None** (words are never broken, the default) or **Automatic**
+(long words are broken at the end of a line where English allows, which evens out justified text).
+**Don't hyphenate this paragraph** keeps the paragraph the cursor is in whole, whatever the
+setting, as Word's paragraph option does.
+
+- The paper hyphenates as you type, using the paper's language (English, US or UK under
+  **Review › Language**).
+- DOCX turns on Word's automatic hyphenation (and keeps your paragraph exceptions); a web page
+  hyphenates in the reader's browser.
+- The PDF export does not hyphenate yet: words wrap whole there, so a justified PDF can have wider
+  gaps than the paper on screen.
+
 ## Headers, footers and page numbers {#headers-footers}
 
 **Insert › Header**, **Footer** and **Page number** edit what repeats on every page. APA's running
@@ -110,7 +124,8 @@ records nothing as checked.
 ## Footnotes, links and comments {#footnotes}
 
 **Insert › Footnote** (or **References › Insert footnote**) adds a numbered note at the foot of
-the page. **Insert › Link** links text to a heading, a bookmark or a web address. **Insert ›
+the page; **References › Insert endnote** collects the note at the end instead (see
+[Endnotes](#endnotes)). **Insert › Link** links text to a heading, a bookmark or a web address. **Insert ›
 Comment** leaves a comment in the margin beside the text; see [Comments in the margin](#comments).
 
 ## Versions and compare {#versions}
