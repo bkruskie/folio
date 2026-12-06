@@ -2,6 +2,8 @@
 // words), Footnote and Endnote (numbering, where endnotes go, converting), and Mark Index Entry.
 // They act on the open paper through the editor (saved and recorded as any edit is) and its
 // settings. Opened from the ribbon, the command palette or a shortcut; the window mounts the host.
+// ADR-0076 adds the Index dialog (columns, letter headings), Mark Entry's "Cross-reference: See …"
+// and Hyphenation Options (automatic, the paper's language, what the PDF can hyphenate).
 import { useState, useSyncExternalStore } from "react";
 import type { Editor } from "@tiptap/core";
 import { useT } from "../../i18n/index.ts";
@@ -12,9 +14,10 @@ import { usePaperChrome, type PaperChrome } from "../chrome/paperBridge.ts";
 import type { EndnotePlace } from "../../contracts/EndnotePlace";
 import type { NumberFormat } from "../../contracts/NumberFormat";
 import { ENDNOTE_PLACES, NUMBER_FORMATS, convertNotes, formatNumber, insertNote, kindOf, noteAtCursor, noteSetup, notesIn, withNotes, type Conversion } from "./notes.ts";
-import { cleanTerm, entryProblem, markEntry, trimmedSelection } from "./indexing.ts";
+import { cleanTerm, entryProblem, indexLook, insertIndex, markEntry, seeProblem, setIndexLook, trimmedSelection } from "./indexing.ts";
+import { PAPER_LANGUAGES, hyphenationOf, languageName, languageOf, pdfHyphenates, withHyphenation, withLanguage } from "./hyphenation.ts";
 
-export type RefsDialog = "endnote" | "notes" | "mark";
+export type RefsDialog = "endnote" | "notes" | "mark" | "index" | "hyph";
 let open: RefsDialog | null = null;
 const listeners = new Set<() => void>();
 const set = (d: RefsDialog | null) => { open = d; for (const l of listeners) l(); };
@@ -30,6 +33,8 @@ export function RefsDialogs() {
   const close = () => { set(null); if (!paper.editor.isDestroyed) paper.editor.commands.focus(); };
   if (which === "endnote") return <EndnoteDialog editor={paper.editor} onClose={close} />;
   if (which === "notes") return <NotesDialog paper={paper} onClose={close} />;
+  if (which === "index") return <IndexDialog editor={paper.editor} onClose={close} />;
+  if (which === "hyph") return <HyphenationDialog paper={paper} onClose={close} />;
   return <MarkEntryDialog editor={paper.editor} onClose={close} />;
 }
 
@@ -119,6 +124,9 @@ function MarkEntryDialog({ editor, onClose }: { editor: Editor; onClose: () => v
   // The selected words without the spaces and punctuation around them ("heat." gives "heat").
   const [term, setTerm] = useState(() => cleanTerm(trimmedSelection(editor.state.doc, from, to).words));
   const [subentry, setSub] = useState("");
+  // Word's Options: the current page, or a cross-reference ("See …") instead of a page.
+  const [crossRef, setCrossRef] = useState(false);
+  const [see, setSee] = useState("");
   // Only punctuation or spaces selected: say so at once (an entry needs words).
   const [error, setError] = useState<string | null>(() => {
     if (from === to || !editor.state.doc.textBetween(from, to, " ").trim()) return t("refs.selectFirst");
@@ -127,9 +135,9 @@ function MarkEntryDialog({ editor, onClose }: { editor: Editor; onClose: () => v
   const mark = (all: boolean) => {
     if (from === to) { setError(t("refs.selectFirst")); return; }
     // An empty entry from a selection of only punctuation says why (not just "write one").
-    const bad = !term.trim() && editor.state.doc.textBetween(from, to, " ").trim() ? t("refs.termPunctOnly") : entryProblem(term, subentry);
+    const bad = !term.trim() && editor.state.doc.textBetween(from, to, " ").trim() ? t("refs.termPunctOnly") : entryProblem(term, subentry) ?? (crossRef ? seeProblem(see) : null);
     if (bad) { setError(bad); return; }
-    const n = markEntry(editor, term, subentry || null, all);
+    const n = markEntry(editor, term, subentry || null, all, crossRef ? see : null);
     announce(t("refs.marked", { count: n }));
     onClose();
   };
@@ -140,9 +148,72 @@ function MarkEntryDialog({ editor, onClose }: { editor: Editor; onClose: () => v
         <input autoFocus value={term} maxLength={200} onChange={(e) => { setTerm(e.target.value); setError(null); }} /></label>
       <label className="fo-field"><span>{t("refs.sub")}</span>
         <input value={subentry} maxLength={200} onChange={(e) => { setSub(e.target.value); setError(null); }} /></label>
+      <fieldset><legend>{t("refs.options")}</legend>
+        <label className="fo-check"><input type="radio" name="fo-xe-opt" checked={!crossRef} onChange={() => { setCrossRef(false); setError(null); }} /> {t("refs.currentPage")}</label>
+        <label className="fo-check"><input type="radio" name="fo-xe-opt" checked={crossRef} onChange={() => { setCrossRef(true); setError(null); }} /> {t("refs.crossRef")}</label>
+        <label className="fo-field fo-field-inline fo-refs-see"><span>{t("refs.seeWord")}</span>
+          <input aria-label={t("refs.seeLabel")} value={see} maxLength={200} disabled={!crossRef} placeholder={t("refs.seePlaceholder")}
+            onChange={(e) => { setSee(e.target.value); setError(null); }} /></label>
+      </fieldset>
       <div className="fo-refs-convert">
         <button type="button" className="fo-secondary" data-tip={t("refs.markAllTip")} onClick={() => mark(true)} disabled={from === to}>{t("refs.markAll")}</button>
       </div>
+    </Dialog>
+  );
+}
+
+/** References › Insert Index (as Word's Index dialog): one or two columns, letter headings. With an
+ *  index in the paper already, OK sets that index out as chosen (one undoable step). */
+function IndexDialog({ editor, onClose }: { editor: Editor; onClose: () => void }) {
+  const t = useT();
+  const existing = indexLook(editor.state.doc);
+  const [columns, setColumns] = useState<1 | 2>(existing?.columns ?? 1);
+  const [letters, setLetters] = useState(existing?.letters ?? false);
+  const ok = () => {
+    if (existing) { setIndexLook(editor, { columns, letters }); announce(t("refs.indexChanged")); }
+    else { insertIndex(editor, { columns, letters }); announce(t("refs.indexInserted")); }
+    onClose();
+  };
+  return (
+    <Dialog title={t("refs.indexDialog")} onClose={onClose} onSubmit={ok} submit={existing ? t("layout.apply") : t("refs.insert")}>
+      <p className="fo-muted">{existing ? t("refs.indexHas") : t("refs.indexInfo")}<InfoTip title={t("refs.indexDialog")} text={t("refs.indexInfo")} anchor="index" /></p>
+      <label className="fo-field fo-field-inline"><span>{t("refs.columns")}</span>
+        <select aria-label={t("refs.columns")} value={columns} onChange={(e) => setColumns(e.target.value === "2" ? 2 : 1)}>
+          <option value="1">1</option><option value="2">2</option>
+        </select></label>
+      <label className="fo-check"><input type="checkbox" checked={letters} onChange={(e) => setLetters(e.target.checked)} /> {t("refs.letters")}</label>
+      <div className={`fo-refs-preview${columns === 2 ? " fo-refs-preview-2" : ""}`} aria-hidden="true">
+        {letters ? <p className="fo-index-letter">A</p> : null}<p>{t("refs.preview.a1")}</p><p>{t("refs.preview.a2")}</p>
+        {letters ? <p className="fo-index-letter">C</p> : null}<p>{t("refs.preview.c1")}</p><p>{t("refs.preview.c2")}</p>
+      </div>
+    </Dialog>
+  );
+}
+
+/** Layout › Hyphenation › Hyphenation Options: automatic or not, and the paper's language (Word
+ *  hyphenates in the text's language; Folio's PDF has patterns for English and Spanish). */
+function HyphenationDialog({ paper, onClose }: { paper: PaperChrome; onClose: () => void }) {
+  const t = useT();
+  const [auto, setAuto] = useState(hyphenationOf(paper.settings) === "automatic");
+  const [lang, setLang] = useState(languageOf(paper.settings));
+  const [error, setError] = useState<string | null>(null);
+  const label = languageName;
+  const apply = async () => {
+    try {
+      await paper.onSettings(withLanguage(withHyphenation(paper.settings, auto ? "automatic" : "none"), lang));
+      announce(t(auto ? "refs.hyph.done.automatic" : "refs.hyph.done.none"));
+      onClose();
+    } catch (e) { setError(e instanceof Error ? e.message : String((e as { summary?: string }).summary ?? e)); }
+  };
+  return (
+    <Dialog title={t("refs.hyphOptions")} onClose={onClose} onSubmit={apply} error={error}>
+      <label className="fo-check"><input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} /> {t("refs.hyphAuto")}</label>
+      <label className="fo-field fo-field-inline"><span>{t("refs.language")}</span>
+        <select aria-label={t("refs.language")} value={lang} onChange={(e) => setLang(e.target.value)}>
+          {PAPER_LANGUAGES.map((l) => <option key={l} value={l}>{label(l)}</option>)}
+        </select></label>
+      <p className="fo-muted" role="status">{pdfHyphenates(lang) ? t("refs.hyph.pdfYes", { language: label(lang) }) : t("refs.hyph.pdfNo", { language: label(lang) })}
+        <InfoTip title={t("refs.hyphOptions")} text={t("refs.hyphInfo")} anchor="hyphenation" /></p>
     </Dialog>
   );
 }

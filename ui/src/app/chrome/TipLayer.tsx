@@ -2,10 +2,17 @@
 // is never cut off by the ribbon's row or the window's edge: below the tool (above it in the status
 // bar), kept inside the window. It shows on hover and on keyboard focus, as the CSS tooltips do
 // elsewhere; the words are the control's data-tip (its name is already its accessible name, so the
-// layer is hidden from screen readers).
+// layer is hidden from screen readers). A button whose menu or gallery is open shows no tooltip,
+// so the tip never covers the menu's first tiles (ADR-0076): the tip goes the moment the button's
+// aria-expanded turns true (by mouse, keyboard or KeyTip), and does not come back while it is open.
 import { useEffect, useRef, useState } from "react";
 
 const SCOPE = ".fo-head, .fo-status, .fo-panelframe-head, .fo-outline";
+
+/** Whether the control's own menu, gallery or panel is open. */
+export function menuOpen(el: Element): boolean {
+  return el.getAttribute("aria-expanded") === "true";
+}
 
 export function TipLayer() {
   const [tip, setTip] = useState<{ text: string; x: number; y: number; above: boolean } | null>(null);
@@ -14,6 +21,7 @@ export function TipLayer() {
     let current: HTMLElement | null = null;
     const show = (el: HTMLElement | null) => {
       const t = el?.closest<HTMLElement>("[data-tip]");
+      if (t && menuOpen(t)) { current = null; setTip(null); return; }
       if (!t || !t.closest(SCOPE) || t.closest(".fo-rb-menu, .fo-swatch-pop")) { if (current && !el?.closest("[data-tip]")) { current = null; setTip(null); } return; }
       if (t === current) return;
       current = t;
@@ -30,7 +38,13 @@ export function TipLayer() {
     document.addEventListener("pointerdown", hide);
     document.addEventListener("keydown", (e) => { if (e.key === "Escape") hide(); });
     window.addEventListener("scroll", hide, true);
+    // A menu opening under the tip (its button's aria-expanded turning true) hides it at once.
+    const watch = new MutationObserver((records) => {
+      if (records.some((r) => r.target instanceof HTMLElement && menuOpen(r.target) && (r.target === current || r.target.contains(current)))) hide();
+    });
+    watch.observe(document.body, { subtree: true, attributes: true, attributeFilter: ["aria-expanded"] });
     return () => {
+      watch.disconnect();
       document.removeEventListener("pointerover", over); document.removeEventListener("focusin", focus);
       document.removeEventListener("focusout", hide); document.removeEventListener("pointerdown", hide); window.removeEventListener("scroll", hide, true);
     };

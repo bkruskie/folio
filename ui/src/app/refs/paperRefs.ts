@@ -7,7 +7,7 @@ import type { DocumentSettings } from "../../contracts/DocumentSettings";
 import type { WritingApi } from "../../data/writing.ts";
 import { NotesView, noteSetup, setNoteSetup } from "./notes.ts";
 import { IndexEntry, IndexRefresh } from "./indexing.ts";
-import { HyphenationAttrs, applyHyphenation, hyphenationOf, paperLang } from "./hyphenation.ts";
+import { HyphenationAttrs, applyHyphenation, hyphenationOf, languageOf, paperLang } from "./hyphenation.ts";
 import { CommentUndo } from "../comments/undo.ts";
 import "./refs.css";
 
@@ -35,6 +35,7 @@ export function useRefsLayout(editor: Editor | null, settings: DocumentSettings,
   useEffect(() => {
     if (!editor || editor.isDestroyed) return;
     setNoteSetup(editor, noteSetup(settings));
-    applyHyphenation(editor, hyphenationOf(settings), lang);
+    // A language the paper names (Hyphenation Options, ADR-0076) wins over the dialect.
+    applyHyphenation(editor, hyphenationOf(settings), languageOf(settings) || lang);
   }, [editor, settings, lang]);
 }
