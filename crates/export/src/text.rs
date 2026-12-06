@@ -61,7 +61,7 @@ pub fn plain(doc: &Doc) -> String {
                 out.push(crate::mathcode::plain_equation(latex, number.as_deref()))
             }
             Block::Code(c) => out.push(crate::mathcode::plain_code(c)),
-            Block::SectionBreak(_) | Block::Endnotes => {}
+            Block::SectionBreak(_) | Block::Endnotes | Block::SectionEndnotes(_) => {}
             Block::Index(x) => {
                 let mut l: Vec<String> = x.title.iter().cloned().collect();
                 l.push(index_lines(x, "", "    "));
@@ -231,7 +231,7 @@ pub fn markdown(doc: &Doc) -> String {
                     .collect::<Vec<_>>()
                     .join("\n>\n"),
             ),
-            Block::PageBreak | Block::SectionBreak(_) | Block::Endnotes => {}
+            Block::PageBreak | Block::SectionBreak(_) | Block::Endnotes | Block::SectionEndnotes(_) => {}
             Block::Index(x) => {
                 let mut l: Vec<String> = x
                     .title
@@ -279,17 +279,16 @@ fn index_lines(x: &crate::model::Index, main: &str, sub: &str) -> String {
     if x.entries.is_empty() {
         return format!("{main}No index entries yet.");
     }
-    x.entries
-        .iter()
-        .map(|e| {
-            let pages: Vec<&str> = e.pages.iter().map(|(p, _)| p.as_str()).collect();
-            let words = e.sub.as_deref().unwrap_or(&e.term);
-            let lead = if e.sub.is_some() { sub } else { main };
-            if pages.is_empty() {
+    x.grouped()
+        .into_iter()
+        .map(|(letter, e)| match (letter, e) {
+            (Some(l), _) => format!("{main}{l}"),
+            (None, Some(e)) => {
+                let lead = if e.sub.is_some() { sub } else { main };
+                let words: String = x.line_runs(e).iter().map(|r| r.text.as_str()).collect();
                 format!("{lead}{words}")
-            } else {
-                format!("{lead}{words}, {}", pages.join(", "))
             }
+            (None, None) => String::new(),
         })
         .collect::<Vec<_>>()
         .join("\n")

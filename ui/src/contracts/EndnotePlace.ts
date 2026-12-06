@@ -3,4 +3,4 @@
 /**
  * Where a paper's endnotes are collected.
  */
-export type EndnotePlace = "before_references" | "end_of_document";
+export type EndnotePlace = "before_references" | "end_of_document" | "end_of_section";

@@ -35,6 +35,7 @@ mod docx;
 mod feedback;
 mod font;
 mod html;
+pub mod hyphen;
 mod img;
 mod instructor;
 mod mathcode;
@@ -355,3 +356,5 @@ mod tests;
 mod tests_layout;
 #[cfg(test)]
 mod tests_refs;
+#[cfg(test)]
+mod tests_refs2;

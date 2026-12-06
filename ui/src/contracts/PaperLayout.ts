@@ -26,4 +26,9 @@ notes?: NoteSetup,
 /**
  * Hyphenation (Layout › Hyphenation); unset: none.
  */
-hyphenation?: Hyphenation, };
+hyphenation?: Hyphenation, 
+/**
+ * The paper's language as a BCP 47 tag ("en-US", "en-GB", "es"); unset: English as the
+ * writing check reads it. The PDF hyphenates in en-US, en-GB and es (ADR-0076).
+ */
+language?: string, };

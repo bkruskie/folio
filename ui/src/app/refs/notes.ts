@@ -2,7 +2,9 @@
 // makes it an endnote: numbered on its own (i, ii, iii by default, as Word) and collected at the
 // end of the paper. The paper draws the endnotes after its last line, each with its number (a
 // widget, not part of the document); the marks in the text are CSS counters in the chosen
-// format. Converting changes only the `kind` of the notes, so their words and ids stay.
+// format. Converting changes only the `kind` of the notes, so their words and ids stay. With
+// "End of each section" (ADR-0076) each section's endnotes are drawn before its section break,
+// the last section's after the paper's last line.
 import { Extension, type Editor } from "@tiptap/core";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, type EditorState } from "@tiptap/pm/state";
@@ -16,7 +18,7 @@ import { t } from "../../i18n/index.ts";
 
 export type NoteKind = "footnote" | "endnote";
 export const NUMBER_FORMATS: NumberFormat[] = ["decimal", "lower_roman", "upper_roman", "lower_letter", "upper_letter"];
-export const ENDNOTE_PLACES: EndnotePlace[] = ["before_references", "end_of_document"];
+export const ENDNOTE_PLACES: EndnotePlace[] = ["before_references", "end_of_section", "end_of_document"];
 
 export interface Notes { footnotes: NumberFormat; endnotes: NumberFormat; place: EndnotePlace }
 
@@ -141,14 +143,37 @@ export function setNoteSetup(editor: Editor, setup: Notes): void {
   editor.view.dispatch(editor.state.tr.setMeta(SETUP_META, true).setMeta("addToHistory", false));
 }
 
-function endnoteList(doc: PMNode, setup: Notes, editorRef: () => Editor | null): DecorationSet {
+type Endnote = ReturnType<typeof notesIn>[number];
+
+/** The endnotes grouped by section: [where the list goes, its notes], in order. With "End of
+ *  each section" a list goes right before each section break that ends a section with endnotes;
+ *  otherwise one list after the last line. */
+export function endnoteGroups(doc: PMNode, place: EndnotePlace): { at: number; notes: Endnote[]; last: boolean }[] {
   const ends = notesIn(doc).filter((x) => x.kind === "endnote");
-  if (!ends.length) return DecorationSet.empty;
+  if (!ends.length) return [];
+  if (place !== "end_of_section") return [{ at: doc.content.size, notes: ends, last: true }];
+  const breaks: number[] = [];
+  doc.forEach((n, pos) => { if (n.type.name === "sectionBreak") breaks.push(pos); });
+  const out: { at: number; notes: Endnote[]; last: boolean }[] = [];
+  let from = 0;
+  for (const b of [...breaks, doc.content.size]) {
+    const notes = ends.filter((e) => e.pos >= from && e.pos < b);
+    if (notes.length) out.push({ at: b, notes, last: b === doc.content.size });
+    from = b;
+  }
+  return out;
+}
+
+function endnoteList(doc: PMNode, setup: Notes, editorRef: () => Editor | null): DecorationSet {
+  const groups = endnoteGroups(doc, setup.place);
+  if (!groups.length) return DecorationSet.empty;
   const hasFoot = notesIn(doc).some((x) => x.kind === "footnote");
-  const key = `en-${setup.endnotes}-${setup.place}-${hasFoot}-${ends.map((e) => `${e.pos}:${String(e.node.attrs.text)}`).join("|")}`;
-  return DecorationSet.create(doc, [Decoration.widget(doc.content.size, () => {
+  return DecorationSet.create(doc, groups.map((g) => {
+    const ends = g.notes;
+    const key = `en-${setup.endnotes}-${setup.place}-${hasFoot}-${g.at}-${ends.map((e) => `${e.pos}:${String(e.node.attrs.text)}`).join("|")}`;
+    return Decoration.widget(g.at, () => {
     const box = document.createElement("section");
-    box.className = "fo-endnotes";
+    box.className = g.last ? "fo-endnotes" : "fo-endnotes fo-endnotes-section";
     box.contentEditable = "false";
     box.setAttribute("aria-label", t("refs.list.label"));
     const h = document.createElement("p");
@@ -183,7 +208,8 @@ function endnoteList(doc: PMNode, setup: Notes, editorRef: () => Editor | null):
     }
     box.append(ol);
     return box;
-  }, { side: 1, key, ignoreSelection: true })]);
+  }, { side: g.last ? 1 : -1, key, ignoreSelection: true });
+  }));
 }
 
 export const NotesView = Extension.create<object, NotesStorage>({

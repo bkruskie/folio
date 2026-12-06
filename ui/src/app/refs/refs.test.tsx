@@ -13,8 +13,9 @@ import { ribbonTabs } from "../chrome/ribbonTabs.tsx";
 import { paperCommands } from "../chrome/paperCommands.ts";
 import type { DocumentSettings } from "../../contracts/DocumentSettings";
 import { convertNotes, formatNumber, goToNote, insertNote, noteSetup, notesIn, setNoteSetup, withNotes } from "./notes.ts";
-import { cleanTerm, entryProblem, indexLines, markEntry, trimmedSelection } from "./indexing.ts";
-import { applyHyphenation, hyphenationOf, paperLang, toggleParagraphHyphenation, withHyphenation } from "./hyphenation.ts";
+import { cleanTerm, entryProblem, indexLetter, indexLines, insertIndex, markEntry, pageRanges, trimmedSelection } from "./indexing.ts";
+import { applyHyphenation, hyphenationOf, languageName, paperLang, pdfHyphenates, toggleParagraphHyphenation, withHyphenation, withLanguage } from "./hyphenation.ts";
+import { endnoteGroups } from "./notes.ts";
 import { RefsDialogs, openRefsDialog } from "./RefsDialogs.tsx";
 import { canUndoDelete, forgetDeleted, paperEdited, redoDelete, rememberDeleted, undoDelete, type Step } from "../comments/undo.ts";
 
@@ -126,7 +127,7 @@ describe("index", () => {
     const lines = indexLines(e.state.doc).map((l) => [l.term, l.sub, l.positions.length]);
     expect(lines).toEqual([["chlorophyll", null, 0], ["chlorophyll", "pigments", 1], ["Photosynthesis", null, 4]]);
     // The marks are in the saved document (the core's contract).
-    expect(JSON.stringify(e.getJSON())).toContain('"type":"indexEntry","attrs":{"term":"chlorophyll","sub":"pigments"}');
+    expect(JSON.stringify(e.getJSON())).toContain('"type":"indexEntry","attrs":{"term":"chlorophyll","sub":"pigments","see":null}');
   });
 
   test("a selection's spaces and punctuation stay out of the entry; punctuation alone is refused; Mark all ignores case, keeps the typed term, matches whole words", () => {
@@ -205,18 +206,18 @@ describe("ribbon and dialogs", () => {
     expect(refs.groups.find((g) => g.id === "index")!.items.map((i) => ("cmd" in i ? i.cmd : ""))).toEqual(["p-mark-entry", "p-insert-index", "p-update-index"]);
     const setup = tabs.find((t) => t.id === "layout")!.groups.find((g) => g.id === "setup")!;
     const hy = setup.items.find((i) => "menu" in i && i.menu === "hyphenation") as { entries: () => { label: string; checked?: boolean; disabled?: boolean }[] };
-    expect(hy.entries().map((x) => x.label)).toEqual(["None", "Automatic", "", "Don't hyphenate this paragraph", "", "The PDF export does not hyphenate"]);
+    expect(hy.entries().map((x) => x.label)).toEqual(["None", "Automatic", "", "Don't hyphenate this paragraph", "", "Hyphenation options", "The PDF hyphenates in English (as the writing check reads it)"]);
     expect(hy.entries()[0]!.checked).toBe(true);
     // Every tool is a command with a reason when it cannot run; the comment tools have keys.
     const cmds = paperCommands(chrome(e, base));
-    for (const id of ["p-endnote", "p-notes-dialog", "p-mark-entry", "p-insert-index", "p-update-index", "p-hyph-none", "p-hyph-automatic", "p-hyph-para"]) expect(cmds.some((c) => c.id === id)).toBe(true);
+    for (const id of ["p-endnote", "p-notes-dialog", "p-mark-entry", "p-insert-index", "p-update-index", "p-hyph-none", "p-hyph-automatic", "p-hyph-para", "p-hyph-options"]) expect(cmds.some((c) => c.id === id)).toBe(true);
     expect(cmds.find((c) => c.id === "p-update-index")!.unavailable).toBe("This paper has no index yet. Insert one first.");
     expect(Object.fromEntries(cmds.filter((c) => c.id.startsWith("p-comment-") || ["p-footnote", "p-endnote", "p-mark-entry"].includes(c.id)).map((c) => [c.id, c.shortcut])))
       .toEqual({ "p-footnote": "Mod+Alt+F", "p-endnote": "Mod+Alt+D", "p-mark-entry": "Alt+Shift+X", "p-comment-delete": "Alt+Delete", "p-comment-prev": "Alt+PageUp", "p-comment-next": "Alt+PageDown" });
     const none = paperCommands(null).find((c) => c.id === "p-endnote")!;
     expect(none.unavailable).toBeTruthy();
-    // Insert Index adds the block; Update Index is then available.
-    cmds.find((c) => c.id === "p-insert-index")!.run();
+    // Insert Index (from its dialog) adds the block; Update Index is then available.
+    insertIndex(e);
     expect(paperCommands(chrome(e, base)).find((c) => c.id === "p-update-index")!.unavailable).toBeUndefined();
   });
 
@@ -272,6 +273,97 @@ describe("ribbon and dialogs", () => {
     fireEvent.click(within(dlg).getByRole("button", { name: "Mark" }));
     expect(within(dlg).getByRole("alert").textContent).toBe("An index entry needs words, not only punctuation or spaces.");
     expect(indexLines(e.state.doc)).toHaveLength(2);
+  });
+});
+
+describe("wave 17: endnotes per section, index layout and See, hyphenation options (ADR-0076)", () => {
+  const sectionBreak = (n: number): JSONContent => ({ type: "sectionBreak", attrs: { segmentId: seg(n), kind: "nextPage", setup: null } });
+
+  test("End of each section lists each section's endnotes before its break, the last after the last line", () => {
+    const e = make([para(1, [text("One"), note("fn_1", "First.", "endnote")]), sectionBreak(2), para(3, [text("Two")]), sectionBreak(4),
+      para(5, [text("Three"), note("fn_2", "Second.", "endnote"), note("fn_3", "Third.", "endnote")])]);
+    expect(endnoteGroups(e.state.doc, "before_references").map((g) => g.notes.length)).toEqual([3]);
+    expect(endnoteGroups(e.state.doc, "end_of_section").map((g) => [g.notes.map((n) => n.node.attrs.text), g.last])).toEqual([[["First."], false], [["Second.", "Third."], true]]);
+    setNoteSetup(e, { footnotes: "decimal", endnotes: "lower_roman", place: "end_of_section" });
+    const lists = [...e.view.dom.querySelectorAll(".fo-endnotes")];
+    expect(lists).toHaveLength(2);
+    expect(lists[0]!.classList.contains("fo-endnotes-section")).toBe(true);
+    // The first list sits before the first section break; numbering runs on (i, then ii, iii).
+    const brk = e.view.dom.querySelector(".fo-sectionbreak")!;
+    expect(lists[0]!.compareDocumentPosition(brk) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect([...lists[1]!.querySelectorAll("li")].map((li) => li.textContent)).toEqual(["ii. Second.", "iii. Third."]);
+    expect(lists[0]!.querySelector(".fo-endnotes-where")!.textContent).toBe("Printed at the end of this section");
+    expect(withNotes(base, { footnotes: "decimal", endnotes: "lower_roman", place: "end_of_section" }).layout?.notes).toEqual({ endnote_place: "end_of_section" });
+  });
+
+  test("the index dialog sets columns and letter headings; pages in a row print as a range; See entries", async () => {
+    expect(pageRanges(["1", "2", "3", "5", "7", "8", "iv"])).toEqual(["1\u20133", "5", "7\u20138", "iv"]);
+    expect([indexLetter("Ética"), indexLetter("3D"), indexLetter("algae")]).toEqual(["E", "#", "A"]);
+    const e = make([para(1, [text("Algae"), { type: "indexEntry", attrs: { term: "Algae", sub: null } }, text(" and energy grow.")])]);
+    publishPaper(chrome(e, base));
+    const { container } = render(<RefsDialogs />);
+    // Mark Entry with a cross-reference: "Energy. See Light".
+    const at = e.state.doc.textContent.indexOf("energy") + 1;
+    e.commands.setTextSelection({ from: at + 1, to: at + 7 });
+    act(() => openRefsDialog("mark"));
+    let dlg = await screen.findByRole("dialog", { name: "Mark Index Entry" });
+    fireEvent.change(within(dlg).getByRole("textbox", { name: "Main entry" }), { target: { value: "Energy" } });
+    const seeBox = within(dlg).getByRole("textbox", { name: "Entry the cross-reference points to" }) as HTMLInputElement;
+    expect(seeBox.disabled).toBe(true);
+    fireEvent.click(within(dlg).getByRole("radio", { name: /Cross-reference/ }));
+    fireEvent.click(within(dlg).getByRole("button", { name: "Mark" }));
+    expect(within(dlg).getByRole("alert").textContent).toBe("Write the entry the cross-reference points to.");
+    fireEvent.change(seeBox, { target: { value: "Light" } });
+    fireEvent.click(within(dlg).getByRole("button", { name: "Mark" }));
+    await waitFor(() => expect(indexLines(e.state.doc).map((l) => [l.term, l.see, l.positions.length])).toEqual([["Algae", [], 1], ["Energy", ["Light"], 0]]));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    // Insert Index opens its dialog: two columns with letter headings.
+    e.commands.setTextSelection(e.state.doc.content.size - 1);
+    act(() => openRefsDialog("index"));
+    dlg = await screen.findByRole("dialog", { name: "Index" });
+    fireEvent.change(within(dlg).getByRole("combobox", { name: "Columns" }), { target: { value: "2" } });
+    fireEvent.click(within(dlg).getByRole("checkbox", { name: "Letter headings (A, B, C…)" }));
+    const r = await axe.run(container, { rules: { "color-contrast": { enabled: false } } });
+    expect(r.violations.map((v) => v.id)).toEqual([]);
+    fireEvent.click(within(dlg).getByRole("button", { name: "Insert" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const box = () => e.view.dom.querySelector("nav.fo-index")!;
+    expect(box().getAttribute("data-columns")).toBe("2");
+    expect([...box().querySelectorAll(".fo-index-letter, .fo-index-entry")].map((p) => p.textContent)).toEqual(["A", "Algae, –", "E", "Energy. See Light"]);
+    expect(JSON.stringify(e.getJSON())).toContain('"kind":"index","levels":3,"title":null,"columns":2,"letters":true');
+    // Opened again, it changes the index that is there (one column, no headings).
+    act(() => openRefsDialog("index"));
+    dlg = await screen.findByRole("dialog", { name: "Index" });
+    expect(within(dlg).getByText("This paper has an index. OK sets it out as chosen here.")).toBeTruthy();
+    fireEvent.change(within(dlg).getByRole("combobox", { name: "Columns" }), { target: { value: "1" } });
+    fireEvent.click(within(dlg).getByRole("checkbox", { name: "Letter headings (A, B, C…)" }));
+    fireEvent.click(within(dlg).getByRole("button", { name: "Apply" }));
+    await waitFor(() => expect(box().getAttribute("data-columns")).toBe("1"));
+    expect(box().querySelector(".fo-index-letter")).toBeNull();
+  });
+
+  test("Hyphenation options save Automatic and the paper's language and say what the PDF can hyphenate", async () => {
+    expect([pdfHyphenates(""), pdfHyphenates("en-GB"), pdfHyphenates("es"), pdfHyphenates("fr")]).toEqual([true, true, true, false]);
+    expect(languageName("es")).toBe("Spanish");
+    expect(languageName("en-AU")).toBe("en-AU");
+    expect(withLanguage(withLanguage(base, "es"), "").layout?.language).toBeUndefined();
+    const e = make([para(1, [text("Hola")])]);
+    const onSettings = vi.fn(async (_s: DocumentSettings) => {});
+    publishPaper(chrome(e, base, onSettings));
+    const { container } = render(<RefsDialogs />);
+    act(() => openRefsDialog("hyph"));
+    const dlg = await screen.findByRole("dialog", { name: "Hyphenation options" });
+    fireEvent.click(within(dlg).getByRole("checkbox", { name: "Hyphenate the paper automatically" }));
+    const lang = within(dlg).getByRole("combobox", { name: "Language of the paper" });
+    fireEvent.change(lang, { target: { value: "fr" } });
+    expect(within(dlg).getByRole("status").textContent).toContain("The PDF has no hyphenation patterns for French");
+    fireEvent.change(lang, { target: { value: "es" } });
+    expect(within(dlg).getByRole("status").textContent).toContain("The PDF hyphenates in Spanish");
+    const r = await axe.run(container, { rules: { "color-contrast": { enabled: false } } });
+    expect(r.violations.map((v) => v.id)).toEqual([]);
+    fireEvent.click(within(dlg).getByRole("button", { name: "Apply" }));
+    await waitFor(() => expect(onSettings).toHaveBeenCalled());
+    expect(onSettings.mock.calls[0]![0].layout).toMatchObject({ hyphenation: "automatic", language: "es" });
   });
 });
 
