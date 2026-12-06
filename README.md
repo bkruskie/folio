@@ -203,11 +203,40 @@ node e2e/capture/extension.mjs          # report and popup screenshots in $OUT
 
 Every green build of `main` replaces the **Latest build** pre-release on GitHub with: the Windows
 installer (`.exe`), Linux packages (`.AppImage`, `.deb`), macOS disk images (`.dmg`, Apple
-silicon and Intel) and the Folio Capture extension (`.zip`). They are published only when every
-platform's job and the extension's end-to-end test pass. None is signed yet: Windows warns
-(*More info → Run anyway*), macOS needs right-click → *Open* (or
-`xattr -dr com.apple.quarantine /Applications/Folio.app`). What signing would take is in
+silicon and Intel), the Folio Capture extension (`.zip`) and `SHA256SUMS` for all of them. They
+are published only when every platform's job and the extension's end-to-end test pass. None is
+signed yet (see below). What signing would take is in
 [ADR-0056](docs/adr/0056-capture-end-to-end-receiver-hardening-release-artifacts.md).
+
+### Installing an unsigned build
+
+Folio is free, and its builds are not signed with a paid code-signing certificate, so each
+system warns the first time you open one. The warning is about the missing signature, not about
+anything Folio does. Check the file's SHA-256 first (below), then:
+
+- **Windows** (`.exe`): SmartScreen says "Windows protected your PC". Choose **More info**, then
+  **Run anyway**.
+- **macOS** (`.dmg`): drag Folio to Applications. Gatekeeper refuses a double-click on an
+  unnotarized app, so right-click (Control-click) Folio and choose **Open**, then **Open** again.
+  Or try to open it once, then go to **System Settings › Privacy & Security** and choose **Open
+  Anyway**. From a terminal, `xattr -dr com.apple.quarantine /Applications/Folio.app` does the
+  same.
+- **Linux** (`.AppImage`): make it executable and run it:
+  `chmod +x Folio_*.AppImage && ./Folio_*.AppImage`. The `.deb` installs with
+  `sudo apt install ./Folio_*.deb`.
+
+**Check the SHA-256.** The release also carries `SHA256SUMS`, one line per file
+(`<sha256>  <file name>`), written by the publishing job from the very files it uploads.
+Download it into the same folder as the file you downloaded, then:
+
+- Linux: `sha256sum -c SHA256SUMS --ignore-missing`
+- macOS: `shasum -a 256 -c SHA256SUMS --ignore-missing`
+- Windows (PowerShell): `Get-FileHash .\Folio_<version>_x64-setup.exe -Algorithm SHA256`, and
+  compare the hash with that file's line in `SHA256SUMS` (PowerShell prints it in capitals; the
+  letters are the same).
+
+`OK` (or the same hash) means the file is exactly the one the build published. Anything else:
+download it again, and do not open it.
 
 ## Principles enforced in code
 

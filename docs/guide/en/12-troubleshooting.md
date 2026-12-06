@@ -1,5 +1,33 @@
 # Troubleshooting {#troubleshooting}
 
+## Opening Folio the first time {#trouble-unsigned}
+
+Folio is free, and its downloads are not signed with a paid certificate, so your system warns the
+first time you open it. The warning is about the missing signature, not about anything Folio does.
+Check the file first (below), then:
+
+- **Windows**: SmartScreen says "Windows protected your PC". Choose **More info**, then **Run
+  anyway**.
+- **macOS**: drag Folio to Applications, then right-click (Control-click) it and choose **Open**,
+  and **Open** again. Or try to open it once, then choose **Open Anyway** in **System Settings ›
+  Privacy & Security**. In Terminal, `xattr -dr com.apple.quarantine /Applications/Folio.app`
+  does the same.
+- **Linux**: make the AppImage executable (`chmod +x Folio_*.AppImage`, or tick "Allow executing
+  file as program" in its properties), then open it.
+
+### Check the download {#trouble-checksum}
+
+Each release also has a file named `SHA256SUMS`: one line per download, with its SHA-256
+fingerprint and its name. Save it in the same folder as your download, then:
+
+- Linux: `sha256sum -c SHA256SUMS --ignore-missing`
+- macOS (Terminal): `shasum -a 256 -c SHA256SUMS --ignore-missing`
+- Windows (PowerShell): `Get-FileHash` followed by the file's name, then compare the hash with
+  that file's line in `SHA256SUMS` (PowerShell shows it in capital letters; it is the same).
+
+**OK**, or the same hash, means the file is exactly the one the build published. If not, download
+it again and do not open it.
+
 ## A file was not imported {#trouble-import}
 
 Folio lists each file it could not import, with the reason:

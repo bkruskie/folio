@@ -83,13 +83,35 @@ describe("the guide's content", () => {
     const en = guideChapters("en");
     const es = guideChapters("es");
     const translated = es.filter((c) => !c.fallback).map((c) => c.id);
-    expect(translated).toEqual(expect.arrayContaining(["start-here", "the-window"]));
+    // Every chapter is translated: Spanish readers never meet an English chapter.
+    expect(translated).toEqual(en.map((c) => c.id));
+    const esAnchors = new Set(es.flatMap((c) => c.sections.map((s) => s.id)));
     for (const c of es) {
       const e = en.find((x) => x.id === c.id)!;
       expect(c.sections.map((s) => s.id), c.id).toEqual(e.sections.map((s) => s.id));
-      expect(c.pictures.length, c.id).toBe(e.pictures.length);
+      expect(c.sections.map((s) => s.level), c.id).toEqual(e.sections.map((s) => s.level));
+      // The same pictures in the same order, each bundled, each with Spanish alt text.
+      expect(c.pictures.map((p) => p.src), c.id).toEqual(e.pictures.map((p) => p.src));
+      for (const p of c.pictures) {
+        expect(pictureUrl(p.src, "es"), `${c.id}: ${p.src}`).not.toBeNull();
+        expect(p.alt.trim().length, `${c.id}: ${p.src} has no alt text`).toBeGreaterThan(8);
+      }
+      // Same place for the generated shortcut tables; links resolve; no raw HTML or web addresses.
+      expect(c.markdown.includes(":::shortcuts"), c.id).toBe(e.markdown.includes(":::shortcuts"));
+      for (const m of c.markdown.matchAll(/\]\(#([a-z0-9-]+)\)/g)) expect(esAnchors.has(m[1]!), `${c.id} links to #${m[1]}`).toBe(true);
+      for (const line of c.markdown.split("\n")) if (/^#{1,3} /.test(line)) expect(line, c.id).toMatch(/\{#[a-z0-9-]+\}\s*$/);
+      expect(c.markdown, c.id).not.toMatch(/<[a-z][^>]*>|\]\(https?:/i);
       if (c.fallback) expect(c.lang).toBe("en"); else expect(c.lang).toBe("es");
     }
+  });
+
+  test("a chapter missing in Spanish falls back to English, chapter by chapter", () => {
+    // Anchors resolve in Spanish to the Spanish chapter, and the guide opens in Spanish.
+    expect(chapterOf("trouble-unsigned", "es")?.lang).toBe("es");
+    expect(chapterOf("feedback-rubric", "es")?.title).toBe("Docentes");
+    // A language with no chapters of its own gets every chapter in English, marked as fallback.
+    const xx = guideChapters("xx");
+    expect(xx.every((c) => c.fallback && c.lang === "en")).toBe(true);
   });
 
   test("search finds sections by any of their words, headings first, accents ignored", () => {
@@ -143,14 +165,15 @@ describe("the guide's window", () => {
     expect(closed).toBe(1);
   });
 
-  test("every chapter passes axe", async () => {
+  test.each(["en", "es"])("every chapter passes axe (%s)", async (lang) => {
+    act(() => setLocale(lang));
     const { rerender } = render(<GuideView open anchor={null} commands={commands} onClose={() => {}} />);
-    for (const c of guideChapters("en")) {
+    for (const c of guideChapters(lang)) {
       rerender(<GuideView open anchor={c.id} commands={commands} onClose={() => {}} />);
       await waitFor(() => expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(c.title));
-      expect(await axeFindings(), c.id).toEqual([]);
+      expect(await axeFindings(), `${lang}: ${c.id}`).toEqual([]);
     }
-  });
+  }, 60_000);
 
   test("the shortcut tables come from the commands, with the student's own keys", () => {
     const mine = withCustomKeys(commands, { bold: "Mod+Shift+B" });
@@ -162,16 +185,18 @@ describe("the guide's window", () => {
     expect(within(go).getByRole("rowheader", { name: "Search everything" }).closest("tr")).toHaveTextContent("Ctrl+Shift+E");
   });
 
-  test("in Spanish: translated chapters in Spanish, the others in English with a notice", async () => {
+  test("in Spanish: every chapter opens in Spanish, with no not-translated notice", async () => {
     act(() => setLocale("es"));
     const { rerender } = render(<GuideView open anchor="start-here" commands={commands} onClose={() => {}} />);
     expect(screen.getByRole("dialog", { name: "Guía de Folio" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Empieza aquí");
     expect(screen.queryByText(/no está traducido/)).toBeNull();
     rerender(<GuideView open anchor="citing" commands={commands} onClose={() => {}} />);
-    await waitFor(() => expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Citing"));
-    expect(screen.getByText(/no está traducido/)).toBeInTheDocument();
-    expect(screen.getByRole("article")).toHaveAttribute("lang", "en");
+    await waitFor(() => expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Citar"));
+    expect(screen.queryByText(/no está traducido/)).toBeNull();
+    expect(screen.getByRole("article")).toHaveAttribute("lang", "es");
+    rerender(<GuideView open anchor="trouble-checksum" commands={commands} onClose={() => {}} />);
+    await waitFor(() => expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Solución de problemas"));
     expect(await axeFindings()).toEqual([]);
   });
 });
