@@ -234,6 +234,13 @@ pub fn check_attrs(ty: &str, a: &Map<String, Value>, setup: Option<&Value>) -> R
             }
             num(a, "levels", 1.0, 6.0, "A contents list's levels")?;
             text(a, "title", 200, "A contents list's title")?;
+            // An index's columns (1 or 2) and letter headings (ADR-0076).
+            match a.get("columns") {
+                None | Some(Value::Null) => {}
+                Some(Value::Number(n)) if matches!(n.as_u64(), Some(1 | 2)) => {}
+                _ => return Err("An index has one or two columns.".into()),
+            }
+            flag(a, "letters")?;
         }
         "crossRef" => {
             match a.get("targetId").and_then(Value::as_str) {

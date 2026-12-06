@@ -169,6 +169,8 @@ struct Word {
     brk: bool,
     /// A tab (its width depends on where it falls).
     tab: bool,
+    /// Never hyphenated: part of a citation, a link or a cross-reference (ADR-0076).
+    whole: bool,
 }
 
 impl Word {
@@ -330,10 +332,12 @@ fn words(runs: &[Run], base: &Base) -> Vec<Word> {
             dest: None,
         };
         let caps = base.small_caps || r.small_caps;
+        let keep = r.whole || r.link.is_some() || r.anchor.is_some() || r.page_of.is_some();
         let push = |text: String, cur: &mut Word| {
             if text.is_empty() {
                 return;
             }
+            cur.whole |= keep;
             if caps {
                 cur.pieces.extend(small_caps(&text, &tmpl));
             } else {
@@ -350,6 +354,7 @@ fn words(runs: &[Run], base: &Base) -> Vec<Word> {
                     pieces: vec![Piece { ..tmpl.clone() }],
                     brk: false,
                     tab: true,
+                    whole: false,
                 });
                 continue;
             }
@@ -387,13 +392,92 @@ fn line_width(l: &[Piece]) -> f64 {
 /// Break words into lines no wider than the widths given (first line, then the rest). Tab
 /// stops are measured from `origin` (the column's left edge, relative to where each line
 /// starts: `first_x` for the first line and `rest_x` after).
-fn lines(words: Vec<Word>, widths: (f64, f64), starts: (f64, f64), tabs: &[f64]) -> Vec<Line> {
+/// The hyphen a broken word ends its line with.
+const HYPHEN: &str = "-";
+
+/// Break a word at the last place its language allows that leaves the first part (with its
+/// hyphen) within `room`: the first part's piece, and the word that goes on to the next line.
+/// Only plain words of letters (with punctuation around them) are broken: never a word in a
+/// citation, link or cross-reference, a capitalised abbreviation, or one with a note, an
+/// equation or a change of formatting inside (ADR-0076).
+fn hyphenate(w: &Word, room: f64, hy: &crate::hyphen::Hyphenator) -> Option<(Piece, Word)> {
+    if w.whole || w.tab {
+        return None;
+    }
+    let p0 = w.pieces.first()?;
+    if p0.math.is_some() || p0.note.is_some() || p0.dest.is_some() || p0.link.is_some() || p0.tab > 0.0 {
+        return None;
+    }
+    // The rest of the word may only be a note mark or an index place (nothing to break).
+    if w.pieces[1..]
+        .iter()
+        .any(|p| !p.text.is_empty() && p.note.is_none())
+    {
+        return None;
+    }
+    let text = p0.text.as_str();
+    let lead: String = text.chars().take_while(|c| !c.is_alphabetic()).collect();
+    let after_lead = &text[lead.len()..];
+    let core: String = after_lead.chars().take_while(|c| c.is_alphabetic()).collect();
+    let tail = &after_lead[core.len()..];
+    // Anything but punctuation and spaces after the letters ("e-mail", "COVID-19", "x2"): whole.
+    let joins = |c: char| {
+        c.is_alphanumeric() || matches!(c, '-' | '/' | '@' | '\u{2010}' | '_' | '.' | '\'' | '\u{2019}')
+    };
+    let tail_ok = tail
+        .trim_end()
+        .trim_end_matches(['.', ',', ';', ':', '!', '?', ')', ']', '"', '\u{201d}']);
+    if tail_ok.chars().any(joins) || lead.chars().any(|c| c.is_alphanumeric() || c == '/' || c == '@') {
+        return None;
+    }
+    if core.chars().count() < 5 || core.chars().all(|c| c.is_uppercase()) {
+        return None;
+    }
+    let breaks = hy.breaks(&core);
+    for b in breaks.into_iter().rev() {
+        let head: String = core.chars().take(b).collect();
+        let first = format!("{lead}{head}{HYPHEN}");
+        let fw = width(&first, p0.font, p0.size);
+        if fw <= room + 0.01 {
+            let rest: String = core.chars().skip(b).collect();
+            let piece = Piece {
+                text: first,
+                gap: false,
+                ..p0.clone()
+            };
+            let mut pieces = vec![Piece {
+                text: format!("{rest}{tail}"),
+                ..p0.clone()
+            }];
+            pieces.extend(w.pieces[1..].iter().cloned());
+            return Some((
+                piece,
+                Word {
+                    pieces,
+                    brk: w.brk,
+                    tab: false,
+                    whole: false,
+                },
+            ));
+        }
+    }
+    None
+}
+
+fn lines(
+    words: Vec<Word>,
+    widths: (f64, f64),
+    starts: (f64, f64),
+    tabs: &[f64],
+    hy: Option<&crate::hyphen::Hyphenator>,
+) -> Vec<Line> {
     let mut out: Vec<Line> = vec![Line {
         pieces: Vec::new(),
         forced: false,
     }];
     let mut used = 0.0;
-    for mut w in words {
+    let mut queue: std::collections::VecDeque<Word> = words.into();
+    while let Some(mut w) = queue.pop_front() {
         let first = out.len() == 1;
         let limit = if first { widths.0 } else { widths.1 };
         if w.tab {
@@ -409,6 +493,19 @@ fn lines(words: Vec<Word>, widths: (f64, f64), starts: (f64, f64), tabs: &[f64])
         }
         let tw = w.trimmed_width();
         if used + tw > limit + 0.01 && used > 0.0 {
+            // Automatic hyphenation: the part of the word that fits ends this line.
+            if let Some((head, rest)) = hy.and_then(|h| hyphenate(&w, limit - used, h)) {
+                if let Some(l) = out.last_mut() {
+                    l.pieces.push(head);
+                }
+                out.push(Line {
+                    pieces: Vec::new(),
+                    forced: false,
+                });
+                used = 0.0;
+                queue.push_front(rest);
+                continue;
+            }
             out.push(Line {
                 pieces: Vec::new(),
                 forced: false,
@@ -885,9 +982,15 @@ impl<'a> Writer<'a> {
                 Run::plain(" "),
             ];
             runs.extend(note.iter().cloned());
-            for (i, mut l) in lines(words(&runs, &base), (text_w - 36.0, text_w), (36.0, 0.0), &[])
-                .into_iter()
-                .enumerate()
+            for (i, mut l) in lines(
+                words(&runs, &base),
+                (text_w - 36.0, text_w),
+                (36.0, 0.0),
+                &[],
+                None,
+            )
+            .into_iter()
+            .enumerate()
             {
                 // The number in the note is not a reference to place again.
                 for p in &mut l.pieces {
@@ -1233,11 +1336,23 @@ impl<'a> Writer<'a> {
         let first_x = if list { left } else { left + first };
         let rest_x = left;
         let tabs: Vec<f64> = r.tabs.iter().map(|t| pt(*t)).collect();
+        // Automatic hyphenation in the paper's language: body text, quotations, list items and
+        // captions; never headings, title lines or references, nor a paragraph that refuses it.
+        let hy = (self.doc.hyphenate
+            && p.fmt.no_hyphen != Some(true)
+            && matches!(
+                p.kind,
+                PKind::Body | PKind::Quote | PKind::ListItem(_) | PKind::Caption | PKind::Plain
+            )
+            && p.style != "toc")
+            .then(|| crate::hyphen::for_language(self.doc.language.as_deref()))
+            .flatten();
         let ls = lines(
             words(&p.runs, &base),
             (col_w - right - first_x, col_w - right - rest_x),
             (first_x, rest_x),
             &tabs,
+            hy,
         );
         let n = ls.len();
         let mut items = Vec::with_capacity(n);
@@ -1579,6 +1694,7 @@ impl<'a> Writer<'a> {
                 (col_w - indent - nw - 24.0, col_w - indent - nw - 24.0),
                 (indent, indent),
                 &[],
+                None,
             );
             let k = ls.len();
             for (i, l) in ls.into_iter().enumerate() {
@@ -1667,7 +1783,7 @@ impl<'a> Writer<'a> {
                             bold: base.bold || c.header || t.header.get(ri).copied().unwrap_or(false),
                             ..base
                         };
-                        lines(words(&c.runs, &cb), (w, w), (0.0, 0.0), &[])
+                        lines(words(&c.runs, &cb), (w, w), (0.0, 0.0), &[], None)
                     })
                     .collect()
             })
@@ -1998,7 +2114,7 @@ impl<'a> Writer<'a> {
                     }
                 }
                 // Expanded into "Notes" before the PDF is written (`Doc::expand_endnotes`).
-                Block::Endnotes => {}
+                Block::Endnotes | Block::SectionEndnotes(_) => {}
             }
         }
         // Notes whose reference was never placed (none in practice) and notes still waiting go
@@ -2528,6 +2644,21 @@ fn line_origins(items: &[Item], seg: Option<&str>) -> Vec<Option<(String, f32)>>
 }
 
 /// Lay the paper out and return where each page begins (the editor's live pagination).
+/// Every line of text as laid out, in order (for tests of line breaking).
+#[cfg(test)]
+pub(crate) fn laid_out_lines(doc: &Doc, assets: &Assets) -> Vec<String> {
+    let mut w = Writer::new(doc, assets);
+    w.run();
+    w.items
+        .iter()
+        .flat_map(|i| i.draws.iter())
+        .filter_map(|d| match d {
+            Draw::Line { pieces, .. } => Some(pieces.iter().map(|p| p.text.as_str()).collect::<String>()),
+            _ => None,
+        })
+        .collect()
+}
+
 pub fn page_starts(doc: &Doc, assets: &Assets) -> Vec<PageStart> {
     let mut w = Writer::new(doc, assets);
     w.run();
@@ -3173,7 +3304,7 @@ mod tests {
                 .resolve(&Default::default())
                 .style,
         );
-        for l in lines(words(&r, &base), (400.0, 468.0), (0.0, 0.0), &[])
+        for l in lines(words(&r, &base), (400.0, 468.0), (0.0, 0.0), &[], None)
             .iter()
             .skip(1)
         {

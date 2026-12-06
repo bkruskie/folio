@@ -579,13 +579,13 @@ export function Dialog({ title, children, onClose, onSubmit, submit = t("layout.
 const failure = (e: unknown) => (e instanceof Error ? e.message : (e as { summary?: string }).summary ?? t("layout.notSaved"));
 
 /** A number field in points (empty: as the style sets it). */
-function Pt({ label, value, onChange, min = -144, max = 720, step = 1, unit = "pt", hint }: {
-  label: string; value: number | null | undefined; onChange: (v: number | null) => void; min?: number; max?: number; step?: number; unit?: string; hint?: string;
+function Pt({ label, value, onChange, min = -144, max = 720, step = 1, unit = "pt", hint, wide }: {
+  label: string; value: number | null | undefined; onChange: (v: number | null) => void; min?: number; max?: number; step?: number; unit?: string; hint?: string; wide?: boolean;
 }) {
   return (
     <label className="fo-field fo-field-inline">
       <span>{label}</span>
-      <input type="number" aria-label={label} value={value ?? ""} min={min} max={max} step={step} placeholder={hint ?? t("layout.hintStyle")}
+      <input type="number" className={wide ? "fo-num-wide" : undefined} aria-label={label} value={value ?? ""} min={min} max={max} step={step} placeholder={hint ?? t("layout.hintStyle")}
         onChange={(e) => onChange(e.target.value === "" ? null : Number(e.target.value))} />
       <span className="fo-muted">{unit}</span>
     </label>
@@ -798,7 +798,7 @@ export function PageSetupDialog({ editor, settings, onSettings, onClose }: {
             <option value="decimal">1, 2, 3</option><option value="lower_roman">{t("layout.iIiIii")}</option><option value="upper_roman">{t("layout.iIiIii2")}</option>
             <option value="lower_letter">a, b, c</option><option value="upper_letter">A, B, C</option>
           </select></label>
-        <Pt label={t("layout.restartAt")} value={p.page_number_start ?? null} onChange={(v) => set("page_number_start")(v === null ? null : Math.max(0, Math.round(v)))} min={0} max={100000} unit="" hint={t("layout.hintContinue")} />
+        <Pt label={t("layout.restartAt")} value={p.page_number_start ?? null} onChange={(v) => set("page_number_start")(v === null ? null : Math.max(0, Math.round(v)))} min={0} max={100000} unit="" hint={t("layout.hintContinue")} wide />
         <label className="fo-check"><input type="checkbox" checked={!!shown.line_numbers} onChange={(e) => set("line_numbers")(e.target.checked)} />{" "}{t("layout.lineNumbers")}</label>
         {shown.line_numbers ? (
           <label className="fo-field fo-field-inline"><span>{t("layout.restartLineNumbers")}</span>

@@ -29,6 +29,11 @@ notes?: NoteSetup,
  */
 hyphenation?: Hyphenation, 
 /**
+ * The paper's language as a BCP 47 tag ("en-US", "en-GB", "es"); unset: English as the
+ * writing check reads it. The PDF hyphenates in en-US, en-GB and es (ADR-0076).
+ */
+language?: string, 
+/**
  * Caption numbering (References › Insert caption › Numbering); unset: 1, 2, 3 for every
  * label, as Word.
  */

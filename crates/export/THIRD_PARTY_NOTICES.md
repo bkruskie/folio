@@ -69,3 +69,33 @@ f01f3e87d9c6a61c0c081ceb577abd864eb00a612f7ac1620dd6915fad2ef5aa  KaTeX_Typewrit
 
 The editor uses the same fonts through the `katex` package (code MIT, fonts OFL 1.1); code
 highlighting uses `prismjs` 1.30.0 (MIT) for its tokenizer only.
+
+## Hyphenation patterns (ADR-0076)
+
+The PDF export hyphenates with Frank Liang's algorithm and three pattern files of the
+[hyph-utf8](https://www.hyphenation.org/tex) package, compiled into the application from
+`crates/export/hyph/` and bundled **unmodified**, with their headers (copyright, licence, authors)
+intact. Nothing is fetched at runtime. Source: `https://github.com/hyphenation/tex-hyphen`,
+`hyph-utf8/tex/generic/hyph-utf8/patterns/tex/`, commit `5684c0f51c0b81133db2efbe60a408b4155a3ff5`
+(fetched 2026-12-05). Each file carries its own licence; each was checked before it was bundled:
+
+| File | Language | Version | Licence (from the file's header) | Copyright | MIT-compatible |
+| --- | --- | --- | --- | --- | --- |
+| `hyph-en-us.tex` | English, American spelling | 2005-05-30 (ushyphmax: Knuth's and Liang's `hyphen.tex` patterns plus Kuiken's additions) | "Copying and distribution of this file, with or without modification, are permitted in any medium without royalty provided the copyright notice and this notice are preserved." (the FSF all-permissive licence, SPDX `FSFAP`) | Copyright (C) 1990, 2004, 2005 Gerard D.C. Kuiken | Yes: permissive; the only condition is keeping the notice, which the unmodified file does |
+| `hyph-en-gb.tex` | English, British spelling | 1.0a (2005) | MIT (full text in the file) | Copyright (C) 1992, 1996, 2005, 2016 Dominik Wujastyk, Graham Toal | Yes |
+| `hyph-es.tex` | Spanish | 5.0 (2019-09-24) | MIT/X11 (full text in the file) | Copyright (C) 1993, 1997 Javier Bezos, 2001-2019 Javier Bezos, CervanTeX | Yes |
+
+Only these three are bundled. Any further language needs its own file's licence checked and
+recorded here first (hyph-utf8 files carry individual licences, from MIT to the LaTeX Project
+Public Licence). A paper in a language without bundled patterns is not hyphenated in the PDF, and
+Folio says so in Layout › Hyphenation. The British patterns were made from a word list owned by
+Oxford University Press; that list is not part of the file and is not distributed (the patterns
+themselves are MIT, as their header says).
+
+SHA-256 of the files as bundled (checked by `hyphen::tests::the_bundled_files_are_the_recorded_ones`):
+
+```
+f4ffcd96c5cbc886bdad23f95dcae8edc3cd3620eae62f7946eceda97c4e68f8  hyph-en-us.tex
+e95bb4ab350f620c41c231c4785d7bdb4f91949d3e631b30e08b3ead3c340a52  hyph-en-gb.tex
+6a2e5f39a991a23d1cd8a23dbd0f6fe96a9f07561a6695f4f3320f47030e236c  hyph-es.tex
+```

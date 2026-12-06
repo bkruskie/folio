@@ -102,6 +102,10 @@ pub struct Run {
     pub dest: Option<String>,
     /// The index entry here, as Word's XE field reads it ("Term" or "Term:Subentry").
     pub xe: Option<String>,
+    /// A "See" cross-reference of that index entry (Word's XE `\t "See …"`; ADR-0076).
+    pub xe_see: Option<String>,
+    /// Never hyphenated (a citation's words; ADR-0076).
+    pub whole: bool,
 }
 
 impl Run {
@@ -363,6 +367,9 @@ pub struct Section {
     pub number_start: Option<u32>,
     pub line_numbers: bool,
     pub line_restart: LineNumberRestart,
+    /// Added by Folio around a two-column index (continuous breaks, as Word's INDEX `\c "2"`
+    /// inserts): not one of the student's sections (ADR-0076).
+    pub around_index: bool,
 }
 
 impl Section {
@@ -424,6 +431,9 @@ pub enum Block {
     /// Where the endnotes are collected (ADR-0072): Word writes them itself; the other formats
     /// print them here under "Notes".
     Endnotes,
+    /// The endnotes of one section (0-based numbers of `Doc::endnotes`), printed at the end of
+    /// that section when the student chose "End of section" (ADR-0076).
+    SectionEndnotes(std::ops::Range<usize>),
     /// An index of the paper's marked entries (ADR-0072).
     Index(Index),
 }
@@ -433,6 +443,21 @@ pub enum Block {
 pub struct Index {
     pub title: Option<String>,
     pub entries: Vec<IndexEntry>,
+    /// 1 or 2 (two: the index is set between continuous section breaks, as Word does).
+    pub columns: u8,
+    /// A letter heading (A, B, C…) before each letter's terms (Word's INDEX `\h "A"`).
+    pub letters: bool,
+    /// The paper is in Spanish: "Véase" for "See" (ADR-0076).
+    pub spanish: bool,
+}
+
+/// One place marked for the index: term, subentry, the place's name, and a "See" target.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct IndexMark {
+    pub term: String,
+    pub sub: Option<String>,
+    pub dest: String,
+    pub see: Option<String>,
 }
 
 /// One line of an index: a main entry (no `sub`) or a subentry under the one before.
@@ -444,35 +469,138 @@ pub struct IndexEntry {
     pub dests: Vec<String>,
     /// The pages of those places as printed, one per page (filled in once pages are known).
     pub pages: Vec<(String, String)>,
+    /// "See" cross-references: the entry points at these terms instead of (or besides) pages.
+    pub see: Vec<String>,
+}
+
+/// The letter heading an index term files under: its first letter, capitalised without
+/// accents ("Ética" under E); digits and symbols under "#".
+pub fn index_letter(term: &str) -> String {
+    let c = term.trim().chars().next().unwrap_or('#');
+    if !c.is_alphabetic() {
+        return "#".into();
+    }
+    let base = match c.to_lowercase().next().unwrap_or(c) {
+        'á' | 'à' | 'â' | 'ä' | 'ã' | 'å' => 'a',
+        'é' | 'è' | 'ê' | 'ë' => 'e',
+        'í' | 'ì' | 'î' | 'ï' => 'i',
+        'ó' | 'ò' | 'ô' | 'ö' | 'õ' => 'o',
+        'ú' | 'ù' | 'û' | 'ü' => 'u',
+        'ç' => 'c',
+        x => x,
+    };
+    base.to_uppercase().collect()
+}
+
+/// Pages as an index prints them: consecutive numbers become a range ("3–5"); numbers in any
+/// other form, and pages out of order, stay as they are. Each item keeps the place of its first page.
+pub fn page_ranges(pages: &[(String, String)]) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    let mut i = 0;
+    while i < pages.len() {
+        let (p, d) = &pages[i];
+        let mut j = i;
+        if let Ok(mut last) = p.parse::<u64>() {
+            while let Some(Ok(n)) = pages.get(j + 1).map(|(q, _)| q.parse::<u64>()) {
+                if n != last + 1 {
+                    break;
+                }
+                last = n;
+                j += 1;
+            }
+        }
+        if j > i {
+            out.push((format!("{p}\u{2013}{}", pages[j].0), d.clone()));
+        } else {
+            out.push((p.clone(), d.clone()));
+        }
+        i = j + 1;
+    }
+    out
 }
 
 impl Index {
     /// Build the index from the entries marked, in the paper's order: alphabetical (letters
     /// first, case ignored), each term's subentries under it, every page once.
-    pub fn of(marks: &[(String, Option<String>, String)]) -> Vec<IndexEntry> {
+    pub fn of(marks: &[IndexMark]) -> Vec<IndexEntry> {
         let key = |t: &str| t.trim().to_lowercase();
         let mut by: BTreeMap<(String, String), IndexEntry> = BTreeMap::new();
-        for (term, sub, dest) in marks {
+        for m in marks {
+            let term = &m.term;
             let main = by
                 .entry((key(term), String::new()))
                 .or_insert_with(|| IndexEntry {
                     term: term.trim().to_string(),
                     ..Default::default()
                 });
-            match sub.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-                None => main.dests.push(dest.clone()),
-                Some(s) => by
-                    .entry((key(term), key(s)))
-                    .or_insert_with(|| IndexEntry {
-                        term: term.trim().to_string(),
-                        sub: Some(s.to_string()),
-                        ..Default::default()
-                    })
-                    .dests
-                    .push(dest.clone()),
+            let e = match m.sub.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                None => main,
+                Some(s) => by.entry((key(term), key(s))).or_insert_with(|| IndexEntry {
+                    term: term.trim().to_string(),
+                    sub: Some(s.to_string()),
+                    ..Default::default()
+                }),
+            };
+            // A "See" entry points at another term instead of its page (Word's XE \t).
+            match m.see.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                Some(see) => {
+                    if !e.see.iter().any(|x| x.eq_ignore_ascii_case(see)) {
+                        e.see.push(see.to_string());
+                    }
+                }
+                None => e.dests.push(m.dest.clone()),
             }
         }
         by.into_values().collect()
+    }
+
+    /// An entry's line: its words, its pages (consecutive ones as a range, each linked to its
+    /// first place) and its "See" references ("Energy. See Power").
+    pub fn line_runs(&self, e: &IndexEntry) -> Vec<Run> {
+        let mut runs = vec![Run::plain(e.sub.as_deref().unwrap_or(&e.term))];
+        for (page, dest) in page_ranges(&e.pages) {
+            runs.push(Run::plain(", "));
+            runs.push(Run {
+                text: page,
+                anchor: Some(dest),
+                ..Default::default()
+            });
+        }
+        if !e.see.is_empty() {
+            // "See" alone when the entry has no pages; "See also" beside pages (Chicago 16.15).
+            runs.push(Run::plain(". "));
+            let words = match (self.spanish, e.dests.is_empty()) {
+                (false, true) => "See",
+                (false, false) => "See also",
+                (true, true) => "V\u{e9}ase",
+                (true, false) => "V\u{e9}ase tambi\u{e9}n",
+            };
+            runs.push(Run {
+                text: words.into(),
+                italic: true,
+                ..Default::default()
+            });
+            runs.push(Run::plain(&format!(" {}", e.see.join("; "))));
+        }
+        runs
+    }
+
+    /// The entries with a letter heading before each new letter (when the index has them):
+    /// `None` is a heading's place, with its letter.
+    pub fn grouped(&self) -> Vec<(Option<String>, Option<&IndexEntry>)> {
+        let mut out = Vec::new();
+        let mut last: Option<String> = None;
+        for e in &self.entries {
+            if self.letters && e.sub.is_none() {
+                let l = index_letter(&e.term);
+                if last.as_deref() != Some(l.as_str()) {
+                    out.push((Some(l.clone()), None));
+                    last = Some(l);
+                }
+            }
+            out.push((None, Some(e)));
+        }
+        out
     }
 
     /// The index as paragraphs (every format but DOCX, which writes Word's INDEX field): the
@@ -491,16 +619,27 @@ impl Index {
                 vec![Run::plain("No index entries yet.")],
             ));
         }
-        for e in &self.entries {
-            let mut runs = vec![Run::plain(e.sub.as_deref().unwrap_or(&e.term))];
-            for (page, dest) in &e.pages {
-                runs.push(Run::plain(", "));
-                runs.push(Run {
-                    text: page.clone(),
-                    anchor: Some(dest.clone()),
-                    ..Default::default()
-                });
+        for (letter, e) in self.grouped() {
+            if let Some(l) = letter {
+                let mut p = Para::new(
+                    PKind::Plain,
+                    "toc",
+                    vec![Run {
+                        text: l,
+                        bold: true,
+                        ..Default::default()
+                    }],
+                );
+                p.fmt.first = Some(0);
+                p.fmt.left = Some(0);
+                p.fmt.line = Some(240);
+                p.fmt.before = Some(160);
+                p.fmt.keep_next = Some(true);
+                out.push(p);
+                continue;
             }
+            let Some(e) = e else { continue };
+            let runs = self.line_runs(e);
             let mut p = Para::new(PKind::Plain, "toc", runs);
             p.fmt.first = Some(0);
             p.fmt.left = Some(if e.sub.is_some() { 360 } else { 0 });
@@ -702,8 +841,11 @@ pub struct Doc {
     pub footnote_format: NumberFormat,
     pub endnote_format: NumberFormat,
     pub endnote_place: EndnotePlace,
-    /// Automatic hyphenation (DOCX and HTML; the PDF engine does not hyphenate).
+    /// Automatic hyphenation (DOCX and HTML by the reader; the PDF with Folio's patterns for
+    /// the paper's language, ADR-0076).
     pub hyphenate: bool,
+    /// The paper's language (BCP 47); unset: English.
+    pub language: Option<String>,
     /// The style guide's page-header text before the page number (MLA: the author's surname;
     /// APA: the running head if the student set one).
     pub header: Option<String>,
@@ -885,6 +1027,41 @@ impl Doc {
     /// page, each note after its mark ("iv. "). ("Endnotes" when the paper has footnotes too,
     /// which those formats list as "Notes" at the end.)
     pub fn expand_endnotes(&mut self) {
+        // At the end of each section: "Notes" under the section's last line (no new page).
+        while let Some(at) = self
+            .blocks
+            .iter()
+            .position(|b| matches!(b, Block::SectionEndnotes(_)))
+        {
+            let Block::SectionEndnotes(r) = self.blocks[at].clone() else {
+                break;
+            };
+            let mut add = Vec::new();
+            let mut head = Para::new(
+                PKind::RefHeading,
+                "title",
+                vec![Run::plain(if self.notes.is_empty() {
+                    "Notes"
+                } else {
+                    "Endnotes"
+                })],
+            );
+            head.fmt.keep_next = Some(true);
+            head.fmt.align = Some(TextAlign::Center);
+            head.fmt.page_break_before = Some(false);
+            head.fmt.before = Some(240);
+            add.push(Block::P(head));
+            for i in r {
+                if let Some(n) = self.endnotes.get(i) {
+                    let mut runs = vec![Run::plain(&format!("{}. ", self.endnote_label(i as u32 + 1)))];
+                    runs.extend(n.iter().cloned());
+                    let mut p = Para::new(PKind::Body, "normal", runs);
+                    p.bookmark = Some(format!("endnote-{}", i + 1));
+                    add.push(Block::P(p));
+                }
+            }
+            self.blocks.splice(at..=at, add);
+        }
         let Some(at) = self.blocks.iter().position(|b| matches!(b, Block::Endnotes)) else {
             return;
         };
@@ -1088,6 +1265,7 @@ fn section_of(s: &SectionSetup, start: Start) -> Section {
         number_start: s.page_number_start,
         line_numbers: s.line_numbers.unwrap_or(false),
         line_restart: s.line_number_restart.unwrap_or(LineNumberRestart::Page),
+        around_index: false,
     }
 }
 
@@ -1349,8 +1527,14 @@ struct Builder<'a> {
     known: HashSet<String>,
     notes: Vec<Vec<Run>>,
     endnotes: Vec<Vec<Run>>,
-    /// Index entries met so far: term, subentry, the place's name.
-    index: Vec<(String, Option<String>, String)>,
+    /// Index entries met so far.
+    index: Vec<IndexMark>,
+    /// The student's section (counting their section breaks) each endnote is in (ADR-0076).
+    endnote_sections: Vec<usize>,
+    /// Section breaks the student made so far.
+    student_sections: usize,
+    /// The paper is in Spanish (index "Véase").
+    spanish: bool,
     noted: HashSet<String>,
     styles: &'a BTreeMap<String, Style>,
     /// Lists started so far (numbers each list).
@@ -1640,7 +1824,11 @@ impl Builder<'_> {
                 .collect();
             format!(" ({})", inner.join("; "))
         };
-        Run::plain(&text)
+        // A citation is never hyphenated (ADR-0076).
+        Run {
+            whole: true,
+            ..Run::plain(&text)
+        }
     }
 
     fn text_run(&self, n: &Value) -> Run {
@@ -1754,6 +1942,7 @@ impl Builder<'_> {
                     let t = n.pointer("/attrs/text").and_then(Value::as_str).unwrap_or("");
                     if n.pointer("/attrs/kind").and_then(Value::as_str) == Some("endnote") {
                         self.endnotes.push(vec![Run::plain(t)]);
+                        self.endnote_sections.push(self.student_sections);
                         out.push(Run {
                             endnote: Some(self.endnotes.len() as u32),
                             ..Default::default()
@@ -1781,16 +1970,32 @@ impl Builder<'_> {
                         .map(str::trim)
                         .filter(|s| !s.is_empty())
                         .map(str::to_string);
+                    let see = n
+                        .pointer("/attrs/see")
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_string);
                     let dest = format!("ix-{}", self.index.len() + 1);
                     // Word's XE field separates a subentry with a colon.
                     let xe = match &sub {
                         Some(s) => format!("{term}:{s}"),
                         None => term.to_string(),
                     };
-                    self.index.push((term.to_string(), sub, dest.clone()));
+                    self.index.push(IndexMark {
+                        term: term.to_string(),
+                        sub,
+                        dest: dest.clone(),
+                        see: see.clone(),
+                    });
                     out.push(Run {
                         dest: Some(dest),
                         xe: Some(xe.replace('"', "")),
+                        // Word prints the \t text as it is: "See Other" ("Véase …" in Spanish).
+                        xe_see: see.map(|s| {
+                            let w = if self.spanish { "V\u{e9}ase" } else { "See" };
+                            format!("{w} {}", s.replace('"', ""))
+                        }),
                         ..Default::default()
                     });
                 }
@@ -2030,6 +2235,7 @@ impl Builder<'_> {
                         .unwrap_or_default();
                     self.setup = self.setup.then(&over);
                     self.sections.push(section_of(&self.setup, start));
+                    self.student_sections += 1;
                     out.push(Block::SectionBreak(self.sections.len() - 1));
                 }
                 "tableOfContents" => {
@@ -2057,10 +2263,47 @@ impl Builder<'_> {
                         ),
                     };
                     if kind == "index" {
+                        let columns = n
+                            .pointer("/attrs/columns")
+                            .and_then(Value::as_u64)
+                            .unwrap_or(1)
+                            .clamp(1, 2) as u8;
+                        let letters = n.pointer("/attrs/letters").and_then(Value::as_bool) == Some(true);
+                        let here = self.sections.last().map(|s| s.columns).unwrap_or(1);
+                        if columns == 2 && here == 1 {
+                            // Two columns: the title across the page, then the entries between
+                            // continuous section breaks (as Word's INDEX \c "2" is set).
+                            if let Some(t) = &title {
+                                let mut p = Para::new(PKind::Front, "title", vec![Run::plain(t)]);
+                                p.fmt.keep_next = Some(true);
+                                out.push(Block::P(p));
+                            }
+                            for cols in [2u8, 1] {
+                                let mut sec = section_of(&self.setup, Start::Continuous);
+                                sec.columns = cols;
+                                sec.number_start = None;
+                                sec.around_index = true;
+                                self.sections.push(sec);
+                                out.push(Block::SectionBreak(self.sections.len() - 1));
+                                if cols == 2 {
+                                    out.push(Block::Index(Index {
+                                        title: None,
+                                        entries: Vec::new(),
+                                        columns,
+                                        letters,
+                                        spanish: self.spanish,
+                                    }));
+                                }
+                            }
+                            continue;
+                        }
                         // Filled in once the whole paper is read (entries may come after it).
                         out.push(Block::Index(Index {
                             title,
                             entries: Vec::new(),
+                            columns,
+                            letters,
+                            spanish: self.spanish,
                         }));
                         continue;
                     }
@@ -2463,6 +2706,12 @@ pub fn build(body: &Value, settings: &Settings, sources: &[Source]) -> Result<Do
         notes: Vec::new(),
         endnotes: Vec::new(),
         index: Vec::new(),
+        endnote_sections: Vec::new(),
+        student_sections: 0,
+        spanish: layout
+            .language
+            .as_deref()
+            .is_some_and(|l| l.to_ascii_lowercase().starts_with("es")),
         noted: HashSet::new(),
         styles: &styles,
         lists: 0,
@@ -2500,10 +2749,37 @@ pub fn build(body: &Value, settings: &Settings, sources: &[Source]) -> Result<Do
         }
     }
     let notes_setup = layout.notes.clone().unwrap_or_default();
-    // Endnotes are collected at the end of the paper, before the references or after them.
+    // Endnotes are collected at the end of the paper, before the references or after them, or
+    // at the end of each of the student's sections (the last one's before the references).
     let endnotes_here = !b.endnotes.is_empty() && notes_setup.place() == EndnotePlace::BeforeReferences;
     if endnotes_here {
         blocks.push(Block::Endnotes);
+    }
+    if !b.endnotes.is_empty() && notes_setup.place() == EndnotePlace::EndOfSection {
+        let of = |s: usize| -> std::ops::Range<usize> {
+            let first = b.endnote_sections.iter().position(|x| *x == s).unwrap_or(0);
+            let count = b.endnote_sections.iter().filter(|x| **x == s).count();
+            first..first + count
+        };
+        let mut out = Vec::with_capacity(blocks.len() + 4);
+        let mut s = 0usize;
+        for blk in blocks {
+            if let Block::SectionBreak(n) = &blk {
+                if !b.sections[*n].around_index {
+                    let r = of(s);
+                    if !r.is_empty() {
+                        out.push(Block::SectionEndnotes(r));
+                    }
+                    s += 1;
+                }
+            }
+            out.push(blk);
+        }
+        let r = of(s);
+        if !r.is_empty() {
+            out.push(Block::SectionEndnotes(r));
+        }
+        blocks = out;
     }
 
     // The reference list on a new page.
@@ -2545,7 +2821,7 @@ pub fn build(body: &Value, settings: &Settings, sources: &[Source]) -> Result<Do
             _ => {}
         }
     }
-    if !b.endnotes.is_empty() && !endnotes_here {
+    if !b.endnotes.is_empty() && notes_setup.place() == EndnotePlace::EndOfDocument {
         blocks.push(Block::Endnotes);
     }
     let notes = b.notes.into_iter().map(linkify).collect();
@@ -2574,6 +2850,7 @@ pub fn build(body: &Value, settings: &Settings, sources: &[Source]) -> Result<Do
         endnote_format: notes_setup.endnotes(),
         endnote_place: notes_setup.place(),
         hyphenate: layout.hyphenation == Some(csm::layout::Hyphenation::Automatic),
+        language: layout.language.clone(),
     };
     doc.label_notes();
     Ok(doc)

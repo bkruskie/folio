@@ -1134,7 +1134,7 @@ function Versions({ api, documentId, revision, onRestore }: { api: DocumentsApi;
             <div className="fo-hist-head"><strong>{t("paper.version", { revision: v.revision })}</strong><span className="fo-muted">{when(v.at)}</span></div>
             <div className="fo-muted">
               {t("paper.versionWords", { words: v.words })}{v.created ? t("paper.new", { created: v.created }) : ""}{v.edited ? t("paper.edited", { edited: v.edited }) : ""}{v.moved ? t("paper.moved", { moved: v.moved }) : ""}{v.deleted ? t("paper.removed", { deleted: v.deleted }) : ""}
-              {v.restored_from != null ? t("paper.restoredFromVersion", { restored_from: v.restored_from }) : ""}
+              {v.restored_from != null ? t("paper.restoredFromVersion", { revision: v.restored_from }) : ""}
             </div>
             {v.revision !== revision ? <button className="fo-quiet" onClick={() => onRestore(v.revision)}>{t("paper.restoreThisVersion")}</button> : <span className="fo-muted">{t("paper.current")}</span>}
           </li>

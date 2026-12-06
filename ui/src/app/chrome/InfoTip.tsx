@@ -3,7 +3,7 @@
 // Enter or a click opens a short note with one or two sentences and "Read more in the guide",
 // which goes to the guide at an anchor (`guide://<id>`); Esc closes it and focus stays on the
 // button. Hovering or focusing the button shows the same note until the pointer or focus leaves.
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { BookOpen, Info } from "lucide-react";
 import { RS } from "./ribbonStrings.ts";
 
@@ -31,6 +31,25 @@ export function InfoTip({ title, text, anchor }: { title: string; text: string; 
     return () => document.removeEventListener("mousedown", away);
   }, [open, close]);
   const shown = open || peek;
+  // The note is placed in the window's coordinates (fixed), kept inside the window and flipped
+  // above the button near the bottom, so a narrow panel's edge never cuts it off.
+  const box = useRef<HTMLSpanElement>(null);
+  const [place, setPlace] = useState<CSSProperties | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (!shown) { setPlace(undefined); return; }
+    const b = btn.current?.getBoundingClientRect(); const el = box.current;
+    if (!b || !el || typeof window === "undefined") return;
+    const w = el.offsetWidth, h = el.offsetHeight, m = 8;
+    const rtl = getComputedStyle(el).direction === "rtl";
+    const left = Math.max(m, Math.min((rtl ? b.right - w : b.left), window.innerWidth - w - m));
+    const below = b.bottom + 4;
+    const top = below + h > window.innerHeight - m && b.top - 4 - h >= m ? b.top - 4 - h : below;
+    // A containing block other than the window (a container or transform above) shifts fixed
+    // boxes: measure where it landed and correct by the difference.
+    el.style.position = "fixed"; el.style.left = `${left}px`; el.style.top = `${top}px`; el.style.insetInlineEnd = "auto"; el.style.bottom = "auto";
+    const r = el.getBoundingClientRect();
+    setPlace({ position: "fixed", left: left + (left - r.left), top: top + (top - r.top), insetInlineEnd: "auto", bottom: "auto" });
+  }, [shown, open]);
   return (
     <span className="fo-infotip" ref={root} onMouseEnter={() => setPeek(true)} onMouseLeave={() => setPeek(false)}
       onKeyDown={(e) => { if (e.key === "Escape" && shown) { e.preventDefault(); e.stopPropagation(); close(); btn.current?.focus(); } }}>
@@ -41,7 +60,7 @@ export function InfoTip({ title, text, anchor }: { title: string; text: string; 
         <Info size={14} aria-hidden="true" focusable="false" />
       </button>
       {shown ? (
-        <span className="fo-infotip-box" id={id} role="note">
+        <span className="fo-infotip-box" id={id} role="note" ref={box} style={place}>
           <strong className="fo-infotip-title">{title}</strong>
           <span className="fo-infotip-text">{text}</span>
           {open ? (

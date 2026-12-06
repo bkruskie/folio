@@ -38,12 +38,23 @@ inglés lo permite, lo que iguala el texto justificado). **No dividir con guione
 mantiene entero el párrafo donde está el cursor, sea cual sea la opción, como la opción de párrafo
 de Word.
 
-- El trabajo se divide mientras escribes, en su idioma (inglés de EE. UU. o del Reino Unido en
-  **Revisar › Idioma**).
-- DOCX activa la división automática de Word (y conserva tus excepciones de párrafo); una página
-  web se divide en el navegador de quien la lee.
-- La exportación a PDF todavía no divide palabras: allí las palabras pasan enteras a la línea
-  siguiente, así que un PDF justificado puede tener espacios más anchos que el trabajo en pantalla.
+- **Opciones de división de palabras** (al pie del menú) activa o desactiva la división automática
+  y fija el **idioma del trabajo**: inglés tal como lo lee la revisión de escritura (EE. UU. o
+  Reino Unido en **Revisar › Idioma**), inglés (Estados Unidos), inglés (Reino Unido), español u
+  otro idioma.
+- El trabajo se divide mientras escribes, en ese idioma.
+- DOCX activa la división automática de Word (y conserva tus excepciones de párrafo) e indica a
+  Word el idioma del trabajo; una página web se divide en el navegador de quien la lee, en el
+  mismo idioma.
+- **El PDF también divide palabras**, con los mismos patrones que usa TeX (el método de Liang),
+  incluidos en Folio: inglés estadounidense y británico, y español. Las palabras del texto, las
+  citas en bloque, las listas y los pies de figura se dividen al final de la línea donde el idioma
+  lo permite, con al menos dos letras antes del guion y tres después en inglés (dos y dos en
+  español). Nunca se dividen los títulos, las líneas de la portada, la lista de referencias, las
+  citas, las direcciones web ni las palabras en mayúsculas, ni un párrafo marcado con **No dividir
+  con guiones**.
+- En cualquier otro idioma el PDF pasa las palabras enteras a la línea siguiente; el menú y las
+  opciones lo dicen ("El PDF no tiene patrones de división para Francés").
 
 ## Encabezados, pies y números de página {#headers-footers}
 

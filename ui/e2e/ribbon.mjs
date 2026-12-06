@@ -171,6 +171,36 @@ try {
     if (!(await showCheck.count())) problems.push("View › Show has no Comments check box");
     await tab("Home");
   }
+  // No tooltip covers an open ribbon menu or gallery (ADR-0076): each menu button of every tab,
+  // opened by mouse (after hovering it) and by keyboard (Enter on the focused button).
+  for (const name of ["Home", "Insert", "Layout", "References", "Research", "Review", "View", "Help"]) {
+    await tab(name);
+    const count = await page.locator(".fo-rb-row button[aria-haspopup=menu], .fo-rb-row button[aria-haspopup=true]").count();
+    for (let i = 0; i < count; i++) {
+      const b = page.locator(".fo-rb-row button[aria-haspopup=menu], .fo-rb-row button[aria-haspopup=true]").nth(i);
+      if (!(await b.isVisible()) || (await b.isDisabled()) || (await b.getAttribute("aria-disabled")) === "true") continue;
+      const label = `${name}: ${(await b.getAttribute("aria-label")) ?? (await b.textContent())?.trim()}`;
+      for (const how of ["mouse", "keyboard"]) {
+        if (how === "mouse") { await b.hover(); await sleep(150); await b.click(); } else { await b.focus(); await page.keyboard.press("Enter"); }
+        await sleep(250);
+        const over = await page.evaluate(() => {
+          const tip = document.querySelector(".fo-tiplayer");
+          const open = document.querySelector(".fo-head [aria-expanded=true]");
+          if (!tip || !open) return null;
+          const menus = [...document.querySelectorAll(".fo-rb-menu, [role=menu], .fo-rb-fold, .fo-swatch-pop")].filter((m) => m.getClientRects().length);
+          const t = tip.getBoundingClientRect();
+          return menus.some((m) => { const r = m.getBoundingClientRect(); return t.left < r.right && t.right > r.left && t.top < r.bottom && t.bottom > r.top; }) ? tip.textContent : null;
+        });
+        if (over) problems.push(`${label} (${how}): the tooltip "${over}" covers the open menu`);
+        await page.keyboard.press("Escape");
+        await sleep(100);
+        if (await page.locator(".fo-head [aria-expanded=true]").count()) await page.keyboard.press("Escape");
+      }
+    }
+  }
+  console.log("ok no tooltip over an open ribbon menu");
+  await tab("Home");
+  await page.locator(".fo-prose p").first().click();
   // A menu, a dialog launcher, the Info page.
   await tab("Layout");
   await page.getByRole("button", { name: "Margins", exact: true }).click();

@@ -6,6 +6,8 @@
 .fo-people-row input { flex: 1 1 14rem; }
 .fo-people-fp { font-family: var(--fo-font-mono); color: var(--fo-ink); }
 .fo-people-key { white-space: nowrap; }
+/* In the who-did-what table the key goes under the name, so the name never breaks around it. */
+.fo-people-table .fo-people-key { display: block; font-weight: 400; }
 .fo-people-list { margin: 0; padding-inline-start: var(--fo-space-5); display: flex; flex-direction: column; gap: var(--fo-space-2); }
 .fo-people-list li > .fo-tag { margin-inline-start: var(--fo-space-2); }
 .fo-people-note { margin: 0; padding: var(--fo-space-3) var(--fo-space-4); border-inline-start: 3px solid var(--fo-accent); background: var(--fo-info-bg); color: var(--fo-ink); }

@@ -439,6 +439,12 @@ fn walk(node: &Value, depth: usize, top: bool, w: &mut Walk) -> Result<(), Strin
             {
                 return Err("An index entry cannot contain a colon or a double quotation mark (Word uses them to separate subentries).".into());
             }
+            // A "See" cross-reference names another term (Word's XE \t "See …"; ADR-0076).
+            match attrs.get("see") {
+                None | Some(Value::Null) => {}
+                Some(Value::String(t)) if !t.trim().is_empty() && t.chars().count() <= 200 && !t.contains('"') => {}
+                _ => return Err("An index cross-reference names another entry, up to 200 characters, without double quotation marks.".into()),
+            }
         }
         "image" => {
             let a = attrs
@@ -2398,6 +2404,23 @@ mod tests {
         assert!(validate(&index).is_ok());
         // An index entry has no text of its own: comments and provenance read around it.
         assert_eq!(plain_text(&para(entry("Term", Value::Null), json!({}))), "Hi");
+    }
+
+    #[test]
+    fn index_columns_letters_and_see_references_are_checked() {
+        let seg = || Id::<kinds::Segment>::new().to_string();
+        let index = |cols: Value, letters: Value| json!({"type":"doc","content":[{"type":"tableOfContents","attrs":{"segmentId":seg(),"kind":"index","levels":3,"title":null,"columns":cols,"letters":letters}}]});
+        assert!(validate(&index(json!(2), json!(true))).is_ok());
+        assert!(validate(&index(json!(1), json!(false))).is_ok());
+        assert!(validate(&index(Value::Null, Value::Null)).is_ok());
+        assert!(validate(&index(json!(3), json!(true))).is_err());
+        assert!(validate(&index(json!(2), json!("yes"))).is_err());
+        let see = |s: Value| json!({"type":"doc","content":[{"type":"paragraph","attrs":{"segmentId":seg()},"content":[{"type":"text","text":"Hi"},{"type":"indexEntry","attrs":{"term":"Energy","sub":null,"see":s}}]}]});
+        assert!(validate(&see(json!("Power"))).is_ok());
+        assert!(validate(&see(Value::Null)).is_ok());
+        assert!(validate(&see(json!("  "))).is_err());
+        assert!(validate(&see(json!("a\"b"))).is_err());
+        assert!(validate(&see(json!("x".repeat(201)))).is_err());
     }
 
     #[test]

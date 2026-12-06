@@ -7,6 +7,8 @@
 .fo-tl { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; }
 .fo-tl li { display: flex; gap: 8px; align-items: baseline; padding: 5px 0; border-bottom: 1px solid var(--fo-line-faint); flex-wrap: wrap; }
 .fo-tl-time { color: var(--fo-muted); font-size: 12px; min-width: 150px; font-variant-numeric: tabular-nums; }
+/* The words of an event wrap in their own column instead of dropping under the time. */
+.fo-tl li > .fo-tl-time + .fo-tag + span { flex: 1 1 12rem; min-width: 0; }
 .fo-ms { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .fo-ms li { display: flex; flex-direction: column; gap: 2px; }
 .fo-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
@@ -24,4 +26,5 @@
 .fo-report { width: 100%; min-height: 480px; border: 1px solid var(--fo-line); border-radius: var(--fo-radius-lg); background: var(--fo-paper); margin-top: 10px; }
 .fo-trace { position: absolute; top: 10px; inset-inline-end: 10px; width: min(420px, 90%); max-height: 80%; overflow: auto; background: var(--fo-paper); border: 1px solid var(--fo-line); border-radius: var(--fo-radius-lg); padding: 12px 14px; box-shadow: var(--fo-elev-popover); }
 .fo-paused { display: inline-flex; gap: 8px; align-items: center; background: var(--fo-danger); color: var(--fo-danger-bg); padding: 1px 10px; border-radius: var(--fo-radius-pill); font-weight: 600; }
-.fo-link--light { color: var(--fo-danger-bg); }
+.fo-paused-resume { display: inline-flex; align-items: center; gap: 4px; min-height: 20px; padding: 0 8px; border: 0; border-radius: var(--fo-radius-pill); background: var(--fo-danger-bg); color: var(--fo-danger); font: 600 var(--fo-type-body-sm-size)/1.2 var(--fo-font-ui); cursor: pointer; }
+.fo-paused-resume:hover { background: var(--fo-paper); }

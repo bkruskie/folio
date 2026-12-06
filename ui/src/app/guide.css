@@ -177,3 +177,4 @@ h1.fo-wordmark { margin: 0; }
 .fo-review > button { flex: none; white-space: nowrap; }
 .fo-review-anchor { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; }
 .fo-review-anchor input { width: 34ch; max-width: 100%; }
+.fo-review-checkpoints { margin-top: 4px; }

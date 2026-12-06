@@ -301,7 +301,8 @@ export const TableOfContents = Node.create({
   group: "block",
   atom: true,
   addAttributes() {
-    return { kind: { default: "contents" }, levels: { default: 3 }, title: { default: null } };
+    // An index's columns (1 or 2) and letter headings (ADR-0076); unset on other lists.
+    return { kind: { default: "contents" }, levels: { default: 3 }, title: { default: null }, columns: { default: null }, letters: { default: null } };
   },
   parseHTML: () => [{ tag: "nav[data-toc]" }],
   renderHTML: ({ HTMLAttributes }) => ["nav", mergeAttributes(HTMLAttributes, { "data-toc": "" })],

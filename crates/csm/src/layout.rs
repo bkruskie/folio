@@ -516,6 +516,11 @@ pub struct PaperLayout {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub hyphenation: Option<Hyphenation>,
+    /// The paper's language as a BCP 47 tag ("en-US", "en-GB", "es"); unset: English as the
+    /// writing check reads it. The PDF hyphenates in en-US, en-GB and es (ADR-0076).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub language: Option<String>,
     /// Caption numbering (References › Insert caption › Numbering); unset: 1, 2, 3 for every
     /// label, as Word.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -651,6 +656,9 @@ pub enum EndnotePlace {
     BeforeReferences,
     /// At the very end, after the reference list (Word's "End of document").
     EndOfDocument,
+    /// At the end of each section of the paper (Word's "End of section"); the last section's
+    /// before the reference list (ADR-0076).
+    EndOfSection,
 }
 
 /// Footnote and endnote numbering (Word's Footnote and Endnote dialog).
@@ -700,6 +708,15 @@ pub enum Hyphenation {
 impl PaperLayout {
     pub fn check(&self) -> Result<(), String> {
         self.page.check()?;
+        if let Some(l) = &self.language {
+            let ok = !l.is_empty()
+                && l.len() <= 35
+                && l.split('-')
+                    .all(|p| !p.is_empty() && p.len() <= 8 && p.chars().all(|c| c.is_ascii_alphanumeric()));
+            if !ok {
+                return Err("The paper's language must be a language tag such as en-US or es.".into());
+            }
+        }
         for (k, s) in &self.styles {
             if !STYLE_IDS.contains(&k.as_str()) {
                 return Err(format!("\"{k}\" is not one of the paper's styles."));
@@ -1022,6 +1039,32 @@ mod tests {
         let mut plain = CaptionCounter::new(None);
         plain.heading(1);
         assert_eq!(plain.next(CaptionKind::Figure).plain(), "1");
+    }
+
+    #[test]
+    fn the_language_and_end_of_section_round_trip_and_are_checked() {
+        let v = serde_json::json!({ "page": {}, "styles": {}, "language": "es",
+            "notes": { "endnote_place": "end_of_section" } });
+        let l: PaperLayout = serde_json::from_value(v.clone()).expect("layout");
+        assert_eq!(l.language.as_deref(), Some("es"));
+        assert_eq!(
+            l.notes.as_ref().map(NoteSetup::place),
+            Some(EndnotePlace::EndOfSection)
+        );
+        assert_eq!(serde_json::to_value(&l).expect("json"), v);
+        assert!(l.check().is_ok());
+        for bad in ["", "en US", "en--GB", "<script>", "abcdefghi"] {
+            let l = PaperLayout {
+                language: Some(bad.into()),
+                ..PaperLayout::default()
+            };
+            assert!(l.check().is_err(), "{bad}");
+        }
+        let l = PaperLayout {
+            language: Some("en-GB".into()),
+            ..PaperLayout::default()
+        };
+        assert!(l.check().is_ok());
     }
 
     #[test]

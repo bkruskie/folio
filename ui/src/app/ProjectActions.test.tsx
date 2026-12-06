@@ -197,6 +197,9 @@ describe("offline indicator", () => {
     const f = fake();
     render(<OfflineIndicator api={f.api} />);
     const button = await screen.findByRole("button", { name: "Offline · Strict isolation" });
+    // "Offline" and the mode are separate pieces, so a narrow title bar can drop the mode whole
+    // instead of cutting it off mid-word.
+    expect(button.querySelector(".fo-offline-more")?.textContent).toBe("· Strict isolation");
     await userEvent.click(button);
     const dialog = screen.getByRole("dialog", { name: "Network" });
     expect(within(dialog).getByText("Requests to the internet this session: 0")).toBeTruthy();
