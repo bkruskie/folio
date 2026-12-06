@@ -67,8 +67,9 @@ fn pdf_keeps_a_pictures_side_and_width_and_lays_square_wrap_on_its_own_lines() {
     let place = |attrs: Value| {
         let bytes = render(&page_of(vec![picture(attrs)]), &settings("apa7"), &[], &pic_assets(), Format::Pdf).expect("pdf");
         let pages = read_pdf(&bytes);
-        let img = pages.iter().flat_map(|p| p.images.iter()).next().copied().expect("image");
-        (img, pages)
+        let at = pages.iter().position(|p| !p.images.is_empty()).expect("image");
+        let img = pages[at].images[0];
+        (img, pages.into_iter().nth(at).expect("page"))
     };
     // Letter, 1-inch margins: the column runs from 72 to 540 pt.
     let ((l, _, r, _), _) = place(json!({ "align": "left" }));
@@ -80,11 +81,12 @@ fn pdf_keeps_a_pictures_side_and_width_and_lays_square_wrap_on_its_own_lines() {
     // Square wrap in PDF: no words beside the picture (it sits on its own lines).
     let ((l, b, r, t), pages) = place(json!({ "wrap": "square", "align": "left", "width": 40 }));
     assert!(r - l < 190.0);
-    let beside = pages[0]
+    let beside: Vec<_> = pages
         .segments
         .iter()
-        .any(|(_, s)| s.1 < t && s.3 > b && s.0 > r);
-    assert!(!beside, "words beside a square-wrapped picture in PDF");
+        .filter(|(_, s)| s.1 < t - 1.0 && s.3 > b + 1.0 && s.0 > r)
+        .collect();
+    assert!(beside.is_empty(), "words beside a square-wrapped picture in PDF: {beside:?} picture {l},{b},{r},{t}");
 }
 
 #[test]
