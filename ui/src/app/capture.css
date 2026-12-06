@@ -1,5 +1,6 @@
 .fo-capture { margin-top: 18px; border-top: 1px solid var(--fo-line); padding: 6px 8px 0; }
 .fo-capture .fo-label { padding-inline-start: 0; }
+.fo-capture-head { display: flex; align-items: center; gap: 2px; }
 .fo-capture p { margin: 4px 0 8px; }
 .fo-capture-switch { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--fo-ink); }
 .fo-capture-switch input { accent-color: var(--fo-accent); width: 16px; height: 16px; }

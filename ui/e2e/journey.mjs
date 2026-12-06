@@ -370,7 +370,9 @@ await type("The survey of analysts shows attribution taking fewer days each year
 await saved();
 
 // The figure: the student's saved Glass Screen figure, with a title; the credit is the engine's.
-await tool(page, "Place a figure");
+// Insert › Pictures ▾ › Your figures and pictures (ADR-0074).
+await tool(page, /Insert a picture|Pictures/);
+await page.getByRole("menuitem", { name: /Your figures and pictures/ }).click();
 const fp = page.getByRole("dialog", { name: "Place a figure" });
 await fp.getByRole("button", { name: "Choose" }).first().click();
 await fp.getByLabel("Title", { exact: true }).fill("Days to Attribute an Incident, 2021–2024");

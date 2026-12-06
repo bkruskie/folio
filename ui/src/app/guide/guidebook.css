@@ -8,6 +8,9 @@
 .fo-guide-search { flex: 1; max-width: 520px; margin-inline-start: auto; display: flex; align-items: center; gap: 6px; padding: 0 8px;
   border: 1px solid var(--fo-field-line); border-radius: var(--fo-radius-md); background: var(--fo-paper); color: var(--fo-muted); }
 .fo-guide-search:focus-within { outline: 2px solid var(--fo-focus); outline-offset: 1px; }
+/* The ring is the search box's (above), not a second one on the field inside it; :not(#…) outranks
+   the window-wide focus rule. */
+.fo-guide-search input:focus-visible:not(#fo-no-ring) { outline: none; }
 .fo-guide-search input { flex: 1; min-width: 0; border: 0; background: none; padding: 6px 0; font: inherit; color: var(--fo-ink); outline: none; }
 .fo-guide-close { margin-inline-start: 4px; }
 

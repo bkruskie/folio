@@ -224,7 +224,7 @@ export function CommentComposer({ quote, members, me, onSubmit, onCancel, bar }:
   useEffect(() => { root.current?.querySelector("textarea")?.focus(); }, []);
   return (
     <div ref={root} className={bar ? "fo-cmt-compose fo-findbar" : "fo-cmt fo-cmt-compose"} role="group" aria-label={t("comments.newOn", { quote: quote.length > 40 ? `${quote.slice(0, 40)}…` : quote })}>
-      <span className="fo-muted fo-cmt-on">{t("comments.on", { quote: quote.length > 40 ? `${quote.slice(0, 40)}…` : quote })}</span>
+      <span className="fo-muted fo-cmt-on">{t("comments.on", { quote: quote.trim().length > 40 ? `${quote.trim().slice(0, 40).trimEnd()}…` : quote.trim() })}</span>
       <div className="fo-cmt-kinds" role="group" aria-labelledby={groupId}>
         <span id={groupId} className="fo-muted">{t("comments.kindLabel")}</span>
         {KINDS.map((k) => {

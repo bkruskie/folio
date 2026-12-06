@@ -544,7 +544,10 @@ function TimelineView({ t: full, p }: { t: MapTimeline; p: MapsProps }) {
           <g aria-hidden="true">
             {ticks.map((tk, k) => (
               <text key={k} x={x(tk)} y={LANES.length * LANE_H + 20} className="fo-map-meta" textAnchor={k === 0 ? "start" : k === ticks.length - 1 ? "end" : "middle"}>
-                {formatDate(new Date(tk), { month: "short", day: "numeric" })}
+                {/* Within one day the ticks are times (five "Dec 5" said nothing); longer spans, dates. */}
+                {formatDate(new Date(tk), t.start != null && t.end != null && t.end - t.start < 36 * 3600 * 1000
+                  ? { ...(k === 0 ? { month: "short", day: "numeric" } as const : {}), hour: "numeric", minute: "2-digit", ...(t.end - t.start < 10 * 60 * 1000 ? { second: "2-digit" } as const : {}) }
+                  : { month: "short", day: "numeric" })}
               </text>
             ))}
           </g>

@@ -107,7 +107,7 @@ export function ReceiveHandoff({ api, onChanged, onNotice, onProblem }: {
             <p>{t("people.senderSKey")}{" "}<span className="fo-people-fp">{i.sender_fingerprint}</span>
               {i.first_contact ? <> — <strong>{t("people.theFirstTimeThisComputer")}</strong>{" "}{i.handoff.from_name ? t("people.compareItWithWhatNamed", { name: i.handoff.from_name }) : t("people.compareItWithWhatThey")}</> : <>{" "}{t("people.theKeyThisComputerKnows")}</>}</p>
             {i.handoff.note ? <blockquote className="fo-people-note">“{i.handoff.note}”</blockquote> : <p className="fo-muted">{t("people.noNote")}</p>}
-            <p className="fo-muted">{t("people.passedOnAs", { whenIHandoff: when(i.handoff.at), file_name: i.file_name })}</p>
+            <p className="fo-muted">{t("people.receivedPassedOnAs", { when: when(i.handoff.at), file: i.file_name })}</p>
             <p role={i.can_continue ? undefined : "alert"} className={i.can_continue ? undefined : "fo-warn"}>{i.explanation}</p>
             {i.you_last_had_it != null ? <p className="fo-muted">{t("people.youLastHadItOn", { whenIYou: when(i.you_last_had_it) })}</p> : null}
 

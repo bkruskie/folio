@@ -201,7 +201,7 @@ function IndentSpacing({ p }: { p: PaperChrome }) {
   const inch = (pt: number) => pt / 72;
   const pt = (v: number) => v;
   return (
-    <span className="fo-rb-cluster">
+    <span className="fo-rb-cluster fo-rb-numgrid">
       <span className="fo-rb-line"><span className="fo-rb-numhead">{P.indent}</span>
         {field(P.left, RS.tools.unitIn, b.l ?? st.indent_left, 0.1, -2, 10, (v) => setBlockAttrs(e, { indentLeft: v || null }), inch, (v) => Math.round(v * 72))}
         {field(P.right, RS.tools.unitIn, b.r ?? st.indent_right, 0.1, 0, 10, (v) => setBlockAttrs(e, { indentRight: v || null }), inch, (v) => Math.round(v * 72))}
