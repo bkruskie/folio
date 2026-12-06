@@ -31,7 +31,8 @@ use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
 use csm::{
-    Actor, ChangeOrigin, CombinedSide, DocumentSettings, ErrorCode, ErrorEnvelope, MergeChoice,
+    Actor, ChangeOrigin, CombinedSide, DocumentSettings, ErrorCode, ErrorEnvelope, MergeCarried,
+    MergeCarriedKind, MergeChoice,
     MergeDecision, MergeDocument, MergeItemConflict, MergeItemCount, MergeOutcome, MergePassage,
 };
 
@@ -112,6 +113,9 @@ pub fn takes_in(event_type: &str) -> bool {
             | "project.backed_up"
             | "project.opened"
             | "project.imported"
+            // Instructor feedback opened in the other copy: carried as its own layer, checked
+            // against the instructor's signature (ADR-0072).
+            | "feedback.imported"
     )
 }
 
@@ -223,6 +227,16 @@ const SPECS: &[Spec] = &[
         kind: "Replaced keys",
         mode: Mode::Items,
         touch: &["id"],
+        after_docs: false,
+    },
+    // Key breaks (ADR-0069 §5) are kept as recorded; `prepare` checked each against its signed
+    // event and refused two different breaks for one member (ADR-0072).
+    Spec {
+        table: "key_breaks",
+        key: &["id"],
+        kind: "Key breaks",
+        mode: Mode::KeepOurs,
+        touch: &[],
         after_docs: false,
     },
     Spec {
@@ -353,6 +367,16 @@ const SPECS: &[Spec] = &[
         touch: &[],
         after_docs: false,
     },
+    // Instructor feedback opened in the other copy (ADR-0070), carried whole with its signature;
+    // `prepare` checked the signature and folded a file opened in both copies into one.
+    Spec {
+        table: "feedback_imports",
+        key: &["id"],
+        kind: "Instructor feedback",
+        mode: Mode::KeepOurs,
+        touch: &[],
+        after_docs: true,
+    },
     Spec {
         table: "paper_comments",
         key: &["id"],
@@ -375,6 +399,15 @@ const SPECS: &[Spec] = &[
         key: &["comment_id", "seq"],
         kind: "Comment edits",
         mode: Mode::Replies,
+        touch: &[],
+        after_docs: true,
+    },
+    // Edits of replies (ADR-0072), following their reply when it was numbered again.
+    Spec {
+        table: "paper_comment_reply_edits",
+        key: &["comment_id", "reply_seq", "seq"],
+        kind: "Reply edits",
+        mode: Mode::KeepOurs,
         touch: &[],
         after_docs: true,
     },
@@ -454,6 +487,329 @@ pub fn read_side(conn: &Connection) -> rusqlite::Result<Side> {
         docs: read_docs(conn)?,
         rows,
     })
+}
+
+// ---------------------------------------------------------------------------------------------
+// Layers carried across whole (ADR-0072): key breaks and instructor feedback
+
+/// The other copy's rows, ready to join, and the layers it carries across unchanged.
+#[derive(Debug, Clone)]
+pub struct Prepared {
+    pub side: Side,
+    pub carried: Vec<MergeCarried>,
+}
+
+fn sv<'a>(row: &'a Map<String, Value>, k: &str) -> &'a str {
+    row.get(k).and_then(Value::as_str).unwrap_or("")
+}
+
+fn iv(row: &Map<String, Value>, k: &str) -> i64 {
+    row.get(k).and_then(Value::as_i64).unwrap_or(0)
+}
+
+fn rows_of<'a>(side: &'a Side, table: &str) -> &'a [Map<String, Value>] {
+    side.rows.get(table).map(Vec::as_slice).unwrap_or(&[])
+}
+
+fn member_name(ours: &Connection, theirs: &Side, person: &str) -> String {
+    ours.query_row(
+        "SELECT display_name FROM members WHERE person_id = ?1",
+        [person],
+        |r| r.get::<_, String>(0),
+    )
+    .ok()
+    .or_else(|| {
+        rows_of(theirs, "members")
+            .iter()
+            .find(|m| sv(m, "person_id") == person)
+            .map(|m| sv(m, "display_name").to_string())
+    })
+    .filter(|n| !n.is_empty())
+    .unwrap_or_else(|| "A member".into())
+}
+
+/// Check the key breaks and instructor feedback the other copy carries, and get its rows ready:
+///
+/// * **Key breaks** are kept as recorded and shown. Each new one must match its signed
+///   `member.key_break` event in the other copy's record (same fields, the event placed where the
+///   break says) and its signature must verify with the new key it names. Two different breaks
+///   (or a break there and a confirmed replacement here) for one member are refused: Folio
+///   cannot tell which new key is the member.
+/// * **Instructor feedback** stays a separate layer: each new import must carry a file whose
+///   instructor signature verifies, written for this project, matching its `feedback.imported`
+///   event; an instructor already here with another key is refused; every instructor comment's
+///   words must be the words the signed files placed. A file opened in both copies is kept once:
+///   the other copy's comments from it become ours (same item of the file), replies follow.
+pub fn prepare(
+    ours: &Connection,
+    project_id: &str,
+    theirs: &Side,
+    theirs_after: &[StoredRow],
+    from_name: &str,
+) -> Result<Prepared, String> {
+    let e = |e: rusqlite::Error| e.to_string();
+    let mut side = theirs.clone();
+    let mut carried = Vec::new();
+    let events = |t: &str, id: &str| -> Option<(Value, &StoredRow)> {
+        theirs_after
+            .iter()
+            .filter(|r| r.event_type == t && r.record_id.as_deref() == Some(id))
+            .find_map(|r| serde_json::from_str::<Value>(&r.payload).ok().map(|v| (v, r)))
+    };
+
+    // Key breaks.
+    let our_breaks = read_table(ours, "key_breaks").map_err(e)?;
+    let our_confirmed: Vec<Map<String, Value>> = read_table(ours, "key_replacements")
+        .map_err(e)?
+        .into_iter()
+        .filter(|r| !r.get("confirmed_by").is_none_or(Value::is_null))
+        .collect();
+    for b in rows_of(theirs, "key_breaks") {
+        let id = sv(b, "id");
+        if let Some(o) = our_breaks.iter().find(|o| sv(o, "id") == id) {
+            if o != b {
+                return Err(format!(
+                    "{from_name}'s copy holds a key break that differs from the same break in yours: one of the two was changed. Nothing was combined."
+                ));
+            }
+            continue;
+        }
+        let person = sv(b, "person_id");
+        let name = member_name(ours, theirs, person);
+        let Some((ev, row)) = events("member.key_break", id) else {
+            return Err(format!(
+                "{from_name}'s copy holds a key break for {name} that its record does not show. It was added by hand, so nothing was combined."
+            ));
+        };
+        let same = ev["person_id"].as_str() == Some(person)
+            && ev["new_person_id"].as_str() == Some(sv(b, "new_person_id"))
+            && ev["new_key"].as_str() == Some(sv(b, "new_key"))
+            && ev["reason"].as_str() == Some(sv(b, "reason"))
+            && ev["at"].as_i64() == Some(iv(b, "at"))
+            && ev["prev_hash"].as_str() == Some(sv(b, "prev_hash"))
+            && ev["events_before"].as_i64() == Some(iv(b, "events_before"))
+            && ev["signature"].as_str() == Some(sv(b, "signature"))
+            && row.prev_hash == sv(b, "prev_hash");
+        let message = crate::roles::break_message(
+            id,
+            person,
+            sv(b, "new_person_id"),
+            sv(b, "new_key"),
+            sv(b, "reason"),
+            iv(b, "at"),
+            sv(b, "prev_hash"),
+            iv(b, "events_before").max(0) as u64,
+        );
+        if !same || !crate::people::signature_valid(sv(b, "new_key"), &message, sv(b, "signature")) {
+            return Err(format!(
+                "The key break for {name} in {from_name}'s copy is not signed by the new key it names, or does not match its record. Nothing was combined."
+            ));
+        }
+        if let Some(o) = our_breaks.iter().find(|o| sv(o, "person_id") == person) {
+            return Err(format!(
+                "Both copies continued {name} under a new key after a key break, with two different keys ({} in yours, {} in {from_name}'s). Folio cannot tell which one is {name}, so nothing was combined. Open the file as a separate copy and ask your instructor to confirm which key is theirs.",
+                crate::people::fingerprint(sv(o, "new_key")),
+                crate::people::fingerprint(sv(b, "new_key")),
+            ));
+        }
+        if our_confirmed.iter().any(|o| sv(o, "person_id") == person) {
+            return Err(format!(
+                "In your copy {name}'s lost key was replaced and confirmed in person; in {from_name}'s copy {name} continued under another key after a key break. Folio cannot tell which one is {name}, so nothing was combined. Open the file as a separate copy."
+            ));
+        }
+        carried.push(MergeCarried {
+            kind: MergeCarriedKind::KeyBreak,
+            id: id.to_string(),
+            name,
+            fingerprint: crate::people::fingerprint(sv(b, "new_key")),
+            at: iv(b, "at"),
+            reason: sv(b, "reason").to_string(),
+            comments: 0,
+            already_here: false,
+        });
+    }
+
+    // Instructor feedback.
+    let our_imports = read_table(ours, "feedback_imports").map_err(e)?;
+    let our_members = read_table(ours, "members").map_err(e)?;
+    let mut import_map: HashMap<String, String> = HashMap::new();
+    let mut comment_map: HashMap<String, String> = HashMap::new();
+    // Words each instructor comment may hold: those the signed files placed on it.
+    let mut allowed: HashMap<String, HashSet<String>> = HashMap::new();
+    let add_allowed = |imp: &Map<String, Value>, allowed: &mut HashMap<String, HashSet<String>>| {
+        let placed: Vec<crate::feedback::import::Placed> =
+            serde_json::from_str(sv(imp, "placement")).unwrap_or_default();
+        for p in placed {
+            if let Some(c) = p.comment_id {
+                allowed.entry(c).or_default().insert(p.text);
+            }
+        }
+    };
+    for imp in &our_imports {
+        add_allowed(imp, &mut allowed);
+    }
+    for imp in rows_of(theirs, "feedback_imports") {
+        let id = sv(imp, "id");
+        if let Some(o) = our_imports.iter().find(|o| sv(o, "id") == id) {
+            if o != imp {
+                return Err(format!(
+                    "{from_name}'s copy holds instructor feedback that differs from the same feedback in yours: one of the two was changed. Nothing was combined."
+                ));
+            }
+            continue;
+        }
+        let name = sv(imp, "instructor_name").to_string();
+        let forged = || {
+            format!(
+                "The instructor feedback from {} in {from_name}'s copy does not match {} signature or its record: it was changed after it was opened. Nothing was combined.",
+                if name.is_empty() { "an instructor" } else { name.as_str() },
+                if name.is_empty() { "the instructor's" } else { "their" },
+            )
+        };
+        let signed = crate::feedback::file::Signed {
+            content: sv(imp, "content").to_string(),
+            signature: sv(imp, "signature").to_string(),
+        };
+        let content = crate::feedback::file::verify(&signed).map_err(|_| forged())?;
+        let Some((ev, _)) = events("feedback.imported", id) else {
+            return Err(forged());
+        };
+        if content.project_id != project_id
+            || content.instructor.public_key != sv(imp, "instructor_key")
+            || content.fingerprint != sv(imp, "submission_fingerprint")
+            || ev["file_sha256"].as_str() != Some(sv(imp, "file_sha256"))
+            || ev["instructor_fingerprint"].as_str()
+                != Some(crate::people::fingerprint(sv(imp, "instructor_key")).as_str())
+            || ev["instructor_person"].as_str() != Some(sv(imp, "instructor_person"))
+        {
+            return Err(forged());
+        }
+        // One instructor, one key: here or in the group.
+        let person = sv(imp, "instructor_person");
+        let key = sv(imp, "instructor_key");
+        let other_key = our_imports
+            .iter()
+            .find(|o| sv(o, "instructor_person") == person && sv(o, "instructor_key") != key)
+            .map(|o| sv(o, "instructor_key").to_string())
+            .or_else(|| {
+                our_members
+                    .iter()
+                    .find(|m| sv(m, "person_id") == person && sv(m, "public_key") != key)
+                    .map(|m| sv(m, "public_key").to_string())
+            });
+        if let Some(k) = other_key {
+            return Err(format!(
+                "The feedback from {name} in {from_name}'s copy is signed with a different key ({}) from the one your copy holds for them ({}). Ask your instructor which key is theirs. Nothing was combined.",
+                crate::people::fingerprint(key),
+                crate::people::fingerprint(&k),
+            ));
+        }
+        let placed: Vec<crate::feedback::import::Placed> =
+            serde_json::from_str(sv(imp, "placement")).map_err(|_| forged())?;
+        let n_placed = placed.iter().filter(|p| p.comment_id.is_some()).count() as u32;
+        let dup = our_imports
+            .iter()
+            .find(|o| sv(o, "file_sha256") == sv(imp, "file_sha256"));
+        if let Some(o) = dup {
+            // The same file, opened in both copies: kept once (ours).
+            import_map.insert(id.to_string(), sv(o, "id").to_string());
+            let ours_placed: Vec<crate::feedback::import::Placed> =
+                serde_json::from_str(sv(o, "placement")).unwrap_or_default();
+            for p in &placed {
+                let (Some(theirs_c), Some(ours_c)) = (
+                    p.comment_id.as_ref(),
+                    ours_placed
+                        .iter()
+                        .find(|q| q.item == p.item)
+                        .and_then(|q| q.comment_id.as_ref()),
+                ) else {
+                    continue;
+                };
+                comment_map.insert(theirs_c.clone(), ours_c.clone());
+            }
+        }
+        add_allowed(imp, &mut allowed);
+        carried.push(MergeCarried {
+            kind: MergeCarriedKind::Feedback,
+            id: id.to_string(),
+            name,
+            fingerprint: crate::people::fingerprint(key),
+            at: content.made_at,
+            reason: String::new(),
+            comments: n_placed,
+            already_here: dup.is_some(),
+        });
+    }
+    // Every instructor comment of the other copy holds words a signed file placed on it, and is
+    // written by the instructor its import names.
+    let imports_by_id: HashMap<String, &Map<String, Value>> = rows_of(theirs, "feedback_imports")
+        .iter()
+        .chain(our_imports.iter())
+        .map(|i| (sv(i, "id").to_string(), i))
+        .collect();
+    let our_comment_ids: HashSet<String> = read_table(ours, "paper_comments")
+        .map_err(e)?
+        .iter()
+        .map(|c| sv(c, "id").to_string())
+        .collect();
+    let mut instructor_comments: HashMap<String, String> = HashMap::new();
+    for c in rows_of(theirs, "paper_comments") {
+        if sv(c, "source") != "instructor_feedback" {
+            continue;
+        }
+        let id = sv(c, "id");
+        let imp = imports_by_id.get(sv(c, "feedback_import"));
+        let ok = imp.is_some_and(|i| sv(i, "instructor_person") == sv(c, "person_id"))
+            && allowed.get(id).is_some_and(|t| t.contains(sv(c, "text")));
+        if !ok {
+            return Err(format!(
+                "An instructor comment in {from_name}'s copy is not one the instructor's signed feedback placed (its words or its writer were changed). Nothing was combined."
+            ));
+        }
+        instructor_comments.insert(id.to_string(), sv(c, "person_id").to_string());
+    }
+    // An instructor comment's later words come only from the instructor (a later signed file).
+    for ed in rows_of(theirs, "paper_comment_edits") {
+        if let Some(person) = instructor_comments.get(sv(ed, "comment_id")) {
+            let ok = sv(ed, "person_id") == person
+                && allowed
+                    .get(sv(ed, "comment_id"))
+                    .is_some_and(|t| t.contains(sv(ed, "text")));
+            if !ok {
+                return Err(format!(
+                    "An instructor comment in {from_name}'s copy was changed by someone other than the instructor. Nothing was combined."
+                ));
+            }
+        }
+    }
+    // Fold a file opened in both copies into ours.
+    if !import_map.is_empty() {
+        if let Some(rows) = side.rows.get_mut("feedback_imports") {
+            rows.retain(|r| !import_map.contains_key(sv(r, "id")));
+        }
+        if let Some(rows) = side.rows.get_mut("paper_comments") {
+            rows.retain(|r| !comment_map.contains_key(sv(r, "id")) || our_comment_ids.contains(sv(r, "id")));
+            for r in rows.iter_mut() {
+                if let Some(to) = import_map.get(sv(r, "feedback_import")) {
+                    r.insert("feedback_import".into(), Value::String(to.clone()));
+                }
+            }
+        }
+        // An instructor comment's edits come only from signed files, which ours holds too.
+        if let Some(rows) = side.rows.get_mut("paper_comment_edits") {
+            rows.retain(|r| !comment_map.contains_key(sv(r, "comment_id")));
+        }
+        for table in ["paper_comment_replies", "paper_comment_reply_edits"] {
+            if let Some(rows) = side.rows.get_mut(table) {
+                for r in rows.iter_mut() {
+                    if let Some(to) = comment_map.get(sv(r, "comment_id")) {
+                        r.insert("comment_id".into(), Value::String(to.clone()));
+                    }
+                }
+            }
+        }
+    }
+    Ok(Prepared { side, carried })
 }
 
 fn key_of(row: &Map<String, Value>, key: &[&str]) -> String {
@@ -809,6 +1165,8 @@ pub fn compute(
     let mut items: BTreeMap<&'static str, (u32, u32)> = BTreeMap::new();
     let mut item_conflicts = Vec::new();
     let mut ops = Vec::new();
+    // Replies of the other copy numbered again here: (comment, their number) → ours.
+    let mut reseq: HashMap<(String, i64), i64> = HashMap::new();
     for spec in SPECS {
         if !table_exists(ours, spec.table) {
             continue;
@@ -858,6 +1216,7 @@ pub fn compute(
                         )
                     })
                     .collect();
+                let replies = spec.table == "paper_comment_replies";
                 for r in their_rows {
                     let k = key_of(r, spec.key);
                     let c = r
@@ -866,12 +1225,27 @@ pub fn compute(
                         .unwrap_or("")
                         .to_string();
                     let text = r.get("text").and_then(Value::as_str).unwrap_or("").to_string();
+                    let their_seq = r.get("seq").and_then(Value::as_i64).unwrap_or(0);
                     match by_key.get(&k) {
                         Some(o) if *o == r => {}
-                        _ if texts.contains(&(c.clone(), text)) => {}
+                        _ if texts.contains(&(c.clone(), text.clone())) => {
+                            // The same words are here already: a reply's edits follow ours.
+                            if replies {
+                                if let Some(o) = ours_rows.iter().find(|o| {
+                                    o.get("comment_id").and_then(Value::as_str) == Some(c.as_str())
+                                        && o.get("text").and_then(Value::as_str) == Some(text.as_str())
+                                }) {
+                                    let s = o.get("seq").and_then(Value::as_i64).unwrap_or(0);
+                                    reseq.insert((c.clone(), their_seq), s);
+                                }
+                            }
+                        }
                         Some(_) => {
-                            let n = next.entry(c).or_insert(0);
+                            let n = next.entry(c.clone()).or_insert(0);
                             *n += 1;
+                            if replies {
+                                reseq.insert((c.clone(), their_seq), *n);
+                            }
                             let mut r = r.clone();
                             r.insert("seq".into(), json!(*n));
                             ops.push((spec.after_docs, RowOp::Insert(spec.table, r)));
@@ -879,11 +1253,43 @@ pub fn compute(
                         }
                         None => {
                             let n = next.entry(c).or_insert(0);
-                            *n = (*n).max(r.get("seq").and_then(Value::as_i64).unwrap_or(0));
+                            *n = (*n).max(their_seq);
                             ops.push((spec.after_docs, RowOp::Insert(spec.table, r.clone())));
                             tally.0 += 1;
                         }
                     }
+                }
+            }
+            Mode::KeepOurs if spec.table == "paper_comment_reply_edits" => {
+                // A reply numbered again here takes its edits with it; an edit of the same reply
+                // made on both sides with other words is added after (never dropped).
+                let mut next: HashMap<(String, i64), i64> = HashMap::new();
+                let mut have: HashSet<(String, i64, String)> = HashSet::new();
+                for o in &ours_rows {
+                    let c = o.get("comment_id").and_then(Value::as_str).unwrap_or("").to_string();
+                    let rs = o.get("reply_seq").and_then(Value::as_i64).unwrap_or(0);
+                    let s = o.get("seq").and_then(Value::as_i64).unwrap_or(0);
+                    let t = o.get("text").and_then(Value::as_str).unwrap_or("").to_string();
+                    let n = next.entry((c.clone(), rs)).or_insert(0);
+                    *n = (*n).max(s);
+                    have.insert((c, rs, t));
+                }
+                for r in their_rows {
+                    let mut r = r.clone();
+                    r.retain(|c, _| cols.contains(c));
+                    let c = r.get("comment_id").and_then(Value::as_str).unwrap_or("").to_string();
+                    let rs = r.get("reply_seq").and_then(Value::as_i64).unwrap_or(0);
+                    let rs = reseq.get(&(c.clone(), rs)).copied().unwrap_or(rs);
+                    let t = r.get("text").and_then(Value::as_str).unwrap_or("").to_string();
+                    if !have.insert((c.clone(), rs, t)) {
+                        continue;
+                    }
+                    let n = next.entry((c, rs)).or_insert(0);
+                    *n += 1;
+                    r.insert("reply_seq".into(), json!(rs));
+                    r.insert("seq".into(), json!(*n));
+                    ops.push((spec.after_docs, RowOp::Insert(spec.table, r)));
+                    tally.0 += 1;
                 }
             }
             Mode::Items | Mode::KeepOurs => {
@@ -1371,7 +1777,9 @@ fn apply(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvelo
     // Work out the combination and check every decision.
     let ours_after = crate::audit::rows_after(ctx.tx(), p.base_events)
         .map_err(|_| bad(ctx, "Could not read the record."))?;
-    let c = compute(ctx.tx(), p.base_events, &ours_after, &p.theirs, &p.branch).map_err(|e| bad(ctx, &e))?;
+    let project = ctx.project_id().map(|x| x.to_string()).unwrap_or_default();
+    let prepared = prepare(ctx.tx(), &project, &p.theirs, &p.branch, "the other member").map_err(|e| bad(ctx, &e))?;
+    let c = compute(ctx.tx(), p.base_events, &ours_after, &prepared.side, &p.branch).map_err(|e| bad(ctx, &e))?;
     let decided: HashMap<&str, &MergeDecision> = p.decisions.iter().map(|d| (d.key.as_str(), d)).collect();
     let need = needed(&c);
     for k in &need {
@@ -1452,6 +1860,8 @@ fn apply(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvelo
             "decisions": decisions_value, "at": p.at, "signature": p.signature,
             "passages_chosen": { "theirs": theirs_n, "ours": kept_n, "edited": edited_n },
             "items": c.items,
+            // Key breaks and instructor feedback carried across whole, named (ADR-0072).
+            "carried": prepared.carried,
         }),
     );
     // Rows, papers, then rows that refer to papers.
@@ -1476,7 +1886,7 @@ fn apply(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorEnvelo
         run_op(ctx.tx(), op, choice)
             .map_err(|e| bad(ctx, &format!("Folio could not join one item ({e}).")))?;
     }
-    Ok(json!({ "merge_id": p.merge_id, "papers": papers, "decisions": p.decisions.len(), "items": c.items }))
+    Ok(json!({ "merge_id": p.merge_id, "papers": papers, "decisions": p.decisions.len(), "items": c.items, "carried": prepared.carried }))
 }
 
 /// Every key the sender held, from this copy's record and the other copy's rows and record.
@@ -1864,4 +2274,279 @@ mod tests {
         let why = refusal(&[row("asset.imported"), row("ai.session.started")], "Ben").expect("refused");
         assert!(why.contains("files") && why.contains("AI sessions") && why.contains("separate copy"));
     }
+
+    // -----------------------------------------------------------------------------------------
+    // Carried layers (ADR-0072): key breaks and instructor feedback, and forged ones refused.
+
+    mod carried {
+        use super::super::*;
+        use ed25519_dalek::{Signer, SigningKey};
+
+        const PROJECT: &str = "prj_test";
+
+        fn key(n: u8) -> (SigningKey, String) {
+            let k = SigningKey::from_bytes(&[n; 32]);
+            let p = hex::encode(k.verifying_key().to_bytes());
+            (k, p)
+        }
+        fn sign(k: &SigningKey, m: &[u8]) -> String {
+            hex::encode(k.sign(m).to_bytes())
+        }
+        fn obj(v: Value) -> Map<String, Value> {
+            v.as_object().cloned().expect("object")
+        }
+        fn event(t: &str, id: &str, prev: &str, payload: &Value) -> StoredRow {
+            StoredRow {
+                seq: 1,
+                at: 1,
+                actor: "{}".into(),
+                command_type: t.into(),
+                event_type: t.into(),
+                record_id: Some(id.into()),
+                revision: None,
+                correlation_id: "c".into(),
+                payload: payload.to_string(),
+                prev_hash: prev.into(),
+                hash: "h".into(),
+            }
+        }
+        fn ours() -> Connection {
+            let c = Connection::open_in_memory().expect("db");
+            c.execute_batch(
+                "CREATE TABLE members (person_id TEXT, display_name TEXT, public_key TEXT, role TEXT, joined_at INTEGER);
+                 CREATE TABLE key_breaks (id TEXT, person_id TEXT, new_person_id TEXT, new_key TEXT, reason TEXT, at INTEGER,
+                     events_before INTEGER, prev_hash TEXT, signature TEXT);
+                 CREATE TABLE key_replacements (id TEXT, person_id TEXT, new_person_id TEXT, confirmed_by TEXT);
+                 CREATE TABLE feedback_imports (id TEXT, file_sha256 TEXT, instructor_person TEXT, instructor_name TEXT,
+                     instructor_key TEXT, instructor_fingerprint TEXT, submission_fingerprint TEXT, submission_events INTEGER,
+                     found_at INTEGER, events_at_import INTEGER, made_at INTEGER, imported_at INTEGER, content TEXT,
+                     signature TEXT, placement TEXT);
+                 CREATE TABLE paper_comments (id TEXT, text TEXT, person_id TEXT, source TEXT, feedback_import TEXT);
+                 INSERT INTO members VALUES ('per_ana', 'Ana Lima', 'aa', 'owner', 1);",
+            )
+            .expect("schema");
+            c
+        }
+        fn side(rows: Vec<(&str, Vec<Map<String, Value>>)>) -> Side {
+            Side {
+                docs: Vec::new(),
+                rows: rows.into_iter().map(|(t, r)| (t.to_string(), r)).collect(),
+            }
+        }
+
+        /// A key break for Ana signed by `signer` over the given fields, and its event.
+        fn a_break(id: &str, new_key_n: u8, signer_n: u8, reason: &str) -> (Map<String, Value>, StoredRow) {
+            let (_, new_key) = key(new_key_n);
+            let (signer, _) = key(signer_n);
+            let m = crate::roles::break_message(id, "per_ana", "per_ana2", &new_key, reason, 5, "prev", 3);
+            let sig = sign(&signer, &m);
+            let row = json!({ "id": id, "person_id": "per_ana", "new_person_id": "per_ana2", "new_key": new_key,
+                "reason": reason, "at": 5, "events_before": 3, "prev_hash": "prev", "signature": sig });
+            let ev = event("member.key_break", id, "prev", &row);
+            (obj(row), ev)
+        }
+
+        #[test]
+        fn a_signed_key_break_is_carried_and_named() {
+            let (row, ev) = a_break("kbr_1", 2, 2, "Laptop stolen");
+            let p = prepare(&ours(), PROJECT, &side(vec![("key_breaks", vec![row])]), &[ev], "Ben").expect("carried");
+            assert_eq!(p.carried.len(), 1);
+            assert_eq!(p.carried[0].kind, MergeCarriedKind::KeyBreak);
+            assert_eq!(p.carried[0].name, "Ana Lima");
+            assert_eq!(p.carried[0].reason, "Laptop stolen");
+            assert_eq!(p.carried[0].fingerprint, crate::people::fingerprint(&key(2).1));
+        }
+
+        #[test]
+        fn forged_key_breaks_are_refused_with_the_reason() {
+            // Signed by another key than the new one it names.
+            let (row, ev) = a_break("kbr_1", 2, 9, "Laptop stolen");
+            let e = prepare(&ours(), PROJECT, &side(vec![("key_breaks", vec![row])]), &[ev], "Ben").expect_err("forged");
+            assert!(e.contains("not signed by the new key"), "{e}");
+            // The reason changed in the table after it was recorded.
+            let (mut row, ev) = a_break("kbr_1", 2, 2, "Laptop stolen");
+            row.insert("reason".into(), json!("I just felt like it"));
+            let e = prepare(&ours(), PROJECT, &side(vec![("key_breaks", vec![row])]), &[ev], "Ben").expect_err("forged");
+            assert!(e.contains("does not match its record"), "{e}");
+            // A break the record never shows.
+            let (row, _) = a_break("kbr_1", 2, 2, "Laptop stolen");
+            let e = prepare(&ours(), PROJECT, &side(vec![("key_breaks", vec![row])]), &[], "Ben").expect_err("forged");
+            assert!(e.contains("record does not show"), "{e}");
+        }
+
+        #[test]
+        fn two_different_breaks_for_one_member_are_refused() {
+            let c = ours();
+            let (mine, _) = a_break("kbr_mine", 3, 3, "Lost it");
+            let cols: Vec<String> = mine.keys().cloned().collect();
+            let vals: Vec<rusqlite::types::Value> = mine.values().map(sql_value).collect();
+            c.execute(
+                &format!("INSERT INTO key_breaks ({}) VALUES ({})", cols.join(","), vec!["?"; cols.len()].join(",")),
+                params_from_iter(vals),
+            )
+            .expect("ours");
+            let (row, ev) = a_break("kbr_theirs", 2, 2, "Stolen");
+            let e = prepare(&c, PROJECT, &side(vec![("key_breaks", vec![row.clone()])]), &[ev.clone()], "Ben")
+                .expect_err("conflict");
+            assert!(e.contains("Both copies continued Ana Lima") && e.contains("separate copy"), "{e}");
+            // A confirmed replacement here and a break there: also refused.
+            let c = ours();
+            c.execute("INSERT INTO key_replacements VALUES ('krp_1', 'per_ana', 'per_ana3', 'per_ben')", [])
+                .expect("replacement");
+            let e = prepare(&c, PROJECT, &side(vec![("key_breaks", vec![row])]), &[ev], "Ben").expect_err("conflict");
+            assert!(e.contains("replaced and confirmed"), "{e}");
+        }
+
+        /// A signed feedback file opened in the other copy: the import row, its event, and the
+        /// instructor comment it placed.
+        fn feedback(
+            import: &str,
+            comment: &str,
+            sha: &str,
+            text: &str,
+            signer_n: u8,
+            project: &str,
+        ) -> (Map<String, Value>, StoredRow, Map<String, Value>) {
+            let (_, ikey) = key(7);
+            let (signer, _) = key(signer_n);
+            let content = json!({
+                "format": crate::feedback::file::FORMAT, "project_id": project, "fingerprint": "fp", "events": 9,
+                "title": "Essay", "instructor": { "person_id": "per_rosa", "name": "Dr Rosa Reyes", "public_key": ikey },
+                "made_at": 77, "comments": [{ "id": "fbi_1", "document_id": "doc_1", "segment_id": "seg_1", "start": 0,
+                "end": 4, "quote": "Rain", "text": text }], "highlights": [], "rubric": null, "questions": []
+            })
+            .to_string();
+            let sig = sign(&signer, &crate::feedback::file::message(&content));
+            let placement = json!([{ "item": "fbi_1", "kind": "comment", "how": "exact", "comment_id": comment,
+                "quote": "Rain", "text": text }])
+            .to_string();
+            let row = obj(json!({ "id": import, "file_sha256": sha, "instructor_person": "per_rosa",
+                "instructor_name": "Dr Rosa Reyes", "instructor_key": ikey, "instructor_fingerprint": crate::people::fingerprint(&ikey),
+                "submission_fingerprint": "fp", "submission_events": 9, "found_at": 9, "events_at_import": 9,
+                "made_at": 77, "imported_at": 80, "content": content, "signature": sig, "placement": placement }));
+            let ev = event(
+                "feedback.imported",
+                import,
+                "x",
+                &json!({ "file_sha256": sha, "instructor_person": "per_rosa",
+                    "instructor_fingerprint": crate::people::fingerprint(&ikey) }),
+            );
+            let c = obj(json!({ "id": comment, "text": text, "person_id": "per_rosa", "source": "instructor_feedback",
+                "feedback_import": import }));
+            (row, ev, c)
+        }
+
+        #[test]
+        fn signed_instructor_feedback_is_carried_as_its_own_layer() {
+            let (imp, ev, c) = feedback("fbk_1", "cmt_1", "sha1", "Cite this.", 7, PROJECT);
+            let p = prepare(
+                &ours(),
+                PROJECT,
+                &side(vec![("feedback_imports", vec![imp]), ("paper_comments", vec![c])]),
+                &[ev],
+                "Ben",
+            )
+            .expect("carried");
+            assert_eq!(p.carried.len(), 1);
+            assert_eq!(p.carried[0].kind, MergeCarriedKind::Feedback);
+            assert_eq!(p.carried[0].name, "Dr Rosa Reyes");
+            assert_eq!(p.carried[0].comments, 1);
+            assert!(!p.carried[0].already_here);
+            // Kept whole: the signed content and signature go across unchanged.
+            assert_eq!(p.side.rows["feedback_imports"].len(), 1);
+        }
+
+        #[test]
+        fn forged_instructor_feedback_is_refused_with_the_reason() {
+            let run = |imp, ev, c| {
+                prepare(
+                    &ours(),
+                    PROJECT,
+                    &side(vec![("feedback_imports", vec![imp]), ("paper_comments", vec![c])]),
+                    &[ev],
+                    "Ben",
+                )
+            };
+            // Not the instructor's signature.
+            let (imp, ev, c) = feedback("fbk_1", "cmt_1", "sha1", "Cite this.", 8, PROJECT);
+            let e = run(imp, ev, c).expect_err("forged");
+            assert!(e.contains("does not match"), "{e}");
+            // The signed content changed afterwards.
+            let (mut imp, ev, c) = feedback("fbk_1", "cmt_1", "sha1", "Cite this.", 7, PROJECT);
+            let changed = imp["content"].as_str().expect("c").replace("Cite this.", "Well done.");
+            imp.insert("content".into(), json!(changed));
+            let e = run(imp, ev, c).expect_err("forged");
+            assert!(e.contains("does not match"), "{e}");
+            // For another project.
+            let (imp, ev, c) = feedback("fbk_1", "cmt_1", "sha1", "Cite this.", 7, "prj_other");
+            assert!(run(imp, ev, c).is_err());
+            // The instructor's words changed in the margin.
+            let (imp, ev, mut c) = feedback("fbk_1", "cmt_1", "sha1", "Cite this.", 7, PROJECT);
+            c.insert("text".into(), json!("Excellent, no changes needed."));
+            let e = run(imp, ev, c).expect_err("forged");
+            assert!(e.contains("not one the instructor's signed feedback placed"), "{e}");
+            // A student's comment passed off as the instructor's (another writer).
+            let (imp, ev, mut c) = feedback("fbk_1", "cmt_1", "sha1", "Cite this.", 7, PROJECT);
+            c.insert("person_id".into(), json!("per_ben"));
+            assert!(run(imp, ev, c).is_err());
+            // An import with no event in the record.
+            let (imp, _, c) = feedback("fbk_1", "cmt_1", "sha1", "Cite this.", 7, PROJECT);
+            let other = event("feedback.imported", "fbk_other", "x", &json!({}));
+            assert!(run(imp, other, c).is_err());
+        }
+
+        #[test]
+        fn one_instructor_with_two_keys_is_refused() {
+            let c = ours();
+            c.execute(
+                "INSERT INTO members VALUES ('per_rosa', 'Dr Rosa Reyes', ?1, 'instructor', 2)",
+                [key(4).1],
+            )
+            .expect("instructor");
+            let (imp, ev, cm) = feedback("fbk_1", "cmt_1", "sha1", "Cite this.", 7, PROJECT);
+            let e = prepare(
+                &c,
+                PROJECT,
+                &side(vec![("feedback_imports", vec![imp]), ("paper_comments", vec![cm])]),
+                &[ev],
+                "Ben",
+            )
+            .expect_err("two keys");
+            assert!(e.contains("different key"), "{e}");
+        }
+
+        #[test]
+        fn a_file_opened_in_both_copies_is_kept_once_and_replies_follow() {
+            let c = ours();
+            let (mine, _, my_comment) = feedback("fbk_mine", "cmt_mine", "sha1", "Cite this.", 7, PROJECT);
+            for (table, row) in [("feedback_imports", &mine), ("paper_comments", &my_comment)] {
+                let cols: Vec<String> = row.keys().cloned().collect();
+                let vals: Vec<rusqlite::types::Value> = row.values().map(sql_value).collect();
+                c.execute(
+                    &format!("INSERT INTO {table} ({}) VALUES ({})", cols.join(","), vec!["?"; cols.len()].join(",")),
+                    params_from_iter(vals),
+                )
+                .expect("ours");
+            }
+            let (imp, ev, theirs_c) = feedback("fbk_theirs", "cmt_theirs", "sha1", "Cite this.", 7, PROJECT);
+            let reply = obj(json!({ "comment_id": "cmt_theirs", "seq": 1, "text": "Added Smith (2020).", "at": 90 }));
+            let p = prepare(
+                &c,
+                PROJECT,
+                &side(vec![
+                    ("feedback_imports", vec![imp]),
+                    ("paper_comments", vec![theirs_c]),
+                    ("paper_comment_replies", vec![reply]),
+                ]),
+                &[ev],
+                "Ben",
+            )
+            .expect("folded");
+            assert!(p.carried[0].already_here);
+            assert!(p.side.rows["feedback_imports"].is_empty(), "kept once");
+            assert!(p.side.rows["paper_comments"].is_empty(), "their copy of the comment is ours");
+            assert_eq!(p.side.rows["paper_comment_replies"][0]["comment_id"], "cmt_mine");
+        }
+    }
+
 }

@@ -560,3 +560,103 @@ fn an_instructor_whose_key_differs_from_the_groups_record_is_refused() {
     let e = student.import_feedback(&file, None).expect_err("refused");
     assert!(e.summary.contains("group records"), "{}", e.summary);
 }
+
+/// ADR-0072: the instructor edits a comment after sending feedback. Their store keeps the earlier
+/// words; the next file says the comment was edited and is signed over that; the student's Folio
+/// keeps the earlier words and shows the new ones as the instructor's edit of the same margin
+/// comment (no duplicate). Only the instructor's signed file changes their words.
+#[test]
+fn an_instructors_later_file_edits_their_comment_and_keeps_the_earlier_words() {
+    let root = tempfile::tempdir().expect("tmp");
+    let (_sd, student) = computer(root.path(), "Ana Lima");
+    let (_idirs, instructor) = computer(root.path(), "Dr Rivera");
+    let (pid, did, _) = student_paper(&student);
+    let package = root.path().join("essay.folio");
+    student
+        .export_package(pid.parse().expect("pid"), &package, None)
+        .expect("package");
+    instructor.review_package(&package, None).expect("review");
+    let (opened, _) = instructor
+        .execute(cmd(OPEN, None, json!({}), None))
+        .expect("open");
+    instructor
+        .execute(cmd(
+            feedback::COMMENT_ADD,
+            None,
+            json!({ "submission_id": opened["id"], "document_id": did, "segment_id": S2, "start": 0, "end": 9, "quote": "", "text": "Clear." }),
+            None,
+        ))
+        .expect("comment");
+    let first = root.path().join("first.folio-feedback");
+    instructor.export_feedback_to(&first, None).expect("file");
+    student.import_feedback(&first, None).expect("import");
+    let comments = |h: &CoreHost| {
+        h.query("comments.list", &json!({ "document_id": did }))
+            .expect("comments")
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+    };
+    let c = comments(&student);
+    assert_eq!(c.len(), 1);
+    let cid = c[0]["id"].as_str().expect("id").to_string();
+    // The student replies; their reply is theirs.
+    student
+        .execute(cmd(
+            "comment.reply",
+            Some(&pid),
+            json!({ "text": "Thank you." }),
+            Some((&cid, c[0]["revision"].as_u64())),
+        ))
+        .expect("reply");
+
+    // The instructor edits their comment: the earlier words stay in their store.
+    let cur = instructor.query("feedback.current", &Value::Null).expect("current");
+    let item = &cur["submission"]["comments"][0];
+    let (v, _) = instructor
+        .execute(cmd(
+            feedback::ITEM_EDIT,
+            None,
+            json!({ "text": "Clear, but cite the IEA figure." }),
+            Some((item["id"].as_str().expect("id"), item["revision"].as_u64())),
+        ))
+        .expect("edit");
+    assert_eq!(v["earlier"], json!(["Clear."]));
+    assert!(v["edited_at"].is_i64());
+    let second = root.path().join("second.folio-feedback");
+    instructor.export_feedback_to(&second, None).expect("file");
+    // The file says it was edited, and is signed over that.
+    let signed = file::read(&std::fs::read(&second).expect("read"), None).expect("signed");
+    let content = file::verify(&signed).expect("verifies");
+    assert!(content.comments[0].edited_at.is_some());
+    assert_eq!(content.comments[0].text, "Clear, but cite the IEA figure.");
+
+    // The student opens it: the same margin comment, with the instructor's edit and the earlier
+    // words kept; the reply stays on it.
+    let (view, _) = student.import_feedback(&second, None).expect("second import");
+    assert_eq!(view["placement"][0]["how"], "updated");
+    let c = comments(&student);
+    assert_eq!(c.len(), 1, "no second comment for the same item");
+    assert_eq!(c[0]["text"], "Clear, but cite the IEA figure.");
+    assert_eq!(c[0]["original_text"], "Clear.");
+    assert_eq!(c[0]["edits"].as_array().map(Vec::len), Some(1));
+    assert_eq!(c[0]["replies"][0]["text"], "Thank you.");
+    assert_eq!(c[0]["source"], "instructor_feedback");
+    // The student cannot change the instructor's words.
+    let e = student
+        .execute(cmd(
+            "comment.edit",
+            Some(&pid),
+            json!({ "text": "Perfect." }),
+            Some((&cid, c[0]["revision"].as_u64())),
+        ))
+        .expect_err("instructor's words");
+    assert_eq!(e.code, csm::ErrorCode::AuthDenied);
+    // The same file again is refused; an unchanged later file changes nothing.
+    assert!(student.import_feedback(&second, None).is_err());
+    let third = root.path().join("third.folio-feedback");
+    instructor.export_feedback_to(&third, None).expect("file");
+    let (view, _) = student.import_feedback(&third, None).expect("third import");
+    assert_eq!(view["placement"][0]["how"], "unchanged");
+    assert_eq!(comments(&student)[0]["edits"].as_array().map(Vec::len), Some(1));
+}

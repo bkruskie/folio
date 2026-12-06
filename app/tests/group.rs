@@ -898,3 +898,188 @@ fn the_window_cannot_sign_or_combine_by_itself() {
         assert_eq!(e.code, csm::ErrorCode::AuthDenied, "{t}");
     }
 }
+
+/// ADR-0072: a copy whose new events include a key break is combined, and the break is kept as
+/// recorded and shown — in the plan, the combined record, the names and the report.
+#[test]
+fn a_key_break_in_the_other_copy_is_combined_and_shown() {
+    let ana = Computer::new("Ana Lima");
+    let pid = new_project(&ana, "Broken key");
+    ana.write(&pid, "Ana's first paragraph.");
+    let f = ana.pass(&pid, None, "For whoever takes it.", "k1.folio");
+    // Ana on a new laptop (her old key lost) and Ben both take the same file.
+    let ana2 = Computer::new("Ana Lima");
+    let ben = Computer::new("Ben Okafor");
+    ana2.take(&f);
+    ben.take(&f);
+    // In Ana's new copy no one else can confirm her key: she continues under a break.
+    ana2.host
+        .group_act(
+            "key_break",
+            &json!({ "member": ana.id(), "reason": "Laptop stolen on the bus" }),
+        )
+        .expect("break");
+    let a2 = ana2.write(&pid, "Ana again, after the break.");
+    ben.write(&pid, "Ben's paragraph.");
+    let back = ana2.pass(&pid, None, "Back to Ben.", "k2.folio");
+    let i = ben.receive(&back);
+    assert_eq!(i.continuity, csm::Continuity::Concurrent, "{}", i.explanation);
+    assert!(i.can_merge, "{:?}", i.merge_refusal);
+    let plan = ben.host.merge_plan(&i.token).expect("plan");
+    assert_eq!(plan.carried.len(), 1, "{:?}", plan.carried);
+    let k = &plan.carried[0];
+    assert_eq!(k.kind, csm::MergeCarriedKind::KeyBreak);
+    assert_eq!(k.name, "Ana Lima");
+    assert_eq!(k.reason, "Laptop stolen on the bus");
+    assert_eq!(k.fingerprint, ana2.me()["fingerprint"].as_str().expect("fp"));
+    let (r, _) = ben.host.merge_decide(&i.token, vec![]).expect("combined");
+    assert_eq!(r["merge"]["carried"][0]["kind"], "key_break");
+    // Shown, never hidden: the break is in Ben's copy, the names carry it, the report says it.
+    let breaks = ben.host.query("group.key_breaks", &Value::Null).expect("breaks");
+    assert_eq!(breaks.as_array().map(Vec::len), Some(1));
+    let people = ben.people();
+    let row = people
+        .iter()
+        .find(|p| p["name"].as_str().is_some_and(|n| n.contains("key break")))
+        .expect("the break is named with the member");
+    assert!(row["name"].as_str().expect("n").starts_with("Ana Lima"));
+    assert!(row["passages"].as_array().expect("p").contains(&json!(a2)));
+    let md = ben.host.query("provenance.report", &Value::Null).expect("r")["markdown"]
+        .as_str()
+        .expect("md")
+        .to_string();
+    assert!(md.contains("Key breaks"), "{md}");
+    let conn = ben.conn(&pid);
+    let payload: String = conn
+        .query_row(
+            "SELECT payload FROM audit WHERE event_type = 'merge.recorded'",
+            [],
+            |r| r.get(0),
+        )
+        .expect("merge");
+    assert!(payload.contains("Laptop stolen on the bus"), "{payload}");
+    let hist = ben.host.query("group.key_history", &Value::Null).expect("h");
+    assert!(hist.to_string().contains("\"break\""), "{hist}");
+    ben.intact();
+}
+
+/// ADR-0072: two copies that continued one member under two different keys are refused, with
+/// the reason and the two fingerprints.
+#[test]
+fn two_key_breaks_for_one_member_are_refused_with_the_reason() {
+    let ana = Computer::new("Ana Lima");
+    let pid = new_project(&ana, "Two laptops");
+    ana.write(&pid, "Ana's first paragraph.");
+    let f = ana.pass(&pid, None, "Spare copy.", "t1.folio");
+    let ana2 = Computer::new("Ana Lima");
+    let ana3 = Computer::new("Ana Lima");
+    ana2.take(&f);
+    ana3.take(&f);
+    for (c, why) in [(&ana2, "Lost on a train"), (&ana3, "Dropped in a river")] {
+        c.host
+            .group_act("key_break", &json!({ "member": ana.id(), "reason": why }))
+            .expect("break");
+        c.write(&pid, why);
+    }
+    let back = ana3.pass(&pid, None, "Other laptop.", "t2.folio");
+    let i = ana2.receive(&back);
+    assert_eq!(i.continuity, csm::Continuity::Concurrent, "{}", i.explanation);
+    assert!(!i.can_merge);
+    let why = i.merge_refusal.clone().expect("why");
+    assert!(why.contains("Both copies continued Ana Lima"), "{why}");
+    assert!(why.contains(ana3.me()["fingerprint"].as_str().expect("fp")), "{why}");
+    assert!(ana2.host.merge_plan(&i.token).is_err());
+    // Opening it as a separate copy is still offered.
+    ana2.host.accept_handoff(&i.token, true).expect("separate");
+}
+
+/// ADR-0072: instructor feedback opened in the other copy is carried across whole, with its
+/// signature, as a separate layer: the instructor's comments stay theirs.
+#[test]
+fn instructor_feedback_in_the_other_copy_is_carried_with_its_signature() {
+    let ana = Computer::new("Ana Lima");
+    let ben = Computer::new("Ben Okafor");
+    let cam = Computer::new("Cam Reyes");
+    let pid = new_project(&ana, "With feedback");
+    let x = ana.write(&pid, "X: the river was sampled.");
+    let f = ana.pass(&pid, None, "For both of you.", "w1.folio");
+    ben.take(&f);
+    cam.take(&f);
+    ben.write(&pid, "B: Ben's methods paragraph.");
+    cam.write(&pid, "C: Cam's discussion paragraph.");
+    let f = cam.pass(&pid, Some(&ana), "Cam's part.", "w2.folio");
+    ana.take(&f);
+    // An instructor reviews Ben's copy and sends feedback; Ben opens it.
+    let rivera = Computer::new("Dr Rivera");
+    let pkg = ben.root.join("for-rivera.folio");
+    ben.host
+        .export_package(pid.parse().expect("pid"), &pkg, None)
+        .expect("package");
+    rivera.host.review_package(&pkg, None).expect("review");
+    let (opened, _) = rivera
+        .host
+        .execute(cmd("feedback.open", json!({}), None, None))
+        .expect("open");
+    let (doc, _, _) = ben.doc();
+    rivera
+        .host
+        .execute(cmd(
+            "feedback.comment.add",
+            json!({ "submission_id": opened["id"], "document_id": doc, "segment_id": x, "start": 0, "end": 2,
+                    "quote": "", "text": "Say when you sampled." }),
+            None,
+            None,
+        ))
+        .expect("comment");
+    let file = rivera.root.join("rivera.folio-feedback");
+    rivera.host.export_feedback_to(&file, None).expect("file");
+    ben.host.import_feedback(&file, None).expect("import");
+    let from_ben = ben.pass(&pid, Some(&ana), "Ben's part, with feedback.", "fb.folio");
+    let i = ana.receive(&from_ben);
+    assert!(i.can_merge, "{:?}", i.merge_refusal);
+    let plan = ana.host.merge_plan(&i.token).expect("plan");
+    let fb = plan
+        .carried
+        .iter()
+        .find(|c| c.kind == csm::MergeCarriedKind::Feedback)
+        .expect("feedback carried");
+    assert_eq!(fb.name, "Dr Rivera");
+    assert_eq!(fb.comments, 1);
+    assert!(!fb.already_here);
+    let decisions = plan
+        .documents
+        .iter()
+        .flat_map(|d| d.passages.iter())
+        .filter(|p| p.outcome == MergeOutcome::Conflict)
+        .map(|p| MergeDecision {
+            key: p.key.clone(),
+            choice: MergeChoice::Theirs,
+            text: None,
+        })
+        .collect();
+    ana.host.merge_decide(&i.token, decisions).expect("combined");
+    // The signed file came across byte for byte, and its comment is the instructor's.
+    let conn = ana.conn(&pid);
+    let (content, signature): (String, String) = conn
+        .query_row("SELECT content, signature FROM feedback_imports", [], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })
+        .expect("import");
+    let signed = domain::feedback::file::Signed { content, signature };
+    assert!(domain::feedback::file::verify(&signed).is_ok());
+    let comments = ana
+        .host
+        .query("comments.list", &json!({ "document_id": doc }))
+        .expect("comments");
+    let c = comments
+        .as_array()
+        .expect("a")
+        .iter()
+        .find(|c| c["source"] == "instructor_feedback")
+        .expect("instructor comment");
+    assert_eq!(c["text"], "Say when you sampled.");
+    assert_eq!(c["mine"], false);
+    let imports = ana.host.query("feedback.imports", &Value::Null).expect("imports");
+    assert_eq!(imports.as_array().map(Vec::len), Some(1));
+    ana.intact();
+}

@@ -13,6 +13,12 @@
 //! instructor's person (ADR-0066's seam): the student replies and resolves them with the usual
 //! comment commands, all recorded. The paper's text and its history are never touched.
 //! `feedback.imported` names the instructor's key fingerprint.
+//!
+//! **A later file from the same instructor (ADR-0072).** An item already placed by an earlier
+//! file of theirs is not placed twice: when its words changed, the new words are kept as an edit
+//! of that margin comment written by the instructor (the earlier words stay, the comment shows
+//! "edited"); unchanged ones are left as they are. Only the instructor's signed file can change
+//! their words; the student cannot.
 
 use std::collections::HashMap;
 
@@ -70,7 +76,9 @@ pub struct Placed {
     /// `comment` or `highlight`.
     pub kind: String,
     /// `exact` (same words, same place), `moved` (same words elsewhere in the passage),
-    /// `elsewhere` (the same words once in another passage), or `unplaced`.
+    /// `elsewhere` (the same words once in another passage), `unplaced`; for an item an earlier
+    /// file of the same instructor placed: `updated` (new words kept as the instructor's edit) or
+    /// `unchanged` (ADR-0072).
     pub how: String,
     /// The margin comment made for it (none when unplaced).
     pub comment_id: Option<String>,
@@ -408,6 +416,26 @@ pub fn handle(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorE
     let import_id = Id::<kinds::FeedbackImport>::new().to_string();
     let now = csm::now_ms();
 
+    // Items an earlier file of this instructor placed: item → its margin comment (latest).
+    let mut earlier: HashMap<String, String> = HashMap::new();
+    {
+        let mut st = ctx
+            .tx()
+            .prepare("SELECT placement FROM feedback_imports WHERE instructor_person = ?1 ORDER BY imported_at, id")
+            .map_err(|e| storage(ctx, e))?;
+        let rows: Vec<String> = st
+            .query_map([&writer], |r| r.get(0))
+            .and_then(|r| r.collect())
+            .map_err(|e| storage(ctx, e))?;
+        for json_text in rows {
+            for p in serde_json::from_str::<Vec<Placed>>(&json_text).unwrap_or_default() {
+                if let Some(c) = p.comment_id {
+                    earlier.insert(p.item, c);
+                }
+            }
+        }
+    }
+    let mut updated = 0usize;
     // Place each comment and highlight on the paper as it is now.
     let mut docs: HashMap<String, Paper> = HashMap::new();
     let mut placement = Vec::new();
@@ -461,6 +489,48 @@ pub fn handle(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorE
     {
         let text: String = text.trim().chars().take(super::MAX_TEXT).collect();
         let ckind = ckind.filter(|k| super::KINDS.contains(&k.as_str()));
+        // Placed before by this instructor: the new words, if any, become their edit of it.
+        let before = earlier
+            .get(&item)
+            .and_then(|cid| crate::comments::get(ctx.tx(), cid).ok().flatten())
+            .filter(|c| c.withdrawn_at.is_none() && c.source == "instructor_feedback");
+        if let Some(c) = before {
+            let quote: String = quote.chars().take(2_000).collect();
+            if text.is_empty() || text == c.text {
+                placement.push(Placed {
+                    item,
+                    kind: kind.into(),
+                    how: "unchanged".into(),
+                    comment_id: Some(c.id),
+                    quote,
+                    text: c.text,
+                });
+                continue;
+            }
+            let next = c.edits.iter().map(|e| e.seq).max().unwrap_or(0) + 1;
+            ctx.tx()
+                .execute(
+                    "INSERT INTO paper_comment_edits (comment_id, seq, text, at, person_id) VALUES (?1, ?2, ?3, ?4, ?5)",
+                    params![c.id, next, text, now, writer],
+                )
+                .map_err(|e| storage(ctx, e))?;
+            ctx.tx()
+                .execute(
+                    "UPDATE paper_comments SET revision = revision + 1, updated_at = ?1 WHERE id = ?2",
+                    params![now, c.id],
+                )
+                .map_err(|e| storage(ctx, e))?;
+            updated += 1;
+            placement.push(Placed {
+                item,
+                kind: kind.into(),
+                how: "updated".into(),
+                comment_id: Some(c.id),
+                quote,
+                text,
+            });
+            continue;
+        }
         if !docs.contains_key(&doc) {
             let got = doc
                 .parse::<Id<kinds::Document>>()
@@ -506,8 +576,11 @@ pub fn handle(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorE
             }),
         }
     }
-    let placed = placement.iter().filter(|p| p.comment_id.is_some()).count();
-    let unplaced = placement.len() - placed;
+    let placed = placement
+        .iter()
+        .filter(|p| p.comment_id.is_some() && p.how != "unchanged" && p.how != "updated")
+        .count();
+    let unplaced = placement.iter().filter(|p| p.comment_id.is_none()).count();
     let placement_json =
         serde_json::to_string(&placement).map_err(|_| ctx.error(ErrorCode::InternalInvariant, "encode"))?;
     ctx.tx()
@@ -556,6 +629,7 @@ pub fn handle(ctx: &mut HandlerCtx<'_>, payload: &Value) -> Result<Value, ErrorE
             "rubric": content.rubric.is_some(),
             "placed": placed,
             "unplaced": unplaced,
+            "updated": updated,
         }),
     );
     let view = list(ctx.tx())

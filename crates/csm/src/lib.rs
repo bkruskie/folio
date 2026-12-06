@@ -66,7 +66,7 @@ pub use envelope::{
 pub use error::{ErrorCode, ErrorEnvelope, FieldError};
 pub use fileintel::{CapabilityLevel, EvidenceGrade, FileFact, FileIdentity, LevelClaim};
 pub use groupwork::{
-    GroupProblem, KeyBreakView, KeyEvent, KeyEventKind, MarkerKind, MemberKeyHistory, NextStep,
+    GroupProblem, KeyBreakView, KeyEvent, KeyEventKind, MarkerKind, MemberKeyHistory, NextStep, ProblemFix,
     PassageEvidence, PassageSource, PassageStory, PassageSuggestion, ProblemKind, ReplayMarker,
     ReplayTimeline, ReplayVersion,
 };
@@ -95,7 +95,7 @@ pub use package::{BackupEntry, BackupSettings, NetworkStatus, PackageInfo, SetBa
 pub use people::{
     AreaCount, Continuity, ContributionArea, Contributor, DepartureView, HandoffInspection, HandoffPassed,
     HandoffReceipt, HandoffView, HoldingState, KeyChangeKind, KeyChangeView, LocalPerson, MemberRole,
-    MemberView, MergeChoice, MergeDecision, MergeDocument, MergeItemConflict, MergeItemCount, MergeOutcome,
+    MemberView, MergeCarried, MergeCarriedKind, MergeChoice, MergeDecision, MergeDocument, MergeItemConflict, MergeItemCount, MergeOutcome,
     MergePassage, MergePlan, PassageChange, PassageStep, PersonContribution, RenamePerson,
 };
 pub use project::{

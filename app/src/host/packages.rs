@@ -133,6 +133,11 @@ impl CoreHost {
                 );
             }
         })
+        .map(|(out, mut events)| {
+            let file = path.file_name().map(|n| n.to_string_lossy().into_owned());
+            events.extend(self.problems_fixed(csm::ProblemFix::Imported, None, file));
+            (out, events)
+        })
     }
 
     /// Open a `.folio` file (chosen in the system's open dialog) **for review only**, without

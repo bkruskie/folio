@@ -419,6 +419,44 @@ pub struct MergePlan {
     pub decisions_needed: u32,
     /// Plain explanation of what combining keeps and what it asks.
     pub explanation: String,
+    /// Layers the other copy carries that are kept apart, intact, and shown (ADR-0072): key
+    /// breaks and instructor feedback. Never mixed into the student's work, never hidden.
+    #[serde(default)]
+    pub carried: Vec<MergeCarried>,
+}
+
+/// What kind of layer a combination carries across unchanged.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum MergeCarriedKind {
+    /// A member continued under a new key with no one to confirm it (ADR-0069 §5).
+    KeyBreak,
+    /// A signed instructor feedback file opened in the other copy (ADR-0070).
+    Feedback,
+}
+
+/// One key break or instructor feedback file the other copy carries (ADR-0072).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct MergeCarried {
+    pub kind: MergeCarriedKind,
+    /// The key break's or the feedback import's id in the other copy.
+    pub id: String,
+    /// Whose key broke, or which instructor wrote the feedback.
+    pub name: String,
+    /// The new key's fingerprint (key break) or the instructor's key fingerprint (feedback).
+    pub fingerprint: String,
+    /// When the break was signed, or the feedback file made.
+    #[ts(type = "number")]
+    pub at: TimestampMs,
+    /// The reason given for a key break (empty for feedback).
+    pub reason: String,
+    /// Instructor comments and highlights the feedback placed on the paper (0 for a key break).
+    pub comments: u32,
+    /// The same feedback file was opened in this copy too: it is kept once, and replies made on
+    /// either side stay on the one comment.
+    pub already_here: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
