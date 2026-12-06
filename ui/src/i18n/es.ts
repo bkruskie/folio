@@ -775,6 +775,7 @@ export const es: Catalog = {
   "paper.pastedFromOutsideFolio": "Pegado desde fuera de Folio",
   "paper.pastedFromOutsideHost": "Pegado desde fuera de Folio ({host})",
   "paper.picture": "Imagen {name}",
+  "paper.pageLabel": "Página {number, number}",
   "paper.placeAFigure": "Colocar una figura",
   "paper.preview": "Vista previa",
   "paper.previous": "Anterior",

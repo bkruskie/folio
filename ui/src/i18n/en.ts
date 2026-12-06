@@ -776,6 +776,7 @@ export const en = {
   "paper.pastedFromOutsideFolio": "Pasted from outside Folio",
   "paper.pastedFromOutsideHost": "Pasted from outside Folio ({host})",
   "paper.picture": "Picture {name}",
+  "paper.pageLabel": "Page {number, number}",
   "paper.placeAFigure": "Place a figure",
   "paper.preview": "Preview",
   "paper.previous": "Previous",

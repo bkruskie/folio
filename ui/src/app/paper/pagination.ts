@@ -14,6 +14,7 @@ import { useEffect, useRef, useState } from "react";
 import type { PageLayout } from "../../contracts/PageLayout";
 import type { PageStartView } from "../../contracts/PageStartView";
 import { blockText } from "../writing/writingText.ts";
+import { t } from "../../i18n/index.ts";
 
 /** `columns`: the page setup's columns (sections may change them). */
 export interface PagesState { starts: PageStartView[]; on: boolean; columns: number }
@@ -81,7 +82,7 @@ function decorations(state: EditorState, st: PagesState): DecorationSet {
         el.setAttribute("aria-hidden", "true");
         el.setAttribute("data-page", s.number);
         el.contentEditable = "false";
-        el.textContent = `Page ${s.number}`;
+        el.textContent = t("paper.pageLabel", { number: s.number });
         return el;
       }, { side: -1, key: `page-${k}-${s.number}-${at}`, ignoreSelection: true }));
     });
