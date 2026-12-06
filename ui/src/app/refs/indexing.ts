@@ -151,7 +151,7 @@ export function paintIndex(dom: HTMLElement, editor: Editor, node: PMNode): void
     if (node.attrs.letters === true && !l.sub && indexLetter(l.term) !== letter) {
       letter = indexLetter(l.term);
       const h = document.createElement("p");
-      h.className = "fo-index-letter";
+      h.className = "fo-toc-entry fo-index-entry fo-index-letter"; // aligned with the entries
       h.textContent = letter;
       body.append(h);
     }

@@ -189,6 +189,11 @@ try {
     await shot("12-fix-all-preview");
   });
   await step("endnotes", async () => {
+    // Close what the Fix all step left open (its preview and the side panel).
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    const close = page.getByRole("button", { name: "Close this panel" });
+    if (await close.count()) await close.first().click();
     await page.locator(".fo-prose p").nth(2).click({ force: true });
     await page.keyboard.press("End");
     await tab("References");
@@ -210,10 +215,7 @@ try {
     await page.keyboard.type("Young trees need two summers of watering.");
     await page.keyboard.press("Control+Enter");
     await sleep(300);
-    await page.keyboard.press("Control+k");
-    await page.keyboard.type("Footnote and Endnote");
-    await sleep(400);
-    await page.keyboard.press("Enter");
+    await rb().getByRole("button", { name: "Footnote and endnote options" }).click();
     const fe = page.getByRole("dialog", { name: "Footnote and Endnote" });
     await fe.getByRole("combobox", { name: "Where endnotes go" }).selectOption("end_of_section");
     await shot("08-footnote-endnote-dialog");
