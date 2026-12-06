@@ -386,13 +386,18 @@ jobs:
           * **Windows** (\`.exe\`, per-user installer): Windows SmartScreen will warn; choose *More info*, then *Run anyway*.
           * **macOS** (\`.dmg\`; \`aarch64\` for Apple silicon, \`x64\` for Intel): not signed or notarized, so Gatekeeper refuses a double-click. Open it with right-click → *Open*, or run \`xattr -dr com.apple.quarantine /Applications/Folio.app\` once. The macOS build has no bundled model server yet (ADR-0028).
           * **Linux** (\`.AppImage\`: make it executable and run it; \`.deb\`: \`sudo apt install ./Folio_*.deb\`).
+          * **SHA256SUMS**: the SHA-256 of every file above. Check a download before opening it: \`sha256sum -c SHA256SUMS --ignore-missing\` (Linux), \`shasum -a 256 -c SHA256SUMS --ignore-missing\` (macOS), or \`Get-FileHash <file> -Algorithm SHA256\` (Windows PowerShell) and compare with its line.
           * **Folio Capture** browser extension (\`folio-capture-extension-*.zip\`): unzip, then load the folder unpacked (Chrome/Edge: *Extensions → Developer mode → Load unpacked*; Firefox: *about:debugging → Load Temporary Add-on*). It talks only to Folio on this computer.
           EOF
           # Artifacts keep their bundler folders (deb/, appimage/, dmg/, nsis/): upload the files.
           mkdir -p upload
           find dist -type f \( -name '*.exe' -o -name '*.dmg' -o -name '*.AppImage' -o -name '*.deb' -o -name '*.zip' \) -exec cp {} upload/ \;
-          ls -la upload
           test -n "$(ls upload)"
+          # Checksums of every download, so a user can check a file is the one this build made
+          # (the builds are unsigned). Written outside upload/ first so it does not list itself.
+          (cd upload && sha256sum -- * > ../SHA256SUMS) && mv SHA256SUMS upload/
+          cat upload/SHA256SUMS
+          ls -la upload
           gh release delete latest-build --repo "$REPO" --cleanup-tag --yes || true
           gh release create latest-build upload/* --repo "$REPO" --target "$SHA" --prerelease \
             --title "Latest build (${SHA:0:7})" --notes-file notes.md
