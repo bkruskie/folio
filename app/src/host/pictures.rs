@@ -1,4 +1,4 @@
-//! Insert › Picture › From a file (ADR-0073): the picture chosen in the system's open dialog is
+//! Insert › Picture › From a file (ADR-0074): the picture chosen in the system's open dialog is
 //! imported through the same trusted import as any file (checked, streamed into the project's
 //! blob store, recorded as `asset.imported`), and the window is told which file it became once
 //! the import has finished, so the paper can place it as a figure. The window never sees a path.

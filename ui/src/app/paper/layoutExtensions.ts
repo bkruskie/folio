@@ -143,7 +143,7 @@ export const ListTableLayout = Extension.create({
       { types: ["table"], attributes: {
         borders: { default: null, parseHTML: (el: HTMLElement) => el.getAttribute("data-borders"), renderHTML: (a: Record<string, unknown>) => (a.borders ? { "data-borders": a.borders } : {}) },
         borderColor: plain(), repeatHeader: plain(), tableTitle: plain(),
-        // References › Insert caption (ADR-0073): above (every style's place) or below.
+        // References › Insert caption (ADR-0074): above (every style's place) or below.
         captionPosition: plain(),
       } },
       { types: ["tableCell", "tableHeader"], attributes: {

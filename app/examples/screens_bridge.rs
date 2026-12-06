@@ -491,7 +491,7 @@ fn invoke(cmd: &str, args: &Value, root: &Path) -> Result<Value, Value> {
             Ok(said)
         }
         "feedback_open_cancel" => Ok(Value::Null),
-        // Insert › Picture › From a file (ADR-0073), as the app's command: the newest picture in
+        // Insert › Picture › From a file (ADR-0074), as the app's command: the newest picture in
         // `fixtures/` stands in for the dialog's choice; none there is a closed dialog.
         "insert_picture_dialog" => {
             let newest = std::fs::read_dir(root.join("fixtures"))

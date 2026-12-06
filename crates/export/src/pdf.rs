@@ -1885,7 +1885,7 @@ impl<'a> Writer<'a> {
         items
     }
 
-    /// A picture on its own lines, at its side of the column and its width (ADR-0073). PDF does
+    /// A picture on its own lines, at its side of the column and its width (ADR-0074). PDF does
     /// not flow words beside a picture: a square wrap is laid out as top-and-bottom.
     fn image_item(&mut self, asset_id: &str, alt: &str, layout: PictureLayout, col_w: f64) -> Vec<Item> {
         let obj = self

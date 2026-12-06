@@ -347,7 +347,7 @@ function PaperEditor({ api, projectId, view, evidence, claims, onSaved, onProble
   const [settings, setSettings] = useState<DocumentSettings>(view.settings);
   const [titlePage, setTitlePage] = useState(false);
   const [placing, setPlacing] = useState(false);
-  // Insert › Picture › From a file (ADR-0073): the picture just imported, placed with the figure form.
+  // Insert › Picture › From a file (ADR-0074): the picture just imported, placed with the figure form.
   const [imported, setImported] = useState<AssetSummary | undefined>(undefined);
   const [captioning, setCaptioning] = useState(false);
   const pictureFromFile = useCallback(async () => {

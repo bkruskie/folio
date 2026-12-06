@@ -8,7 +8,7 @@
 //! * `import_dialog`: opens the native file picker; the chosen paths go straight to the core and
 //!   never through the window (drag-and-drop is handled the same way, in Rust);
 //! * `add_model_dialog`: the same for a GGUF model file (registered, never copied);
-//! * `insert_picture_dialog`: the same for one picture placed in the paper (ADR-0073);
+//! * `insert_picture_dialog`: the same for one picture placed in the paper (ADR-0074);
 //! * `capture_set_enabled`, `capture_pairing_code`: Folio Capture's switch and pairing code
 //!   (the receiver itself is in `capture_server`, loopback only, off by default);
 //! * `assistant_ask`, `test_model_role`: a question streamed as it is answered, and a role's

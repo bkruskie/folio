@@ -1,5 +1,5 @@
 //! Pictures arranged with Picture Format › Arrange, text boxes and caption positions in every
-//! export (ADR-0073): DOCX keeps wrapping, side and width (Word's own anchors); PDF keeps side and
+//! export (ADR-0074): DOCX keeps wrapping, side and width (Word's own anchors); PDF keeps side and
 //! width (a square wrap is laid out on its own lines); HTML keeps all three; text keeps the box.
 
 use super::*;

@@ -38,7 +38,7 @@ export function insertPlacement(editor: Editor, p: Placement, alt: string, more:
     else tr.setMeta(UNREPORTED_META, true);
     return true;
   }).insertContentAt(at, nodes).run();
-  // A picture brought in from the computer is recorded as imported (ADR-0073): the core checks
+  // A picture brought in from the computer is recorded as imported (ADR-0074): the core checks
   // the passage is that picture and records `document.picture_inserted` with origin "imported".
   if (more.imported) {
     for (const n of nodes) {
@@ -51,7 +51,7 @@ export function insertPlacement(editor: Editor, p: Placement, alt: string, more:
 export function FigurePicker({ api, editor, evidence, style, onDone, onProblem, preset }: {
   api: DocumentsApi; editor: Editor; evidence: EvidenceView[]; style: DocumentStyle;
   onDone: () => void; onProblem: (e: unknown) => void;
-  /** A picture just imported from the computer (Insert › Picture › From a file, ADR-0073). */
+  /** A picture just imported from the computer (Insert › Picture › From a file, ADR-0074). */
   preset?: AssetSummary | undefined;
 }) {
   const t = useT();

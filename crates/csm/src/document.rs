@@ -173,7 +173,7 @@ pub enum ChangeOrigin {
         draft_at: Option<TimestampMs>,
     },
     /// A picture file the student imported from their computer and put in the paper (Insert ›
-    /// Picture › From a file, ADR-0073). Only a picture (`image` node) whose `assetId` is
+    /// Picture › From a file, ADR-0074). Only a picture (`image` node) whose `assetId` is
     /// `asset_id` may carry it; the core checks the file is in the project.
     Imported { asset_id: String },
     /// Taken in when two copies of a group project were combined (ADR-0060; recorded by the core,

@@ -248,7 +248,7 @@ pub enum WritingOrigin {
     Restored,
     /// Taken in when two copies of a group project were combined (ADR-0060).
     Combined,
-    /// A picture file imported from the student's computer into the paper (ADR-0073).
+    /// A picture file imported from the student's computer into the paper (ADR-0074).
     Imported,
     /// The window did not report where it came from (undo, drop…); never guessed.
     NotReported,

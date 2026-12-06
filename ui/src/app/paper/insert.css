@@ -1,4 +1,4 @@
-/* Picture Format › Arrange, text boxes and the caption dialog (ADR-0073). */
+/* Picture Format › Arrange, text boxes and the caption dialog (ADR-0074). */
 /* A picture's side and width; a square wrap floats it so the words flow beside it. */
 .fo-prose .fo-figure[data-align="left"] { margin-inline: 0 auto; text-align: start; }
 .fo-prose .fo-figure[data-align="right"] { margin-inline: auto 0; text-align: end; }

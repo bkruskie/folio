@@ -400,10 +400,10 @@ pub enum Block {
     Image {
         asset_id: String,
         alt: String,
-        /// How it sits among the words (Picture Format › Arrange, ADR-0073).
+        /// How it sits among the words (Picture Format › Arrange, ADR-0074).
         layout: PictureLayout,
     },
-    /// A bordered text box: its paragraphs, each a run list (ADR-0073).
+    /// A bordered text box: its paragraphs, each a run list (ADR-0074).
     TextBox {
         paras: Vec<Vec<Run>>,
         seg: Option<String>,
@@ -511,7 +511,7 @@ impl Index {
     }
 }
 
-/// How text wraps around a picture (ADR-0073). Folio's pictures are blocks of their own, so
+/// How text wraps around a picture (ADR-0074). Folio's pictures are blocks of their own, so
 /// "in line" is a picture on its own line, aligned like a paragraph.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Wrap {
@@ -1991,7 +1991,7 @@ impl Builder<'_> {
             .trim()
             .to_string();
         // The caption goes above the table (every style's place) unless the student chose below
-        // in References › Insert caption (ADR-0073).
+        // in References › Insert caption (ADR-0074).
         let below = a.get("captionPosition").and_then(Value::as_str) == Some("below");
         let mut caps: Vec<Block> = Vec::new();
         if !title.is_empty() {

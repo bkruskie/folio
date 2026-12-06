@@ -1320,7 +1320,7 @@ fn older_comments_belong_to_the_owner() {
 }
 
 // Insert › Picture › From a file, text boxes, caption positions and Picture Format › Arrange
-// (ADR-0073).
+// (ADR-0074).
 
 impl Fx {
     fn save_with(
@@ -1548,6 +1548,7 @@ fn a_chosen_caption_position_moves_the_label_and_the_style_decides_otherwise() {
         .expect("get")
         .expect("doc");
     assert!(fx.save_with(&d, doc(vec![table("sideways")]), json!([])).is_err());
+}
 
 /// ADR-0073: a reply's writer edits it (the first words stay, every edit is kept and recorded
 /// with the words before); nobody else can. An instructor's feedback comment is never edited

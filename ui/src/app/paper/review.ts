@@ -15,7 +15,7 @@ export interface ImageAttrs {
   assetId: string; alt: string; evidenceId: string | null; sourceId: string | null;
   /** A figure stored as structure: numbered by its place, credited in the paper's style. */
   figure: boolean; figureTitle: string | null; figurePage: string | null;
-  /** Picture Format › Arrange (ADR-0073): wrapping, side and width (per cent of the column). */
+  /** Picture Format › Arrange (ADR-0074): wrapping, side and width (per cent of the column). */
   wrap?: "inline" | "square" | "topBottom" | null; align?: "left" | "center" | "right" | null; width?: number | null;
   /** References › Insert caption: where the label goes (null: the paper's style decides). */
   captionPosition?: "above" | "below" | null;
@@ -34,7 +34,7 @@ export interface ImageStorage {
 export function drawCaption(c: FigureCaption, above: HTMLElement, below: HTMLElement, position: "above" | "below" | null = null): void {
   above.replaceChildren();
   below.replaceChildren();
-  // The student's chosen position (References › Insert caption, ADR-0073) moves the label; APA's
+  // The student's chosen position (References › Insert caption, ADR-0074) moves the label; APA's
   // note with the credit stays below the figure.
   const labelAbove = position ? position === "above" : (c.label_above ?? c.above);
   if (c.above && !labelAbove) {
@@ -186,7 +186,7 @@ export const FigureImage = Node.create<object, ImageStorage>({
         );
       };
       const redraw = () => { drawn = ""; drawCaptionNow(); };
-      // Picture Format › Arrange (ADR-0073): the side, the wrapping and the width, as the export
+      // Picture Format › Arrange (ADR-0074): the side, the wrapping and the width, as the export
       // keeps them (a square wrap floats the picture so the words flow beside it).
       const arrange = () => {
         dom.dataset.wrap = a().wrap ?? "inline";

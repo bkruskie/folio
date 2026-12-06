@@ -188,7 +188,7 @@ pub struct FigureCaption {
     pub above: bool,
     /// Where the label (and title) go: the style's place (APA above, the others below) unless
     /// the student chose a position in References › Insert caption (`captionPosition`,
-    /// ADR-0073). APA's note with the credit stays below the figure either way.
+    /// ADR-0074). APA's note with the credit stays below the figure either way.
     pub label_above: bool,
     /// IEEE credits through a citation numbered with the reference list.
     pub by_reference: bool,

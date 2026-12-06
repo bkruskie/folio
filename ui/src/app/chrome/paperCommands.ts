@@ -41,7 +41,7 @@ export function paperCommands(paper: PaperChrome | null): Command[] {
     { id: "p-cite", group: g, label: P.cite, icon: Quote, keywords: RS.kw["p-cite"], edits: true, unavailable: edit, run: () => paper?.act.cite() },
     { id: "p-footnote", group: g, label: P.footnote, shortcut: "Mod+Alt+F", global: true, icon: Asterisk, keywords: RS.kw["p-footnote"], edits: true, unavailable: edit, run: () => paper?.act.note() },
     { id: "p-figure", group: g, label: P.figure, icon: ImagePlus, keywords: RS.kw["p-figure"], edits: true, unavailable: edit, run: () => paper?.act.figure() },
-    // Insert › Picture › From a file, Insert › Text box, References › Insert caption (ADR-0073).
+    // Insert › Picture › From a file, Insert › Text box, References › Insert caption (ADR-0074).
     { id: "p-picture-file", group: g, label: t("insert.cmd.pictureFile"), icon: FileImage, keywords: t("insert.kw.pictureFile"), edits: true,
       unavailable: edit ?? (paper?.pictureFile ? undefined : t("insert.why.desktopOnly")), run: () => paper?.act.picture?.() },
     { id: "p-textbox", group: g, label: t("insert.cmd.textBox"), icon: TextCursorInput, keywords: t("insert.kw.textBox"), edits: true, unavailable: edit,

@@ -1,5 +1,5 @@
 // Insert › Picture from a file, Insert › Text box, References › Insert caption and Picture
-// Format › Arrange (ADR-0073). Part of the English catalogue (en.ts spreads it).
+// Format › Arrange (ADR-0074). Part of the English catalogue (en.ts spreads it).
 export const enInsert = {
   "insert.cmd.pictureFile": "Insert a picture from a file",
   "insert.cmd.textBox": "Insert a text box",

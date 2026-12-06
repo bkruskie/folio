@@ -1,4 +1,4 @@
-// Insert › Text box, References › Insert caption and Picture Format › Arrange (ADR-0073), on
+// Insert › Text box, References › Insert caption and Picture Format › Arrange (ADR-0074), on
 // TipTap/ProseMirror (MIT):
 // - `textBox`: a bordered box holding paragraphs. The box is layout; the words in it are the
 //   student's passages like any other (each paragraph keeps its segment id and its typing is

@@ -1248,7 +1248,7 @@ pub fn write(doc: &Doc, assets: &Assets) -> Vec<u8> {
                     pending_break = false;
                 }
                 // A one-cell table with a box border: Word opens it as a bordered box whose words
-                // are ordinary paragraphs (ADR-0073).
+                // are ordinary paragraphs (ADR-0074).
                 body.push_str(&table_xml(
                     &crate::model::text_box_table(paras, seg),
                     col_w,
@@ -1286,7 +1286,7 @@ pub fn write(doc: &Doc, assets: &Assets) -> Vec<u8> {
                         };
                         // In line: the picture on its own line, aligned like a paragraph. Square and
                         // top-and-bottom: anchored to this paragraph at the chosen side, with Word's
-                        // own wrapping (ADR-0073).
+                        // own wrapping (ADR-0074).
                         let (open, close) = match layout.wrap {
                             Wrap::Inline => (
                                 format!("<wp:inline distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\"><wp:extent cx=\"{cx}\" cy=\"{cy}\"/>"),

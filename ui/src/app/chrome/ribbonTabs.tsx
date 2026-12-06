@@ -42,7 +42,7 @@ export function ribbonTabs({ paper, research }: { paper: PaperChrome | null; res
     { id: "insert", label: T.insert.label, tip: T.insert.tip, groups: [
       { id: "pages", label: G.pages, icon: PanelTop, items: [{ cmd: "p-titlepage", short: P.titlePageShort, big: true }, { cmd: "p-blankpage", short: P.blankPage, row: true }, { cmd: "p-pagebreak", short: P.pageBreak, row: true }] },
       { id: "tables", label: G.tables, icon: Table2, items: [{ custom: "table", label: G.tables, edits: true, big: true, render: () => <TableTool /> }] },
-      // Insert › Picture ▾ (ADR-0073): from a file on the computer, or from your figures and pictures.
+      // Insert › Picture ▾ (ADR-0074): from a file on the computer, or from your figures and pictures.
       { id: "illustrations", label: G.illustrations, icon: ImageIcon, items: [pictureMenu(paper)] },
       { id: "links", label: G.links, icon: Link, items: [{ cmd: "p-link", short: P.linkShort, big: true }, { cmd: "p-bookmark", short: RS.rb.bookmark, row: true }, { cmd: "p-xref", short: P.xrefShort, row: true }] },
       { id: "comments", label: G.comments, icon: MessageSquare, items: [{ cmd: "p-comment", short: P.commentShort, big: true }] },
@@ -120,7 +120,7 @@ function tourMenu(): RibbonItem {
   } };
 }
 
-/** Insert › Picture ▾ (ADR-0073): a picture file from the computer (desktop app), or a saved
+/** Insert › Picture ▾ (ADR-0074): a picture file from the computer (desktop app), or a saved
  *  figure or picture source of the project. */
 function pictureMenu(p: PaperChrome | null): RibbonItem {
   const why = p ? (p.readOnly ? P.readOnly : undefined) : P.notOpen;

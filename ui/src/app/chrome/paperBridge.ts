@@ -38,7 +38,7 @@ export interface PaperChrome {
     find: () => void; cite: () => void; note: () => void; figure: () => void; comment: () => void;
     titlePage: () => void; save: () => void; dialog: (d: PaperDialog) => void; font: () => void; writingSettings: () => void;
     equation: () => void; equationInline: () => void; equationRef: () => void; code: () => void; formula: (latex: string) => void;
-    /** Insert › Picture › From a file and References › Insert caption (ADR-0073). */
+    /** Insert › Picture › From a file and References › Insert caption (ADR-0074). */
     picture?: () => void; caption?: () => void;
   };
   /** Whether a picture can be brought in from a file here (the desktop app). */

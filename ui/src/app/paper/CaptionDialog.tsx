@@ -1,4 +1,4 @@
-// References › Insert caption (ADR-0073), as Word's Caption dialog: the label (Figure, Table,
+// References › Insert caption (ADR-0074), as Word's Caption dialog: the label (Figure, Table,
 // Equation), the caption's words and where it goes. The number is never typed: it is the
 // object's place in the paper (ADR-0042), so captions renumber themselves when a figure or
 // table is moved, added or removed. The caption belongs to the picture, table or equation at or

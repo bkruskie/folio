@@ -12,7 +12,7 @@ use crate::model::{
 };
 use crate::{placeholder, Asset, Assets};
 
-/// A picture's place and size as CSS (ADR-0073): square wrap floats it so the words flow
+/// A picture's place and size as CSS (ADR-0074): square wrap floats it so the words flow
 /// beside it; in line and top-and-bottom put it on its own lines at its side.
 fn picture_style(l: &crate::model::PictureLayout) -> String {
     let width = l

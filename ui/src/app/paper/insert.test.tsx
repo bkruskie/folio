@@ -1,5 +1,5 @@
 // Insert › Picture › From a file, Insert › Text box, References › Insert caption and Picture
-// Format › Arrange (ADR-0073), against a real editor and fake cores.
+// Format › Arrange (ADR-0074), against a real editor and fake cores.
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Editor, type JSONContent } from "@tiptap/core";

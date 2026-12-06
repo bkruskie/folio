@@ -1,4 +1,4 @@
-# ADR-0073: Pictures from a file, text boxes, Insert caption and Picture Format › Arrange
+# ADR-0074: Pictures from a file, text boxes, Insert caption and Picture Format › Arrange
 
 Status: accepted (built). Closes four ribbon gaps against Word that were left out so there were no
 dead buttons: Insert › Pictures › From a file, Insert › Text box, References › Insert caption, and

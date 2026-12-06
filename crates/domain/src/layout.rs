@@ -13,10 +13,10 @@ use csm::{kinds, Id};
 use serde_json::{json, Map, Value};
 
 /// Block nodes added for layout (they carry no words).
-/// A text box (ADR-0073) is a layout block too: the box is formatting, the words in it are the
+/// A text box (ADR-0074) is a layout block too: the box is formatting, the words in it are the
 /// student's passages like any other.
 pub const LAYOUT_BLOCKS: &[&str] = &["horizontalRule", "sectionBreak", "tableOfContents", "textBox"];
-/// How a picture sits among the words (Picture Format › Arrange, ADR-0073).
+/// How a picture sits among the words (Picture Format › Arrange, ADR-0074).
 pub const PICTURE_WRAPS: &[&str] = &["inline", "square", "topBottom"];
 /// Where a picture goes across the column.
 pub const BLOCK_ALIGNS: &[&str] = &["left", "center", "right"];
